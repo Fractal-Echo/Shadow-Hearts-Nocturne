@@ -1864,6 +1864,65 @@ void LauncherApp::render_home(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pal
                     });
     }
 
+    // Permanent Cover Art Customization Bar (always visible so players can swap covers or switch to Gothic Crest anytime)
+    {
+        const float cy_row = y + 66.0f;
+        const D2D1_RECT_F cov_r{x, cy_row, x + 168.0f, cy_row + 32.0f};
+        draw_button(rt, "home_change_cover", cov_r,
+                    nocturne::i18n::tr("launcher.home.change_cover", "Change Cover Art"),
+                    pal.card_bg, pal.border, pal.accent, false, [this]() {
+                        wchar_t file_buf[MAX_PATH] = {};
+                        OPENFILENAMEW ofn{};
+                        ofn.lStructSize = sizeof(ofn);
+                        ofn.hwndOwner = hwnd_;
+                        ofn.lpstrFilter = L"Images (*.png;*.jpg;*.jpeg;*.webp)\0*.png;*.jpg;*.jpeg;*.webp\0All Files\0*.*\0";
+                        ofn.lpstrFile = file_buf;
+                        ofn.nMaxFile = MAX_PATH;
+                        ofn.lpstrTitle = L"Select Custom Cover Art";
+                        ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+                        if (GetOpenFileNameW(&ofn) && file_buf[0] != L'\0') {
+                            std::string msg;
+                            if (install_custom_cover(state_.paths, std::filesystem::path(file_buf), &msg)) {
+                                state_.settings.cover_mode = "auto";
+                                persist_settings();
+                                clear_bitmap_caches();
+                                refresh_all(state_);
+                                trilogy_summaries_ = load_trilogy_summaries(state_.paths.root_dir);
+                            }
+                            show_toast(msg);
+                        }
+                    });
+
+        const bool is_crest = (state_.settings.cover_mode == "crest");
+        const D2D1_RECT_F mode_cov_r{cov_r.right + 10.0f, cy_row, cov_r.right + 178.0f, cy_row + 32.0f};
+        draw_button(rt, "home_cover_mode", mode_cov_r,
+                    is_crest ? nocturne::i18n::tr("launcher.home.cover_crest", "Cover: Gothic Crest")
+                             : nocturne::i18n::tr("launcher.home.cover_art", "Cover: Image Art"),
+                    is_crest ? with_a(pal.accent_crimson, 0.45f) : pal.card_bg,
+                    is_crest ? pal.border_hi : pal.border, pal.text, false, [this]() {
+                        state_.settings.cover_mode = (state_.settings.cover_mode == "crest") ? "auto" : "crest";
+                        persist_settings();
+                        trilogy_summaries_ = load_trilogy_summaries(state_.paths.root_dir);
+                        show_toast(state_.settings.cover_mode == "crest"
+                            ? nocturne::i18n::tr("launcher.home.cover_crest", "Cover: Gothic Crest")
+                            : nocturne::i18n::tr("launcher.home.cover_art", "Cover: Image Art"));
+                    });
+
+        const D2D1_RECT_F rst_cov_r{mode_cov_r.right + 10.0f, cy_row, mode_cov_r.right + 176.0f, cy_row + 32.0f};
+        draw_button(rt, "home_restore_cover", rst_cov_r,
+                    nocturne::i18n::tr("launcher.home.restore_cover", "Restore Default Cover"),
+                    pal.card_bg, pal.border, pal.text_dim, false, [this]() {
+                        std::string msg;
+                        restore_default_cover(state_.paths, &msg);
+                        state_.settings.cover_mode = "auto";
+                        persist_settings();
+                        clear_bitmap_caches();
+                        refresh_all(state_);
+                        trilogy_summaries_ = load_trilogy_summaries(state_.paths.root_dir);
+                        show_toast(msg);
+                    });
+    }
+
     // Bottom 3 Glass Command Cards
     const float cards_y = area.bottom - 188.0f;
     const float cards_h = 158.0f;

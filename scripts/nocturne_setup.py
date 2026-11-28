@@ -152,10 +152,17 @@ def _guess_ps2_slot_from_filename(path: str) -> str | None:
         return "sh2_d2"
     if any(s in name for s in ("21326", "213.26", "54711", "547.11")):
         return "sh3"
-    if "shadow hearts" in name:
-        if "new world" in name or "ftnw" in name:
+    if "shadow hearts" in name or re.search(r"\bsh[123]\b", name):
+        if (
+            "new world" in name
+            or "ftnw" in name
+            or re.search(r"shadow\s*hearts\s*(?:3|iii)\b|\bsh3\b", name)
+        ):
             return "sh3"
-        if "covenant" in name:
+        if (
+            "covenant" in name
+            or re.search(r"shadow\s*hearts\s*(?:2|ii)\b|\bsh2\b", name)
+        ):
             if re.search(r"(disc|disk|cd)\s*2|\(2\)|_2\b|-2\b", name):
                 return "sh2_d2"
             return "sh2_d1"

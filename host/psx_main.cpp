@@ -9,6 +9,7 @@
 #include "npc_duel_prompt.hpp"
 #include "coop_session.hpp"
 #include "hires_sleep.hpp"
+#include "hotkeys.hpp"
 #include "i18n.hpp"
 #include "keymap.hpp"
 #include "mod_engine.hpp"
@@ -482,7 +483,12 @@ struct PsxVideoExtras {
     int bloom = 0;        // 0..100% Gothic Candlelight HDR Bloom
     bool fxaa = false;    // FXAA 3.11-Lite post-process anti-aliasing
     int vignette = 0;     // 0..75% Filmic Gothic Vignette
+    nocturne::hotkeys::HotkeyConfig hotkeys;
 };
+
+inline nocturne::hotkeys::HotkeyConfig g_psx_hotkeys{};
+inline std::uint16_t g_psx_raw_pad_mask = 0u;
+inline bool g_psx_block_pad_until_release = false;
 
 constexpr const char *kPsxAspectLabels[7] = {
     "Auto (Fill Window)",
@@ -565,6 +571,8 @@ inline void parse_psx_video_extras(const std::string &text, const keymap::Config
             else if (v == "21:9") vex.aspect_mode = 4;
             else if (v == "32:9") vex.aspect_mode = 5;
             else if (v == "stretch" || v == "2") vex.aspect_mode = 6;
+        } else if (k.rfind("hotkey_", 0) == 0) {
+            nocturne::hotkeys::apply_ini_setting(vex.hotkeys, k, v);
         }
     }
     if (!vex.hw_renderer && vex.scale > 4) {
@@ -1198,8 +1206,26 @@ void update_pad_from_inputs(psx::PadState &pad, const keymap::Config &cfg,
         if (lx >  12000) pressed |= psx::kPadRight;
     }
 
-    const bool combo = (pressed & (psx::kPadStart | psx::kPadSelect)) == (psx::kPadStart | psx::kPadSelect);
+    g_psx_raw_pad_mask = pressed;
+    const bool combo = nocturne::hotkeys::pad_chord_active(pressed, g_psx_hotkeys.menu_pad);
     f1_combo_latch = combo;
+
+    // Swallow active menu/hotkey chords so Start+Select (or any custom chord) NEVER leaks
+    // to Koudelka and triggers its built-in PS1 soft-reset.
+    if (combo) {
+        g_psx_block_pad_until_release = true;
+        pressed &= static_cast<std::uint16_t>(~g_psx_hotkeys.menu_pad);
+    }
+    if (nocturne::hotkeys::pad_chord_active(pressed, g_psx_hotkeys.ffw_toggle_pad)) {
+        pressed &= static_cast<std::uint16_t>(~g_psx_hotkeys.ffw_toggle_pad);
+    }
+    if (nocturne::hotkeys::pad_chord_active(pressed, g_psx_hotkeys.ffw_hold_pad)) {
+        pressed &= static_cast<std::uint16_t>(~g_psx_hotkeys.ffw_hold_pad);
+    }
+    if (g_psx_block_pad_until_release) {
+        if (pressed == 0u) g_psx_block_pad_until_release = false;
+        pressed = 0u;
+    }
 
     // PS1 controller buttons are active-low (0 = pressed, 1 = released)
     pad.buttons = static_cast<std::uint16_t>(~pressed);
@@ -2831,10 +2857,22 @@ int main(int argc, char **argv) {
         }
         if (combo_now && !prev_combo) {
             set_menu_open(!menu_open);
+            g_psx_block_pad_until_release = true;
         }
         prev_combo = combo_now;
+        g_psx_hotkeys = vex.hotkeys;
 
-        const bool pad_turbo = (~sys.hw.pads[0].buttons & (psx::kPadSelect | psx::kPadR2)) == (psx::kPadSelect | psx::kPadR2);
+        // Modular controller Fast-Forward chords: default L3 = Toggle, R3 = Hold
+        static bool prev_pad_ffw_toggle = false;
+        const bool pad_ffw_toggle_now = !menu_open && !photo_mode &&
+            nocturne::hotkeys::pad_chord_active(g_psx_raw_pad_mask, vex.hotkeys.ffw_toggle_pad);
+        if (pad_ffw_toggle_now && !prev_pad_ffw_toggle && !coop_session.active()) {
+            turbo_toggle = !turbo_toggle;
+            show_toast(turbo_toggle ? "Fast-Forward: ON" : "Fast-Forward: OFF");
+        }
+        prev_pad_ffw_toggle = pad_ffw_toggle_now;
+
+        const bool pad_turbo = nocturne::hotkeys::pad_chord_active(g_psx_raw_pad_mask, vex.hotkeys.ffw_hold_pad);
         const bool turbo_active = !coop_session.active() && !menu_open && !photo_mode && (kb[SDL_SCANCODE_TAB] || turbo_toggle || pad_turbo);
         const int turbo_mul = (cfg.turbo_speed <= 0) ? 4 : (cfg.turbo_speed == 15 ? 15 : std::clamp(cfg.turbo_speed, 2, 4));
 

@@ -30,10 +30,15 @@ def test_serial_recognition() -> None:
     assert nocturne_setup.PS2_SERIAL_TO_SLOT["SLUS_213.26"] == "sh3"
     assert nocturne_setup.PS2_SERIAL_TO_SLOT["SLES_547.11"] == "sh3"
 
-    # Filename fallback for CHD/CSO
+    # Filename fallback for CHD/CSO (including SH3 Undub / Roman numeral / short-code edge cases)
     assert nocturne_setup._guess_ps2_slot_from_filename("Shadow_Hearts_SLES-50677.chd") == "sh1"
+    assert nocturne_setup._guess_ps2_slot_from_filename("Shadow Hearts (Undub).chd") == "sh1"
+    assert nocturne_setup._guess_ps2_slot_from_filename("Shadow Hearts 2 (Undub) Disc 1.chd") == "sh2_d1"
+    assert nocturne_setup._guess_ps2_slot_from_filename("Shadow Hearts II Disc 2.chd") == "sh2_d2"
     assert nocturne_setup._guess_ps2_slot_from_filename("SH2_SLES_820.30_ES.chd") == "sh2_d1"
     assert nocturne_setup._guess_ps2_slot_from_filename("SH2_SLES_820.31_ES.chd") == "sh2_d2"
+    assert nocturne_setup._guess_ps2_slot_from_filename("Shadow Hearts 3 (Undub).chd") == "sh3"
+    assert nocturne_setup._guess_ps2_slot_from_filename("Shadow Hearts III.chd") == "sh3"
     assert nocturne_setup._guess_ps2_slot_from_filename("SH3_SLES_547.11.chd") == "sh3"
 
     # Koudelka NTSC-U + PAL UK/ES

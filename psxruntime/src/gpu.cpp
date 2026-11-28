@@ -389,16 +389,33 @@ void Gpu::draw_triangle(const Vertex &v0, const Vertex &v1, const Vertex &v2,
     const int max_vy = std::max({v0.y, v1.y, v2.y});
     if (max_vx - min_vx >= 1024 || max_vy - min_vy >= 512) return;
 
-    const bool use_pgxp = pgxp_enabled && v0.has_pgxp && v1.has_pgxp && v2.has_pgxp &&
-                          v0.fz >= 1.0f && v1.fz >= 1.0f && v2.fz >= 1.0f;
+    auto pgxp_vert_ok = [](const Vertex &v) -> bool {
+        return v.has_pgxp && std::isfinite(v.fx) && std::isfinite(v.fy) && std::isfinite(v.fz) &&
+               v.fz >= 1.0f &&
+               std::fabs(v.fx - static_cast<float>(v.x)) <= 1.5f &&
+               std::fabs(v.fy - static_cast<float>(v.y)) <= 1.5f;
+    };
+    bool use_pgxp = pgxp_enabled && pgxp_vert_ok(v0) && pgxp_vert_ok(v1) && pgxp_vert_ok(v2);
+    if (use_pgxp) {
+        const float min_fz = std::min({v0.fz, v1.fz, v2.fz});
+        const float max_fz = std::max({v0.fz, v1.fz, v2.fz});
+        // Reject stale/mismatched GTE depth hits that warp 3D character triangles under 1/z interpolation
+        if (max_fz > min_fz * 6.0f) use_pgxp = false;
+    }
     const bool use_hw = is_hw_renderer_active();
 
     // Forward high-res polygon to D3D11 hardware backend when active
     if (use_hw) {
+        // Keep axis-aligned 2D UI/HUD triangle pairs crisp (Nearest) so VRAM atlas borders don't bleed
+        const bool is_axis_aligned_2d = !use_pgxp &&
+            ((v0.x == v1.x && (v0.y == v2.y || v1.y == v2.y)) ||
+             (v0.y == v1.y && (v0.x == v2.x || v1.x == v2.x)) ||
+             (v1.x == v2.x && (v1.y == v0.y || v2.y == v0.y)) ||
+             (v1.y == v2.y && (v1.x == v0.x || v2.x == v0.x)));
         const std::uint32_t flags = (textured ? 1u : 0u) |
                                     (raw_tex ? 2u : 0u) |
                                     (semi_trans ? 4u : 0u) |
-                                    32u;  // bit 5 = 3D polygon
+                                    (is_axis_aligned_2d ? 0u : 32u);  // bit 5 = 3D polygon
         auto make_hv = [&](const Vertex &v) {
             HwVertex hv{};
             hv.x = use_pgxp ? v.fx : static_cast<float>(v.x);

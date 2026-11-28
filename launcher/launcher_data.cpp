@@ -833,6 +833,7 @@ Settings load_settings(const std::filesystem::path &keys_ini_path) {
         else if (k == "launcher_chimes") s.launcher_chimes = parse_bool(v, true);
         else if (k == "launcher_hero_screenshot") s.launcher_hero_screenshot = parse_bool(v, true);
         else if (k == "launcher_fullscreen") s.launcher_fullscreen = parse_bool(v, false);
+        else if (k == "cover_mode") s.cover_mode = (vl == "crest") ? "crest" : "auto";
         else if (k == "settings_schema") schema = std::atoi(v.c_str());
     }
     if (schema < 2) {
@@ -950,6 +951,7 @@ bool save_settings(const std::filesystem::path &keys_ini_path, const Settings &s
     set("launcher_chimes", s.launcher_chimes ? "on" : "off");
     set("launcher_hero_screenshot", s.launcher_hero_screenshot ? "on" : "off");
     set("launcher_fullscreen", s.launcher_fullscreen ? "on" : "off");
+    set("cover_mode", (s.cover_mode == "crest") ? "crest" : "auto");
     return write_text_atomic(keys_ini_path, text);
 }
 
@@ -2293,10 +2295,57 @@ std::array<TrilogyCardSummary, static_cast<std::size_t>(GameId::Count)> load_tri
         if (gid == GameId::Covenant) {
             load_dc_upgrade_status(tmp.paths.game_dir, s.dc_upgraded, s.dc_edition);
         }
-        s.cover_image = tmp.paths.cover_image;
+        s.cover_image = (tmp.settings.cover_mode == "crest") ? std::filesystem::path{} : tmp.paths.cover_image;
         s.hero_screenshot = tmp.hero_screenshot;
     }
     return out;
+}
+
+bool install_custom_cover(const LauncherPaths &paths, const std::filesystem::path &src_image, std::string *msg) {
+    std::error_code ec;
+    if (src_image.empty() || !std::filesystem::is_regular_file(src_image, ec)) {
+        if (msg) *msg = "Selected cover image file was not found.";
+        return false;
+    }
+    const std::string ext = to_lower(src_image.extension().string());
+    if (ext != ".png" && ext != ".jpg" && ext != ".jpeg" && ext != ".webp") {
+        if (msg) *msg = "Unsupported image format (use .png, .jpg, or .webp).";
+        return false;
+    }
+    std::filesystem::create_directories(paths.game_dir, ec);
+    // Back up any existing custom cover into games/<slug>/backups/ before replacing (assets/covers/ default is never touched)
+    for (const char *old_name : {"cover.png", "cover.jpg", "cover.jpeg", "cover.webp"}) {
+        const std::filesystem::path existing = paths.game_dir / old_name;
+        if (std::filesystem::is_regular_file(existing, ec)) {
+            std::filesystem::create_directories(paths.backups_dir, ec);
+            const std::filesystem::path bak = paths.backups_dir / (std::string("prev_") + old_name);
+            std::filesystem::copy_file(existing, bak, std::filesystem::copy_options::overwrite_existing, ec);
+            std::filesystem::remove(existing, ec);
+        }
+    }
+    const std::filesystem::path dst = paths.game_dir / ("cover" + ext);
+    if (!std::filesystem::copy_file(src_image, dst, std::filesystem::copy_options::overwrite_existing, ec)) {
+        if (msg) *msg = "Failed to copy custom cover image.";
+        return false;
+    }
+    if (msg) *msg = "Custom cover art updated! (Previous cover backed up in backups/)";
+    return true;
+}
+
+bool restore_default_cover(const LauncherPaths &paths, std::string *msg) {
+    std::error_code ec;
+    bool removed = false;
+    for (const char *old_name : {"cover.png", "cover.jpg", "cover.jpeg", "cover.webp"}) {
+        const std::filesystem::path existing = paths.game_dir / old_name;
+        if (std::filesystem::is_regular_file(existing, ec)) {
+            std::filesystem::create_directories(paths.backups_dir, ec);
+            std::filesystem::copy_file(existing, paths.backups_dir / (std::string("prev_") + old_name),
+                                       std::filesystem::copy_options::overwrite_existing, ec);
+            if (std::filesystem::remove(existing, ec)) removed = true;
+        }
+    }
+    if (msg) *msg = removed ? "Restored default cover art (custom cover backed up)" : "Already using default cover art";
+    return true;
 }
 
 bool delete_save_slot(const LauncherPaths &paths, int slot) {

@@ -1,4 +1,5 @@
 #include "window.hpp"
+#include "hotkeys.hpp"
 #include "big_stack_thread.hpp"
 #include "coop_session.hpp"
 #include "fmv_player.hpp"
@@ -188,6 +189,8 @@ bool g_strict_ring = false;
 std::string g_hud_text;
 std::atomic<bool> g_turbo_held{false};
 std::atomic<bool> g_turbo_toggled{false};
+std::atomic<bool> g_pad_turbo_held{false};
+nocturne::hotkeys::HotkeyConfig g_hotkeys{};
 std::atomic<int> g_turbo_speed{3};  // 2, 3, 4, or 0 = Max
 std::atomic<double> g_emu_cpu_ms{0.0};  // main emulation thread CPU time in ms (for single-core main thread % in the title bar)
 // A short note drawn over the picture for a moment after the menu is closed ("Saved", "Loaded"): the menu asked for a quick save or load
@@ -376,7 +379,9 @@ void queue_audio(const std::int16_t *samples, std::size_t frames);
 void menu_paint(bool show_again = true);
 
 bool turbo_active_now() {
-    return (g_turbo_held.load(std::memory_order_relaxed) || g_turbo_toggled.load(std::memory_order_relaxed)) &&
+    return (g_turbo_held.load(std::memory_order_relaxed) ||
+            g_pad_turbo_held.load(std::memory_order_relaxed) ||
+            g_turbo_toggled.load(std::memory_order_relaxed)) &&
            !ps2::fmv_active() && !g_coop.active();
 }
 
@@ -1122,27 +1127,54 @@ void poll_port(int port) {
         // already have reached the game: the way is Select first.) A Select of the keyboard (Tab) is not held back.
         static Uint32 select_since[2] = {}, select_tap_until[2] = {};
         static bool select_combo[2] = {};
-        static bool turbo_combo_was[2] = {};
+        static bool ffw_toggle_was[2] = {};
+        static bool custom_menu_was[2] = {};
         const bool sel = SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_BACK), st = SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_START);
+        const bool l2_held = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 12000;
         const bool r2_held = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 12000;
-        const bool turbo_combo = sel && r2_held && !g_menu.is_open();
-        if (turbo_combo && !turbo_combo_was[port]) {
+        std::uint16_t raw_pad = pressed;
+        if (sel) raw_pad |= kSelect;
+        if (l2_held) raw_pad |= kL2;
+        if (r2_held) raw_pad |= kR2;
+
+        // Modular unlimited-length controller chords: default L3 = FFW Toggle, R3 = FFW Hold
+        const bool ffw_toggle_now = !g_menu.is_open() && nocturne::hotkeys::pad_chord_active(raw_pad, g_hotkeys.ffw_toggle_pad);
+        if (ffw_toggle_now && !ffw_toggle_was[port]) {
             const bool next = !g_turbo_toggled.load(std::memory_order_relaxed);
             g_turbo_toggled.store(next, std::memory_order_relaxed);
             g_last.store(0, std::memory_order_relaxed);
             if (!g_menu.is_open()) {
                 const int m = g_turbo_speed.load(std::memory_order_relaxed);
-                g_note_text = next ? ("Turbo ON (" + (m <= 0 ? std::string("Max") : (std::to_string(m) + "x")) + ")") : "Turbo OFF";
+                g_note_text = next ? ("Fast-Forward ON (" + (m <= 0 ? std::string("Max") : (std::to_string(m) + "x")) + ")") : "Fast-Forward OFF";
                 g_note_until = SDL_GetTicks() + 1400;
                 menu_paint(false);
             }
         }
-        turbo_combo_was[port] = turbo_combo;
+        ffw_toggle_was[port] = ffw_toggle_now;
+        if (ffw_toggle_now) pressed &= static_cast<std::uint16_t>(~g_hotkeys.ffw_toggle_pad);
+
+        const bool ffw_hold_now = !g_menu.is_open() && nocturne::hotkeys::pad_chord_active(raw_pad, g_hotkeys.ffw_hold_pad);
+        if (port == 0) g_pad_turbo_held.store(ffw_hold_now, std::memory_order_relaxed);
+        if (ffw_hold_now) pressed &= static_cast<std::uint16_t>(~g_hotkeys.ffw_hold_pad);
+
+        // Custom Quick Menu chord (when changed from default Start+Select)
+        if (g_hotkeys.menu_pad != 0u && g_hotkeys.menu_pad != (kStart | kSelect)) {
+            const bool cm_now = nocturne::hotkeys::pad_chord_active(raw_pad, g_hotkeys.menu_pad);
+            if (cm_now && !custom_menu_was[port]) {
+                if (g_menu.is_open()) g_menu.close();
+                else g_menu.open();
+                menu_paint(g_menu.is_open());
+            }
+            custom_menu_was[port] = cm_now;
+            if (cm_now) pressed &= static_cast<std::uint16_t>(~g_hotkeys.menu_pad);
+        }
+
+        const bool turbo_combo = false;
         const Uint32 now = SDL_GetTicks();
         bool select_to_game = false;
         if (sel) {
             if (!select_since[port]) select_since[port] = now ? now : 1;
-            if (st || r2_held) select_combo[port] = true;
+            if (st) select_combo[port] = true;
             select_to_game = !select_combo[port] && now - select_since[port] >= 300;
         } else {
             if (select_since[port] && !select_combo[port]) select_tap_until[port] = now + 80;
@@ -3113,7 +3145,7 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
         g_keys.turbo_speed = next;
         const std::string word = next <= 0 ? "max" : (next == 15 ? "1.5x" : (std::to_string(next) + "x"));
         save_setting("turbo_speed", word, "turbo speed");
-        set_notice("Turbo Speed (Hold Tab / F3 / Select+R2): " + word);
+        set_notice("Fast-Forward Speed (L3 Toggle / R3 Hold / F3 / Tab): " + word);
         break;
     }
     case Command::fullscreen: toggle_fullscreen(); break;

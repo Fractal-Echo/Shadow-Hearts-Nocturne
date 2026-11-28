@@ -169,6 +169,7 @@ struct Settings {
     bool launcher_chimes = true;
     bool launcher_hero_screenshot = true;
     bool launcher_fullscreen = false;
+    std::string cover_mode = "auto";  // "auto" (custom or default placeholder) or "crest" (procedural Gothic crest)
 };
 
 struct TrophyEntry {
@@ -431,6 +432,8 @@ UpdateCheckResult parse_update_check_json(const std::string &json);
 
 // Lightweight summaries for all 3 Trilogy Triptych cards + Koudelka prequel pill
 std::array<TrilogyCardSummary, static_cast<std::size_t>(GameId::Count)> load_trilogy_summaries(const std::filesystem::path &root_dir);
+bool install_custom_cover(const LauncherPaths &paths, const std::filesystem::path &src_image, std::string *msg = nullptr);
+bool restore_default_cover(const LauncherPaths &paths, std::string *msg = nullptr);
 
 // Load / save keys.ini preserving existing comments and keybindings
 Settings load_settings(const std::filesystem::path &keys_ini_path);
