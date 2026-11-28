@@ -49,6 +49,13 @@ int main() {
     assert(cfg.ffw_hold_pad == 0u);
     assert(cfg.ffw_toggle_kb == "Ctrl+Shift+A");
 
+    // 5. Full keys.ini text parsing
+    HotkeyConfig from_ini;
+    parse_ini_text("# comment\nhotkey_menu_pad = L1+L2+R1+R2+Start+Select\nhotkey_ffw_toggle_pad = R3\nhotkey_ffw_hold_pad = L3\n", from_ini);
+    assert(from_ini.menu_pad == (kL1 | kL2 | kR1 | kR2 | kStart | kSelect));
+    assert(from_ini.ffw_toggle_pad == kR3);
+    assert(from_ini.ffw_hold_pad == kL3);
+
     std::printf("hotkeys_test: ALL PASSED\n");
     return 0;
 }

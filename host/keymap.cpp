@@ -654,8 +654,8 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
             name == "visualpreset") {
             continue;  // Koudelka PS1 keys.ini settings shared in common keys.ini
         }
-        if (name.rfind("launcher", 0) == 0) {
-            continue;  // standalone desktop launcher settings in shared keys.ini
+        if (name.rfind("launcher", 0) == 0 || name == "covermode" || name.rfind("hotkey", 0) == 0) {
+            continue;  // standalone desktop launcher & chord hotkey settings in shared keys.ini
         }
         if (name == "mousespeed") {
             char *tail = nullptr;

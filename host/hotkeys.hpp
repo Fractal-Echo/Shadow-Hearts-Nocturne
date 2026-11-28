@@ -198,4 +198,23 @@ inline void apply_ini_setting(HotkeyConfig &cfg, std::string_view key_raw, std::
     else if (k == "hotkey_screenshot_kb") cfg.screenshot_kb = (detail::to_lower_ascii(v) == "none") ? "" : v;
 }
 
+inline void parse_ini_text(std::string_view text, HotkeyConfig &cfg) {
+    std::size_t pos = 0;
+    while (pos < text.size()) {
+        const std::size_t nl = text.find('\n', pos);
+        const std::string_view raw_line = (nl == std::string_view::npos)
+            ? text.substr(pos)
+            : text.substr(pos, nl - pos);
+        pos = (nl == std::string_view::npos) ? text.size() : nl + 1;
+        const std::string line = detail::trim_ascii(raw_line);
+        if (line.empty() || line[0] == '#' || line[0] == ';') continue;
+        const std::size_t eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        const std::string key = detail::to_lower_ascii(detail::trim_ascii(std::string_view(line).substr(0, eq)));
+        if (key.rfind("hotkey_", 0) == 0) {
+            apply_ini_setting(cfg, key, std::string_view(line).substr(eq + 1));
+        }
+    }
+}
+
 }  // namespace nocturne::hotkeys

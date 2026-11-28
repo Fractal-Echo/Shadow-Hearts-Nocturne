@@ -1866,7 +1866,8 @@ void LauncherApp::render_home(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pal
 
     // Permanent Cover Art Customization Bar (always visible so players can swap covers or switch to Gothic Crest anytime)
     {
-        const float cy_row = y + 66.0f;
+        const float cards_y_guard = area.bottom - 188.0f;
+        const float cy_row = std::min(y + 66.0f, cards_y_guard - 42.0f);
         const D2D1_RECT_F cov_r{x, cy_row, x + 168.0f, cy_row + 32.0f};
         draw_button(rt, "home_change_cover", cov_r,
                     nocturne::i18n::tr("launcher.home.change_cover", "Change Cover Art"),

@@ -746,6 +746,8 @@ void load_keys() {
     keymap::Config config = keymap::defaults();
     std::vector<std::string> problems;
     if (have) keymap::parse(text, config, problems);
+    g_hotkeys = nocturne::hotkeys::HotkeyConfig{};
+    if (have) nocturne::hotkeys::parse_ini_text(text, g_hotkeys);
     for (const std::string &p : problems) std::fprintf(stderr, "[keys] %s, %s\n", g_keys_path.c_str(), p.c_str());
     g_keys = config;
     if (!g_look_forced && config.look >= 0) g_look = config.look;
