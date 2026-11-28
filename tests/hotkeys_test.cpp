@@ -1,60 +1,79 @@
 #include "../host/hotkeys.hpp"
 
-#include <cassert>
 #include <cstdio>
+#include <cstdlib>
+
+#define CHECK(cond)                                                                                   \
+    do {                                                                                              \
+        if (!(cond)) {                                                                                \
+            std::fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);                      \
+            std::exit(1);                                                                             \
+        }                                                                                             \
+    } while (0)
 
 int main() {
     using namespace nocturne::hotkeys;
 
     // 1. Defaults (L3 = FFW Toggle, R3 = FFW Hold, Start+Select = Menu)
     HotkeyConfig cfg;
-    assert(cfg.menu_pad == (kStart | kSelect));
-    assert(cfg.ffw_toggle_pad == kL3);
-    assert(cfg.ffw_hold_pad == kR3);
-    assert(format_pad_chord(cfg.menu_pad) == "Start+Select");
-    assert(format_pad_chord(cfg.ffw_toggle_pad) == "L3");
-    assert(format_pad_chord(cfg.ffw_hold_pad) == "R3");
+    CHECK(cfg.menu_pad == (kStart | kSelect));
+    CHECK(cfg.ffw_toggle_pad == kL3);
+    CHECK(cfg.ffw_hold_pad == kR3);
+    CHECK(format_pad_chord(cfg.menu_pad) == "Start+Select");
+    CHECK(format_pad_chord(cfg.ffw_toggle_pad) == "L3");
+    CHECK(format_pad_chord(cfg.ffw_hold_pad) == "R3");
 
     // 2. Arbitrary multi-button chord parsing & formatting (2, 3, and 6 buttons!)
     const std::uint16_t c2 = parse_pad_chord("L2+R2");
-    assert(c2 == (kL2 | kR2));
-    assert(format_pad_chord(c2) == "L2+R2");
+    CHECK(c2 == (kL2 | kR2));
+    CHECK(format_pad_chord(c2) == "L2+R2");
 
     const std::uint16_t c3 = parse_pad_chord("LB+LT+X");
-    assert(c3 == (kL1 | kL2 | kCross));
-    assert(format_pad_chord(c3) == "L1+L2+Cross");
+    CHECK(c3 == (kL1 | kL2 | kCross));
+    CHECK(format_pad_chord(c3) == "L1+L2+Cross");
 
     const std::uint16_t c6 = parse_pad_chord("L1+L2+R1+R2+Start+Select");
-    assert(c6 == (kL1 | kL2 | kR1 | kR2 | kStart | kSelect));
-    assert(format_pad_chord(c6) == "L1+L2+R1+R2+Start+Select");
-    assert(pad_chord_active(c6, c6));
-    assert(!pad_chord_active(static_cast<std::uint16_t>(c6 & ~kR2), c6));
+    CHECK(c6 == (kL1 | kL2 | kR1 | kR2 | kStart | kSelect));
+    CHECK(format_pad_chord(c6) == "L1+L2+R1+R2+Start+Select");
+    CHECK(pad_chord_active(c6, c6));
+    CHECK(!pad_chord_active(static_cast<std::uint16_t>(c6 & ~kR2), c6));
 
     // 3. Peak-chord capture state machine (press LB, add LT, add Cross, release Cross -> commits LB+LT+Cross)
     PadChordCapture cap;
     cap.begin();
     std::uint16_t committed = 0u;
-    assert(!cap.step(kL1, committed));
-    assert(!cap.step(kL1 | kL2, committed));
-    assert(!cap.step(kL1 | kL2 | kCross, committed));
-    assert(cap.step(kL1 | kL2, committed));
-    assert(committed == (kL1 | kL2 | kCross));
-    assert(!cap.active);
+    CHECK(!cap.step(kL1, committed));
+    CHECK(!cap.step(kL1 | kL2, committed));
+    CHECK(!cap.step(kL1 | kL2 | kCross, committed));
+    CHECK(cap.step(kL1 | kL2, committed));
+    CHECK(committed == (kL1 | kL2 | kCross));
+    CHECK(!cap.active);
+
+    // 3b. Wait-for-release arming (trigger button held on launch must not immediately commit)
+    cap.begin_wait_release(kCross);
+    committed = 0u;
+    CHECK(!cap.step(kCross, committed));
+    CHECK(!cap.step(0u, committed));
+    CHECK(!cap.step(kL2, committed));
+    CHECK(!cap.step(kL2 | kR2, committed));
+    CHECK(cap.step(kL2, committed));
+    CHECK(committed == (kL2 | kR2));
+    CHECK(!cap.active);
 
     // 4. INI parsing including "None" unbind
     apply_ini_setting(cfg, "hotkey_menu_pad", "L2+R2");
     apply_ini_setting(cfg, "hotkey_ffw_hold_pad", "None");
     apply_ini_setting(cfg, "hotkey_ffw_toggle_kb", "Ctrl+Shift+A");
-    assert(cfg.menu_pad == (kL2 | kR2));
-    assert(cfg.ffw_hold_pad == 0u);
-    assert(cfg.ffw_toggle_kb == "Ctrl+Shift+A");
+    CHECK(cfg.menu_pad == (kL2 | kR2));
+    CHECK(cfg.ffw_hold_pad == 0u);
+    CHECK(cfg.ffw_toggle_kb == "Ctrl+Shift+A");
 
     // 5. Full keys.ini text parsing
     HotkeyConfig from_ini;
     parse_ini_text("# comment\nhotkey_menu_pad = L1+L2+R1+R2+Start+Select\nhotkey_ffw_toggle_pad = R3\nhotkey_ffw_hold_pad = L3\n", from_ini);
-    assert(from_ini.menu_pad == (kL1 | kL2 | kR1 | kR2 | kStart | kSelect));
-    assert(from_ini.ffw_toggle_pad == kR3);
-    assert(from_ini.ffw_hold_pad == kL3);
+    CHECK(from_ini.menu_pad == (kL1 | kL2 | kR1 | kR2 | kStart | kSelect));
+    CHECK(from_ini.ffw_toggle_pad == kR3);
+    CHECK(from_ini.ffw_hold_pad == kL3);
 
     std::printf("hotkeys_test: ALL PASSED\n");
     return 0;

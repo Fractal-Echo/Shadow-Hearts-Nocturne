@@ -7,9 +7,9 @@ set "INSTALL_DIR=%ROOT:~0,-1%"
 set "CLI_MODE=0"
 
 :: Direct CLI subcommand support (used by Shadow Hearts Nocturne.exe Tools tab & scripting):
-::   "Shadow Hearts Nocturne Setup.cmd" wizard | update | check-update | build-koudelka | build-sh1 | build-sh2 | build-sh3 | build-all
+::   "Shadow Hearts Nocturne Setup.cmd" wizard | update | check-update | build-koudelka | build-sh1 | build-sh2 | upgrade-sh2-dc | build-sh3 | build-all
 ::   "Shadow Hearts Nocturne Setup.cmd" play-launcher | play-koudelka | play-sh1 | play-sh2 | play-sh3
-::   "Shadow Hearts Nocturne Setup.cmd" bake-vu1 | extract-sh1 | extract-sh2 | toolchain
+::   "Shadow Hearts Nocturne Setup.cmd" bake-vu1 | toolchain
 if not "%~1"=="" (
     set "CLI_MODE=1"
     set "ACTION=%~1"
@@ -39,7 +39,7 @@ echo   SHADOW HEARTS: NOCTURNE  -  Collection Setup ^& Command Manager
 echo ========================================================================
 echo   Install  : !INSTALL_DIR!
 echo   Launcher : !ST_LNCH!  Shadow Hearts Nocturne.exe
-echo   Prequel  : !ST_KDL!  Koudelka (1898, PS1, 4 Discs)      [SLUS-01051..02]
+echo   Prequel  : !ST_KDL!  Koudelka (1898, PS1, 4 Discs)   [SLUS-01051..01102]
 echo   Game I   : !ST_SH1!  Shadow Hearts (1913)                 [SLUS-20347]
 echo   Game II  : !ST_SH2!  Shadow Hearts: Covenant (1915)    [SLUS-21041/44]
 echo   Game III : !ST_SH3!  Shadow Hearts: From the New World    [SLUS-21326]
@@ -62,7 +62,7 @@ echo.
 echo   TOOLS ^& MAINTENANCE:
 echo     [U] Check for Updates / Switch Channel (Main / Nightly)
 echo     [D] Upgrade Covenant to Director's Cut (English Dub / UnDub)
-echo     [9] Bake Captured VU1 Microprograms into EXE (Zero JIT Stutter)
+echo     [9] Bake Captured VU1 Microprograms into game.dll (Zero JIT Stutter)
 echo     [A] Extract Disc Textures / FMVs for HD Packs ^& AI Upscaling
 echo     [T] Install / Repair Portable Build Toolchain Only
 echo     [0] Exit
@@ -133,7 +133,7 @@ if /i "%ACTION%"=="play-sh3" (call :do_play_sh3 !EXTRA_ARGS! & exit /b !ERRORLEV
 if /i "%ACTION%"=="bake-vu1" (call :menu_bake_vu1 & goto :cli_done)
 if /i "%ACTION%"=="toolchain" (call :ensure_toolchain_force & goto :cli_done)
 echo Unknown command: "%ACTION%"
-echo Usage: "%~nx0" [wizard^|build-koudelka^|build-sh1^|build-sh2^|build-sh3^|build-all^|play-launcher^|play-koudelka^|play-sh1^|play-sh2^|play-sh3^|bake-vu1^|toolchain]
+echo Usage: "%~nx0" [wizard^|update^|check-update^|build-koudelka^|build-sh1^|build-sh2^|upgrade-sh2-dc^|build-sh3^|build-all^|play-launcher^|play-koudelka^|play-sh1^|play-sh2^|play-sh3^|bake-vu1^|toolchain]
 pause
 exit /b 2
 
@@ -151,7 +151,7 @@ exit /b %CLI_ERR%
 :refresh_install_dir
 set "INSTALL_DIR=%ROOT:~0,-1%"
 if exist "%ROOT%tools\portable\python\python.exe" (
-    for /f "usebackq delims=" %%D in (`"%ROOT%tools\portable\python\python.exe" "%ROOT%scripts\nocturne_setup.py" --print-install-dir 2^>nul`) do (
+    for /f "usebackq delims=" %%D in (`""%ROOT%tools\portable\python\python.exe" "%ROOT%scripts\nocturne_setup.py" --print-install-dir" 2^>nul`) do (
         if not "%%D"=="" set "INSTALL_DIR=%%D"
     )
 )

@@ -203,6 +203,7 @@ private:
 
 // --- Reliable Fragmented Blob Transfer (for Delta States & Mirrored Memcards) ---
 struct BlobTransferIn {
+    std::uint8_t sender = 0xFF;
     std::uint32_t blob_id = 0;
     std::uint32_t total_bytes = 0;
     std::uint32_t total_chunks = 0;

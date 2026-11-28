@@ -1,5 +1,6 @@
 #include "psx/system.hpp"
 
+#include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
@@ -52,35 +53,45 @@ struct AotFastCache {
 
 std::mutex g_aot_cache_mu;
 std::unordered_map<const System *, std::unique_ptr<AotFastCache>> g_aot_caches;
+std::atomic<std::uint64_t> g_aot_cache_gen{1};
 thread_local const System *tl_last_sys = nullptr;
 thread_local AotFastCache *tl_last_cache = nullptr;
+thread_local std::uint64_t tl_last_gen = 0;
 
 AotFastCache *find_aot_cache(const System *sys) noexcept {
-    if (tl_last_sys == sys) return tl_last_cache;
+    const std::uint64_t gen = g_aot_cache_gen.load(std::memory_order_acquire);
+    if (tl_last_sys == sys && tl_last_gen == gen) return tl_last_cache;
     std::lock_guard<std::mutex> lk(g_aot_cache_mu);
+    const std::uint64_t cur_gen = g_aot_cache_gen.load(std::memory_order_relaxed);
     auto it = g_aot_caches.find(sys);
     AotFastCache *ptr = (it != g_aot_caches.end()) ? it->second.get() : nullptr;
     tl_last_sys = sys;
     tl_last_cache = ptr;
+    tl_last_gen = cur_gen;
     return ptr;
 }
 
 AotFastCache *get_or_create_aot_cache(const System *sys) {
-    if (tl_last_sys == sys && tl_last_cache) return tl_last_cache;
+    const std::uint64_t gen = g_aot_cache_gen.load(std::memory_order_acquire);
+    if (tl_last_sys == sys && tl_last_gen == gen && tl_last_cache) return tl_last_cache;
     std::lock_guard<std::mutex> lk(g_aot_cache_mu);
+    const std::uint64_t cur_gen = g_aot_cache_gen.load(std::memory_order_relaxed);
     auto &slot = g_aot_caches[sys];
     if (!slot) slot = std::make_unique<AotFastCache>();
     tl_last_sys = sys;
     tl_last_cache = slot.get();
+    tl_last_gen = cur_gen;
     return slot.get();
 }
 
 void destroy_aot_cache(const System *sys) {
     std::lock_guard<std::mutex> lk(g_aot_cache_mu);
     g_aot_caches.erase(sys);
+    g_aot_cache_gen.fetch_add(1, std::memory_order_release);
     if (tl_last_sys == sys) {
         tl_last_sys = nullptr;
         tl_last_cache = nullptr;
+        tl_last_gen = 0;
     }
 }
 

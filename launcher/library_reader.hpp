@@ -29,6 +29,20 @@
 
 namespace launcher {
 
+inline std::string path_to_utf8(const std::filesystem::path &p) {
+#ifdef _WIN32
+    const std::wstring w = p.wstring();
+    if (w.empty()) return {};
+    const int n = WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), nullptr, 0, nullptr, nullptr);
+    if (n <= 0) return p.string();
+    std::string out(static_cast<std::size_t>(n), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), out.data(), n, nullptr, nullptr);
+    return out;
+#else
+    return p.string();
+#endif
+}
+
 inline bool natural_less(const std::string &a, const std::string &b) {
     std::size_t ia = 0, ib = 0;
     while (ia < a.size() && ib < b.size()) {
@@ -336,10 +350,10 @@ private:
                 << "[void][Windows.Storage.StorageFolder,Windows.Storage,ContentType=WindowsRuntime]\n"
                 << "[void][Windows.Data.Pdf.PdfDocument,Windows.Data.Pdf,ContentType=WindowsRuntime]\n"
                 << "[void][Windows.Data.Pdf.PdfPageRenderOptions,Windows.Data.Pdf,ContentType=WindowsRuntime]\n"
-                << "$pdfFile = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync('" << ps_escape_sq(pdf_path.string()) << "')) ([Windows.Storage.StorageFile])\n"
+                << "$pdfFile = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync('" << ps_escape_sq(path_to_utf8(pdf_path)) << "')) ([Windows.Storage.StorageFile])\n"
                 << "$doc = Await ([Windows.Data.Pdf.PdfDocument]::LoadFromFileAsync($pdfFile)) ([Windows.Data.Pdf.PdfDocument])\n"
                 << "$total = [int]$doc.PageCount\n"
-                << "$outDir = '" << ps_escape_sq(cdir.string()) << "'\n"
+                << "$outDir = '" << ps_escape_sq(path_to_utf8(cdir)) << "'\n"
                 << "Set-Content -Path (Join-Path $outDir 'count.txt') -Value $total -Encoding ASCII\n"
                 << "$folder = Await ([Windows.Storage.StorageFolder]::GetFolderFromPathAsync($outDir)) ([Windows.Storage.StorageFolder])\n"
                 << "$start = " << std::max(0, start_page) << "\n"
@@ -412,8 +426,8 @@ private:
                 ofs.write("\xEF\xBB\xBF", 3);
                 ofs << "$ErrorActionPreference = 'Stop'\n"
                     << "Add-Type -AssemblyName System.IO.Compression.FileSystem\n"
-                    << "$zip = [System.IO.Compression.ZipFile]::OpenRead('" << ps_escape_sq(cbz_path.string()) << "')\n"
-                    << "$outDir = [System.IO.Path]::GetFullPath('" << ps_escape_sq(cdir.string()) << "')\n"
+                    << "$zip = [System.IO.Compression.ZipFile]::OpenRead('" << ps_escape_sq(path_to_utf8(cbz_path)) << "')\n"
+                    << "$outDir = [System.IO.Path]::GetFullPath('" << ps_escape_sq(path_to_utf8(cdir)) << "')\n"
                     << "if (!$outDir.EndsWith('\\')) { $outDir = $outDir + '\\' }\n"
                     << "foreach ($e in $zip.Entries) {\n"
                     << "  if ([string]::IsNullOrEmpty($e.Name)) { continue }\n"

@@ -2313,18 +2313,20 @@ bool install_custom_cover(const LauncherPaths &paths, const std::filesystem::pat
         return false;
     }
     std::filesystem::create_directories(paths.game_dir, ec);
+    const std::filesystem::path dst = paths.game_dir / ("cover" + ext);
+    const bool same_as_dst = std::filesystem::exists(dst, ec) && std::filesystem::equivalent(src_image, dst, ec);
     // Back up any existing custom cover into games/<slug>/backups/ before replacing (assets/covers/ default is never touched)
     for (const char *old_name : {"cover.png", "cover.jpg", "cover.jpeg", "cover.webp"}) {
         const std::filesystem::path existing = paths.game_dir / old_name;
         if (std::filesystem::is_regular_file(existing, ec)) {
+            if (std::filesystem::equivalent(existing, src_image, ec)) continue;
             std::filesystem::create_directories(paths.backups_dir, ec);
             const std::filesystem::path bak = paths.backups_dir / (std::string("prev_") + old_name);
             std::filesystem::copy_file(existing, bak, std::filesystem::copy_options::overwrite_existing, ec);
             std::filesystem::remove(existing, ec);
         }
     }
-    const std::filesystem::path dst = paths.game_dir / ("cover" + ext);
-    if (!std::filesystem::copy_file(src_image, dst, std::filesystem::copy_options::overwrite_existing, ec)) {
+    if (!same_as_dst && !std::filesystem::copy_file(src_image, dst, std::filesystem::copy_options::overwrite_existing, ec)) {
         if (msg) *msg = "Failed to copy custom cover image.";
         return false;
     }
@@ -2528,8 +2530,8 @@ bool import_save_bundle(const LauncherPaths &paths, const std::filesystem::path 
             return false;
         }
         std::string rel(reinterpret_cast<const char *>(raw.data() + pos + 30), name_len);
-        // Sanitize against path traversal
-        if (rel.find("..") == std::string::npos && !rel.empty() && rel[0] != '/' && rel[0] != '\\') {
+        // Sanitize against path traversal (including Windows drive letters)
+        if (rel.find("..") == std::string::npos && rel.find(':') == std::string::npos && !rel.empty() && rel[0] != '/' && rel[0] != '\\') {
             const std::uint32_t actual_crc = crc32_bytes(raw.data() + data_off, comp_size);
             if (actual_crc != expected_crc) {
                 if (out_msg) *out_msg = "CRC mismatch in save bundle entry: " + rel;

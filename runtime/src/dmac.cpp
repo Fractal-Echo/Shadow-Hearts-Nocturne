@@ -404,8 +404,9 @@ bool ipu_pull(std::uint8_t *qword) {
     Channel &c = g_ch[4];
     if (!(c.chcr & 0x100u)) return false;
     const bool chain = ((c.chcr >> 2) & 3u) == 1;
+    std::uint32_t tags = 0;
     while (!c.qwc) {
-        if (!chain || c.tag_end) {
+        if (!chain || c.tag_end || ++tags > 1000000u) {
             finish(4);
             return false;
         }
@@ -610,6 +611,7 @@ void state(ps2::state::Stream &s) {
     s.pod(g_stadr);
     s.pod(g_enable);
     if (s.loading()) {
+        g_start_pending = 0;
         const Channel &v = g_ch[1];
         g_mfifo_waiting = mfifo_vif1() && (v.chcr & 0x100u) && !v.paused && !v.qwc && ring(v.tadr) == ring(g_ch[8].madr);
     }

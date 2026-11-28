@@ -1981,6 +1981,7 @@ void render_state(ps2::state::Stream &s) {
     s.pod(g_transfer);
     s.pod(g_carry);
     s.size(g_carried);
+    if (s.loading() && g_carried > 3u) g_carried = 0u;
     std::vector<std::uint32_t> vram, clut;
     std::uint32_t scale = 1;
 #ifdef PS2_GPU

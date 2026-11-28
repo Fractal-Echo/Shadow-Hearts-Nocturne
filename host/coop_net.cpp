@@ -1482,15 +1482,24 @@ void CoopTransport::handle_packet(const std::uint8_t *data, std::size_t len, con
         std::string pname;
         if (!get_str(body, body_len, off, pname)) pname = "Guest";
 
-        // Find existing or free slot
+        // Find existing or free slot (never allow a spoofed direct UDP Hello to hijack another connected peer's slot)
         std::uint8_t assigned = 0xFF;
-        if (sender < kMaxPlayers && sender != 0) {
+        if (sender < kMaxPlayers && sender != 0 &&
+            ((flags & kFlagRelayed) != 0 || !peers_[sender].connected || peers_[sender].direct_ep == from)) {
             assigned = sender;
         } else {
             for (int i = 1; i < lobby_cfg_.max_players; ++i) {
-                if (!peers_[i].connected || peers_[i].direct_ep == from) {
+                if (peers_[i].connected && peers_[i].direct_ep == from) {
                     assigned = static_cast<std::uint8_t>(i);
                     break;
+                }
+            }
+            if (assigned == 0xFF) {
+                for (int i = 1; i < lobby_cfg_.max_players; ++i) {
+                    if (!peers_[i].connected) {
+                        assigned = static_cast<std::uint8_t>(i);
+                        break;
+                    }
                 }
             }
         }
@@ -1692,11 +1701,12 @@ void CoopTransport::handle_packet(const std::uint8_t *data, std::size_t len, con
         send_to_peer(sender, make_packet(is_state ? PacketType::StateAck : PacketType::MemcardAck,
                                          ack.data(), ack.size()));
 
-        if (bid <= last_done || (in.blob_id != 0 && bid < in.blob_id)) {
-            break; // stale retransmit from an older blob
+        if (bid <= last_done || (in.blob_id != 0 && in.sender == sender && bid < in.blob_id)) {
+            break; // stale retransmit from an older blob by the same sender
         }
-        if (in.blob_id != bid || in.total_bytes != total) {
+        if (in.sender != sender || in.blob_id != bid || in.total_bytes != total) {
             if (!in.begin(bid, total, crc, bfl, max_bytes)) break;
+            in.sender = sender;
         }
         in.add_chunk(idx, chunk, clen);
 

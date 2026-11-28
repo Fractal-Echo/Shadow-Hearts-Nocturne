@@ -656,7 +656,9 @@ void memory_card(std::size_t at, std::uint32_t out_size) {
     case 0x82: {
         ++c.erases;
         const std::size_t block = c.address / (static_cast<std::size_t>(kPageBytes) * kBlockPages) * kPageBytes * kBlockPages;
-        std::fill_n(c.data.begin() + static_cast<std::ptrdiff_t>(block), std::min<std::size_t>(kPageBytes * kBlockPages, kCardBytes - block), 0xFF);
+        if (block < kCardBytes) {
+            std::fill_n(c.data.begin() + static_cast<std::ptrdiff_t>(block), std::min<std::size_t>(kPageBytes * kBlockPages, kCardBytes - block), 0xFF);
+        }
         c.dirty = true;
         c.quiet = 0;
         ack(2);
@@ -1068,6 +1070,7 @@ void state(ps2::state::Stream &s) {
     }
     s.pod(g_dma);
     s.size(g_card.address);
+    if (s.loading() && g_card.address > kCardBytes) g_card.address = kCardBytes;
     s.pod(g_card.term);
 }
 

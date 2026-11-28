@@ -34,4 +34,4 @@ build/ci/ps2discinputtest
 python3 tests/disc_boot.py --recompiler build/tools/eerecomp --runtime build/ci/libps2runtime.a --cxx clang++
 ```
 
-The first test covers valid and malformed synthetic discs. The second builds a tiny recompiled program and ISO, removes the original ELF, forces live translation of a code window, checks warm-cache reuse across file/ISO boot, and replays a fresh recording. It also checks a separate game folder with spaces and Unicode, both live-cache locations, persistent entries/overlays, recording/replay and invalid directories. It uses no game data or GPU and is included in the Linux/macOS CI job.
+The first test covers valid and malformed synthetic discs. The second builds a tiny recompiled program and ISO, removes the original ELF, forces live translation of a code window, checks warm-cache reuse across file/ISO boot, and replays a fresh recording. It also checks a separate game folder with spaces and Unicode, both live-cache locations, persistent entries/overlays, recording/replay and invalid directories. It uses no game data or GPU and can be run standalone with the portable Clang toolchain.

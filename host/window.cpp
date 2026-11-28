@@ -1074,7 +1074,9 @@ void read_keyboard(std::uint16_t &pressed, std::uint8_t &lx, std::uint8_t &ly, s
         case keymap::kMouseX2: return (mouse & SDL_BUTTON_X2MASK) != 0;
         case keymap::kWheelUp: return static_cast<Sint32>(g_wheel_up_until - now) > 0;
         case keymap::kWheelDown: return static_cast<Sint32>(g_wheel_down_until - now) > 0;
-        default: return input > 0 && input < SDL_NUM_SCANCODES && keys[input] != 0;
+        default:
+            if (input == SDL_SCANCODE_RETURN && (keys[SDL_SCANCODE_LALT] || keys[SDL_SCANCODE_RALT])) return false;
+            return input > 0 && input < SDL_NUM_SCANCODES && keys[input] != 0;
         }
     };
     const auto any = [&](int action) {
@@ -1110,6 +1112,9 @@ void read_keyboard(std::uint16_t &pressed, std::uint8_t &lx, std::uint8_t &ly, s
     }
 }
 
+void open_menu(const char *why);
+void close_menu(const char *why);
+
 void poll_port(int port) {
     static bool plugged[2] = {};
     SDL_GameController *pad = g_pads[port];
@@ -1122,8 +1127,11 @@ void poll_port(int port) {
     std::uint8_t lx = 0x80, ly = 0x80, rx = 0x80, ry = 0x80;
     if (port == 0) read_keyboard(pressed, lx, ly, rx, ry);
     if (pad) {
-        for (const PadBinding &b : kPadButtons)
-            if (b.button != SDL_CONTROLLER_BUTTON_BACK && SDL_GameControllerGetButton(pad, b.button)) pressed |= b.mask;
+        const bool default_menu_chord = (g_hotkeys.menu_pad == (kStart | kSelect));
+        for (const PadBinding &b : kPadButtons) {
+            if (default_menu_chord && b.button == SDL_CONTROLLER_BUTTON_BACK) continue;
+            if (SDL_GameControllerGetButton(pad, b.button)) pressed |= b.mask;
+        }
         // Select, then Start opens the quick menu, and the game must get neither. So the game gets this Select late: once it has been
         // held for 300 ms without Start, or as a short press when it is let go without Start. (Start first and then Select would
         // already have reached the game: the way is Select first.) A Select of the keyboard (Tab) is not held back.
@@ -1138,61 +1146,70 @@ void poll_port(int port) {
         if (sel) raw_pad |= kSelect;
         if (l2_held) raw_pad |= kL2;
         if (r2_held) raw_pad |= kR2;
+        std::uint16_t suppressed_mask = 0u;
 
         // Modular unlimited-length controller chords: default L3 = FFW Toggle, R3 = FFW Hold
         const bool ffw_toggle_now = !g_menu.is_open() && nocturne::hotkeys::pad_chord_active(raw_pad, g_hotkeys.ffw_toggle_pad);
         if (ffw_toggle_now && !ffw_toggle_was[port]) {
-            const bool next = !g_turbo_toggled.load(std::memory_order_relaxed);
-            g_turbo_toggled.store(next, std::memory_order_relaxed);
-            g_last.store(0, std::memory_order_relaxed);
-            if (!g_menu.is_open()) {
-                const int m = g_turbo_speed.load(std::memory_order_relaxed);
-                g_note_text = next ? ("Fast-Forward ON (" + (m <= 0 ? std::string("Max") : (std::to_string(m) + "x")) + ")") : "Fast-Forward OFF";
+            if (g_coop.active()) {
+                g_note_text = "Turbo disabled in Co-op";
                 g_note_until = SDL_GetTicks() + 1400;
                 menu_paint(false);
+            } else {
+                const bool next = !g_turbo_toggled.load(std::memory_order_relaxed);
+                g_turbo_toggled.store(next, std::memory_order_relaxed);
+                g_last.store(0, std::memory_order_relaxed);
+                if (!g_menu.is_open()) {
+                    const int m = g_turbo_speed.load(std::memory_order_relaxed);
+                    const std::string spd = m <= 0 ? std::string("Max") : (m == 15 ? std::string("1.5x") : (std::to_string(m) + "x"));
+                    g_note_text = next ? ("Fast-Forward ON (" + spd + ")") : "Fast-Forward OFF";
+                    g_note_until = SDL_GetTicks() + 1400;
+                    menu_paint(false);
+                }
             }
         }
         ffw_toggle_was[port] = ffw_toggle_now;
-        if (ffw_toggle_now) pressed &= static_cast<std::uint16_t>(~g_hotkeys.ffw_toggle_pad);
+        if (ffw_toggle_now) suppressed_mask |= g_hotkeys.ffw_toggle_pad;
 
-        const bool ffw_hold_now = !g_menu.is_open() && nocturne::hotkeys::pad_chord_active(raw_pad, g_hotkeys.ffw_hold_pad);
+        const bool ffw_hold_now = !g_menu.is_open() && !g_coop.active() && nocturne::hotkeys::pad_chord_active(raw_pad, g_hotkeys.ffw_hold_pad);
         if (port == 0) g_pad_turbo_held.store(ffw_hold_now, std::memory_order_relaxed);
-        if (ffw_hold_now) pressed &= static_cast<std::uint16_t>(~g_hotkeys.ffw_hold_pad);
+        if (ffw_hold_now) suppressed_mask |= g_hotkeys.ffw_hold_pad;
 
         // Custom Quick Menu chord (when changed from default Start+Select)
-        if (g_hotkeys.menu_pad != 0u && g_hotkeys.menu_pad != (kStart | kSelect)) {
+        if (g_hotkeys.menu_pad != 0u && !default_menu_chord) {
             const bool cm_now = nocturne::hotkeys::pad_chord_active(raw_pad, g_hotkeys.menu_pad);
             if (cm_now && !custom_menu_was[port]) {
-                if (g_menu.is_open()) g_menu.close();
-                else g_menu.open();
-                menu_paint(g_menu.is_open());
+                if (g_menu.is_open()) close_menu("custom controller chord");
+                else open_menu("custom controller chord");
             }
             custom_menu_was[port] = cm_now;
-            if (cm_now) pressed &= static_cast<std::uint16_t>(~g_hotkeys.menu_pad);
+            if (cm_now) suppressed_mask |= g_hotkeys.menu_pad;
         }
 
-        const bool turbo_combo = false;
-        const Uint32 now = SDL_GetTicks();
-        bool select_to_game = false;
-        if (sel) {
-            if (!select_since[port]) select_since[port] = now ? now : 1;
-            if (st) select_combo[port] = true;
-            select_to_game = !select_combo[port] && now - select_since[port] >= 300;
-        } else {
-            if (select_since[port] && !select_combo[port]) select_tap_until[port] = now + 80;
-            select_since[port] = 0;
-            select_combo[port] = false;
+        if (default_menu_chord) {
+            const Uint32 now = SDL_GetTicks();
+            bool select_to_game = false;
+            if (sel) {
+                if (!select_since[port]) select_since[port] = now ? now : 1;
+                if (st) select_combo[port] = true;
+                select_to_game = !select_combo[port] && now - select_since[port] >= 300;
+            } else {
+                if (select_since[port] && !select_combo[port]) select_tap_until[port] = now + 80;
+                select_since[port] = 0;
+                select_combo[port] = false;
+            }
+            if (select_to_game || static_cast<Sint32>(select_tap_until[port] - now) > 0) pressed |= kSelect;
+            if (sel && st) pressed &= ~kStart;
         }
-        if (select_to_game || static_cast<Sint32>(select_tap_until[port] - now) > 0) pressed |= kSelect;
-        if (sel && st) pressed &= ~kStart;
         const auto trigger = [&](SDL_GameControllerAxis a, std::uint16_t bit, std::uint8_t &pressure) {
             const int v = SDL_GameControllerGetAxis(pad, a);
-            if (v <= 2000 || (pressed & bit)) return;
+            if (v <= 2000 || (pressed & bit) || (suppressed_mask & bit)) return;
             pressed |= bit;
             pressure = static_cast<std::uint8_t>(std::max(1, v * 255 / 32767));
         };
         trigger(SDL_CONTROLLER_AXIS_TRIGGERLEFT, kL2, l2);
-        if (!turbo_combo) trigger(SDL_CONTROLLER_AXIS_TRIGGERRIGHT, kR2, r2);
+        trigger(SDL_CONTROLLER_AXIS_TRIGGERRIGHT, kR2, r2);
+        pressed &= static_cast<std::uint16_t>(~suppressed_mask);
         stick(pad, SDL_CONTROLLER_AXIS_LEFTX, SDL_CONTROLLER_AXIS_LEFTY, lx, ly);
         stick(pad, SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY, rx, ry);
     }
@@ -3380,8 +3397,10 @@ bool menu_event(const SDL_Event &e) {
         if (e.type == SDL_CONTROLLERBUTTONDOWN) {
             SDL_GameController *pad = SDL_GameControllerFromInstanceID(e.cbutton.which);
             const int b = e.cbutton.button;
-            const bool both = pad && ((b == SDL_CONTROLLER_BUTTON_START && SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_BACK)) ||
-                                      (b == SDL_CONTROLLER_BUTTON_BACK && SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_START)));
+            const bool default_menu_chord = (g_hotkeys.menu_pad == (kStart | kSelect));
+            const bool both = default_menu_chord && pad &&
+                              ((b == SDL_CONTROLLER_BUTTON_START && SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_BACK)) ||
+                               (b == SDL_CONTROLLER_BUTTON_BACK && SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_START)));
             if (b == SDL_CONTROLLER_BUTTON_GUIDE || both) {
                 open_menu(b == SDL_CONTROLLER_BUTTON_GUIDE ? "the controller's Guide button" : "Select + Start on the controller");
                 return true;

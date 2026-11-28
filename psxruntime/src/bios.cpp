@@ -948,7 +948,10 @@ void Bios::call_b0(System &sys, std::uint32_t fn) {
             std::uint32_t blk_idx = (fh.pos + copied) / 8192u;
             const std::uint32_t blk_off = (fh.pos + copied) % 8192u;
             int cur_blk = fh.start_block;
+            std::uint32_t visited = 0u;
             while (blk_idx > 0 && cur_blk >= 1 && cur_blk <= 15) {
+                if (visited & (1u << cur_blk)) { cur_blk = -1; break; }
+                visited |= (1u << cur_blk);
                 std::uint16_t nxt = 0xFFFFu;
                 std::memcpy(&nxt, mc.data() + cur_blk * 128 + 8, 2);
                 if (nxt == 0xFFFFu) { cur_blk = -1; break; }
@@ -994,7 +997,10 @@ void Bios::call_b0(System &sys, std::uint32_t fn) {
                 std::uint32_t blk_idx = (fh.pos + written) / 8192u;
                 const std::uint32_t blk_off = (fh.pos + written) % 8192u;
                 int cur_blk = fh.start_block;
+                std::uint32_t visited = 0u;
                 while (blk_idx > 0 && cur_blk >= 1 && cur_blk <= 15) {
+                    if (visited & (1u << cur_blk)) { cur_blk = -1; break; }
+                    visited |= (1u << cur_blk);
                     std::uint16_t nxt = 0xFFFFu;
                     std::memcpy(&nxt, mc.data.data() + cur_blk * 128 + 8, 2);
                     if (nxt == 0xFFFFu) { cur_blk = -1; break; }

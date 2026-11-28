@@ -92,7 +92,7 @@ def load_catalog(channel: str, offline: bool = False) -> tuple[dict, str]:
 
 def resolve_target_dir(install_dir: Path, game_slug: str, entry: dict) -> Path:
     folder = str(entry.get("folder") or entry.get("id") or "").strip()
-    if not folder or "/" in folder or "\\" in folder or ".." in folder:
+    if not folder or "/" in folder or "\\" in folder or ".." in folder or ":" in folder:
         raise ValueError(f"Unsafe mod folder name: {folder!r}")
     scope = str(entry.get("install_scope") or "").strip().lower()
     if scope == "shared" or str(entry.get("game") or "").strip().lower() in ("all", "shared", "all_ps2"):
@@ -141,7 +141,7 @@ def list_catalog_mods(install_dir: Path, game_slug: str, channel: str, offline: 
 
 def _safe_rel_path(rel: str) -> Path:
     p = Path(rel)
-    if p.is_absolute() or ".." in p.parts:
+    if p.is_absolute() or p.drive or p.root or ":" in rel or rel.startswith(("/", "\\")) or ".." in p.parts:
         raise ValueError(f"Unsafe relative mod file path: {rel!r}")
     return p
 

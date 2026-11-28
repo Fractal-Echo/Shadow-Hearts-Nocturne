@@ -109,14 +109,14 @@ def unpack_and_verify(src: str, dst_dir: str, patch_path: str | None = None) -> 
     temp_iso: str | None = None
     patched_iso: str | None = None
     work_src = src
-    if ext == ".chd":
-        chdunpack = ensure_chdunpack()
-        temp_iso = os.path.join(GAME_DIR, ".tmp_sh3_chd.iso")
-        ui.run_spinner_cmd([chdunpack, src, temp_iso], "CHD", f"Decompressing {os.path.basename(src)}...")
-        if not os.path.isfile(temp_iso):
-            raise RuntimeError(f"chdunpack did not produce {temp_iso}")
-        work_src = temp_iso
     try:
+        if ext == ".chd":
+            chdunpack = ensure_chdunpack()
+            temp_iso = os.path.join(GAME_DIR, ".tmp_sh3_chd.iso")
+            ui.run_spinner_cmd([chdunpack, src, temp_iso], "CHD", f"Decompressing {os.path.basename(src)}...")
+            if not os.path.isfile(temp_iso):
+                raise RuntimeError(f"chdunpack did not produce {temp_iso}")
+            work_src = temp_iso
         if patch_path:
             patched_iso = os.path.join(GAME_DIR, ".tmp_sh3_patched.iso")
             xdelta_patch.apply_xdelta_patch(work_src, patch_path, patched_iso, ROOT)
@@ -126,9 +126,7 @@ def unpack_and_verify(src: str, dst_dir: str, patch_path: str | None = None) -> 
             if not is_unpacked_disc(dst_dir):
                 raise RuntimeError(f"Failed to unpack {work_src} into {dst_dir}")
             sp.set_detail(f"Verifying bit-for-bit integrity against {os.path.basename(work_src)}...")
-            ok = verify_disc(work_src, dst_dir)
-            if ok is False:
-                raise RuntimeError(f"Bit-for-bit verification failed for {work_src} vs {dst_dir}")
+            verify_disc(work_src, dst_dir, full=True)
     finally:
         for tmp in (patched_iso, temp_iso):
             if tmp and os.path.exists(tmp):

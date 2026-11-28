@@ -1088,8 +1088,9 @@ void draw_hud_and_toast(ui_draw::Surface &surf, bool show_hud, double fps, bool 
     if (show_hud || turbo) {
         char hud[256];
         if (turbo) {
-            std::snprintf(hud, sizeof(hud), ">> TURBO %dx  •  %.1f FPS  •  DISC %d  •  %dx",
-                          turbo_mul, fps, active_disc, scale);
+            const std::string tlabel = (turbo_mul == 15) ? "1.5x" : (std::to_string(turbo_mul) + "x");
+            std::snprintf(hud, sizeof(hud), ">> TURBO %s  •  %.1f FPS  •  DISC %d  •  %dx",
+                          tlabel.c_str(), fps, active_disc, scale);
         } else if (!coop_diag.empty()) {
             std::snprintf(hud, sizeof(hud), "%.1f FPS  •  %s", fps, coop_diag.c_str());
         } else {
@@ -1157,7 +1158,9 @@ void update_pad_from_inputs(psx::PadState &pad, const keymap::Config &cfg,
     std::uint16_t pressed = 0;
 
     auto action_held = [&](keymap::Action act) -> bool {
+        const bool alt_held = (kb[SDL_SCANCODE_LALT] || kb[SDL_SCANCODE_RALT]);
         for (int code : cfg.inputs[act]) {
+            if (code == SDL_SCANCODE_RETURN && alt_held) continue;
             if (code >= 0 && code < SDL_NUM_SCANCODES && kb[code]) return true;
         }
         return false;
@@ -1277,12 +1280,13 @@ int main(int argc, char **argv) {
     std::string load_slot_arg;
     std::string save_state_arg;
     std::string input_script_arg;
+    std::string cli_ui_lang;
 
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--game-dir") == 0 && i + 1 < argc) {
             game_dir = argv[++i];
         } else if (std::strcmp(argv[i], "--ui-lang") == 0 && i + 1 < argc) {
-            nocturne::i18n::init(std::filesystem::current_path(), argv[++i]);
+            cli_ui_lang = argv[++i];
         } else if (std::strcmp(argv[i], "--game-dll") == 0 && i + 1 < argc) {
             game_dll_arg = argv[++i];
         } else if (std::strcmp(argv[i], "--memcard") == 0 && i + 1 < argc) {
@@ -1330,11 +1334,11 @@ int main(int argc, char **argv) {
             save_state_arg = argv[++i];
         }
     }
-    if (nocturne::i18n::lang_dir().empty()) {
+    {
         const char *env_lang = std::getenv("NOCTURNE_LANG");
+        const std::string want_lang = !cli_ui_lang.empty() ? cli_ui_lang : ((env_lang && *env_lang) ? std::string(env_lang) : std::string("en"));
         const std::filesystem::path exe_dir = std::filesystem::path(argv[0]).parent_path();
-        nocturne::i18n::init(exe_dir.empty() ? std::filesystem::current_path() : exe_dir,
-                             (env_lang && *env_lang) ? env_lang : "en");
+        nocturne::i18n::init(exe_dir.empty() ? std::filesystem::current_path() : exe_dir, want_lang);
     }
 
     // Wave E: Parse Co-op CLI flags (up to 3 players for Koudelka) before resolving save/state paths
@@ -1387,6 +1391,7 @@ int main(int argc, char **argv) {
     keymap::parse(keys_text, cfg, problems);
     PsxVideoExtras vex;
     parse_psx_video_extras(keys_text, cfg, vex);
+    g_psx_hotkeys = vex.hotkeys;
     if (cli_fullscreen >= 0) cfg.fullscreen = cli_fullscreen;
     if (cli_renderer >= 0) vex.hw_renderer = (cli_renderer != 0);
     if (cli_pgxp >= 0) vex.pgxp = (cli_pgxp != 0);
@@ -2984,7 +2989,22 @@ int main(int argc, char **argv) {
                                 km |= mod_engine::mod_input::kKeyAsterisk;
                             }
                         }
-                        kdl_mod_engine.set_input_state(km, 0u);
+                        std::uint32_t pm = 0u;
+                        if (g_psx_raw_pad_mask & psx::kPadCross)    pm |= mod_engine::mod_input::kPadCross;
+                        if (g_psx_raw_pad_mask & psx::kPadCircle)   pm |= mod_engine::mod_input::kPadCircle;
+                        if (g_psx_raw_pad_mask & psx::kPadSquare)   pm |= mod_engine::mod_input::kPadSquare;
+                        if (g_psx_raw_pad_mask & psx::kPadTriangle) pm |= mod_engine::mod_input::kPadTriangle;
+                        if (g_psx_raw_pad_mask & psx::kPadL1)       pm |= mod_engine::mod_input::kPadL1;
+                        if (g_psx_raw_pad_mask & psx::kPadR1)       pm |= mod_engine::mod_input::kPadR1;
+                        if (g_psx_raw_pad_mask & psx::kPadL2)       pm |= mod_engine::mod_input::kPadL2;
+                        if (g_psx_raw_pad_mask & psx::kPadR2)       pm |= mod_engine::mod_input::kPadR2;
+                        if (g_psx_raw_pad_mask & psx::kPadSelect)   pm |= mod_engine::mod_input::kPadSelect;
+                        if (g_psx_raw_pad_mask & psx::kPadStart)    pm |= mod_engine::mod_input::kPadStart;
+                        if (g_psx_raw_pad_mask & psx::kPadUp)       pm |= mod_engine::mod_input::kPadUp;
+                        if (g_psx_raw_pad_mask & psx::kPadDown)     pm |= mod_engine::mod_input::kPadDown;
+                        if (g_psx_raw_pad_mask & psx::kPadLeft)     pm |= mod_engine::mod_input::kPadLeft;
+                        if (g_psx_raw_pad_mask & psx::kPadRight)    pm |= mod_engine::mod_input::kPadRight;
+                        kdl_mod_engine.set_input_state(km, pm);
                     }
                     if (!kdl_mod_boot_done) {
                         kdl_mod_boot_done = true;

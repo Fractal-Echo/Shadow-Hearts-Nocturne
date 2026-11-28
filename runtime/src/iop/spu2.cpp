@@ -1165,7 +1165,8 @@ void state(ps2::state::Stream &s) {
         if (s.loading()) {
             k.active_mask = 0;
             for (unsigned vi = 0; vi < 24; ++vi) {
-                const Voice &v = k.voices[vi];
+                Voice &v = k.voices[vi];
+                if (v.position >= (55u << 12)) v.position = 0;
                 for (int i = 0; i < 2; ++i) block_end(v)[i] = (g_ram[v.block[i] & kRamMask] >> 8) & 1u;
                 if (v.key_on || v.phase != kOff) k.active_mask |= (1u << vi);
             }
@@ -1174,6 +1175,7 @@ void state(ps2::state::Stream &s) {
         s.pod(k.admas);
         s.pod(k.irqa);
         s.pod(k.tsa);
+        if (s.loading()) k.tsa &= kRamMask;
         s.pod(k.mvol);
         s.pod(k.bvol);
         s.pod(k.avol);
@@ -1182,6 +1184,10 @@ void state(ps2::state::Stream &s) {
         s.pod(k.input);
         s.pod(k.input_read);
         s.pod(k.input_count);
+        if (s.loading()) {
+            k.input_read &= 511u;
+            if (k.input_count > 512u) k.input_count = 512u;
+        }
         s.deque(k.transfers, [&s](Transfer &t) {
             s.pod(t.madr);
             s.pod(t.bytes);

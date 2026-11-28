@@ -58,8 +58,10 @@ def ensure_xdelta3(repo_root: str) -> str:
             exe_member = next((m for m in zf.namelist() if m.lower().endswith(".exe")), None)
             if not exe_member:
                 raise RuntimeError("No .exe found inside xdelta3 zip archive")
-            with zf.open(exe_member) as src, open(out_exe, "wb") as dst:
+            tmp_exe = out_exe + ".tmp"
+            with zf.open(exe_member) as src, open(tmp_exe, "wb") as dst:
                 shutil.copyfileobj(src, dst)
+            os.replace(tmp_exe, out_exe)
     except Exception as exc:
         raise RuntimeError(
             f"Could not download xdelta3 ({exc}). Place xdelta3.exe in third_party/xdelta3/ "
@@ -91,6 +93,8 @@ def apply_xdelta_patch(src_iso: str, patch_path: str, dst_iso: str, repo_root: s
     if not os.path.isfile(src_iso):
         raise RuntimeError(f"Source disc image not found for patching: {src_iso}")
 
+    if os.path.abspath(src_iso) == os.path.abspath(dst_iso):
+        raise RuntimeError("Output patched ISO path cannot be the same as the source ISO path.")
     xdelta3 = ensure_xdelta3(repo_root)
     os.makedirs(os.path.dirname(os.path.abspath(dst_iso)), exist_ok=True)
     if os.path.exists(dst_iso):

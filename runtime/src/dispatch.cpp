@@ -195,11 +195,13 @@ const Instance *instance_for(std::uint32_t pc, bool needs_entry = false, const U
 }
 
 inline const UnitInfo *unit_for(std::uint32_t pc) {
-    if (pc < g_origin) return nullptr;
+    if (pc < g_origin || g_unit_size == 0) return nullptr;
     const std::uint32_t diff = pc - g_origin;
     const std::uint32_t slot = g_unit_pow2 ? (diff >> g_unit_shift) : (diff / g_unit_size);
     if (slot >= g_index.size()) return nullptr;
-    return g_index[slot];
+    const UnitInfo *u = g_index[slot];
+    if (!u || pc < u->base || pc - u->base >= u->size) return nullptr;
+    return u;
 }
 
 void record_miss(std::uint32_t pc) {
@@ -223,6 +225,10 @@ void register_units(const UnitInfo *units, std::uint32_t count) {
     std::sort(g_units.begin(), g_units.end(), [](const UnitInfo &a, const UnitInfo &b) { return a.base < b.base; });
     g_origin = g_units.front().base;
     g_unit_size = g_units.front().size;
+    if (g_unit_size == 0) {
+        g_index.clear();
+        return;
+    }
     g_unit_pow2 = g_unit_size != 0 && (g_unit_size & (g_unit_size - 1)) == 0;
     g_unit_shift = 0;
     if (g_unit_pow2) {

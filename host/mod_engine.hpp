@@ -142,6 +142,7 @@ inline std::uint32_t key_mask_from_name(const std::string &name) {
     if (u == "7") return kKey7;
     if (u == "8") return kKey8;
     if (u == "9") return kKey9;
+    if (u == "0") return kKey0;
     if (u == "SHIFT") return kKeyShift;
     if (u == "CTRL" || u == "CONTROL") return kKeyCtrl;
     if (u == "ALT") return kKeyAlt;
@@ -584,7 +585,7 @@ struct SemanticRam {
         }
         if (k == 4 && s >= 0 && s < 3) {
             const std::uint32_t p = kdl_actor_ptr(ram, ram_size, s);
-            if (p != 0u) return p + (is_mp ? (is_max ? 0x416u : 0x414u) : (is_max ? 0x412u : 0x410u));
+            if (p != 0u) return p + (is_mp ? (is_max ? 0x422u : 0x420u) : (is_max ? 0x412u : 0x410u));
         }
         return 0u;
     }
@@ -791,7 +792,7 @@ struct SemanticRam {
 
         const auto read_weapon_at = [&](std::uint32_t wpn) noexcept -> SelectedWeaponInfo {
             SelectedWeaponInfo w{};
-            if (wpn < 0x80010000u || wpn + 0x94u >= 0x801FFFF0u) return w;
+            if (wpn < 0x80010000u || wpn > 0x801FFFF0u - 0x94u) return w;
             const int cur = static_cast<int>(rd16(ram, ram_size, wpn + 0x7Au));
             const int maxd = static_cast<int>(rd16(ram, ram_size, wpn + 0x7Cu));
             if (maxd < 1 || maxd > 999 || cur > maxd) return w;
@@ -1831,7 +1832,7 @@ public:
                 const bool j = rd8(p + 0x4BAu) != 0u;
                 const int lv = rd16(p + 0x2D8u);
                 if (j && lv > snap.max_level) snap.max_level = lv;
-                snap.heroes.push_back({i, j, lv, rd16(p + 0x410u), rd16(p + 0x412u), rd16(p + 0x414u), rd16(p + 0x416u), rd32(p + 0x2DCu)});
+                snap.heroes.push_back({i, j, lv, rd16(p + 0x410u), rd16(p + 0x412u), rd16(p + 0x420u), rd16(p + 0x422u), rd32(p + 0x2DCu)});
             }
         }
         return snap;

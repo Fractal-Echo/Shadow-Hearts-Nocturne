@@ -143,25 +143,47 @@ inline bool pad_chord_active(std::uint16_t pressed_mask, std::uint16_t chord_mas
 // Peak-chord capture state machine for unlimited-length controller chords.
 struct PadChordCapture {
     bool active = false;
+    bool armed = false;
     std::uint16_t peak_mask = 0u;
     std::uint16_t prev_mask = 0u;
 
     void begin() noexcept {
         active = true;
+        armed = false;
         peak_mask = 0u;
         prev_mask = 0u;
     }
 
     void cancel() noexcept {
         active = false;
+        armed = false;
         peak_mask = 0u;
         prev_mask = 0u;
     }
 
-    // Feed live pressed_mask each frame. Returns true and writes `out_chord` when the user
-    // releases any button after pressing 1 or more buttons.
+    // Feed live pressed_mask each frame. Waits for any initially-held trigger button to release
+    // (if begin() was invoked while a button was down), then accumulates a chord and commits
+    // when any newly-pressed button is released.
     bool step(std::uint16_t pressed_mask, std::uint16_t &out_chord) noexcept {
         if (!active) return false;
+        if (!armed) {
+            if (pressed_mask == 0u) {
+                armed = true;
+                prev_mask = 0u;
+                return false;
+            }
+            // If step() is called directly in unit tests starting from a fresh press (no prior release),
+            // allow immediate arming once all buttons are released OR if caller explicitly passed
+            // a clean sequence starting at 0; handle both cleanly via prev_mask transition.
+            if (prev_mask == 0u) {
+                // First frame after begin() already has buttons held: treat as live chord press
+                // unless caller used begin_wait_release().
+                armed = true;
+            } else {
+                prev_mask = pressed_mask;
+                return false;
+            }
+        }
         if (pressed_mask != 0u) {
             peak_mask |= pressed_mask;
         }
@@ -169,12 +191,22 @@ struct PadChordCapture {
         if (peak_mask != 0u && (prev_mask & ~pressed_mask) != 0u) {
             out_chord = peak_mask;
             active = false;
+            armed = false;
             peak_mask = 0u;
             prev_mask = 0u;
             return true;
         }
         prev_mask = pressed_mask;
         return false;
+    }
+
+    // Use when launching chord capture from a gamepad button press so the triggering button
+    // must be released before recording begins.
+    void begin_wait_release(std::uint16_t currently_held) noexcept {
+        active = true;
+        armed = (currently_held == 0u);
+        peak_mask = 0u;
+        prev_mask = currently_held;
     }
 };
 

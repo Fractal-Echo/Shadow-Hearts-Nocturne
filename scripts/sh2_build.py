@@ -124,16 +124,15 @@ def unpack_and_verify(src_path: str, out_dir: str, label: str, patch_path: str |
     patched_iso: str | None = None
     work_src = src
     safe_tag = re.sub(r"[^a-z0-9]+", "_", label.lower()).strip("_") or "disc"
-    if src.lower().endswith(".chd"):
-        chdunpack = ensure_chdunpack()
-        temp_iso = os.path.join(GAME_DIR, f".tmp_{safe_tag}_chd.iso")
-        print(f"  Decompressing {label} .chd via native chdunpack -> {os.path.basename(temp_iso)} ...")
-        proc = subprocess.run([chdunpack, src, temp_iso], cwd=ROOT)
-        if proc.returncode != 0 or not os.path.isfile(temp_iso):
-            raise RuntimeError(f"chdunpack failed for {src} (exit code {proc.returncode})")
-        work_src = temp_iso
-
     try:
+        if src.lower().endswith(".chd"):
+            chdunpack = ensure_chdunpack()
+            temp_iso = os.path.join(GAME_DIR, f".tmp_{safe_tag}_chd.iso")
+            print(f"  Decompressing {label} .chd via native chdunpack -> {os.path.basename(temp_iso)} ...")
+            proc = subprocess.run([chdunpack, src, temp_iso], cwd=ROOT)
+            if proc.returncode != 0 or not os.path.isfile(temp_iso):
+                raise RuntimeError(f"chdunpack failed for {src} (exit code {proc.returncode})")
+            work_src = temp_iso
         if patch_path:
             patched_iso = os.path.join(GAME_DIR, f".tmp_{safe_tag}_patched.iso")
             xdelta_patch.apply_xdelta_patch(work_src, patch_path, patched_iso, ROOT)
@@ -455,8 +454,8 @@ def check_exes_not_locked(game_dll_only: bool = False) -> None:
         else (
             os.path.join(NATIVE_BUILD, "game.dll"),
             os.path.join(GAME_DIR, "game.dll"),
-            os.path.join(NATIVE_BUILD, "ps2run.exe"),
-            os.path.join(NATIVE_BUILD, "sh2launcher.exe"),
+            os.path.join(ROOT, "build", "engine", "nocturne_ps2.exe"),
+            os.path.join(INSTALL_DIR, "engine", "nocturne_ps2.exe"),
             FINAL_EXE,
             LAUNCHER_EXE,
         )

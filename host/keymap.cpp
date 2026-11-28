@@ -179,9 +179,8 @@ std::string with_setting(const std::string &file_text, const std::string &key, c
 }
 
 bool is_reserved(int input) {
-    return input == SDL_SCANCODE_F1 || input == SDL_SCANCODE_F2 || input == SDL_SCANCODE_F3 || input == SDL_SCANCODE_F4 ||
-           input == SDL_SCANCODE_F5 || input == SDL_SCANCODE_F6 || input == SDL_SCANCODE_F7 || input == SDL_SCANCODE_F8 ||
-           input == SDL_SCANCODE_F9 || input == SDL_SCANCODE_F10 || input == SDL_SCANCODE_F11 || input == SDL_SCANCODE_F12;
+    return (input >= SDL_SCANCODE_F1 && input <= SDL_SCANCODE_F12) ||
+           (input >= SDL_SCANCODE_KP_1 && input <= SDL_SCANCODE_KP_0);
 }
 
 Config defaults() {
@@ -384,7 +383,7 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
             const std::string v = squash(value);
             if (v == "on" || v == "yes" || v == "true") config.cas_sharpen = 50;
             else if (v == "off" || v == "no" || v == "false") config.cas_sharpen = 0;
-            else config.cas_sharpen = std::clamp(std::atoi(v.c_str()), 0, 100);
+            else config.cas_sharpen = std::clamp(std::atoi(value.c_str()), 0, 100);
             continue;
         }
         if (name == "fsrupscale" || name == "fsr") {

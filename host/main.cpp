@@ -1044,6 +1044,7 @@ int main(int argc, char **argv) {
     std::vector<std::string> args{from_disc ? std::string() : std::string(argv[1])};
     [[maybe_unused]] bool window = false, fullscreen = false;
     std::string load_path, given_game_dir = auto_local_game ? auto_game_dir : std::string();
+    std::string cli_ui_lang;
     int load_slot = -1;
     bool no_record = false;
     ps2::g_options.disc_program = from_disc;
@@ -1070,7 +1071,7 @@ int main(int argc, char **argv) {
             if (!ps2::g_options.language) return usage();
         }
         else if (a == "--ui-lang" && i + 1 < argc) {
-            nocturne::i18n::init(std::filesystem::current_path(), argv[++i]);
+            cli_ui_lang = argv[++i];
         }
         else if (a == "--patches" && i + 1 < argc) {
             if (!ps2::load_patches(argv[++i])) return usage();
@@ -1146,11 +1147,9 @@ int main(int argc, char **argv) {
     std::sort(ps2::g_options.frame_capture_frames.begin(), ps2::g_options.frame_capture_frames.end());
     {
         const std::string env_lang = ps2::os::env("NOCTURNE_LANG");
-        if (nocturne::i18n::lang_dir().empty()) {
-            const std::filesystem::path exe_dir = ps2::os::path(argv[0]).parent_path();
-            nocturne::i18n::init(exe_dir.empty() ? std::filesystem::current_path() : exe_dir,
-                                 env_lang.empty() ? "en" : env_lang);
-        }
+        const std::string want_lang = !cli_ui_lang.empty() ? cli_ui_lang : (env_lang.empty() ? std::string("en") : env_lang);
+        const std::filesystem::path exe_dir = ps2::os::path(argv[0]).parent_path();
+        nocturne::i18n::init(exe_dir.empty() ? std::filesystem::current_path() : exe_dir, want_lang);
     }
     ps2::g_options.frame_capture_frames.erase(
         std::unique(ps2::g_options.frame_capture_frames.begin(), ps2::g_options.frame_capture_frames.end()),
@@ -1295,7 +1294,9 @@ int main(int argc, char **argv) {
             std::fprintf(stderr, "[engine] ERROR: %s\n", dll_err.c_str());
 #ifdef _WIN32
             if (g_no_console) {
-                std::wstring wmsg(dll_err.begin(), dll_err.end());
+                const int wn = MultiByteToWideChar(CP_UTF8, 0, dll_err.data(), static_cast<int>(dll_err.size()), nullptr, 0);
+                std::wstring wmsg(wn > 0 ? static_cast<std::size_t>(wn) : 0u, L'\0');
+                if (wn > 0) MultiByteToWideChar(CP_UTF8, 0, dll_err.data(), static_cast<int>(dll_err.size()), wmsg.data(), wn);
                 MessageBoxW(nullptr, wmsg.c_str(), L"Shadow Hearts: Nocturne — Game Module Error", MB_OK | MB_ICONERROR);
             }
 #endif

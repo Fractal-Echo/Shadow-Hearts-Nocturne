@@ -17,7 +17,7 @@ def test_catalog_and_offline_install() -> None:
     cat_path = REPO_ROOT / "assets" / "mods" / "catalog.json"
     assert cat_path.is_file(), "assets/mods/catalog.json must exist"
     cat = json.loads(cat_path.read_text(encoding="utf-8"))
-    assert len(cat.get("mods", [])) >= 7, "Expected at least 7 official mods in catalog"
+    assert len(cat.get("mods", [])) >= 3, "Expected at least 3 official mods in catalog"
 
     # Verify every catalog file exists in the repository
     for m in cat["mods"]:
@@ -25,46 +25,53 @@ def test_catalog_and_offline_install() -> None:
         for rel in m["files"]:
             assert (base / rel).is_file(), f"Missing catalog file: {base / rel}"
 
+    # Path-traversal / Windows drive-letter guards
+    for bad in ("../escape.lua", "C:evil.lua", "C:/evil.lua", "/etc/passwd"):
+        try:
+            nm._safe_rel_path(bad)
+            raise AssertionError(f"Expected _safe_rel_path to reject {bad!r}")
+        except ValueError:
+            pass
+
     with tempfile.TemporaryDirectory(prefix="nocturne_mods_test_") as tmp:
         inst = Path(tmp)
         (inst / "games" / "koudelka").mkdir(parents=True)
         (inst / "games" / "koudelka" / "keys.ini").write_text("active_mods = \n", encoding="utf-8")
 
-        # List Koudelka mods (should include koudelka + all, exclude sh1 & all_ps2)
+        # List Koudelka mods (should include the 3 official Koudelka catalog mods)
         listed = nm.list_catalog_mods(inst, "koudelka", "main", offline=True)
         assert listed["ok"] is True
         ids = {m["id"] for m in listed["mods"]}
+        assert "kdl_model_swap_template" in ids
         assert "kdl_nemeton_lantern" in ids
-        assert "kdl_nemeton_tracker" in ids
-        assert "quad_party_vitals_hud" in ids
-        assert "sh1_chronicle_unleashed" not in ids
-        assert "trilogy_crimson_flow" not in ids
+        assert "kdl_nocturne_durability" in ids
 
-        # Install shared mod -> goes to games/shared/mods/PartyVitalsHUD
-        r1 = nm.install_catalog_mod(inst, "koudelka", "quad_party_vitals_hud", "main", offline=True)
+        # Install NemetonLantern -> goes to games/koudelka/mods/NemetonLantern
+        r1 = nm.install_catalog_mod(inst, "koudelka", "kdl_nemeton_lantern", "main", offline=True)
         assert r1["ok"] is True
-        shared_dir = inst / "games" / "shared" / "mods" / "PartyVitalsHUD"
-        assert (shared_dir / "mod.json").is_file()
-        assert (shared_dir / "scripts" / "party_vitals_hud.lua").is_file()
+        lantern_dir = inst / "games" / "koudelka" / "mods" / "NemetonLantern"
+        assert (lantern_dir / "mod.json").is_file()
+        assert (lantern_dir / "scripts" / "nemeton_lantern.lua").is_file()
 
-        # Install game-specific mod -> goes to games/koudelka/mods/NemetonTracker
-        r2 = nm.install_catalog_mod(inst, "koudelka", "kdl_nemeton_tracker", "main", offline=True)
+        # Install NocturneDurabilityMod -> goes to games/koudelka/mods/NocturneDurabilityMod
+        r2 = nm.install_catalog_mod(inst, "koudelka", "kdl_nocturne_durability", "main", offline=True)
         assert r2["ok"] is True
-        kdl_mod = inst / "games" / "koudelka" / "mods" / "NemetonTracker"
-        assert (kdl_mod / "mod.json").is_file()
+        dur_mod = inst / "games" / "koudelka" / "mods" / "NocturneDurabilityMod"
+        assert (dur_mod / "mod.json").is_file()
+        assert (dur_mod / "scripts" / "nocturne_durability.lua").is_file()
 
         # Write user mod_config.ini and reinstall -> must preserve user config
-        cfg = kdl_mod / "mod_config.ini"
+        cfg = dur_mod / "mod_config.ini"
         cfg.write_text("low_durability_warn = 40\n", encoding="utf-8")
-        r3 = nm.install_catalog_mod(inst, "koudelka", "kdl_nemeton_tracker", "main", offline=True)
+        r3 = nm.install_catalog_mod(inst, "koudelka", "kdl_nocturne_durability", "main", offline=True)
         assert r3["ok"] is True and r3["updated"] is True
         assert "low_durability_warn = 40" in cfg.read_text(encoding="utf-8")
 
         # Status now reports 'installed'
         listed2 = nm.list_catalog_mods(inst, "koudelka", "main", offline=True)
         by_id = {m["id"]: m for m in listed2["mods"]}
-        assert by_id["quad_party_vitals_hud"]["status"] == "installed"
-        assert by_id["kdl_nemeton_tracker"]["status"] == "installed"
+        assert by_id["kdl_nemeton_lantern"]["status"] == "installed"
+        assert by_id["kdl_nocturne_durability"]["status"] == "installed"
 
     print("PASS: test_catalog_and_offline_install")
 

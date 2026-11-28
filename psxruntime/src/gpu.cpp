@@ -1377,14 +1377,25 @@ void Gpu::execute_gp0_packet() {
             }
         }
 
-        // Strict polygon-wide PGXP consistency: all vertices of a triangle or quad
-        // must have valid PGXP data so we never mix fz=1.0 with fz>>1 or tear quad diagonals.
+        // Strict polygon-wide PGXP consistency: validate every vertex of a triangle or quad
+        // together (including subpixel deviation and Z-ratio) so we never mix PGXP & non-PGXP
+        // across a quad's shared diagonal.
         bool poly_pgxp = pgxp_enabled;
+        float min_fz = 1e30f;
+        float max_fz = 0.0f;
         for (int i = 0; i < nverts; ++i) {
-            if (!v[i].has_pgxp) {
+            if (!v[i].has_pgxp || !std::isfinite(v[i].fx) || !std::isfinite(v[i].fy) || !std::isfinite(v[i].fz) ||
+                v[i].fz < 1.0f ||
+                std::fabs(v[i].fx - static_cast<float>(v[i].x)) > 1.5f ||
+                std::fabs(v[i].fy - static_cast<float>(v[i].y)) > 1.5f) {
                 poly_pgxp = false;
                 break;
             }
+            if (v[i].fz < min_fz) min_fz = v[i].fz;
+            if (v[i].fz > max_fz) max_fz = v[i].fz;
+        }
+        if (poly_pgxp && max_fz > min_fz * 6.0f) {
+            poly_pgxp = false;
         }
         if (!poly_pgxp) {
             for (int i = 0; i < nverts; ++i) {

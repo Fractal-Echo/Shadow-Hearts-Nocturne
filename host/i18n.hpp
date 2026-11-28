@@ -115,6 +115,7 @@ inline bool parse_json_string(std::string_view s, std::size_t &pos, std::string 
                     cp = 0x10000u + (((cp - 0xD800u) << 10) | (lo - 0xDC00u));
                 }
             }
+            if (cp >= 0xD800u && cp <= 0xDFFFu) cp = 0xFFFDu;
             append_utf8(out, cp);
             break;
         }
@@ -140,9 +141,12 @@ inline void skip_json_object(std::string_view s, std::size_t &pos) {
         skip_ws(s, pos);
         if (pos >= s.size() || s[pos] != ':') return;
         ++pos;
+        const std::size_t before = pos;
         skip_json_value(s, pos);
+        if (pos == before) return;
         skip_ws(s, pos);
         if (pos < s.size() && s[pos] == ',') ++pos;
+        else if (pos < s.size() && s[pos] != '}') return;
     }
 }
 
@@ -153,9 +157,12 @@ inline void skip_json_array(std::string_view s, std::size_t &pos) {
     while (pos < s.size()) {
         skip_ws(s, pos);
         if (pos < s.size() && s[pos] == ']') { ++pos; return; }
+        const std::size_t before = pos;
         skip_json_value(s, pos);
+        if (pos == before) return;
         skip_ws(s, pos);
         if (pos < s.size() && s[pos] == ',') ++pos;
+        else if (pos < s.size() && s[pos] != ']') return;
     }
 }
 
@@ -409,15 +416,28 @@ inline std::string tr(std::string_view key, std::string_view fallback) {
 
 inline std::string tr_fmt(std::string_view key, std::string_view fallback,
                           std::initializer_list<std::string_view> args) {
-    std::string out = tr(key, fallback);
-    std::size_t idx = 0;
-    for (std::string_view arg : args) {
-        const std::string token = "{" + std::to_string(idx++) + "}";
-        std::size_t pos = 0;
-        while ((pos = out.find(token, pos)) != std::string::npos) {
-            out.replace(pos, token.size(), arg.data(), arg.size());
-            pos += arg.size();
+    const std::string tmpl = tr(key, fallback);
+    std::vector<std::string_view> arg_vec(args.begin(), args.end());
+    std::string out;
+    out.reserve(tmpl.size() + 16);
+    std::size_t i = 0;
+    while (i < tmpl.size()) {
+        if (tmpl[i] == '{') {
+            std::size_t j = i + 1;
+            std::size_t idx = 0;
+            bool has_digit = false;
+            while (j < tmpl.size() && tmpl[j] >= '0' && tmpl[j] <= '9') {
+                has_digit = true;
+                idx = idx * 10u + static_cast<std::size_t>(tmpl[j] - '0');
+                ++j;
+            }
+            if (has_digit && j < tmpl.size() && tmpl[j] == '}' && idx < arg_vec.size()) {
+                out.append(arg_vec[idx].data(), arg_vec[idx].size());
+                i = j + 1;
+                continue;
+            }
         }
+        out.push_back(tmpl[i++]);
     }
     return out;
 }

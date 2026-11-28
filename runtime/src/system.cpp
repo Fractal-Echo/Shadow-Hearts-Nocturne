@@ -1,3 +1,4 @@
+#include "dispatch_cache.hpp"
 #include "dmac.hpp"
 #include "gs/gif.hpp"
 #include "vif.hpp"
@@ -666,6 +667,7 @@ void machine_state(state::Stream &s) {
     g_frames_atomic.store(g_frames, std::memory_order_relaxed);
     s.pod(g_iop_synced);
     if (s.loading()) {
+        invalidate_window_instances();
         g_last_ipu_cmds = 0;
         g_fmv_hold_frames = 0;
         g_fmv_active.store(false, std::memory_order_relaxed);

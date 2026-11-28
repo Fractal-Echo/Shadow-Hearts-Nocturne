@@ -521,6 +521,7 @@ public:
         Entry &e = entries_[it->second];
         if (e.unlocked) return false;
         e.unlocked = true;
+        e.progress_ratio = 1.0;
         e.unlocked_at = detail::now_timestamp();
         toast_queue_.push_back(it->second);
         if (!toast_active_ && !toast_queue_.empty()) {

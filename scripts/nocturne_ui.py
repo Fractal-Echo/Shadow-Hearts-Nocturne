@@ -991,3 +991,12 @@ def build_and_stage_shared_engine(
             print(f"  Staged {os.path.basename(dst)} -> {dst}")
 
     stage_shared_runtime_dlls(install_dir, build_dir=engine_build)
+
+    # Sync UI localization packs (assets/lang/*.json) into standalone install directories
+    src_lang_dir = os.path.join(repo_root, "assets", "lang")
+    dst_lang_dir = os.path.join(install_dir, "assets", "lang")
+    if os.path.isdir(src_lang_dir) and os.path.abspath(src_lang_dir) != os.path.abspath(dst_lang_dir):
+        os.makedirs(dst_lang_dir, exist_ok=True)
+        for fn in os.listdir(src_lang_dir):
+            if fn.lower().endswith(".json"):
+                shutil.copy2(os.path.join(src_lang_dir, fn), os.path.join(dst_lang_dir, fn))

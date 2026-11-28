@@ -950,7 +950,11 @@ void state(ps2::state::Stream &s) {
     });
     if (s.loading()) {
         while (!g_events.empty()) g_events.pop();
-        for (const Event &e : events) g_events.push(e);
+        for (const Event &e : events) {
+            if (e.job.kind == 0 || e.job.kind >= kJobCount)
+                throw std::runtime_error("corrupt IOP event job kind in state file");
+            g_events.push(e);
+        }
     }
     s.pod(g_current);
     s.pod(g_next_thread);

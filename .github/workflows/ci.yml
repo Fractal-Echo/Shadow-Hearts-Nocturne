@@ -51,7 +51,7 @@ jobs:
             ps2thbasetest ps2sifcmdtest ps2savetest ps2discinputtest ps2iopboundstest `
             ps2vuregtest ps2queuestresstest ps2vucleanuptest ps2decodecachetest `
             ps2drawsetuptest ps2tilelisttest ps2trustedtest ps2pacetest ps2displaylinestest `
-            psxgtetest psxrecomptest psxdisctest psxgpusputest ps2launchertest ps2cooptest ps2widescreentest mod_engine_test
+            psxgtetest psxrecomptest psxdisctest psxgpusputest ps2launchertest ps2cooptest ps2widescreentest mod_engine_test ps2hotkeystest ps2i18ntest ps2gamedlltest
 
       - name: Run Windows CTest & Python regression suites
         shell: pwsh
@@ -73,4 +73,8 @@ jobs:
           & $PY tests/nocturne_update_test.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $PY tests/sh2_dc_test.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $PY tests/fan_translation_test.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $PY scripts/check_lang.py --strict
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

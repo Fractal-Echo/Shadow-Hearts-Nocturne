@@ -42,6 +42,7 @@ bool try_direct_play(const std::filesystem::path &root, const std::string &game_
     }
 
     launcher::Settings settings = launcher::load_settings(paths.keys_ini);
+    const launcher::GlobalLauncherConfig gcfg = launcher::load_global_config(paths.root_dir);
     const bool fullscreen = (fs_override >= 0) ? (fs_override != 0) : settings.launcher_fullscreen;
 
     // Prepend root_dir to PATH so shared SDL2.dll / dxcompiler.dll / dxil.dll load cleanly.
@@ -69,6 +70,7 @@ bool try_direct_play(const std::filesystem::path &root, const std::string &game_
     SetEnvironmentVariableW(L"PS2_WINDOW_TITLE", to_wide(prof.full_title).c_str());
     SetEnvironmentVariableW(L"PS2_SCREENSHOTS_DIR", paths.screenshots_dir.wstring().c_str());
     SetEnvironmentVariableW(L"PS2_SCREENSHOT_PREFIX", to_wide(prof.screenshot_prefix).c_str());
+    SetEnvironmentVariableW(L"NOCTURNE_LANG", to_wide(gcfg.ui_language.empty() ? "en" : gcfg.ui_language).c_str());
     SetEnvironmentVariableW(L"PS2_ACTIVE_MODS", to_wide(settings.active_mods).c_str());
     SetEnvironmentVariableW(L"PS2_GPU_HW", settings.hw_rasterizer ? L"1" : L"0");
     SetEnvironmentVariableW(L"PS2_GPU_HW_DUAL", settings.dual_source_blend ? L"1" : L"0");

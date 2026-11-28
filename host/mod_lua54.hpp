@@ -751,8 +751,10 @@ struct Lua54Script {
             const auto base = static_cast<std::uint32_t>(static_cast<std::int64_t>(luaL_optnumber(ls, 1, 0.0)));
             const std::string txt = lua_val_to_string(ls, 2);
             const std::size_t max_len = (lua_gettop(ls) >= 3)
-                ? std::clamp<std::size_t>(static_cast<std::size_t>(luaL_optnumber(ls, 3, 0.0)), 1u, 1024u)
-                : (txt.size() + 1u);
+                ? std::clamp<std::size_t>(
+                      static_cast<std::size_t>(std::clamp(luaL_optnumber(ls, 3, 1.0), 1.0, 1024.0)),
+                      1u, 1024u)
+                : std::min<std::size_t>(txt.size() + 1u, 1024u);
             const std::size_t n = std::min(txt.size(), max_len > 0 ? max_len - 1u : 0u);
             for (std::size_t i = 0; i < n; ++i) {
                 SemanticRam::wr8(s->active_ctx->ram, s->active_ctx->ram_size, base + static_cast<std::uint32_t>(i), static_cast<std::uint8_t>(txt[i]));
@@ -832,10 +834,14 @@ struct Lua54Script {
         return 1;
     }
     static int l_randint(lua_State *ls) {
-        const auto lo = static_cast<std::int64_t>(luaL_optnumber(ls, 1, 0.0));
-        const auto hi = static_cast<std::int64_t>(luaL_optnumber(ls, 2, 0.0));
+        const double dlo = luaL_optnumber(ls, 1, 0.0);
+        const double dhi = luaL_optnumber(ls, 2, 0.0);
+        if (!std::isfinite(dlo) || !std::isfinite(dhi)) { lua_pushinteger(ls, 0); return 1; }
+        const auto lo = static_cast<std::int64_t>(std::clamp(dlo, -2147483648.0, 2147483647.0));
+        const auto hi = static_cast<std::int64_t>(std::clamp(dhi, -2147483648.0, 2147483647.0));
         if (hi <= lo) { lua_pushinteger(ls, lo); return 1; }
-        const auto span = static_cast<std::uint64_t>(hi - lo + 1);
+        const std::uint64_t diff = static_cast<std::uint64_t>(hi - lo);
+        const std::uint64_t span = diff + 1u;
         lua_pushinteger(ls, lo + static_cast<std::int64_t>(next_rng(self_from(ls)) % span));
         return 1;
     }

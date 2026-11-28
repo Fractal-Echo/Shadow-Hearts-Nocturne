@@ -2131,10 +2131,13 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
     const float lt_h = 704.0f;
     panel(lx, base_y, cw, lt_h, "DISPLAY & GRAPHICS");
     float cy = base_y + 34.0f;
+    const int max_scale = (active_game_ == GameId::Koudelka) ? 8 : 12;
+    const float scale_span = static_cast<float>(max_scale - 1);
+    const float scale_t = std::clamp(static_cast<float>(state_.settings.scale - 1) / scale_span, 0.0f, 1.0f);
     draw_slider_row(rt, "set_scale", lx + 6, cy, cw - 12, "Internal Resolution Scale",
-                    std::to_string(state_.settings.scale) + "x", static_cast<float>(state_.settings.scale - 1) / 7.0f, pal,
-                    [this](float t) {
-                        const int v = std::clamp(static_cast<int>(t * 7.0f + 0.5f) + 1, 1, 8);
+                    std::to_string(state_.settings.scale) + "x", scale_t, pal,
+                    [this, max_scale, scale_span](float t) {
+                        const int v = std::clamp(static_cast<int>(t * scale_span + 0.5f) + 1, 1, max_scale);
                         if (v != state_.settings.scale) { state_.settings.scale = v; persist_settings(); }
                     });
     cy += 50.0f;
@@ -2871,16 +2874,16 @@ void LauncherApp::render_saves_media(ID2D1RenderTarget *rt, D2D1_RECT_F area, co
     const float w = area.right - area.left - pad * 2.0f;
     const float y0 = area.top + 14.0f;
 
-    draw_text(rt, nocturne::i18n::tr("launcher.saves.title", "Saves & Media"), fmt_h1_, D2D1::RectF(x, y0, x + 280, y0 + 30), pal.accent);
+    draw_text(rt, nocturne::i18n::tr("launcher.saves.title", "Saves & Media"), fmt_h1_, D2D1::RectF(x, y0, x + 224, y0 + 30), pal.accent);
 
     // Sub-tabs: [Save States (0-9)]  [Screenshots Gallery]
-    draw_button(rt, "sm_tab_0", D2D1::RectF(x + 210, y0, x + 382, y0 + 32),
+    draw_button(rt, "sm_tab_0", D2D1::RectF(x + 232, y0, x + 404, y0 + 32),
                 nocturne::i18n::tr_fmt("launcher.saves.tab_states", "Save States ({0}/10)", {std::to_string(state_.occupied_slots)}),
                 saves_subtab_ == 0 ? with_a(pal.accent_crimson, 0.72f) : pal.card_bg,
                 saves_subtab_ == 0 ? pal.border_hi : pal.border, pal.text, false, [this]() {
                     saves_subtab_ = 0; media_scroll_ = 0.0f; armed_delete_slot_ = -1;
                 });
-    draw_button(rt, "sm_tab_1", D2D1::RectF(x + 392, y0, x + 572, y0 + 32),
+    draw_button(rt, "sm_tab_1", D2D1::RectF(x + 414, y0, x + 586, y0 + 32),
                 nocturne::i18n::tr_fmt("launcher.saves.tab_shots", "Screenshots ({0})", {std::to_string(state_.screenshots.size())}),
                 saves_subtab_ == 1 ? with_a(pal.accent_crimson, 0.72f) : pal.card_bg,
                 saves_subtab_ == 1 ? pal.border_hi : pal.border, pal.text, false, [this]() {
@@ -3328,18 +3331,18 @@ void LauncherApp::render_tools(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pa
     const float w = area.right - area.left - pad * 2.0f;
     float y = area.top + 14.0f;
 
-    draw_text(rt, nocturne::i18n::tr("launcher.tools.title", "Tools, Health & Updates"), fmt_h1_, D2D1::RectF(x, y, x + 420, y + 32), pal.accent);
+    draw_text(rt, nocturne::i18n::tr("launcher.tools.title", "Tools, Health & Updates"), fmt_h1_, D2D1::RectF(x, y, x + std::max(280.0f, w - 504.0f), y + 32), pal.accent);
     draw_text(rt, nocturne::i18n::tr("launcher.tools.subtitle", "Check GitHub updates (Stable or Nightly), manage HD packs, verify discs, or back up saves."),
-              fmt_small_, D2D1::RectF(x, y + 30, x + 620, y + 48), pal.text_dim);
+              fmt_small_, D2D1::RectF(x, y + 32, x + w, y + 50), pal.text_dim);
 
     // Subtab switcher (System Health | HD Packs & Mods | Updates) + Refresh button
-    draw_button(rt, "tool_tab_health", D2D1::RectF(x + w - 462, y + 4, x + w - 344, y + 36),
+    draw_button(rt, "tool_tab_health", D2D1::RectF(x + w - 498, y + 2, x + w - 376, y + 32),
                 nocturne::i18n::tr("launcher.tools.tab_health", "System Health"), tools_subtab_ == 0 ? with_a(pal.accent_crimson, 0.60f) : pal.card_bg,
                 tools_subtab_ == 0 ? pal.border_hi : pal.border, pal.text, false, [this]() { tools_subtab_ = 0; });
-    draw_button(rt, "tool_tab_mods", D2D1::RectF(x + w - 336, y + 4, x + w - 208, y + 36),
+    draw_button(rt, "tool_tab_mods", D2D1::RectF(x + w - 368, y + 2, x + w - 236, y + 32),
                 nocturne::i18n::tr("launcher.tools.tab_mods", "HD Packs & Mods"), tools_subtab_ == 1 ? with_a(pal.accent_crimson, 0.60f) : pal.card_bg,
                 tools_subtab_ == 1 ? pal.border_hi : pal.border, pal.text, false, [this]() { tools_subtab_ = 1; });
-    draw_button(rt, "tool_tab_updates", D2D1::RectF(x + w - 200, y + 4, x + w - 108, y + 36),
+    draw_button(rt, "tool_tab_updates", D2D1::RectF(x + w - 228, y + 2, x + w - 108, y + 32),
                 nocturne::i18n::tr("launcher.tools.tab_updates", "Updates"), tools_subtab_ == 2 ? with_a(pal.accent_crimson, 0.60f) : pal.card_bg,
                 tools_subtab_ == 2 ? pal.border_hi : pal.border, pal.text, false, [this]() {
                     tools_subtab_ = 2;
@@ -3350,7 +3353,7 @@ void LauncherApp::render_tools(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pa
                     }
                     if (need_check) start_update_check();
                 });
-    draw_button(rt, "tool_refresh", D2D1::RectF(x + w - 100, y + 4, x + w, y + 36),
+    draw_button(rt, "tool_refresh", D2D1::RectF(x + w - 100, y + 2, x + w, y + 32),
                 nocturne::i18n::tr("launcher.tools.refresh", "Refresh"), pal.card_bg, pal.border, pal.text, false, [this]() {
                     clear_bitmap_caches();
                     refresh_all(state_);
@@ -5630,7 +5633,6 @@ void LauncherApp::sync_card_music(bool force_next) {
     }
     const std::filesystem::path mdir = state_.paths.root_dir / "assets" / "cards" / "music";
     std::error_code ec;
-    std::filesystem::create_directories(mdir, ec);
 
     auto is_result_cue_stem = [](const std::string &stem) -> bool {
         return stem == "win" || stem == "victory" ||
@@ -5639,6 +5641,7 @@ void LauncherApp::sync_card_music(bool force_next) {
     };
 
     if (!card_music_scanned_ || force_next) {
+        std::filesystem::create_directories(mdir, ec);
         card_music_tracks_.clear();
         if (std::filesystem::is_directory(mdir, ec)) {
             for (const auto &ent : std::filesystem::directory_iterator(mdir, ec)) {
@@ -5664,7 +5667,6 @@ void LauncherApp::sync_card_music(bool force_next) {
         audio_.play_music_file(card_music_tracks_[static_cast<std::size_t>(card_music_idx_)]);
         return;
     }
-    if (!audio_.current_music_path().empty()) return;
 
     // Smart prefix matching: boss_* (Hard Duel), duel_* (Duel), binder_* (Binder), bgm*, else first track
     auto find_prefix = [&](const std::string &pref) -> int {
@@ -5675,6 +5677,10 @@ void LauncherApp::sync_card_music(bool force_next) {
         }
         return -1;
     };
+    const int desired_ctx = (card_view_mode_ == 2) ? (card_duel_difficulty_ >= 2 ? 2 : 1) : 0;
+    static int last_music_ctx = -1;
+    if (!audio_.current_music_path().empty() && last_music_ctx == desired_ctx) return;
+
     int pick = -1;
     if (card_view_mode_ == 2) {
         if (card_duel_difficulty_ >= 2) pick = find_prefix("boss_");
@@ -5684,8 +5690,11 @@ void LauncherApp::sync_card_music(bool force_next) {
     }
     if (pick < 0) pick = find_prefix("bgm");
     if (pick < 0) pick = std::clamp(card_music_idx_, 0, static_cast<int>(card_music_tracks_.size()) - 1);
+    last_music_ctx = desired_ctx;
+    const auto &chosen = card_music_tracks_[static_cast<std::size_t>(pick)];
+    if (!audio_.current_music_path().empty() && audio_.current_music_path() == chosen) return;
     card_music_idx_ = pick;
-    audio_.play_music_file(card_music_tracks_[static_cast<std::size_t>(card_music_idx_)]);
+    audio_.play_music_file(chosen);
 }
 
 void LauncherApp::render_card_album(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Palette &pal) {

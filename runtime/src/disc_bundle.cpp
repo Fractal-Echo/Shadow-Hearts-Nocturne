@@ -404,7 +404,8 @@ std::string ensure_bundle_live_cache(const std::string &subdir) {
     std::size_t extracted = 0;
     for (const std::string &k : keys) {
         const std::string rel = k.substr(prefix.size());
-        if (rel.empty() || rel.find("..") != std::string::npos) continue;
+        if (rel.empty() || rel.front() == '/' || rel.front() == '\\' ||
+            rel.find(':') != std::string::npos || rel.find("..") != std::string::npos) continue;
         if (!read_bundle_asset(k, buf)) continue;
         const std::filesystem::path dst = target_dir / os::path(rel);
         std::filesystem::create_directories(dst.parent_path(), ec);

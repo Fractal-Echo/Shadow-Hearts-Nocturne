@@ -684,22 +684,21 @@ void CoopSession::observe_battle_ram() {
         return cur > prev && (cur - prev) <= 8u;
     };
 
-    if (delta_ok(perf, prev_ring_perfects_)) {
+    const bool is_relay_combo = settings_.relay_combos && delta_ok(combo, prev_combo_hits_) && combo >= 2;
+    if (is_relay_combo && (delta_ok(perf, prev_ring_perfects_) || delta_ok(hit, prev_ring_hits_))) {
+        transport_.send_ring_callout(RingOutcome::RelayCombo, static_cast<std::uint8_t>(std::min<std::uint32_t>(combo, 99u)), "");
+        // Relay Combo baton pass to the next party slot owner!
+        const std::uint8_t next_party = static_cast<std::uint8_t>((active_party_slot_ + 1u) % 4u);
+        const std::uint8_t next_owner = settings_.slot_owner[next_party];
+        if (next_owner < kMaxPlayers && next_owner != authority_owner_ && transport_.peers()[next_owner].connected) {
+            grant_authority_to(next_owner, next_party, AuthorityReason::RelayCombo);
+        }
+    } else if (delta_ok(perf, prev_ring_perfects_)) {
         transport_.send_ring_callout(RingOutcome::Perfect, static_cast<std::uint8_t>(std::min<std::uint32_t>(combo, 99u)), "");
     } else if (delta_ok(miss, prev_ring_misses_)) {
         transport_.send_ring_callout(RingOutcome::Miss, 0, "");
-    } else if (delta_ok(hit, prev_ring_hits_)) {
-        if (settings_.relay_combos && delta_ok(combo, prev_combo_hits_) && combo >= 2) {
-            transport_.send_ring_callout(RingOutcome::RelayCombo, static_cast<std::uint8_t>(std::min<std::uint32_t>(combo, 99u)), "");
-            // Relay Combo baton pass to the next party slot owner!
-            const std::uint8_t next_party = static_cast<std::uint8_t>((active_party_slot_ + 1u) % 4u);
-            const std::uint8_t next_owner = settings_.slot_owner[next_party];
-            if (next_owner < kMaxPlayers && next_owner != authority_owner_ && transport_.peers()[next_owner].connected) {
-                grant_authority_to(next_owner, next_party, AuthorityReason::RelayCombo);
-            }
-        } else if (delta_ok(att, prev_ring_attempts_)) {
-            transport_.send_ring_callout(RingOutcome::Strike, 1, "");
-        }
+    } else if (delta_ok(hit, prev_ring_hits_) && delta_ok(att, prev_ring_attempts_)) {
+        transport_.send_ring_callout(RingOutcome::Strike, 1, "");
     }
 
     prev_ring_attempts_ = att;
@@ -1366,18 +1365,37 @@ void parse_coop_cli_args(int argc, char **argv, GameKind game, LaunchConfig &out
 
 std::string build_coop_cli_args(const LaunchConfig &cfg) {
     if (!cfg.enabled) return "";
+    auto quote_arg = [](const std::string &s) -> std::string {
+        std::string q = "\"";
+        std::size_t backslashes = 0;
+        for (char c : s) {
+            if (c == '\\') {
+                ++backslashes;
+            } else if (c == '"') {
+                q.append(backslashes * 2u + 1u, '\\');
+                q.push_back('"');
+                backslashes = 0;
+            } else {
+                if (backslashes > 0) { q.append(backslashes, '\\'); backslashes = 0; }
+                q.push_back(c);
+            }
+        }
+        if (backslashes > 0) q.append(backslashes * 2u, '\\');
+        q.push_back('"');
+        return q;
+    };
     std::string out;
     if (cfg.is_host) {
         out += " --coop-host";
     } else if (!cfg.room_code.empty() && !cfg.relay_addr.empty()) {
         out += " --coop-code " + normalize_room_code(cfg.room_code);
     } else if (!cfg.direct_addr.empty()) {
-        out += " --coop-join \"" + cfg.direct_addr + "\"";
+        out += " --coop-join " + quote_arg(cfg.direct_addr);
     }
-    if (!cfg.relay_addr.empty()) out += " --coop-relay \"" + cfg.relay_addr + "\"";
-    if (!cfg.code_out_file.empty()) out += " --coop-code-file \"" + cfg.code_out_file + "\"";
-    if (!cfg.player_name.empty()) out += " --coop-name \"" + cfg.player_name + "\"";
-    if (!cfg.settings.campaign_name.empty()) out += " --coop-campaign \"" + sanitize_campaign(cfg.settings.campaign_name) + "\"";
+    if (!cfg.relay_addr.empty()) out += " --coop-relay " + quote_arg(cfg.relay_addr);
+    if (!cfg.code_out_file.empty()) out += " --coop-code-file " + quote_arg(cfg.code_out_file);
+    if (!cfg.player_name.empty()) out += " --coop-name " + quote_arg(cfg.player_name);
+    if (!cfg.settings.campaign_name.empty()) out += " --coop-campaign " + quote_arg(sanitize_campaign(cfg.settings.campaign_name));
     if (cfg.local_port != 0) out += " --coop-port " + std::to_string(cfg.local_port);
     char slots[5] = {
         static_cast<char>('0' + (cfg.settings.slot_owner[0] & 3u)),

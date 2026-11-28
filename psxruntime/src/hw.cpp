@@ -162,7 +162,19 @@ void Hardware::execute_dma(System &sys, int ch) {
             addr = (addr - 4u) & 0x001FFFFCu;
         }
         pgxp::invalidate_ram_range(d.madr & 0x001FFFFCu, count, -4);
-        sys.mem.mark_code_dirty(d.madr & 0x001FFFFCu, 4);
+        {
+            const std::uint32_t hi = d.madr & 0x001FFFFCu;
+            const std::uint64_t span = static_cast<std::uint64_t>(count) * 4u;
+            if (span >= kRamSize) {
+                sys.mem.mark_code_dirty(0u, kRamSize);
+            } else if (hi + 4u >= span) {
+                sys.mem.mark_code_dirty(static_cast<std::uint32_t>(hi + 4u - span), static_cast<std::uint32_t>(span));
+            } else {
+                sys.mem.mark_code_dirty(0u, hi + 4u);
+                const std::uint32_t tail = static_cast<std::uint32_t>(span - (hi + 4u));
+                sys.mem.mark_code_dirty(kRamSize - tail, tail);
+            }
+        }
     } else if (sync == 2u && ch == 2) {
         // Channel 2 Linked-List Mode: GPU GP0 command packets
         pgxp::clear_recent();
@@ -259,7 +271,28 @@ void Hardware::execute_dma(System &sys, int ch) {
         }
         if (to_ram && words > 0) {
             pgxp::invalidate_ram_range(start_addr, words, step);
-            sys.mem.mark_code_dirty(start_addr, words * 4u);
+            const std::uint64_t span = static_cast<std::uint64_t>(words) * 4u;
+            if (span >= kRamSize) {
+                sys.mem.mark_code_dirty(0u, kRamSize);
+            } else if (step >= 0) {
+                const std::uint32_t lo = start_addr & kRamMask;
+                if (lo + span <= kRamSize) {
+                    sys.mem.mark_code_dirty(lo, static_cast<std::uint32_t>(span));
+                } else {
+                    const std::uint32_t first = kRamSize - lo;
+                    sys.mem.mark_code_dirty(lo, first);
+                    sys.mem.mark_code_dirty(0u, static_cast<std::uint32_t>(span - first));
+                }
+            } else {
+                const std::uint32_t hi = start_addr & kRamMask;
+                if (hi + 4u >= span) {
+                    sys.mem.mark_code_dirty(static_cast<std::uint32_t>(hi + 4u - span), static_cast<std::uint32_t>(span));
+                } else {
+                    sys.mem.mark_code_dirty(0u, hi + 4u);
+                    const std::uint32_t tail = static_cast<std::uint32_t>(span - (hi + 4u));
+                    sys.mem.mark_code_dirty(kRamSize - tail, tail);
+                }
+            }
         }
         d.madr = addr;
         if (sync == 1u) d.bcr &= 0xFFFFu;  // BA decremented to 0

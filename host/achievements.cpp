@@ -1792,6 +1792,7 @@ bool Manager::unlock_by_id(const std::string &id) {
         if (e.id != id) continue;
         if (e.unlocked) return false;
         e.unlocked = true;
+        e.progress_ratio = 1.0;
         e.unlocked_at = now_timestamp();
         ToastItem item;
         item.entry_idx = i;

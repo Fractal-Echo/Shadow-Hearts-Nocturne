@@ -1,6 +1,6 @@
 -- ============================================================================
--- Nocturne Durability Mod v1.0.0 — Standalone Koudelka (PS1) Weapon Durability
--- 100% Co-op Safe (Pure Client-Side Read-Only HUD & Callouts)
+-- Nocturne Durability Mod v1.0.2 — Standalone Koudelka (PS1) Weapon Durability
+-- Co-op Safe (Pure Client-Side Read-Only HUD & Callouts)
 -- Features:
 --   - Live durability readout for whichever weapon is selected in Equip,
 --     Items -> Weapon, and Battle -> Action -> Weapon menus.
@@ -16,6 +16,10 @@ local HERO_META = {
 
 local hud_visible = true
 local warned_slot = { [0] = false, [1] = false, [2] = false }
+local cached_menu_frame = -100
+local cached_menu_cur = -1
+local cached_menu_max = 0
+local cached_menu_name = ""
 
 local function durability_color(ratio)
     if ratio <= 0.20 then return "#FF4455" end
@@ -26,10 +30,14 @@ end
 function on_boot()
     hud_visible = true
     warned_slot = { [0] = false, [1] = false, [2] = false }
+    cached_menu_frame = -100
+    cached_menu_cur = -1
+    cached_menu_max = 0
+    cached_menu_name = ""
 end
 
 function on_game_ready()
-    log("Nocturne Durability Mod v1.0.0 ready (Co-op Safe)")
+    log("Nocturne Durability Mod v1.0.2 ready (Co-op Safe)")
 end
 
 function on_battle_start()
@@ -49,10 +57,21 @@ function on_frame()
 
     local drew_menu_card = false
     if get_setting("show_menu_durability", 1) ~= 0 then
-        local cur = floor(get_selected_weapon_durability())
-        local maxd = floor(get_selected_weapon_max_durability())
+        local f = frame()
+        if f < cached_menu_frame or (f - cached_menu_frame) >= 4 then
+            cached_menu_frame = f
+            cached_menu_cur = floor(get_selected_weapon_durability())
+            cached_menu_max = floor(get_selected_weapon_max_durability())
+            if cached_menu_cur >= 0 and cached_menu_max > 0 then
+                cached_menu_name = get_selected_weapon_name() or ""
+            else
+                cached_menu_name = ""
+            end
+        end
+        local cur = cached_menu_cur
+        local maxd = cached_menu_max
         if cur >= 0 and maxd > 0 then
-            local wname = get_selected_weapon_name()
+            local wname = cached_menu_name
             if not wname or wname == "" then wname = "Selected Weapon" end
             local ratio = clamp(cur / max(1, maxd), 0.0, 1.0)
             local pct = floor(ratio * 100.0 + 0.5)

@@ -48,7 +48,7 @@
       "install_scope": "game",
       "coop_safe": true,
       "category": "HUD",
-      "description": "Standalone Koudelka weapon durability HUD (100% Co-op Safe): displays live current/max durability whenever you highlight a weapon in the in-game menu, plus optional equipped-weapon durability bars and low-durability warnings.",
+      "description": "Standalone Koudelka weapon durability HUD (Co-op Safe): displays live current/max durability whenever you highlight a weapon in the in-game menu, plus optional equipped-weapon durability bars and low-durability warnings.",
       "repo_path": "assets/mods/koudelka/NocturneDurabilityMod",
       "files": [
         "mod.json",

@@ -291,7 +291,7 @@ def prepare(game_dir: str, disc_path: str) -> None:
                 mod, _ = tok.split(":", 1)
                 if mod in overlay_names:
                     overlay_entries.append(tok)
-                elif not MANAGED_RE.match(f"{mod}.bin"):
+                elif not managed_any_re.match(f"{mod}.bin"):
                     other_lines.append(tok)
             else:
                 try:

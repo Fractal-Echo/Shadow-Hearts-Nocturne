@@ -6,7 +6,7 @@
   "game": "koudelka",
   "coop_safe": true,
   "category": "HUD",
-  "description": "Standalone Koudelka weapon durability HUD (100% Co-op Safe): displays live current/max durability whenever you highlight a weapon in the Equip, Items, or Battle Weapon menus, plus optional equipped-weapon durability bars and low-durability warnings.",
+  "description": "Standalone Koudelka weapon durability HUD (Co-op Safe): displays live current/max durability whenever you highlight a weapon in the Equip, Items, or Battle Weapon menus, plus optional equipped-weapon durability bars and low-durability warnings.",
   "settings": [
     {
       "key": "show_menu_durability",

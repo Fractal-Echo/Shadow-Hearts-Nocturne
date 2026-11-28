@@ -354,6 +354,14 @@ def try_install_prebuilt_engine(channel: str, target_sha: str, install_dir: str,
         for fn in os.listdir(extract_dir):
             if fn.lower().endswith(".dll"):
                 ui.copy_dll_if_needed(os.path.join(extract_dir, fn), os.path.join(install_dir, fn))
+        # Sync bundled UI localization packs (assets/lang/*.json) if present in the engine zip
+        zip_lang_dir = os.path.join(extract_dir, "assets", "lang")
+        if os.path.isdir(zip_lang_dir):
+            dst_lang_dir = os.path.join(install_dir, "assets", "lang")
+            os.makedirs(dst_lang_dir, exist_ok=True)
+            for fn in os.listdir(zip_lang_dir):
+                if fn.lower().endswith(".json"):
+                    _atomic_replace_with_retry(os.path.join(zip_lang_dir, fn), os.path.join(dst_lang_dir, fn))
     if not quiet:
         print(ui.paint("  Installed prebuilt Nocturne engine & launcher (zero compiling needed!).", ui.Style.GREEN))
     return True
