@@ -1288,22 +1288,22 @@ void LauncherApp::render_trilogy(ID2D1RenderTarget *rt, D2D1_RECT_F area, const 
         }
 
         // Top-right status pill inside artwork frame
-        std::string status_lbl = "COMING SOON";
+        std::string status_lbl = nocturne::i18n::tr("launcher.card.coming_soon", "COMING SOON");
         D2D1_COLOR_F st_bg = col_rgba(18, 16, 28, 0.88f);
         D2D1_COLOR_F st_bdr = with_a(gp.border_hi, 0.75f);
         D2D1_COLOR_F st_txt = gp.accent;
         if (sum.ready_to_play) {
-            status_lbl = "READY TO PLAY";
+            status_lbl = nocturne::i18n::tr("launcher.card.ready", "READY TO PLAY");
             st_bg = col_rgba(14, 52, 40, 0.92f);
             st_bdr = pal.good;
             st_txt = pal.good;
         } else if (sum.exe_present) {
-            status_lbl = "SETUP DISC";
+            status_lbl = nocturne::i18n::tr("launcher.card.setup_disc", "SETUP DISC");
             st_bg = col_rgba(64, 38, 14, 0.92f);
             st_bdr = pal.warn;
             st_txt = pal.warn;
         }
-        const float spw = 112.0f;
+        const float spw = 136.0f;
         const D2D1_RECT_F sp{art_r.right - spw - 10.0f, art_r.top + 10.0f, art_r.right - 10.0f, art_r.top + 32.0f};
         if (SUCCEEDED(rt->CreateSolidColorBrush(st_bg, &br)) && br) {
             rt->FillRoundedRectangle(D2D1::RoundedRect(sp, 11, 11), br);
@@ -1336,13 +1336,13 @@ void LauncherApp::render_trilogy(ID2D1RenderTarget *rt, D2D1_RECT_F area, const 
                   D2D1::RectF(mx, my, mx + mw, my + 28.0f), pal.text);
         my += 26.0f;
 
-        const std::string plat_lbl = (prof.id == GameId::Koudelka) ? "PS1 NTSC-U  •  " : "PS2 NTSC-U  •  ";
+        const std::string plat_lbl = (prof.id == GameId::Koudelka) ? "PS1  •  " : "PS2  •  ";
         const std::string disc_lbl = (prof.disc_count >= 2)
-            ? ("  •  " + std::to_string(prof.disc_count) + " Discs")
-            : "  •  1 Disc";
+            ? ("  •  " + nocturne::i18n::tr_fmt("launcher.card.n_discs", "{0} Discs", {std::to_string(prof.disc_count)}))
+            : ("  •  " + nocturne::i18n::tr("launcher.card.one_disc", "1 Disc"));
         const std::string sub_meta = (prof.id == GameId::Covenant && sum.dc_upgraded)
-            ? (sum.dc_edition == "undub" ? "PS2 NTSC-U  •  Director's Cut (UnDub)  •  2 Discs"
-                                         : "PS2 NTSC-U  •  Director's Cut  •  2 Discs")
+            ? (sum.dc_edition == "undub" ? ("PS2  •  Director's Cut (UnDub)" + disc_lbl)
+                                         : ("PS2  •  Director's Cut" + disc_lbl))
             : (plat_lbl + prof.serials + disc_lbl);
         draw_text(rt, sub_meta, fmt_small_, D2D1::RectF(mx, my, mx + mw, my + 18.0f),
                   (prof.id == GameId::Covenant && sum.dc_upgraded) ? gp.accent : pal.text_dim);
@@ -1358,33 +1358,38 @@ void LauncherApp::render_trilogy(ID2D1RenderTarget *rt, D2D1_RECT_F area, const 
         // Live chronicle stats
         if (sum.trophies_total > 0) {
             const int pct = (sum.trophies_unlocked * 100) / sum.trophies_total;
-            std::string tline = "Trophies: " + std::to_string(sum.trophies_unlocked) + " / " + std::to_string(sum.trophies_total) +
-                                " (" + std::to_string(pct) + "%)";
+            std::string tline = nocturne::i18n::tr_fmt(
+                "launcher.card.trophies", "Trophies: {0} / {1} ({2}%)",
+                {std::to_string(sum.trophies_unlocked), std::to_string(sum.trophies_total), std::to_string(pct)});
             if (sum.playtime_seconds > 0.0) {
                 tline += "  •  " + format_playtime(static_cast<float>(sum.playtime_seconds));
             }
             draw_text(rt, tline, fmt_body_, D2D1::RectF(mx, my, mx + mw, my + 20.0f), pal.text);
             my += 22.0f;
-            std::string line2 = std::to_string(sum.occupied_slots) + " Save Slots";
-            if (sum.has_autosave) line2 += " + Autosave";
+            std::string line2 = nocturne::i18n::tr_fmt("launcher.card.save_slots", "{0} Save Slots", {std::to_string(sum.occupied_slots)});
+            if (sum.has_autosave) line2 += nocturne::i18n::tr("launcher.card.plus_autosave", " + Autosave");
             if (!sum.latest_area.empty()) line2 += "  •  " + sum.latest_area;
-            else if (sum.disc1_ok) line2 += (sum.disc2_ok ? "  •  Discs 1 & 2 Ready" : "  •  Disc 1 Ready");
+            else if (sum.disc1_ok) line2 += std::string("  •  ") + (sum.disc2_ok
+                ? nocturne::i18n::tr("launcher.card.discs_12_ready", "Discs 1 & 2 Ready")
+                : nocturne::i18n::tr("launcher.card.disc1_ready", "Disc 1 Ready"));
             draw_text(rt, line2, fmt_small_, D2D1::RectF(mx, my, mx + mw, my + 18.0f), pal.text_dim);
         } else if (sum.ready_to_play) {
-            draw_text(rt, "Native PC Port Ready to Play",
+            draw_text(rt, nocturne::i18n::tr("launcher.card.native_ready", "Native PC Port Ready to Play"),
                       fmt_body_, D2D1::RectF(mx, my, mx + mw, my + 20.0f), pal.text);
             my += 22.0f;
-            std::string line2 = std::to_string(sum.occupied_slots) + " Save Slots";
-            if (sum.has_autosave) line2 += " + Autosave";
-            line2 += "  •  Unpacked SSD Disc Ready";
+            std::string line2 = nocturne::i18n::tr_fmt("launcher.card.save_slots", "{0} Save Slots", {std::to_string(sum.occupied_slots)});
+            if (sum.has_autosave) line2 += nocturne::i18n::tr("launcher.card.plus_autosave", " + Autosave");
+            line2 += std::string("  •  ") + nocturne::i18n::tr("launcher.card.ssd_ready", "Unpacked SSD Disc Ready");
             draw_text(rt, line2, fmt_small_, D2D1::RectF(mx, my, mx + mw, my + 18.0f), pal.text_dim);
         } else {
-            draw_text(rt, gid == GameId::ShadowHearts1 ? "Next PC Port In Active Development" : "Planned Future Native PC Port",
+            draw_text(rt, gid == GameId::ShadowHearts1
+                          ? nocturne::i18n::tr("launcher.card.next_dev", "Next PC Port In Active Development")
+                          : nocturne::i18n::tr("launcher.card.planned", "Planned Future Native PC Port"),
                       fmt_body_, D2D1::RectF(mx, my, mx + mw, my + 20.0f), pal.text);
             my += 22.0f;
             const std::string disc_note = sum.disc1_ok
-                ? "PS2 Disc staged & detected — ready for porting"
-                : (std::string("Hub open for pre-config & disc staging (games/") + prof.slug + "/)");
+                ? nocturne::i18n::tr("launcher.card.disc_staged", "PS2 Disc staged & detected — ready for porting")
+                : nocturne::i18n::tr_fmt("launcher.card.hub_open", "Hub open for pre-config & disc staging (games/{0}/)", {prof.slug});
             draw_text(rt, disc_note, fmt_small_, D2D1::RectF(mx, my, mx + mw, my + 18.0f),
                       sum.disc1_ok ? pal.good : pal.text_dim);
         }
@@ -1410,8 +1415,8 @@ void LauncherApp::render_trilogy(ID2D1RenderTarget *rt, D2D1_RECT_F area, const 
         else if (gid == GameId::ShadowHearts1) cta_name = "SHADOW HEARTS";
         else if (gid == GameId::FromTheNewWorld) cta_name = "NEW WORLD";
         const std::string cta_lbl = sum.ready_to_play
-            ? ("ENTER " + cta_name + "  ->")
-            : "OPEN HUB   ->";
+            ? nocturne::i18n::tr_fmt("launcher.card.enter", "ENTER {0}  ->", {cta_name})
+            : nocturne::i18n::tr("launcher.card.open_hub", "OPEN HUB   ->");
         draw_text(rt, cta_lbl, fmt_card_title_, cta,
                   (sum.ready_to_play || hov) ? col_rgba(255, 250, 236) : gp.accent,
                   DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
@@ -1458,13 +1463,13 @@ void LauncherApp::render_trilogy(ID2D1RenderTarget *rt, D2D1_RECT_F area, const 
             br->Release();
         }
         const std::string arch_sub = imported_books > 0
-            ? (std::to_string(imported_books) + " tome(s) shelved  •  Guides & Lore")
-            : "Manga  •  Strategy Guides  •  Lore";
+            ? nocturne::i18n::tr_fmt("launcher.library_sub_count", "{0} tome(s) shelved  •  Guides & Lore", {std::to_string(imported_books)})
+            : nocturne::i18n::tr("launcher.library_sub_empty", "Manga  •  Strategy Guides  •  Lore");
         draw_text(rt, nocturne::i18n::tr("launcher.library_banner", "LIBRARY"), fmt_card_title_,
                   D2D1::RectF(ar.left + 46.0f, ar.top + 4.0f, ar.right - 110.0f, ar.top + 22.0f), pal.accent);
         draw_text(rt, arch_sub, fmt_small_,
                   D2D1::RectF(ar.left + 46.0f, ar.top + 22.0f, ar.right - 110.0f, ar.bottom - 4.0f), pal.text_dim);
-        draw_text(rt, "OPEN ->", fmt_card_title_,
+        draw_text(rt, nocturne::i18n::tr("launcher.open_arrow", "OPEN ->"), fmt_card_title_,
                   D2D1::RectF(ar.right - 106.0f, ar.top, ar.right - 14.0f, ar.bottom),
                   ahov ? col_rgba(255, 248, 224) : pal.accent,
                   DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
@@ -1491,15 +1496,16 @@ void LauncherApp::render_trilogy(ID2D1RenderTarget *rt, D2D1_RECT_F area, const 
             rt->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(cx + 3, cy + 1.5f), 2.5f, 4.0f), br, 1.0f);
             br->Release();
         }
-        const std::string card_sub =
-            std::to_string(card_collection_.unique_cards_owned()) + "/" +
-            std::to_string(cards::catalog().size()) + " Cards  •  " +
-            std::to_string(card_collection_.essence) + " Essence  •  Foils & Animated";
-        draw_text(rt, "CARD ALBUM", fmt_card_title_,
+        const std::string card_sub = nocturne::i18n::tr_fmt(
+            "launcher.cards_banner_sub", "{0}/{1} Cards  •  {2} Essence  •  Foils & Animated",
+            {std::to_string(card_collection_.unique_cards_owned()),
+             std::to_string(cards::catalog().size()),
+             std::to_string(card_collection_.essence)});
+        draw_text(rt, nocturne::i18n::tr("launcher.cards_banner", "CARD ALBUM"), fmt_card_title_,
                   D2D1::RectF(cr.left + 46.0f, cr.top + 4.0f, cr.right - 110.0f, cr.top + 22.0f), pal.accent);
         draw_text(rt, card_sub, fmt_small_,
                   D2D1::RectF(cr.left + 46.0f, cr.top + 22.0f, cr.right - 110.0f, cr.bottom - 4.0f), pal.text_dim);
-        draw_text(rt, "ALBUM ->", fmt_card_title_,
+        draw_text(rt, nocturne::i18n::tr("launcher.album_arrow", "ALBUM ->"), fmt_card_title_,
                   D2D1::RectF(cr.right - 106.0f, cr.top, cr.right - 14.0f, cr.bottom),
                   chov ? col_rgba(255, 248, 224) : pal.accent,
                   DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
@@ -1693,14 +1699,17 @@ void LauncherApp::render_home(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pal
     float y = area.top + 36.0f;
 
     // Eyebrow badge
-    const D2D1_RECT_F badge{x, y, x + 236.0f, y + 24.0f};
+    const D2D1_RECT_F badge{x, y, x + 276.0f, y + 24.0f};
     fill_hgrad_rounded(rt, D2D1::RoundedRect(badge, 12, 12), with_a(pal.accent_crimson, 0.55f), with_a(pal.accent, 0.30f));
     ID2D1SolidColorBrush *br = nullptr;
     if (SUCCEEDED(rt->CreateSolidColorBrush(pal.border_hi, &br)) && br) {
         rt->DrawRoundedRectangle(D2D1::RoundedRect(badge, 12, 12), br, 1.0f);
         br->Release();
     }
-    draw_text(rt, state_.exe_present ? "NATIVE WINDOWS PC RECOMPILATION" : "UPCOMING NATIVE PC PORT", fmt_pill_, badge, col_rgba(255, 244, 212),
+    draw_text(rt, state_.exe_present
+                  ? nocturne::i18n::tr("launcher.home.badge_ready", "NATIVE WINDOWS PC RECOMPILATION")
+                  : nocturne::i18n::tr("launcher.home.badge_upcoming", "UPCOMING NATIVE PC PORT"),
+              fmt_pill_, badge, col_rgba(255, 244, 212),
               DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
     y += 38.0f;
 
@@ -1731,16 +1740,19 @@ void LauncherApp::render_home(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pal
     };
 
     float px = x;
-    const std::string d1_ok_lbl = (prof.disc_count == 4) ? "4 Discs Verified"
-                                : (prof.disc_count == 2) ? "Disc 1 Verified"
-                                : "Disc Verified";
-    const std::string d1_miss_lbl = (prof.disc_count == 4) ? "4 Discs Missing"
-                                  : (prof.disc_count == 2) ? "Disc 1 Missing"
-                                  : "Disc Missing";
-    px = pill(px, !state_.paths.disc1_path.empty() ? d1_ok_lbl : (state_.exe_present ? d1_miss_lbl : "Disc Not Staged"),
+    const std::string d1_ok_lbl = (prof.disc_count == 4) ? nocturne::i18n::tr("launcher.home.discs4_ok", "4 Discs Verified")
+                                : (prof.disc_count == 2) ? nocturne::i18n::tr("launcher.home.disc1_ok", "Disc 1 Verified")
+                                : nocturne::i18n::tr("launcher.home.disc_ok", "Disc Verified");
+    const std::string d1_miss_lbl = (prof.disc_count == 4) ? nocturne::i18n::tr("launcher.home.discs4_miss", "4 Discs Missing")
+                                  : (prof.disc_count == 2) ? nocturne::i18n::tr("launcher.home.disc1_miss", "Disc 1 Missing")
+                                  : nocturne::i18n::tr("launcher.home.disc_miss", "Disc Missing");
+    px = pill(px, !state_.paths.disc1_path.empty() ? d1_ok_lbl
+                  : (state_.exe_present ? d1_miss_lbl : nocturne::i18n::tr("launcher.home.disc_not_staged", "Disc Not Staged")),
               !state_.paths.disc1_path.empty() ? pal.good : (state_.exe_present ? pal.warn : pal.text_dim));
     if (prof.disc_count == 2) {
-        px = pill(px, !state_.paths.disc2_path.empty() ? "Disc 2 Verified" : "Disc 2 Optional",
+        px = pill(px, !state_.paths.disc2_path.empty()
+                      ? nocturne::i18n::tr("launcher.home.disc2_ok", "Disc 2 Verified")
+                      : nocturne::i18n::tr("launcher.home.disc2_opt", "Disc 2 Optional"),
                   !state_.paths.disc2_path.empty() ? pal.good : pal.text_dim);
     }
     if (active_game_ == GameId::Covenant && state_.dc_upgraded) {
@@ -1765,9 +1777,13 @@ void LauncherApp::render_home(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pal
         fill_radial_glow(rt, (play_r.left + play_r.right) * 0.5f, (play_r.top + play_r.bottom) * 0.5f,
                          175.0f, 52.0f, with_a(pal.accent_crimson, 0.42f), with_a(pal.accent_crimson, 0.0f));
     }
+    std::string play_short = "COVENANT";
+    if (active_game_ == GameId::Koudelka) play_short = "KOUDELKA";
+    else if (active_game_ == GameId::ShadowHearts1) play_short = "SHADOW HEARTS";
+    else if (active_game_ == GameId::FromTheNewWorld) play_short = "NEW WORLD";
     const std::string play_lbl = game_running_
         ? nocturne::i18n::tr("launcher.home.running", "RUNNING...")
-        : (state_.ready_to_play ? std::string(prof.play_button_label)
+        : (state_.ready_to_play ? nocturne::i18n::tr_fmt("launcher.btn.play", "PLAY {0}", {play_short})
                                 : (state_.exe_present ? nocturne::i18n::tr("launcher.home.setup_disc", "SETUP DISC")
                                                       : nocturne::i18n::tr("launcher.home.coming_soon", "COMING SOON")));
     const D2D1_COLOR_F play_bg = state_.ready_to_play
@@ -1873,47 +1889,57 @@ void LauncherApp::render_home(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pal
         draw_text(rt, headline, fmt_h2_, D2D1::RectF(cr.left + 16, cr.top + 36, cr.right - 16, cr.top + 64), pal.text);
         draw_text(rt, line1, fmt_body_, D2D1::RectF(cr.left + 16, cr.top + 72, cr.right - 16, cr.top + 96), pal.text_dim);
         draw_text(rt, line2, fmt_small_, D2D1::RectF(cr.left + 16, cr.top + 98, cr.right - 16, cr.top + 122), pal.text_dim);
-        draw_text(rt, "Open ->", fmt_small_, D2D1::RectF(cr.left + 16, cr.bottom - 28, cr.right - 16, cr.bottom - 10),
+        draw_text(rt, nocturne::i18n::tr("launcher.home.card_open", "Open ->"), fmt_small_, D2D1::RectF(cr.left + 16, cr.bottom - 28, cr.right - 16, cr.bottom - 10),
                   hov ? pal.accent : pal.text_dim, DWRITE_TEXT_ALIGNMENT_TRAILING);
         hits_.push_back({id, cr, std::move(on_click), nullptr, false});
     };
 
     const int tot = static_cast<int>(state_.trophies.size());
     if (tot > 0) {
-        draw_card_frame("home_card_trophies", x, "TROPHY GALLERY",
-                        std::to_string(state_.trophies_unlocked) + " / " + std::to_string(tot) + " Unlocked",
-                        "Best Ring Streak: " + std::to_string(state_.best_ring_streak) + "  •  Perfects: " + std::to_string(state_.best_perfect_streak),
-                        "Mark " + std::to_string(state_.tier_unlocked[0]) + "/" + std::to_string(state_.tier_total[0]) +
-                        "  •  Curiosities " + std::to_string(state_.tier_unlocked[6]) + "/" + std::to_string(state_.tier_total[6]),
+        draw_card_frame("home_card_trophies", x, nocturne::i18n::tr("launcher.home.card_trophies_eye", "TROPHY GALLERY"),
+                        nocturne::i18n::tr_fmt("launcher.home.card_trophies_head", "{0} / {1} Unlocked",
+                                               {std::to_string(state_.trophies_unlocked), std::to_string(tot)}),
+                        nocturne::i18n::tr_fmt("launcher.home.card_trophies_l1", "Best Ring Streak: {0}  •  Perfects: {1}",
+                                               {std::to_string(state_.best_ring_streak), std::to_string(state_.best_perfect_streak)}),
+                        nocturne::i18n::tr_fmt("launcher.home.card_trophies_l2", "Mark {0}/{1}  •  Curiosities {2}/{3}",
+                                               {std::to_string(state_.tier_unlocked[0]), std::to_string(state_.tier_total[0]),
+                                                std::to_string(state_.tier_unlocked[6]), std::to_string(state_.tier_total[6])}),
                         [this]() { audio_.play(SoundCue::TabSwitch); page_ = Page::Trophies; });
     } else {
-        draw_card_frame("home_card_trophies", x, "TROPHY GALLERY",
-                        "Chronicle In Progress",
-                        "Achievements awaken with the native PC port",
-                        std::string("Era: ") + prof.era_subtitle + "  •  " + prof.serials,
+        draw_card_frame("home_card_trophies", x, nocturne::i18n::tr("launcher.home.card_trophies_eye", "TROPHY GALLERY"),
+                        nocturne::i18n::tr("launcher.home.card_trophies_wip", "Chronicle In Progress"),
+                        nocturne::i18n::tr("launcher.home.card_trophies_wip_sub", "Achievements awaken with the native PC port"),
+                        std::string(prof.era_subtitle) + "  •  " + prof.serials,
                         [this]() { audio_.play(SoundCue::TabSwitch); page_ = Page::Trophies; });
     }
 
-    std::string save_head = "No Save States Yet";
-    std::string save_l1 = "Press F5 in-game to save Slots 0-9";
-    std::string save_l2 = "Memory card: " + state_.paths.memcard_path.filename().string() + " ready";
+    std::string save_head = nocturne::i18n::tr("launcher.home.card_saves_empty", "No Save States Yet");
+    std::string save_l1 = nocturne::i18n::tr("launcher.home.card_saves_hint", "Press F5 in-game to save Slots 0-9");
+    std::string save_l2 = nocturne::i18n::tr_fmt("launcher.home.card_saves_mc", "Memory card: {0} ready",
+                                                 {state_.paths.memcard_path.filename().string()});
     if (state_.latest_slot >= 0) {
         const auto &sl = (state_.latest_slot == 10) ? state_.autosave_slot : state_.slots[static_cast<std::size_t>(state_.latest_slot)];
-        save_head = (state_.latest_slot == 10 ? "Autosave" : ("Slot " + std::to_string(sl.slot))) +
+        save_head = (state_.latest_slot == 10
+                         ? nocturne::i18n::tr("launcher.home.autosave", "Autosave")
+                         : nocturne::i18n::tr_fmt("launcher.home.slot_n", "Slot {0}", {std::to_string(sl.slot)})) +
                     (sl.area.empty() ? "" : (" — " + sl.area));
-        save_l1 = "Disc " + std::to_string(sl.disc) + (sl.max_level > 0 ? ("  •  Lv " + std::to_string(sl.max_level)) : "") +
+        save_l1 = nocturne::i18n::tr_fmt("launcher.home.disc_n", "Disc {0}", {std::to_string(sl.disc)}) +
+                  (sl.max_level > 0 ? ("  •  " + nocturne::i18n::tr_fmt("launcher.home.lv_n", "Lv {0}", {std::to_string(sl.max_level)})) : "") +
                   "  •  " + format_playtime(sl.playtime_sec);
         save_l2 = sl.timestamp + "  (" + format_bytes(sl.bytes) + ")";
     }
-    draw_card_frame("home_card_saves", x + cw + gap, "SAVES & MOMENTS", save_head, save_l1, save_l2,
+    draw_card_frame("home_card_saves", x + cw + gap, nocturne::i18n::tr("launcher.home.card_saves_eye", "SAVES & MOMENTS"), save_head, save_l1, save_l2,
                     [this]() { audio_.play(SoundCue::TabSwitch); page_ = Page::SavesMedia; });
 
     static const char *const kAspectLbl[7] = {"4:3 Classic", "16:9 Wide", "Stretch", "Auto Window", "16:10 Wide", "21:9 Ultrawide", "32:9 Superwide"};
+    const int asp_idx = std::clamp(state_.settings.aspect, 0, 6);
+    const std::string asp_lbl = nocturne::i18n::tr("launcher.aspect." + std::to_string(asp_idx), kAspectLbl[asp_idx]);
     const std::string light_summary = (state_.settings.ssao || state_.settings.bloom || state_.settings.ssgi || state_.settings.filmic)
         ? ("SSAO " + std::to_string(state_.settings.ssao) + "% • Bloom " + std::to_string(state_.settings.bloom) + "%")
-        : "Authentic PS2 Lighting (Post-FX Off)";
-    draw_card_frame("home_card_gfx", x + (cw + gap) * 2.0f, "VISUAL PROFILE",
-                    std::to_string(state_.settings.scale) + "x Internal  •  " + kAspectLbl[std::clamp(state_.settings.aspect, 0, 6)],
+        : nocturne::i18n::tr("launcher.home.lighting_stock", "Authentic PS2 Lighting (Post-FX Off)");
+    draw_card_frame("home_card_gfx", x + (cw + gap) * 2.0f, nocturne::i18n::tr("launcher.home.card_gfx_eye", "VISUAL PROFILE"),
+                    nocturne::i18n::tr_fmt("launcher.home.card_gfx_head", "{0}x Internal  •  {1}",
+                                           {std::to_string(state_.settings.scale), asp_lbl}),
                     api_lbl + " • " + state_.settings.present_mode + " • 60 FPS",
                     light_summary,
                     [this]() { audio_.play(SoundCue::TabSwitch); page_ = Page::Settings; });
