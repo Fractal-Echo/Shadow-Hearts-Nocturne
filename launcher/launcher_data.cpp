@@ -490,6 +490,8 @@ GlobalLauncherConfig load_global_config(const std::filesystem::path &root_dir) {
                 cfg.dojo_best_streak = std::max(0, std::atoi(v.c_str()));
             } else if (k == "dojo_best_perfect") {
                 cfg.dojo_best_perfect = std::max(0, std::atoi(v.c_str()));
+            } else if (k == "ui_language" && !v.empty()) {
+                cfg.ui_language = to_lower(v);
             }
         }
     }
@@ -538,6 +540,7 @@ bool save_global_config(const std::filesystem::path &root_dir, const GlobalLaunc
     }
     text = upsert_ini_setting(text, "dojo_best_streak", std::to_string(std::max(0, cfg.dojo_best_streak)));
     text = upsert_ini_setting(text, "dojo_best_perfect", std::to_string(std::max(0, cfg.dojo_best_perfect)));
+    text = upsert_ini_setting(text, "ui_language", cfg.ui_language.empty() ? "en" : cfg.ui_language);
     return write_text_atomic(path, text);
 }
 

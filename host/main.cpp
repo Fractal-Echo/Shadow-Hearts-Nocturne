@@ -1,5 +1,6 @@
 #include "crash.hpp"
 #include "game_profile.hpp"
+#include "i18n.hpp"
 #include "ps2/crash.hpp"
 #include "ps2/disc.hpp"
 #include "ps2/disc_bundle.hpp"
@@ -1068,6 +1069,9 @@ int main(int argc, char **argv) {
             ps2::g_options.language = language_number(argv[++i]);
             if (!ps2::g_options.language) return usage();
         }
+        else if (a == "--ui-lang" && i + 1 < argc) {
+            nocturne::i18n::init(std::filesystem::current_path(), argv[++i]);
+        }
         else if (a == "--patches" && i + 1 < argc) {
             if (!ps2::load_patches(argv[++i])) return usage();
         }
@@ -1140,6 +1144,14 @@ int main(int argc, char **argv) {
     if ((use_self_bundle || auto_local_game) && !window && ps2::g_options.max_frames == 0) window = true;  // a double-click plays
 #endif
     std::sort(ps2::g_options.frame_capture_frames.begin(), ps2::g_options.frame_capture_frames.end());
+    {
+        const std::string env_lang = ps2::os::env("NOCTURNE_LANG");
+        if (nocturne::i18n::lang_dir().empty()) {
+            const std::filesystem::path exe_dir = ps2::os::path(argv[0]).parent_path();
+            nocturne::i18n::init(exe_dir.empty() ? std::filesystem::current_path() : exe_dir,
+                                 env_lang.empty() ? "en" : env_lang);
+        }
+    }
     ps2::g_options.frame_capture_frames.erase(
         std::unique(ps2::g_options.frame_capture_frames.begin(), ps2::g_options.frame_capture_frames.end()),
         ps2::g_options.frame_capture_frames.end());

@@ -1,4 +1,5 @@
 #include "game_profile.hpp"
+#include "i18n.hpp"
 #include "quickmenu.hpp"
 #include "screenshot.hpp"
 #include "ui_draw.hpp"
@@ -1389,25 +1390,25 @@ void Menu::draw_main(int window_width, int window_height, const Values &values, 
         std::string sub_tag;
         bool is_trophy_pill = false;
         switch (c) {
-        case Command::resume:            label = "Resume Game"; break;
-        case Command::save:              label = "Quick Save"; sub_tag = "Slot " + std::to_string(values.active_slot); break;
-        case Command::load:              label = "Quick Load"; sub_tag = "Slot " + std::to_string(values.active_slot); break;
-        case Command::open_save_states:  label = "Save States (0-9)"; break;
-        case Command::photo_mode:        label = "Photo Mode (Free-Cam)"; sub_tag = "HUD Toggle & Tilt"; break;
-        case Command::screenshot:        label = "Take Screenshot"; break;
+        case Command::resume:            label = nocturne::i18n::tr("qm.main.resume", "Resume Game"); break;
+        case Command::save:              label = nocturne::i18n::tr("qm.main.save", "Quick Save"); sub_tag = "Slot " + std::to_string(values.active_slot); break;
+        case Command::load:              label = nocturne::i18n::tr("qm.main.load", "Quick Load"); sub_tag = "Slot " + std::to_string(values.active_slot); break;
+        case Command::open_save_states:  label = nocturne::i18n::tr("qm.main.save_states", "Save States (0-9)"); break;
+        case Command::photo_mode:        label = nocturne::i18n::tr("qm.main.photo_mode", "Photo Mode (Free-Cam)"); sub_tag = "HUD Toggle & Tilt"; break;
+        case Command::screenshot:        label = nocturne::i18n::tr("qm.main.screenshot", "Take Screenshot"); break;
         case Command::open_achievements:
-            label = "Trophy Gallery";
+            label = nocturne::i18n::tr("qm.main.achievements", "Trophy Gallery");
             is_trophy_pill = true;
             break;
         case Command::open_mods:
-            label = "Gameplay Mods";
+            label = nocturne::i18n::tr("qm.main.mods", "Gameplay Mods");
             sub_tag = values.active_mod_count > 0
                 ? (std::to_string(values.active_mod_count) + " active (live toggle)")
                 : "Layer 1-3 Mod Manager";
             right_badge = ">";
             break;
-        case Command::open_settings:     label = "Settings"; right_badge = ">"; break;
-        case Command::quit:              label = quit_armed_ ? "Confirm Quit?  Press Enter / Cross" : "Quit to Desktop"; break;
+        case Command::open_settings:     label = nocturne::i18n::tr("qm.main.settings", "Settings"); right_badge = ">"; break;
+        case Command::quit:              label = quit_armed_ ? "Confirm Quit?  Press Enter / Cross" : nocturne::i18n::tr("qm.main.quit", "Quit to Desktop"); break;
         default: break;
         }
 
@@ -2070,13 +2071,17 @@ void Menu::draw_achievements(int window_width, int window_height, const Values &
             }
 
             // Card Title
-            const std::string raw_title = masked ? "Secret Achievement" : e.title;
+            const std::string raw_title = masked
+                ? nocturne::i18n::tr("qm.ach.secret_title", "Secret Achievement")
+                : nocturne::i18n::tr_ach_title(e.id, e.title);
             const std::string fit_title = ui_draw::fit_text_px(ui_draw::FontStyle::Serif, card_title_px, true, raw_title, std::max(40, right_edge - tx - 4));
             const std::uint32_t title_col = lit ? ui_draw::rgba(255, 250, 236, 255) : (e.unlocked ? acc : ui_draw::rgba(226, 230, 242, 245));
             ui_draw::draw_text(surf, tx, top_y - 1, ui_draw::FontStyle::Serif, card_title_px, true, fit_title, title_col, true);
 
             // Card Description line
-            const std::string raw_desc = masked ? "Hidden Curiosity — press Tab to reveal unlock hint." : e.description;
+            const std::string raw_desc = masked
+                ? nocturne::i18n::tr("qm.ach.secret_desc", "Hidden Curiosity — press Tab to reveal unlock hint.")
+                : nocturne::i18n::tr_ach_desc(e.id, e.description);
             const std::string fit_desc = ui_draw::fit_text_px(ui_draw::FontStyle::Sans, card_desc_px, false, raw_desc, avail_w);
             const int desc_y = top_y + spx(21.0f, 14);
             ui_draw::draw_text(surf, tx, desc_y, ui_draw::FontStyle::Sans, card_desc_px, false, fit_desc,

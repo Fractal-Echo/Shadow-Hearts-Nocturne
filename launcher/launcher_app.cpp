@@ -1,4 +1,5 @@
 #include "launcher_app.hpp"
+#include "../host/i18n.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -272,6 +273,7 @@ void fill_radial_glow(ID2D1RenderTarget *rt, float cx, float cy, float rx, float
 LauncherApp::LauncherApp(const std::filesystem::path &root_dir) {
     state_.paths.root_dir = root_dir;
     global_cfg_ = load_global_config(root_dir);
+    nocturne::i18n::init(root_dir, global_cfg_.ui_language);
     active_game_ = global_cfg_.last_game;
     state_.game_id = active_game_;
     trilogy_summaries_ = load_trilogy_summaries(root_dir);
@@ -1079,18 +1081,53 @@ void LauncherApp::render_titlebar(ID2D1RenderTarget *rt, float w, const Palette 
     win_btn("tb_min", 34.0f, "-", false, [this]() {
         if (hwnd_) ShowWindow(hwnd_, SW_MINIMIZE);
     });
-    win_btn("tb_chime", 96.0f, global_cfg_.chimes ? "Chimes: ON" : "Chimes: OFF", false, [this]() {
+    win_btn("tb_chime", 104.0f,
+            global_cfg_.chimes ? nocturne::i18n::tr("launcher.chimes_on", "Chimes: ON")
+                               : nocturne::i18n::tr("launcher.chimes_off", "Chimes: OFF"),
+            false, [this]() {
         global_cfg_.chimes = !global_cfg_.chimes;
         state_.settings.launcher_chimes = global_cfg_.chimes;
         audio_.set_enabled(global_cfg_.chimes);
         save_global_config(state_.paths.root_dir, global_cfg_);
         if (page_ != Page::Trilogy) persist_settings();
-        show_toast(global_cfg_.chimes ? "Launcher chimes enabled" : "Launcher chimes muted");
+        show_toast(global_cfg_.chimes
+            ? nocturne::i18n::tr("launcher.chimes_enabled_toast", "Launcher chimes enabled")
+            : nocturne::i18n::tr("launcher.chimes_muted_toast", "Launcher chimes muted"));
     });
+    // UI Language switcher (left-click cycles discovered assets/lang/*.json; adjacent folder button opens assets/lang/)
+    {
+        win_btn("tb_lang_dir", 32.0f, "...", false, []() {
+            const auto ldir = nocturne::i18n::lang_dir();
+            std::error_code ec;
+            std::filesystem::create_directories(ldir, ec);
+            ShellExecuteW(nullptr, L"open", ldir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        });
+        const std::string lang_lbl = nocturne::i18n::tr_fmt(
+            "launcher.lang_prefix", "Lang: {0}", {nocturne::i18n::active_native_name()});
+        win_btn("tb_lang", 128.0f, lang_lbl, false, [this]() {
+            nocturne::i18n::reload();
+            const auto langs = nocturne::i18n::available_languages();
+            if (!langs.empty()) {
+                const std::string cur = nocturne::i18n::active_code();
+                std::size_t idx = 0;
+                for (std::size_t i = 0; i < langs.size(); ++i) {
+                    if (langs[i].code == cur) { idx = (i + 1) % langs.size(); break; }
+                }
+                global_cfg_.ui_language = langs[idx].code;
+                nocturne::i18n::set_language(global_cfg_.ui_language);
+                save_global_config(state_.paths.root_dir, global_cfg_);
+                show_toast(nocturne::i18n::tr_fmt("launcher.lang_changed_toast", "Language: {0}",
+                                                  {nocturne::i18n::active_native_name()}));
+            }
+        });
+    }
     if (page_ != Page::Trilogy) {
-        win_btn("tb_theme", 168.0f, std::string("Theme: ") + achievements::catalog_toast_theme_name(state_.settings.toast_theme), false, [this]() {
+        const std::string theme_lbl = nocturne::i18n::tr_fmt(
+            "launcher.theme_prefix", "Theme: {0}", {achievements::catalog_toast_theme_name(state_.settings.toast_theme)});
+        win_btn("tb_theme", 168.0f, theme_lbl, false, [this]() {
             state_.settings.toast_theme = (state_.settings.toast_theme + 1) % static_cast<int>(achievements::ToastTheme::Count);
-            persist_settings(std::string("Theme: ") + achievements::catalog_toast_theme_name(state_.settings.toast_theme));
+            persist_settings(nocturne::i18n::tr_fmt(
+                "launcher.theme_prefix", "Theme: {0}", {achievements::catalog_toast_theme_name(state_.settings.toast_theme)}));
         });
     }
 
@@ -1146,7 +1183,7 @@ void LauncherApp::render_trilogy(ID2D1RenderTarget *rt, D2D1_RECT_F area, const 
     draw_text(rt, "CHOOSE YOUR CHRONICLE", fmt_h1_,
               D2D1::RectF(40.0f, hdr_y + 28.0f, w - 40.0f, hdr_y + 60.0f),
               pal.accent, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-    draw_text(rt, "Select a chapter to enter its dedicated command hub, settings, saves, and trophy gallery",
+    draw_text(rt, nocturne::i18n::tr("launcher.subtitle", "Select a chapter to enter its dedicated command hub, settings, saves, and trophy gallery"),
               fmt_small_, D2D1::RectF(40.0f, hdr_y + 58.0f, w - 40.0f, hdr_y + 78.0f),
               pal.text_dim, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
 
@@ -1423,7 +1460,7 @@ void LauncherApp::render_trilogy(ID2D1RenderTarget *rt, D2D1_RECT_F area, const 
         const std::string arch_sub = imported_books > 0
             ? (std::to_string(imported_books) + " tome(s) shelved  •  Guides & Lore")
             : "Manga  •  Strategy Guides  •  Lore";
-        draw_text(rt, "LIBRARY", fmt_card_title_,
+        draw_text(rt, nocturne::i18n::tr("launcher.library_banner", "LIBRARY"), fmt_card_title_,
                   D2D1::RectF(ar.left + 46.0f, ar.top + 4.0f, ar.right - 110.0f, ar.top + 22.0f), pal.accent);
         draw_text(rt, arch_sub, fmt_small_,
                   D2D1::RectF(ar.left + 46.0f, ar.top + 22.0f, ar.right - 110.0f, ar.bottom - 4.0f), pal.text_dim);
@@ -1512,7 +1549,7 @@ void LauncherApp::render_sidebar(ID2D1RenderTarget *rt, float h, const Palette &
             rt->DrawRoundedRectangle(trr, br, hov ? 1.4f : 1.0f);
             br->Release();
         }
-        draw_text(rt, "<-  All Games (Trilogy)", fmt_body_, tr, hov ? col_rgba(255, 250, 236) : pal.accent,
+        draw_text(rt, std::string("<-  ") + nocturne::i18n::tr("launcher.nav.trilogy", "All Chapters"), fmt_body_, tr, hov ? col_rgba(255, 250, 236) : pal.accent,
                   DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
         hits_.push_back({"nav_trilogy", tr, [this]() {
             audio_.play(SoundCue::TabSwitch);
@@ -1521,22 +1558,22 @@ void LauncherApp::render_sidebar(ID2D1RenderTarget *rt, float h, const Palette &
     }
 
     const std::string trophy_sub = prof.has_achievement_catalog
-        ? (std::to_string(state_.trophies.size()) + " Achievements")
+        ? nocturne::i18n::tr_fmt("launcher.nav.trophies_sub", "{0} Achievements", {std::to_string(state_.trophies.size())})
         : std::string("Chronicle Pending");
     const std::string album_sub =
         std::to_string(card_collection_.unique_cards_owned()) + "/" +
-        std::to_string(cards::catalog().size()) + " Cards • " +
+        std::to_string(cards::catalog().size()) + " " + nocturne::i18n::tr("launcher.nav.cards", "Cards") + " • " +
         std::to_string(card_collection_.essence) + " Ess.";
-    struct NavItem { Page p; const char *label; const char *sub; };
+    struct NavItem { Page p; std::string label; std::string sub; };
     const NavItem nav[8] = {
-        {Page::Home, "Home", "Play & Command Hub"},
-        {Page::Settings, "Settings", "Graphics, Lighting, Audio"},
-        {Page::Trophies, "Trophy Gallery", trophy_sub.c_str()},
-        {Page::CardAlbum, "Card Album", album_sub.c_str()},
-        {Page::SavesMedia, "Saves & Media", "Slots 0-9 & Screenshots"},
-        {Page::Tools, "Tools", "Discs, Mods, Backups"},
-        {Page::Coop, "Co-op Lobby", "2-4P Online & LAN"},
-        {Page::RingDojo, "Ring Dojo", "0 ms Practice & Timing"},
+        {Page::Home, nocturne::i18n::tr("launcher.nav.home", "Home"), nocturne::i18n::tr("launcher.nav.home_sub", "Play & Command Hub")},
+        {Page::Settings, nocturne::i18n::tr("launcher.nav.settings", "Settings"), nocturne::i18n::tr("launcher.nav.settings_sub", "Graphics, Lighting, Audio")},
+        {Page::Trophies, nocturne::i18n::tr("launcher.nav.trophies", "Achievements"), trophy_sub},
+        {Page::CardAlbum, nocturne::i18n::tr("launcher.nav.cards", "Cards"), album_sub},
+        {Page::SavesMedia, nocturne::i18n::tr("launcher.nav.saves", "Saves"), nocturne::i18n::tr("launcher.nav.saves_sub", "Slots, Backups & Autosave")},
+        {Page::Tools, nocturne::i18n::tr("launcher.nav.tools", "Tools"), nocturne::i18n::tr("launcher.nav.tools_sub", "Discs, Mods, Backups")},
+        {Page::Coop, nocturne::i18n::tr("launcher.nav.coop", "Co-op Lobby"), nocturne::i18n::tr("launcher.nav.coop_sub", "2-4P Online & LAN")},
+        {Page::RingDojo, nocturne::i18n::tr("launcher.nav.dojo", "Ring Dojo"), nocturne::i18n::tr("launcher.nav.dojo_sub", "0 ms Practice & Timing")},
     };
 
     float y = kTitlebarH + 54.0f;
@@ -8849,6 +8886,7 @@ void LauncherApp::launch_game_with_args(int load_slot, const std::string &extra_
         }
     }
     SetEnvironmentVariableW(L"PS2_WINDOW_TITLE", utf8_to_wide(prof.full_title).c_str());
+    SetEnvironmentVariableW(L"NOCTURNE_LANG", utf8_to_wide(global_cfg_.ui_language.empty() ? "en" : global_cfg_.ui_language).c_str());
     SetEnvironmentVariableW(L"PS2_SCREENSHOTS_DIR", state_.paths.screenshots_dir.wstring().c_str());
     SetEnvironmentVariableW(L"PS2_SCREENSHOT_PREFIX", utf8_to_wide(prof.screenshot_prefix).c_str());
     SetEnvironmentVariableW(L"PS2_ACTIVE_MODS", utf8_to_wide(state_.settings.active_mods).c_str());

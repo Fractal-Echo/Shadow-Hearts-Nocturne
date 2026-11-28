@@ -63,8 +63,9 @@ struct GlobalLauncherConfig {
     // Library & Tome Reader preferences
     bool library_animations = true;
     bool library_hide_unshelved = false;
-    // Window state
+    // Window state & UI localization
     bool launcher_maximized = false;
+    std::string ui_language = "en";
 };
 
 struct UpdateCheckResult {

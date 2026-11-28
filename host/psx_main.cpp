@@ -9,6 +9,7 @@
 #include "npc_duel_prompt.hpp"
 #include "coop_session.hpp"
 #include "hires_sleep.hpp"
+#include "i18n.hpp"
 #include "keymap.hpp"
 #include "mod_engine.hpp"
 #include "mod_overlays.hpp"
@@ -1254,6 +1255,8 @@ int main(int argc, char **argv) {
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--game-dir") == 0 && i + 1 < argc) {
             game_dir = argv[++i];
+        } else if (std::strcmp(argv[i], "--ui-lang") == 0 && i + 1 < argc) {
+            nocturne::i18n::init(std::filesystem::current_path(), argv[++i]);
         } else if (std::strcmp(argv[i], "--game-dll") == 0 && i + 1 < argc) {
             game_dll_arg = argv[++i];
         } else if (std::strcmp(argv[i], "--memcard") == 0 && i + 1 < argc) {
@@ -1300,6 +1303,12 @@ int main(int argc, char **argv) {
         } else if (std::strcmp(argv[i], "--save-state") == 0 && i + 1 < argc) {
             save_state_arg = argv[++i];
         }
+    }
+    if (nocturne::i18n::lang_dir().empty()) {
+        const char *env_lang = std::getenv("NOCTURNE_LANG");
+        const std::filesystem::path exe_dir = std::filesystem::path(argv[0]).parent_path();
+        nocturne::i18n::init(exe_dir.empty() ? std::filesystem::current_path() : exe_dir,
+                             (env_lang && *env_lang) ? env_lang : "en");
     }
 
     // Wave E: Parse Co-op CLI flags (up to 3 players for Koudelka) before resolving save/state paths
