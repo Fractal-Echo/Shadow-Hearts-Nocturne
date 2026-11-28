@@ -36,16 +36,19 @@ inline void set_active_ps2_game(Ps2GameProfile p) noexcept {
 }
 
 inline bool set_active_ps2_game_from_id(std::string_view id) noexcept {
-    if (id == "sh1" || id == "SH1" || id == "SLUS_203.47" || id == "SLUS-20347") {
+    if (id == "sh1" || id == "SH1" || id == "SLUS_203.47" || id == "SLUS-20347" ||
+        id == "SLES_506.77" || id == "SLES-50677" || id == "SLES_508.22" || id == "SLES-50822") {
         set_active_ps2_game(Ps2GameProfile::Sh1);
         return true;
     }
     if (id == "sh2" || id == "SH2" || id == "sh2-covenant" || id == "SLUS_210.41" || id == "SLUS-21041" ||
-        id == "SLUS_210.44" || id == "SLUS-21044") {
+        id == "SLUS_210.44" || id == "SLUS-21044" || id == "SLES_820.30" || id == "SLES-82030" ||
+        id == "SLES_820.31" || id == "SLES-82031") {
         set_active_ps2_game(Ps2GameProfile::Sh2);
         return true;
     }
-    if (id == "sh3" || id == "SH3" || id == "sh3-ftnw" || id == "SLUS_213.26" || id == "SLUS-21326") {
+    if (id == "sh3" || id == "SH3" || id == "sh3-ftnw" || id == "SLUS_213.26" || id == "SLUS-21326" ||
+        id == "SLES_547.11" || id == "SLES-54711") {
         set_active_ps2_game(Ps2GameProfile::Sh3);
         return true;
     }

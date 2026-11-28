@@ -101,10 +101,12 @@ def read_pvd_disc_marker(disc_path: str) -> str:
     return raw.split(b"\x00", 1)[0].decode("ascii", "replace").strip()
 
 
-def find_main_elf_ctors(elf: bytes) -> list[int]:
-    """Read Metrowerks __init_start..__init_end constructor table from SLUS_210.41."""
-    # Look up the PT_LOAD segment containing 0x00437300..0x00437E10 (NTSC-U SLUS_210.41)
-    # Also scan ELF sections/known table cleanly by checking __init_array range in SLUS_210.41.
+SH2_DISC1_SERIALS = {"SLUS_210.41", "SLES_820.30"}
+SH2_DISC2_SERIALS = {"SLUS_210.44", "SLES_820.31"}
+
+
+def find_main_elf_ctors(elf: bytes, boot_name: str = "SLUS_210.41") -> list[int]:
+    """Read Metrowerks __init_start..__init_end constructor table from SH2 boot ELF."""
     phoff, = struct.unpack_from("<I", elf, 28)
     phentsize, phnum = struct.unpack_from("<HH", elf, 42)
     segs = []
@@ -119,20 +121,39 @@ def find_main_elf_ctors(elf: bytes) -> list[int]:
                 return elf[off + (addr - vaddr): off + (addr - vaddr) + n]
         return None
 
-    # Standard NTSC-U SLUS_210.41 (CRC F3BDB2E6) static constructor table: 0x00438010..0x00438098
-    # Verify dynamically by checking every word in known ctor range or falling back to explicit table.
-    known_ntsc_u = [
-        0x437300, 0x437310, 0x437360, 0x4373B0, 0x4373F0, 0x437410, 0x437450, 0x437480,
-        0x4374C0, 0x437500, 0x437530, 0x4375A0, 0x437610, 0x4376C0, 0x437710, 0x437780,
-        0x4377D0, 0x437820, 0x437870, 0x4378C0, 0x437900, 0x437990, 0x4379F0, 0x437A40,
-        0x437AC0, 0x437B10, 0x437B60, 0x437BB0, 0x437C00, 0x437C80, 0x437CE0, 0x437D50,
-        0x437DC0, 0x437E10,
-    ]
-    out = []
-    for addr in known_ntsc_u:
-        b = read_vaddr(addr, 4)
-        if b and struct.unpack("<I", b)[0] != 0:
-            out.append(addr)
+    if boot_name.upper() == "SLUS_210.41":
+        # Standard NTSC-U SLUS_210.41 (CRC F3BDB2E6) static constructor table: 0x00438010..0x00438098
+        known_ntsc_u = [
+            0x437300, 0x437310, 0x437360, 0x4373B0, 0x4373F0, 0x437410, 0x437450, 0x437480,
+            0x4374C0, 0x437500, 0x437530, 0x4375A0, 0x437610, 0x4376C0, 0x437710, 0x437780,
+            0x4377D0, 0x437820, 0x437870, 0x4378C0, 0x437900, 0x437990, 0x4379F0, 0x437A40,
+            0x437AC0, 0x437B10, 0x437B60, 0x437BB0, 0x437C00, 0x437C80, 0x437CE0, 0x437D50,
+            0x437DC0, 0x437E10,
+        ]
+        out = []
+        for addr in known_ntsc_u:
+            b = read_vaddr(addr, 4)
+            if b and struct.unpack("<I", b)[0] != 0:
+                out.append(addr)
+        return out
+
+    # For PAL (SLES_820.30) or patched ELFs: read .ctors/.init_array sections if section headers exist.
+    shoff, = struct.unpack_from("<I", elf, 32)
+    shentsize, shnum, shstrndx = struct.unpack_from("<HHH", elf, 46)
+    out: list[int] = []
+    if shoff and shnum and shstrndx < shnum and shoff + shnum * shentsize <= len(elf):
+        shstr_off = struct.unpack_from("<I", elf, shoff + shstrndx * shentsize + 16)[0]
+        shstr_sz = struct.unpack_from("<I", elf, shoff + shstrndx * shentsize + 20)[0]
+        shstr = elf[shstr_off: shstr_off + shstr_sz]
+        for i in range(shnum):
+            s_name, _, _, _, s_off, s_sz = struct.unpack_from("<6I", elf, shoff + i * shentsize)
+            end = shstr.find(b"\x00", s_name)
+            name = shstr[s_name: end if end >= 0 else s_name].decode("ascii", "replace")
+            if name in (".ctors", ".init_array", ".init") and s_sz >= 4 and s_off + s_sz <= len(elf):
+                for off in range(0, s_sz, 4):
+                    fn = struct.unpack_from("<I", elf, s_off + off)[0]
+                    if fn and (fn & 3) == 0 and read_vaddr(fn, 4) is not None:
+                        out.append(fn)
     return out
 
 
@@ -169,14 +190,12 @@ def prepare(game_dir: str, disc1_path: str, disc2_path: str | None = None) -> No
     if not m:
         raise RuntimeError("Could not parse BOOT2 executable from SYSTEM.CNF")
     boot_name = m.group(1).decode("ascii").upper()
-    if boot_name == "SLUS_210.44":
+    if boot_name in SH2_DISC2_SERIALS:
         raise RuntimeError(
-            "Disc 2 (SLUS_210.44) was provided as Disc 1! Please provide Shadow Hearts: Covenant (USA) Disc 1 (SLUS_210.41) first."
+            f"Disc 2 ({boot_name}) was provided as Disc 1! Please provide Shadow Hearts: Covenant Disc 1 (SLUS_210.41 or SLES_820.30) first."
         )
-    if boot_name != "SLUS_210.41":
-        raise RuntimeError(
-            f"Unsupported disc region/title ({boot_name}). This build requires Shadow Hearts: Covenant (USA, NTSC-U) Disc 1 (SLUS_210.41)."
-        )
+    if boot_name not in SH2_DISC1_SERIALS:
+        print(f"[prepare] [warn] Non-standard SH2 Disc 1 serial ({boot_name}); proceeding in fan-translation/custom mode.")
     elf_bytes = read_file(boot_name)
     elf_path = os.path.join(disc_out, boot_name)
     with open(elf_path, "wb") as f:
@@ -185,19 +204,17 @@ def prepare(game_dir: str, disc1_path: str, disc2_path: str | None = None) -> No
 
     if disc2_path and (os.path.isfile(disc2_path) or is_unpacked_disc(disc2_path)):
         boot2 = detect_boot_name(disc2_path)
-        if boot2 == "SLUS_210.41":
+        if boot2 in SH2_DISC1_SERIALS:
             raise RuntimeError(
-                "Disc 1 (SLUS_210.41) was provided as Disc 2! Please supply Shadow Hearts: Covenant (USA) Disc 2 (SLUS_210.44)."
+                f"Disc 1 ({boot2}) was provided as Disc 2! Please supply Shadow Hearts: Covenant Disc 2 (SLUS_210.44 or SLES_820.31)."
             )
-        if boot2 != "SLUS_210.44":
-            raise RuntimeError(
-                f"Unsupported Disc 2 ({boot2}). Expected Shadow Hearts: Covenant (USA, NTSC-U) Disc 2 (SLUS_210.44)."
-            )
+        if boot2 not in SH2_DISC2_SERIALS:
+            print(f"[prepare] [warn] Non-standard SH2 Disc 2 serial ({boot2}); proceeding in fan-translation/custom mode.")
         marker1 = read_pvd_disc_marker(disc1_path)
         marker2 = read_pvd_disc_marker(disc2_path)
         print(f"[prepare] Multi-disc verified: Disc 1 ({boot_name}, marker={marker1!r}), Disc 2 ({boot2}, marker={marker2!r})")
 
-    # Remove old managed overlays at 0x0045C000 so no stale/duplicate RAM captures remain
+    # Remove old managed overlays so no stale/duplicate RAM captures remain
     for fn in os.listdir(overlays_dir):
         if MANAGED_RE.match(fn):
             os.remove(os.path.join(overlays_dir, fn))
@@ -205,25 +222,32 @@ def prepare(game_dir: str, disc1_path: str, disc2_path: str | None = None) -> No
     overlay_entries: list[str] = []
     overlay_names: set[str] = set()
 
+    # Load all MWo3 overlays first so we can derive window_base dynamically for NTSC-U, PAL, or patched ELFs
+    parsed_overlays: list[tuple[str, bytes, int, int, int, int]] = []
     for ov_name in OVERLAY_FILES:
         raw = read_file(ov_name)
         magic, ov_id, vaddr, text_sz, data_sz, bss_sz, init_s, init_e = struct.unpack_from("<8I", raw, 0)
         if magic != 0x336F574D:
             raise RuntimeError(f"{ov_name}: expected MWo3 header, got 0x{magic:08X}")
-        if vaddr < WINDOW_BASE:
-            raise RuntimeError(f"{ov_name}: unexpected vaddr 0x{vaddr:08X} < 0x{WINDOW_BASE:08X}")
-        pad_head = vaddr - WINDOW_BASE
+        parsed_overlays.append((ov_name, raw, vaddr, text_sz, init_s, init_e))
+
+    window_base = min(item[2] for item in parsed_overlays) & ~(WINDOW_UNIT - 1)
+    if window_base != WINDOW_BASE:
+        print(f"[prepare] Dynamic overlay window base: 0x{window_base:08X} (NTSC-U default is 0x{WINDOW_BASE:08X})")
+
+    for ov_name, raw, vaddr, text_sz, init_s, init_e in parsed_overlays:
+        pad_head = vaddr - window_base
         total = ((pad_head + len(raw) + WINDOW_UNIT - 1) // WINDOW_UNIT) * WINDOW_UNIT
         blob = bytearray(total)
         blob[pad_head: pad_head + len(raw)] = raw
         crc = binascii.crc32(blob) & 0xFFFFFFFF
-        tag = f"{WINDOW_BASE:08X}_{crc:08X}"
+        tag = f"{window_base:08X}_{crc:08X}"
         overlay_names.add(tag)
         out_path = os.path.join(overlays_dir, f"{tag}.bin")
         with open(out_path, "wb") as f:
             f.write(blob)
 
-        # Seed first function after MWo3 header (0x45EA80 + 0x80 = 0x45EB00) + all .init ctors
+        # Seed first function after MWo3 header + all .init ctors
         first_fn = None
         for off in range(0x40, min(0x200, len(raw)), 4):
             w = struct.unpack_from("<I", raw, off)[0]
@@ -231,20 +255,22 @@ def prepare(game_dir: str, disc1_path: str, disc2_path: str | None = None) -> No
                 first_fn = vaddr + off
                 break
         if first_fn:
-            overlay_entries.append(f"{tag}:{first_fn - WINDOW_BASE:x}")
+            overlay_entries.append(f"{tag}:{first_fn - window_base:x}")
 
         ctors = []
         if init_e > init_s:
             for a in range(init_s, init_e, 4):
-                fn = struct.unpack_from("<I", raw, a - vaddr)[0]
-                if vaddr <= fn < vaddr + len(raw):
-                    ctors.append(fn)
-                    overlay_entries.append(f"{tag}:{fn - WINDOW_BASE:x}")
+                off = a - vaddr
+                if 0 <= off <= len(raw) - 4:
+                    fn = struct.unpack_from("<I", raw, off)[0]
+                    if vaddr <= fn < vaddr + len(raw):
+                        ctors.append(fn)
+                        overlay_entries.append(f"{tag}:{fn - window_base:x}")
 
         print(f"[prepare] {ov_name:11s} -> {tag}.bin ({len(blob) // 1024:4d} KiB, .text={text_sz // 1024:4d} KiB, ctors={len(ctors)})")
 
     # Seed main-ELF static ctors + preserve any previously discovered main-ELF & overlay entry tokens
-    main_entries: set[int] = set(find_main_elf_ctors(elf_bytes))
+    main_entries: set[int] = set(find_main_elf_ctors(elf_bytes, boot_name=boot_name))
     other_lines: list[str] = []
     if os.path.isfile(entries_path):
         for tok in open(entries_path, "r", encoding="utf-8", errors="ignore").read().split():
@@ -269,6 +295,7 @@ def prepare(game_dir: str, disc1_path: str, disc2_path: str | None = None) -> No
         for tok in all_tokens:
             f.write(tok + "\n")
     print(f"[prepare] Wrote {len(all_tokens)} entry seeds to entries.txt ({len(main_entries)} main, {len(all_tokens) - len(main_entries)} overlay)")
+    return boot_name
 
 
 def main() -> None:

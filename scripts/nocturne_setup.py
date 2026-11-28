@@ -62,10 +62,17 @@ GAMES = [
 ]
 
 PS2_SERIAL_TO_SLOT = {
+    # NTSC-U (USA)
     "SLUS_203.47": "sh1",
     "SLUS_210.41": "sh2_d1",
     "SLUS_210.44": "sh2_d2",
     "SLUS_213.26": "sh3",
+    # PAL (Europe — also used by many fan translations)
+    "SLES_506.77": "sh1",
+    "SLES_508.22": "sh1",
+    "SLES_820.30": "sh2_d1",
+    "SLES_820.31": "sh2_d2",
+    "SLES_547.11": "sh3",
 }
 
 
@@ -137,13 +144,13 @@ def probe_ps2_iso_serial(path: str) -> str | None:
 def _guess_ps2_slot_from_filename(path: str) -> str | None:
     """Fallback identifier for compressed .chd / .cso images based on serial or title."""
     name = os.path.basename(path).lower()
-    if "20347" in name or "203.47" in name:
+    if any(s in name for s in ("20347", "203.47", "50677", "506.77", "50822", "508.22")):
         return "sh1"
-    if "21041" in name or "210.41" in name:
+    if any(s in name for s in ("21041", "210.41", "82030", "820.30")):
         return "sh2_d1"
-    if "21044" in name or "210.44" in name:
+    if any(s in name for s in ("21044", "210.44", "82031", "820.31")):
         return "sh2_d2"
-    if "21326" in name or "213.26" in name:
+    if any(s in name for s in ("21326", "213.26", "54711", "547.11")):
         return "sh3"
     if "shadow hearts" in name:
         if "new world" in name or "ftnw" in name:

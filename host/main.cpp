@@ -1184,6 +1184,21 @@ int main(int argc, char **argv) {
         program_location = use_self_bundle ? bundle_info.exe_path
                                            : ps2::os::utf8(strip_trailing_sep(ps2::os::path(ps2::g_options.disc_path)).parent_path() / ps2::os::path(name));
         std::fprintf(stderr, "[elf] read %s from disc (%zu bytes)\n", program.c_str(), disc_elf.size());
+        // Auto-detect PAL discs (SLES/SCES/SLED/SCED/PCPX) unless user explicitly forced --ntsc or --pal
+        std::string upper_name = name;
+        for (char &ch : upper_name) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+        const bool is_pal_serial =
+            upper_name.rfind("SLES", 0) == 0 || upper_name.rfind("SCES", 0) == 0 ||
+            upper_name.rfind("SLED", 0) == 0 || upper_name.rfind("SCED", 0) == 0 ||
+            upper_name.rfind("PCPX", 0) == 0;
+        if (is_pal_serial) {
+            if (!ps2::g_options.rate_forced) {
+                ps2::g_options.pal = true;
+                std::fprintf(stderr, "[disc] PAL boot serial (%s) detected; defaulting to 50 Hz (--ntsc overrides)\n",
+                             upper_name.c_str());
+            }
+            std::fprintf(stderr, "[disc] Note: PAL / fan-translated disc active — NTSC-U-only achievements & Lua RAM mods remain dormant.\n");
+        }
     }
     ps2::g_options.program_path = program_location;
 

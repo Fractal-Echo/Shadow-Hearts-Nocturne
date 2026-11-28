@@ -161,16 +161,48 @@ void install_cdvdfsv() {
         switch (method) {
         case 0x01:
             if (ret_size >= 4) set_ee32(ret, 0);
-            // Shadow Hearts: Covenant (NTSC-U SLUS-21041 / SLUS-21044) seamless multi-disc auto-swap:
-            // SSHSys::DiskChange writes state=3 to gp-32136 (0x0043FC68) and desired disc index (0=Disc 1, 1=Disc 2)
-            // to gp-32128 (0x0043FC70), then reads ISO9660 PVD sector 16 to verify the inserted disc and reload PKFINFO.TBL.
-            if (sector == 16u && count == 1u && disc::disc_count() > 1 &&
-                std::memcmp(ps2::g_ram + 0x00435000u, "##SSHSys::DiskChange", 20) == 0) {
-                const std::uint32_t change_state = ee32(0x0043FC68u);
-                const std::uint32_t target_disc = ee32(0x0043FC70u);
-                if (change_state == 3u && target_disc < static_cast<std::uint32_t>(disc::disc_count()) &&
-                    static_cast<int>(target_disc) != disc::active_disc()) {
-                    disc::switch_disc(static_cast<int>(target_disc));
+            // Shadow Hearts: Covenant seamless multi-disc auto-swap:
+            // 1. NTSC-U (SLUS-21041 / SLUS-21044) exact fast path: SSHSys::DiskChange writes state=3 to
+            //    gp-32136 (0x0043FC68) and target disc index (0/1) to gp-32128 (0x0043FC70), then reads PVD sector 16.
+            // 2. PAL (SLES-82030 / SLES-82031) or relocated fan-translation ELFs: scan EE RAM once for
+            //    "##SSHSys::DiskChange"; if the game rejects the current disc's PVD and polls sector 16 again
+            //    consecutively, toggle to the next disc automatically.
+            {
+                static std::uint32_t s_consecutive_pvd_polls = 0;
+                static int s_sh2_marker_state = 0; // 0=unchecked, 1=found, -1=absent
+                if (sector == 16u && count == 1u && disc::disc_count() > 1) {
+                    if (std::memcmp(ps2::g_ram + 0x00435000u, "##SSHSys::DiskChange", 20) == 0) {
+                        const std::uint32_t change_state = ee32(0x0043FC68u);
+                        const std::uint32_t target_disc = ee32(0x0043FC70u);
+                        if (change_state == 3u && target_disc < static_cast<std::uint32_t>(disc::disc_count()) &&
+                            static_cast<int>(target_disc) != disc::active_disc()) {
+                            disc::switch_disc(static_cast<int>(target_disc));
+                        }
+                    } else {
+                        if (s_sh2_marker_state == 0) {
+                            constexpr const char kSig[] = "##SSHSys::DiskChange";
+                            constexpr std::size_t kSigLen = 20;
+                            constexpr std::uint32_t kScanStart = 0x00100000u;
+                            constexpr std::uint32_t kScanEnd = 0x00800000u;
+                            s_sh2_marker_state = -1;
+                            for (std::uint32_t a = kScanStart; a + kSigLen <= kScanEnd; a += 4u) {
+                                if (std::memcmp(ps2::g_ram + a, kSig, kSigLen) == 0) {
+                                    s_sh2_marker_state = 1;
+                                    break;
+                                }
+                            }
+                        }
+                        if (s_sh2_marker_state == 1) {
+                            ++s_consecutive_pvd_polls;
+                            if (s_consecutive_pvd_polls >= 2u) {
+                                const int next_disc = (disc::active_disc() + 1) % disc::disc_count();
+                                disc::switch_disc(next_disc);
+                                s_consecutive_pvd_polls = 0;
+                            }
+                        }
+                    }
+                } else if (sector != 16u) {
+                    s_consecutive_pvd_polls = 0;
                 }
             }
             count = ee_sectors(dst, count);

@@ -33,6 +33,7 @@ LAUNCHER_EXE = os.path.join(ROOT, "Shadow Hearts Nocturne.exe")
 sys.path.insert(0, SCRIPT_DIR)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import nocturne_ui as ui  # noqa: E402
+import xdelta_patch  # noqa: E402
 from ps2_disc_toolkit.cli import extract_disc, verify_disc  # noqa: E402
 
 
@@ -83,8 +84,8 @@ def ensure_chdunpack() -> str:
     return exe
 
 
-def unpack_and_verify(src: str, dst_dir: str) -> tuple[str, str | None]:
-    if is_unpacked_disc(src):
+def unpack_and_verify(src: str, dst_dir: str, patch_path: str | None = None) -> tuple[str, str | None]:
+    if is_unpacked_disc(src) and not patch_path:
         print(f"  Using existing unpacked Disc folder: {src}")
         return src, None
     if not os.path.isfile(src):
@@ -94,6 +95,7 @@ def unpack_and_verify(src: str, dst_dir: str) -> tuple[str, str | None]:
         raise RuntimeError(f"Unsupported disc format '{ext}': {src}")
     os.makedirs(os.path.dirname(dst_dir), exist_ok=True)
     temp_iso: str | None = None
+    patched_iso: str | None = None
     work_src = src
     if ext == ".chd":
         chdunpack = ensure_chdunpack()
@@ -103,8 +105,12 @@ def unpack_and_verify(src: str, dst_dir: str) -> tuple[str, str | None]:
             raise RuntimeError(f"chdunpack did not produce {temp_iso}")
         work_src = temp_iso
     try:
+        if patch_path:
+            patched_iso = os.path.join(GAME_DIR, ".tmp_sh1_patched.iso")
+            xdelta_patch.apply_xdelta_patch(work_src, patch_path, patched_iso, ROOT)
+            work_src = patched_iso
         with ui.Spinner("Unpack", f"Unpacking {os.path.basename(work_src)} -> disc_files/...") as sp:
-            extract_disc(work_src, dst_dir, skip_existing=True)
+            extract_disc(work_src, dst_dir, skip_existing=not bool(patch_path))
             if not is_unpacked_disc(dst_dir):
                 raise RuntimeError(f"Failed to unpack {work_src} into {dst_dir}")
             sp.set_detail(f"Verifying bit-for-bit integrity against {os.path.basename(work_src)}...")
@@ -112,33 +118,34 @@ def unpack_and_verify(src: str, dst_dir: str) -> tuple[str, str | None]:
             if ok is False:
                 raise RuntimeError(f"Bit-for-bit verification failed for {work_src} vs {dst_dir}")
     finally:
-        if temp_iso and os.path.exists(temp_iso):
-            try:
-                os.remove(temp_iso)
-            except OSError:
-                pass
+        for tmp in (patched_iso, temp_iso):
+            if tmp and os.path.exists(tmp):
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
     return dst_dir, os.path.abspath(src)
 
 
-def resolve_disc(disc_arg: str | None, interactive: bool) -> tuple[str, str | None]:
+def resolve_disc(disc_arg: str | None, interactive: bool, patch_path: str | None = None) -> tuple[str, str | None]:
     os.makedirs(GAME_DIR, exist_ok=True)
     if disc_arg:
-        return unpack_and_verify(disc_arg.strip().strip('"').strip("'"), DISC_DIR)
-    if is_unpacked_disc(DISC_DIR):
+        return unpack_and_verify(disc_arg.strip().strip('"').strip("'"), DISC_DIR, patch_path=patch_path)
+    if is_unpacked_disc(DISC_DIR) and not patch_path:
         print(f"  Using unpacked Disc folder: {DISC_DIR}")
         return DISC_DIR, None
     legacy_iso = os.path.join(GAME_DIR, "disc.iso")
     if os.path.isfile(legacy_iso):
-        return unpack_and_verify(legacy_iso, DISC_DIR)
+        return unpack_and_verify(legacy_iso, DISC_DIR, patch_path=patch_path)
     if interactive:
         print(f"  Unpacked Shadow Hearts disc not found in {DISC_DIR}.")
-        p = input("  Press [B] to browse, or paste/drag Shadow Hearts (USA) disc image (.iso/.chd/.cso/.cue/.bin): ").strip()
+        p = input("  Press [B] to browse, or paste/drag Shadow Hearts (USA or PAL) disc image (.iso/.chd/.cso/.cue/.bin): ").strip()
         if p.lower() == "b":
-            p = ui.pick_file_dialog("Select Shadow Hearts (USA) Disc Image")
+            p = ui.pick_file_dialog("Select Shadow Hearts Disc Image")
         if p:
-            return unpack_and_verify(p.strip('"').strip("'"), DISC_DIR)
+            return unpack_and_verify(p.strip('"').strip("'"), DISC_DIR, patch_path=patch_path)
     raise RuntimeError(
-        "Missing Shadow Hearts disc! Pass --disc \"path/to/Shadow Hearts (USA).iso\" or place unpacked files in games/sh1/disc_files/."
+        "Missing Shadow Hearts disc! Pass --disc \"path/to/Shadow Hearts.iso\" or place unpacked files in games/sh1/disc_files/."
     )
 
 
@@ -224,7 +231,8 @@ def clear_live_caches() -> int:
 def main() -> int:
     rec_jobs, _ = ui.recommended_compile_jobs()
     ap = argparse.ArgumentParser(description="Build Shadow Hearts (2001, SLUS-20347) Native PC Port")
-    ap.add_argument("--disc", help="Path to Shadow Hearts (USA) disc image (.iso/.chd/.cso/.cue/.bin) or unpacked folder")
+    ap.add_argument("--disc", help="Path to Shadow Hearts (USA or PAL) disc image (.iso/.chd/.cso/.cue/.bin) or unpacked folder")
+    ap.add_argument("--patch", default=None, help="Optional .xdelta/.xdelta3 fan-translation patch to apply non-destructively before unpacking")
     ap.add_argument("--install-dir", default=None, help="Target install folder (default: saved install_config or repo root)")
     ap.add_argument("--non-interactive", action="store_true", help="Do not prompt interactively")
     ap.add_argument("--jobs", type=int, default=rec_jobs, help=f"Parallel Ninja compile jobs (auto-recommended: {rec_jobs})")
@@ -253,7 +261,7 @@ def main() -> int:
 
     # Step 1: Unpack & verify disc into <install_dir>/games/sh1/disc_files/
     ui.print_section("[1/5] Preparing ISO-free disc folder (games/sh1/disc_files/)...")
-    disc_dir, unpacked_src = resolve_disc(args.disc, interactive=interactive)
+    disc_dir, unpacked_src = resolve_disc(args.disc, interactive=interactive, patch_path=args.patch)
     elf_path = find_boot_elf(disc_dir)
 
     # Step 2: Ensure third-party SDKs, recompiler tools & runtime library
