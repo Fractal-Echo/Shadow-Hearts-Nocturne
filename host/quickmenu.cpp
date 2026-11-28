@@ -139,7 +139,7 @@ void draw_toggle_widget(ui_draw::Surface &surf, int right_x, int cy, int h, bool
     surf.fill_circle(kx, ky, knob_r, on ? pal::kOnText : ui_draw::rgba(176, 184, 206, 240));
 
     const int lbl_px = std::max(9, static_cast<int>(10.5f * sc + 0.5f));
-    const std::string lbl = on ? "ON" : "OFF";
+    const std::string lbl = on ? nocturne::i18n::tr("qm.common.on", "ON") : nocturne::i18n::tr("qm.common.off", "OFF");
     const auto tm = ui_draw::measure_text(ui_draw::FontStyle::Sans, lbl_px, true, lbl);
     const int lx = on ? (sx + std::max(6, static_cast<int>(7.0f * sc))) : (sx + sw_w - tm.width - std::max(6, static_cast<int>(7.0f * sc)));
     ui_draw::draw_text(surf, lx, cy - tm.height / 2, ui_draw::FontStyle::Sans, lbl_px, true, lbl,
@@ -1408,7 +1408,7 @@ void Menu::draw_main(int window_width, int window_height, const Values &values, 
             right_badge = ">";
             break;
         case Command::open_settings:     label = nocturne::i18n::tr("qm.main.settings", "Settings"); right_badge = ">"; break;
-        case Command::quit:              label = quit_armed_ ? "Confirm Quit?  Press Enter / Cross" : nocturne::i18n::tr("qm.main.quit", "Quit to Desktop"); break;
+        case Command::quit:              label = quit_armed_ ? nocturne::i18n::tr("qm.main.confirm_quit", "Confirm Quit?  Press Enter / Cross") : nocturne::i18n::tr("qm.main.quit", "Quit to Desktop"); break;
         default: break;
         }
 
@@ -1481,7 +1481,7 @@ void Menu::draw_settings(int window_width, int window_height, const Values &valu
     // 1. Header
     const int title_px = spx(22.0f, 15);
     ui_draw::draw_text(surf, ix, y, ui_draw::FontStyle::Serif, title_px, true,
-                       std::string(game_display_title()) + "  —  Settings", pal::kTitle, true);
+                       nocturne::i18n::tr_fmt("qm.settings.header", "{0}  —  Settings", {game_display_title()}), pal::kTitle, true);
     if (n > shown) {
         const std::string rng = std::to_string(top_ + 1) + "–" + std::to_string(top_ + shown) + " of " + std::to_string(n);
         const int rpx = spx(12.0f, 9);
@@ -1496,7 +1496,11 @@ void Menu::draw_settings(int window_width, int window_height, const Values &valu
     const int tab_w = (iw - 2 * tab_gap) / 3;
     tabs_y_ = out.y + y;
     tabs_h_ = tab_h;
-    static const char *const kTabNames[3] = {"Graphics & HD Packs", "Audio & Mixing", "Controls & Disc"};
+    const std::string tab_names[3] = {
+        nocturne::i18n::tr("qm.tab.graphics", "Graphics & HD Packs"),
+        nocturne::i18n::tr("qm.tab.audio", "Audio & Mixing"),
+        nocturne::i18n::tr("qm.tab.controls", "Controls & Disc"),
+    };
     const int tab_px = spx(13.5f, 10);
     for (int t = 0; t < 3; ++t) {
         const int tx = ix + t * (tab_w + tab_gap);
@@ -1509,7 +1513,7 @@ void Menu::draw_settings(int window_width, int window_height, const Values &valu
             surf.fill_rounded_rect(tx, y, tab_w, tab_h, trad, ui_draw::rgba(22, 24, 40, 225));
             surf.stroke_rounded_rect(tx, y, tab_w, tab_h, trad, 1.0f, pal::kRowIdleBdr);
         }
-        const std::string lbl = ui_draw::fit_text_px(ui_draw::FontStyle::Sans, tab_px, active, kTabNames[t], tab_w - spx(16.0f, 10));
+        const std::string lbl = ui_draw::fit_text_px(ui_draw::FontStyle::Sans, tab_px, active, tab_names[t], tab_w - spx(16.0f, 10));
         const auto tm = ui_draw::measure_text(ui_draw::FontStyle::Sans, tab_px, active, lbl);
         ui_draw::draw_text(surf, tx + (tab_w - tm.width) / 2, y + (tab_h - tm.height) / 2,
                            ui_draw::FontStyle::Sans, tab_px, active, lbl,
@@ -1916,9 +1920,13 @@ void Menu::draw_achievements(int window_width, int window_height, const Values &
         ach_secret_rect_ = {out.x + rx, out.y + ctrl_y, sw, pill_h};
         rx -= spx(12.0f, 6);
     }
-    static const char *const kStatusLbl[3] = {"All", "Unlocked", "Locked"};
+    const std::string status_lbl[3] = {
+        nocturne::i18n::tr("qm.common.all", "All"),
+        nocturne::i18n::tr("qm.common.unlocked", "Unlocked"),
+        nocturne::i18n::tr("qm.common.locked", "Locked"),
+    };
     for (int st = 2; st >= 0; --st) {
-        const std::string lbl = kStatusLbl[st];
+        const std::string &lbl = status_lbl[st];
         const int sw = ui_draw::measure_text(ui_draw::FontStyle::Sans, pill_px, true, lbl).width + spx(18.0f, 10);
         rx -= sw;
         const bool active = (ach_status_filter_ == st);
@@ -2715,9 +2723,10 @@ void Menu::draw_mods(int window_width, int window_height, const Values &values, 
     footer_y_ = out.y + y;
     const bool back_lit = (selected_ == mod_rows_);
     draw_nocturne_row(surf, ix, y, iw, footer_h, sc, back_lit, false, true);
-    const auto bm = ui_draw::measure_text(ui_draw::FontStyle::Sans, spx(13.0f, 10), back_lit, "Back to Main Menu");
+    const std::string back_main_lbl = nocturne::i18n::tr("qm.common.back_main", "Back to Main Menu");
+    const auto bm = ui_draw::measure_text(ui_draw::FontStyle::Sans, spx(13.0f, 10), back_lit, back_main_lbl);
     ui_draw::draw_text(surf, ix + spx(12.0f, 8), y + (footer_h - bm.height) / 2, ui_draw::FontStyle::Sans, spx(13.0f, 10), back_lit,
-                       "Back to Main Menu", back_lit ? ui_draw::rgba(255, 244, 206, 255) : pal::kTextSoft, back_lit);
+                       back_main_lbl, back_lit ? ui_draw::rgba(255, 244, 206, 255) : pal::kTextSoft, back_lit);
 
     const int fy = ph - pad - spx(14.0f, 10);
     surf.fill_rect(ix, fy - spx(6.0f, 3), iw, 1, pal::kDivider);

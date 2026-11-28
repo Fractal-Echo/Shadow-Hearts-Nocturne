@@ -5,6 +5,7 @@
 // and Gothic Nocturne software-overlay unlock toast renderer.
 
 #include "achievements_catalog.hpp"
+#include "i18n.hpp"
 #include "ui_draw.hpp"
 
 #include <algorithm>
@@ -577,13 +578,16 @@ public:
 
         const int lx = tx + 68;
         const int max_lw = tw - 82;
-        std::string hdr = std::string("TROPHY UNLOCKED  •  ") + achievements::catalog_tier_short(e.tier);
+        const std::string hdr = nocturne::i18n::tr_fmt(
+            "qm.toast.trophy_unlocked", "TROPHY UNLOCKED  •  {0}", {achievements::catalog_tier_short(e.tier)});
+        const std::string ttl = nocturne::i18n::tr_ach_title(e.id, e.title);
+        const std::string dsc = nocturne::i18n::tr_ach_desc(e.id, e.description);
         ui_draw::draw_text(surf, lx, ty + 9, ui_draw::FontStyle::Sans, 10, true, hdr, ac);
         ui_draw::draw_text(surf, lx, ty + 25, ui_draw::FontStyle::Serif, 15, true,
-                           ui_draw::fit_text_px(ui_draw::FontStyle::Serif, 15, true, e.title, max_lw),
+                           ui_draw::fit_text_px(ui_draw::FontStyle::Serif, 15, true, ttl, max_lw),
                            ui_draw::rgba(255, 245, 222));
         ui_draw::draw_text(surf, lx, ty + 47, ui_draw::FontStyle::Sans, 11, false,
-                           ui_draw::fit_text_px(ui_draw::FontStyle::Sans, 11, false, e.description, max_lw),
+                           ui_draw::fit_text_px(ui_draw::FontStyle::Sans, 11, false, dsc, max_lw),
                            ui_draw::rgba(218, 212, 228));
     }
 

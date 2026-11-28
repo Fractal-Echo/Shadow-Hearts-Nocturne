@@ -1177,10 +1177,10 @@ void LauncherApp::render_trilogy(ID2D1RenderTarget *rt, D2D1_RECT_F area, const 
         rt->DrawRoundedRectangle(D2D1::RoundedRect(badge, 11, 11), br, 1.0f);
         br->Release();
     }
-    draw_text(rt, "SHADOW HEARTS  •  NATIVE PC TRILOGY", fmt_pill_, badge, col_rgba(255, 244, 214),
+    draw_text(rt, nocturne::i18n::tr("launcher.trilogy_badge", "SHADOW HEARTS  •  NATIVE PC TRILOGY"), fmt_pill_, badge, col_rgba(255, 244, 214),
               DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
 
-    draw_text(rt, "CHOOSE YOUR CHRONICLE", fmt_h1_,
+    draw_text(rt, nocturne::i18n::tr("launcher.trilogy_title", "CHOOSE YOUR CHRONICLE"), fmt_h1_,
               D2D1::RectF(40.0f, hdr_y + 28.0f, w - 40.0f, hdr_y + 60.0f),
               pal.accent, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
     draw_text(rt, nocturne::i18n::tr("launcher.subtitle", "Select a chapter to enter its dedicated command hub, settings, saves, and trophy gallery"),
@@ -1750,7 +1750,8 @@ void LauncherApp::render_home(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pal
         ? "Direct3D 11 + PGXP"
         : (state_.settings.gpu_api == "auto" ? "Auto (VK/DX12)" : (state_.settings.gpu_api == "vulkan" ? "Vulkan" : "Direct3D 12"));
     px = pill(px, api_lbl + "  •  " + std::to_string(state_.settings.scale) + "x  •  60 FPS", pal.accent);
-    px = pill(px, "Playtime: " + format_playtime(static_cast<float>(state_.playtime.effective_total_seconds)), pal.good);
+    px = pill(px, nocturne::i18n::tr_fmt("launcher.home.playtime", "Playtime: {0}",
+              {format_playtime(static_cast<float>(state_.playtime.effective_total_seconds))}), pal.good);
     y += 48.0f;
 
     // Primary PLAY / COMING SOON Button + Optional Continue Slot / Autosave + Launch Mode Toggle + Quick Screenshots
@@ -1765,9 +1766,10 @@ void LauncherApp::render_home(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pal
                          175.0f, 52.0f, with_a(pal.accent_crimson, 0.42f), with_a(pal.accent_crimson, 0.0f));
     }
     const std::string play_lbl = game_running_
-        ? "RUNNING..."
+        ? nocturne::i18n::tr("launcher.home.running", "RUNNING...")
         : (state_.ready_to_play ? std::string(prof.play_button_label)
-                                : (state_.exe_present ? "SETUP DISC" : "COMING SOON"));
+                                : (state_.exe_present ? nocturne::i18n::tr("launcher.home.setup_disc", "SETUP DISC")
+                                                      : nocturne::i18n::tr("launcher.home.coming_soon", "COMING SOON")));
     const D2D1_COLOR_F play_bg = state_.ready_to_play
         ? pal.accent_crimson
         : (state_.exe_present ? col_rgba(52, 46, 56) : lerp_col(pal.card_hover, pal.accent_crimson, 0.22f));
@@ -1788,7 +1790,9 @@ void LauncherApp::render_home(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pal
     float next_x = play_r.right + 12.0f;
     if (has_continue) {
         const int cslot = state_.latest_slot;
-        const std::string cont_lbl = (cslot == 10) ? "CONTINUE AUTOSAVE" : ("CONTINUE SLOT " + std::to_string(cslot));
+        const std::string cont_lbl = (cslot == 10)
+            ? nocturne::i18n::tr("launcher.home.continue_auto", "CONTINUE AUTOSAVE")
+            : nocturne::i18n::tr_fmt("launcher.home.continue_slot", "CONTINUE SLOT {0}", {std::to_string(cslot)});
         const D2D1_RECT_F cont_r{next_x, y + 4.0f, next_x + 216.0f, y + 54.0f};
         draw_button(rt, "home_continue", cont_r,
                     cont_lbl,
@@ -1797,16 +1801,20 @@ void LauncherApp::render_home(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pal
         next_x = cont_r.right + 12.0f;
     }
 
-    const D2D1_RECT_F mode_r{next_x, y + 6.0f, next_x + 154.0f, y + 52.0f};
+    const D2D1_RECT_F mode_r{next_x, y + 6.0f, next_x + 168.0f, y + 52.0f};
     draw_button(rt, "home_mode", mode_r,
-                state_.settings.launcher_fullscreen ? "Mode: Fullscreen" : "Mode: Windowed",
+                state_.settings.launcher_fullscreen
+                    ? nocturne::i18n::tr("launcher.home.mode_fullscreen", "Mode: Fullscreen")
+                    : nocturne::i18n::tr("launcher.home.mode_windowed", "Mode: Windowed"),
                 pal.card_bg, pal.border, pal.text, false, [this]() {
                     state_.settings.launcher_fullscreen = !state_.settings.launcher_fullscreen;
-                    persist_settings(state_.settings.launcher_fullscreen ? "Launch mode: Fullscreen" : "Launch mode: Windowed");
+                    persist_settings(state_.settings.launcher_fullscreen
+                        ? nocturne::i18n::tr("launcher.home.mode_fullscreen", "Mode: Fullscreen")
+                        : nocturne::i18n::tr("launcher.home.mode_windowed", "Mode: Windowed"));
                 });
 
     const D2D1_RECT_F dir_r{mode_r.right + 12.0f, y + 6.0f, mode_r.right + 142.0f, y + 52.0f};
-    draw_button(rt, "home_shots", dir_r, "Screenshots", pal.card_bg, pal.border, pal.text_dim, false, [this]() {
+    draw_button(rt, "home_shots", dir_r, nocturne::i18n::tr("launcher.home.screenshots", "Screenshots"), pal.card_bg, pal.border, pal.text_dim, false, [this]() {
         audio_.play(SoundCue::TabSwitch);
         page_ = Page::SavesMedia;
         saves_subtab_ = 1;
@@ -1817,7 +1825,8 @@ void LauncherApp::render_home(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pal
     const D2D1_RECT_F man_r{dir_r.right + 12.0f, y + 6.0f, dir_r.right + 168.0f, y + 52.0f};
     if (man_r.right <= area.right - 20.0f) {
         draw_button(rt, "home_manual", man_r,
-                    has_manual ? "Game Manual" : "+ Add Manual",
+                    has_manual ? nocturne::i18n::tr("launcher.home.manual", "Game Manual")
+                               : nocturne::i18n::tr("launcher.home.add_manual", "+ Add Manual"),
                     has_manual ? with_a(pal.accent, 0.22f) : pal.card_bg,
                     has_manual ? pal.accent : pal.border,
                     has_manual ? pal.text : pal.text_dim, false, [this, has_manual]() {
@@ -1916,22 +1925,24 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
     const float w = area.right - area.left - pad * 2.0f;
     const float header_h = 56.0f;
 
-    draw_text(rt, "Pre-Launch Settings", fmt_h1_, D2D1::RectF(x, area.top + 14, x + 420, area.top + 44), pal.accent);
-    draw_text(rt, "Changes sync immediately with games/" + std::string(game_profile(active_game_).slug) + "/keys.ini (comments & keybinds preserved).",
+    draw_text(rt, nocturne::i18n::tr("launcher.settings.title", "Pre-Launch Settings"), fmt_h1_, D2D1::RectF(x, area.top + 14, x + 420, area.top + 44), pal.accent);
+    draw_text(rt, nocturne::i18n::tr_fmt("launcher.settings.subtitle",
+              "Changes sync immediately with games/{0}/keys.ini (comments & keybinds preserved).",
+              {game_profile(active_game_).slug}),
               fmt_small_, D2D1::RectF(x, area.top + 42, x + 640, area.top + 60), pal.text_dim);
 
     draw_button(rt, "set_edit_ini", D2D1::RectF(area.right - pad - 282.0f, area.top + 18.0f, area.right - pad - 160.0f, area.top + 50.0f),
-                "Edit keys.ini", pal.card_bg, pal.border, pal.accent, false, [this]() {
+                nocturne::i18n::tr("launcher.settings.edit_ini", "Edit keys.ini"), pal.card_bg, pal.border, pal.accent, false, [this]() {
                     persist_settings();
                     ShellExecuteW(hwnd_, L"open", state_.paths.keys_ini.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
                 });
 
     draw_button(rt, "set_reset", D2D1::RectF(area.right - pad - 150.0f, area.top + 18.0f, area.right - pad, area.top + 50.0f),
-                "Reset Defaults", pal.card_bg, pal.border, pal.text_dim, false, [this]() {
+                nocturne::i18n::tr("launcher.settings.reset", "Reset Defaults"), pal.card_bg, pal.border, pal.text_dim, false, [this]() {
                     state_.settings = Settings{};
                     audio_.set_enabled(state_.settings.launcher_chimes);
                     audio_.set_volume(state_.settings.chime_volume);
-                    persist_settings("Settings reset to defaults");
+                    persist_settings(nocturne::i18n::tr("launcher.settings.reset_toast", "Settings reset to defaults"));
                 });
 
     const D2D1_RECT_F view{x, area.top + header_h + 14.0f, x + w - 14.0f, area.bottom - 18.0f};
@@ -2473,12 +2484,12 @@ void LauncherApp::render_trophies(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
 
         const float bw = 200.0f;
         draw_button(rt, "tr_back_home", D2D1::RectF(mcx - bw - 8.0f, cr.bottom - 56.0f, mcx - 8.0f, cr.bottom - 18.0f),
-                    "Back to Home", pal.card_hover, pal.border, pal.text, false, [this]() {
+                    nocturne::i18n::tr("launcher.trophies.back_home", "Back to Home"), pal.card_hover, pal.border, pal.text, false, [this]() {
                         audio_.play(SoundCue::TabSwitch);
                         page_ = Page::Home;
                     });
         draw_button(rt, "tr_back_trilogy", D2D1::RectF(mcx + 8.0f, cr.bottom - 56.0f, mcx + bw + 8.0f, cr.bottom - 18.0f),
-                    "<- Return to Trilogy", with_a(pal.accent_crimson, 0.55f), pal.border_hi, col_rgba(255, 248, 230), false, [this]() {
+                    nocturne::i18n::tr("launcher.trophies.back_trilogy", "<- Return to Trilogy"), with_a(pal.accent_crimson, 0.55f), pal.border_hi, col_rgba(255, 248, 230), false, [this]() {
                         audio_.play(SoundCue::TabSwitch);
                         return_to_trilogy();
                     });
@@ -2774,29 +2785,29 @@ void LauncherApp::render_saves_media(ID2D1RenderTarget *rt, D2D1_RECT_F area, co
     const float w = area.right - area.left - pad * 2.0f;
     const float y0 = area.top + 14.0f;
 
-    draw_text(rt, "Saves & Media", fmt_h1_, D2D1::RectF(x, y0, x + 280, y0 + 30), pal.accent);
+    draw_text(rt, nocturne::i18n::tr("launcher.saves.title", "Saves & Media"), fmt_h1_, D2D1::RectF(x, y0, x + 280, y0 + 30), pal.accent);
 
     // Sub-tabs: [Save States (0-9)]  [Screenshots Gallery]
     draw_button(rt, "sm_tab_0", D2D1::RectF(x + 210, y0, x + 382, y0 + 32),
-                "Save States (" + std::to_string(state_.occupied_slots) + "/10)",
+                nocturne::i18n::tr_fmt("launcher.saves.tab_states", "Save States ({0}/10)", {std::to_string(state_.occupied_slots)}),
                 saves_subtab_ == 0 ? with_a(pal.accent_crimson, 0.72f) : pal.card_bg,
                 saves_subtab_ == 0 ? pal.border_hi : pal.border, pal.text, false, [this]() {
                     saves_subtab_ = 0; media_scroll_ = 0.0f; armed_delete_slot_ = -1;
                 });
     draw_button(rt, "sm_tab_1", D2D1::RectF(x + 392, y0, x + 572, y0 + 32),
-                "Screenshots (" + std::to_string(state_.screenshots.size()) + ")",
+                nocturne::i18n::tr_fmt("launcher.saves.tab_shots", "Screenshots ({0})", {std::to_string(state_.screenshots.size())}),
                 saves_subtab_ == 1 ? with_a(pal.accent_crimson, 0.72f) : pal.card_bg,
                 saves_subtab_ == 1 ? pal.border_hi : pal.border, pal.text, false, [this]() {
                     saves_subtab_ = 1; media_scroll_ = 0.0f; armed_delete_slot_ = -1;
                 });
     draw_button(rt, "sm_export_bundle", D2D1::RectF(x + w - 316, y0, x + w - 158, y0 + 32),
-                "Export .zip Bundle", with_a(pal.accent_crimson, 0.45f), pal.border_hi, pal.text, false, [this]() {
+                nocturne::i18n::tr("launcher.saves.export_zip", "Export .zip Bundle"), with_a(pal.accent_crimson, 0.45f), pal.border_hi, pal.text, false, [this]() {
                     std::string msg;
                     export_save_bundle(state_.paths, nullptr, &msg);
                     show_toast(msg);
                 });
     draw_button(rt, "sm_open", D2D1::RectF(x + w - 150, y0, x + w, y0 + 32),
-                "Open Folder", pal.card_bg, pal.border, pal.text_dim, false, [this]() {
+                nocturne::i18n::tr("launcher.saves.open_folder", "Open Folder"), pal.card_bg, pal.border, pal.text_dim, false, [this]() {
                     open_in_explorer(saves_subtab_ == 0 ? state_.paths.states_dir : state_.paths.screenshots_dir);
                 });
 
@@ -3231,19 +3242,19 @@ void LauncherApp::render_tools(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pa
     const float w = area.right - area.left - pad * 2.0f;
     float y = area.top + 14.0f;
 
-    draw_text(rt, "Tools, Health & Updates", fmt_h1_, D2D1::RectF(x, y, x + 420, y + 32), pal.accent);
-    draw_text(rt, "Check GitHub updates (Stable or Nightly), manage HD packs, verify discs, or back up saves.",
+    draw_text(rt, nocturne::i18n::tr("launcher.tools.title", "Tools, Health & Updates"), fmt_h1_, D2D1::RectF(x, y, x + 420, y + 32), pal.accent);
+    draw_text(rt, nocturne::i18n::tr("launcher.tools.subtitle", "Check GitHub updates (Stable or Nightly), manage HD packs, verify discs, or back up saves."),
               fmt_small_, D2D1::RectF(x, y + 30, x + 620, y + 48), pal.text_dim);
 
     // Subtab switcher (System Health | HD Packs & Mods | Updates) + Refresh button
     draw_button(rt, "tool_tab_health", D2D1::RectF(x + w - 462, y + 4, x + w - 344, y + 36),
-                "System Health", tools_subtab_ == 0 ? with_a(pal.accent_crimson, 0.60f) : pal.card_bg,
+                nocturne::i18n::tr("launcher.tools.tab_health", "System Health"), tools_subtab_ == 0 ? with_a(pal.accent_crimson, 0.60f) : pal.card_bg,
                 tools_subtab_ == 0 ? pal.border_hi : pal.border, pal.text, false, [this]() { tools_subtab_ = 0; });
     draw_button(rt, "tool_tab_mods", D2D1::RectF(x + w - 336, y + 4, x + w - 208, y + 36),
-                "HD Packs & Mods", tools_subtab_ == 1 ? with_a(pal.accent_crimson, 0.60f) : pal.card_bg,
+                nocturne::i18n::tr("launcher.tools.tab_mods", "HD Packs & Mods"), tools_subtab_ == 1 ? with_a(pal.accent_crimson, 0.60f) : pal.card_bg,
                 tools_subtab_ == 1 ? pal.border_hi : pal.border, pal.text, false, [this]() { tools_subtab_ = 1; });
     draw_button(rt, "tool_tab_updates", D2D1::RectF(x + w - 200, y + 4, x + w - 108, y + 36),
-                "Updates", tools_subtab_ == 2 ? with_a(pal.accent_crimson, 0.60f) : pal.card_bg,
+                nocturne::i18n::tr("launcher.tools.tab_updates", "Updates"), tools_subtab_ == 2 ? with_a(pal.accent_crimson, 0.60f) : pal.card_bg,
                 tools_subtab_ == 2 ? pal.border_hi : pal.border, pal.text, false, [this]() {
                     tools_subtab_ = 2;
                     bool need_check = false;
@@ -3254,11 +3265,11 @@ void LauncherApp::render_tools(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pa
                     if (need_check) start_update_check();
                 });
     draw_button(rt, "tool_refresh", D2D1::RectF(x + w - 100, y + 4, x + w, y + 36),
-                "Refresh", pal.card_bg, pal.border, pal.text, false, [this]() {
+                nocturne::i18n::tr("launcher.tools.refresh", "Refresh"), pal.card_bg, pal.border, pal.text, false, [this]() {
                     clear_bitmap_caches();
                     refresh_all(state_);
                     if (tools_subtab_ == 2) start_update_check();
-                    show_toast("Status refreshed");
+                    show_toast(nocturne::i18n::tr("launcher.tools.refreshed_toast", "Status refreshed"));
                 });
     y += 62.0f;
 
