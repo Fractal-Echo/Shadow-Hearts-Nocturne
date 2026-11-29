@@ -400,6 +400,7 @@ void CoopSession::setup_callbacks() {
                             (is_delta ? "1" : "0"));
             sync_mismatch_streak_ = 0;
             reset_sync_hashes();
+            just_loaded_checkpoint_ = true;
             // On Koudelka (exact frame-locked pop_exact), preserve buffered InputFrames that arrived
             // while this checkpoint was in flight so the spectator can replay F_ckpt..live bit-exact!
             // Only wipe jitter_ on PS2 (monotonic pop_next) or quick-loads jumping to a different timeline.
@@ -548,6 +549,19 @@ bool CoopSession::tick_frame(std::uint32_t frame, const PadSample &local_pad, Pa
     last_frame_ = frame;
     pump_compressed_blob();
     transport_.poll();
+
+    // If transport_.poll() just loaded a checkpoint, sys.frame_count was rewound to F_ckpt while
+    // our parameter `frame` still holds the pre-load frame number. Hold this tick so the caller
+    // re-enters tick_frame() on the next iteration with the exact restored sys.frame_count!
+    if (just_loaded_checkpoint_) {
+        just_loaded_checkpoint_ = false;
+        hold_frame_ = true;
+        const bool active_low = (settings_.game == GameKind::Koudelka);
+        effective_pad = PadSample{};
+        effective_pad.buttons = active_low ? 0xFFFFu : 0x0000u;
+        effective_pad.frame = frame;
+        return true;
+    }
 
     // Complete an ordered authority handoff the instant all peers have ACKed the pre-handoff checkpoint
     if (pending_grant_active_) {
