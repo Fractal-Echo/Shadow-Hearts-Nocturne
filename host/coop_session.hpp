@@ -243,6 +243,7 @@ private:
     std::array<FrameHashEntry, kSyncHashRingSize> local_hashes_{};
     std::array<FrameHashEntry, kSyncHashRingSize> remote_hashes_{};
     std::uint32_t last_sent_hash_frame_ = 0xFFFFFFFFu;
+    std::uint32_t last_ckpt_rx_frame_ = 0u;
     std::uint64_t last_hash_resync_ms_ = 0;
     std::uint32_t hash_desync_count_ = 0;
     std::uint32_t prev_authority_buttons_ = 0;

@@ -420,6 +420,8 @@ void CoopSession::setup_callbacks() {
                             (is_delta ? "1" : "0"));
             sync_mismatch_streak_ = 0;
             reset_sync_hashes();
+            last_ckpt_rx_frame_ = last_frame_;
+            last_auto_checkpoint_ms_ = steady_now_ms();
             just_loaded_checkpoint_ = true;
             // On Koudelka (exact frame-locked pop_exact), preserve buffered InputFrames that arrived
             // while this checkpoint was in flight so the spectator can replay F_ckpt..live bit-exact!
@@ -1348,7 +1350,7 @@ void CoopSession::maybe_auto_checkpoint() {
     if (!active_ || !has_authority() || !hooks_.save_state_mem) return;
     if (connected_peers() <= 1 || transport_.state_transfer_active()) return;
     const std::uint64_t now = steady_now_ms();
-    if (last_auto_checkpoint_ms_ != 0 && now - last_auto_checkpoint_ms_ < 2000) return;
+    if (last_auto_checkpoint_ms_ != 0 && now - last_auto_checkpoint_ms_ < 3000) return;
     last_auto_checkpoint_ms_ = now;
     broadcast_checkpoint(false, 0xFF, false, true);
 }
@@ -1490,14 +1492,33 @@ void CoopSession::check_sync_hash_match(std::uint32_t frame, std::uint64_t local
         sync_mismatch_streak_ = 0;
         return;
     }
+    // Grace window right after loading a checkpoint (45 frames = 0.75s) so transient
+    // post-handoff overlay/menu edge frames don't trigger unnecessary resync checkpoints.
+    if (last_ckpt_rx_frame_ != 0u && frame >= last_ckpt_rx_frame_ && (frame - last_ckpt_rx_frame_) < 45u) {
+        return;
+    }
     ++sync_mismatch_streak_;
     ++hash_desync_count_;
     const std::uint64_t now = steady_now_ms();
-    char hex_buf[96];
-    std::snprintf(hex_buf, sizeof(hex_buf), "HASH_DESYNC f=%u loc=%016llX rem=%016llX",
-                  frame,
-                  static_cast<unsigned long long>(local_h),
-                  static_cast<unsigned long long>(remote_h));
+    char hex_buf[160];
+    if (settings_.game == GameKind::Koudelka && hooks_.read_ram_u32) {
+        const std::uint32_t ovl = hooks_.read_ram_u32(0x0B6DF0u);
+        const std::uint32_t sub = (ovl == 5u) ? hooks_.read_ram_u32(0x0D5DACu) : 0u;
+        const std::uint32_t b4 = hooks_.read_ram_u32(0x0B4D5Cu);
+        const std::uint32_t gm = hooks_.read_ram_u32(0x0AF470u);
+        const std::uint32_t gm_off = (gm >= 0x80010000u && gm < 0x801FF000u) ? (gm - 0x80000000u) : 0u;
+        const std::uint32_t bf = gm_off ? hooks_.read_ram_u32(gm_off + 0x36Cu) : 0u;
+        const std::uint32_t sm = gm_off ? hooks_.read_ram_u32(gm_off + 0x378u) : 0u;
+        const std::uint32_t lu = (gm_off && hooks_.read_ram_u32(gm_off + 0x358u) >= 0x80000000u) ? 1u : 0u;
+        std::snprintf(hex_buf, sizeof(hex_buf), "HASH_DESYNC f=%u loc=%016llX rem=%016llX [%u/%u b4=%u bf=%u sm=%u lu=%u]",
+                      frame, static_cast<unsigned long long>(local_h), static_cast<unsigned long long>(remote_h),
+                      ovl, sub, b4, bf, sm, lu);
+    } else {
+        std::snprintf(hex_buf, sizeof(hex_buf), "HASH_DESYNC f=%u loc=%016llX rem=%016llX",
+                      frame,
+                      static_cast<unsigned long long>(local_h),
+                      static_cast<unsigned long long>(remote_h));
+    }
     if (now - last_hash_resync_ms_ >= 8000u && sync_mismatch_streak_ >= 2 && !transport_.state_transfer_active()) {
         last_hash_resync_ms_ = now;
         sync_mismatch_streak_ = 0;
