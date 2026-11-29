@@ -271,7 +271,10 @@ private:
     bool kdl_synced_this_battle_ = false;
     bool kdl_levels_primed_ = false;
     std::array<std::uint32_t, 3> kdl_char_level_{0u, 0u, 0u};
+    std::array<std::uint32_t, 3> kdl_char_stat_sum_{0u, 0u, 0u};
     std::uint8_t kdl_leveled_mask_ = 0u;
+    std::uint8_t kdl_active_lvlup_char_ = 0xFFu;
+    bool kdl_lvlup_screen_open_ = false;
     KdlPhase kdl_phase_ = KdlPhase::Unknown;
     std::uint8_t kdl_char_ = 0xFFu;
     std::uint32_t kdl_room_id_ = 0u;

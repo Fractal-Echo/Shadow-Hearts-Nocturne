@@ -569,6 +569,28 @@ void test_koudelka_auto_turn_and_levelup() {
         pump(60);
         check(host.has_authority() && !guest.has_authority(),
               "No-level-up battle ending on Edward's turn automatically restores control to P1 (Koudelka) on Field");
+
+        // 7g. Live bug case: Edward (P2) takes last turn, KOUDELKA levels up (3->4) while b4 stays stuck at 1!
+        //     LevelUpBonusScreen MUST hand control to P1 (Koudelka) even with b4=1!
+        for (auto *ram : {&host_ram, &guest_ram}) {
+            wr32(*ram, 0x0B6DF0u, 5u);
+            wr32(*ram, 0x0D5DACu, 9u);
+            wr32(*ram, 0x1F1590u + 0x36Cu, 1u);
+            wr32(*ram, 0x0B4D5Cu, 1u); // Edward (P2)
+        }
+        pump(50);
+        check(!host.has_authority() && guest.has_authority(),
+              "Edward (P2) holds BattleTurn before Koudelka-only level-up");
+        for (auto *ram : {&host_ram, &guest_ram}) {
+            wr32(*ram, (act_kdl - 0x80000000u) + 0x2D8u, 4u); // Koudelka Lv 3 -> 4 (Edward stays 4)
+            wr32(*ram, 0x0B6DF0u, 4u);
+            wr32(*ram, 0x1F1590u + 0x36Cu, 0u);
+            wr32(*ram, 0x1F1590u + 0x358u, 0x80090000u);      // LevelUpBonusScreen* open
+            wr32(*ram, 0x0B4D5Cu, 1u);                        // b4 STILL stuck on 1 (Edward)!
+        }
+        pump(60);
+        check(host.has_authority() && !guest.has_authority() && host.active_party_slot() == 0u,
+              "Koudelka level-up with stale b4=1 automatically hands control to P1 (Koudelka)!");
     }
 
     // 7c. Monotonic InputJitterBuffer::pop_next() plays frames 1-by-1 without repeating or skipping

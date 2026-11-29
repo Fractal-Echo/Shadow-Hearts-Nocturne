@@ -800,18 +800,30 @@ void CoopSession::observe_koudelka_levels() {
     if (hooks_.read_ram_u32(0x01705Cu) != 0x64756F4Bu) {
         kdl_levels_primed_ = false;
         kdl_char_level_ = {0u, 0u, 0u};
+        kdl_char_stat_sum_ = {0u, 0u, 0u};
         kdl_leveled_mask_ = 0u;
+        kdl_active_lvlup_char_ = 0xFFu;
+        kdl_lvlup_screen_open_ = false;
         return;
     }
 
     // Fixed global party root pointer at 0x800B4100 -> actor structs at [root-0x54, -0x50, -0x4C]
-    // Each party actor stores canonical char_id (0..2) at +0x4BC and level (1..99) at +0x2D8.
+    // Each party actor stores canonical char_id (0..2) at +0x4BC, level (1..99) at +0x2D8,
+    // and 8 base attributes (STR..LUC) at +0x424..+0x42B.
     const std::uint32_t root = hooks_.read_ram_u32(0x0B4100u);
     if (root < 0x80010100u || root >= 0x801FF000u) return;
     const std::uint32_t root_off = root - 0x80000000u;
 
+    const auto read_stat_sum = [&](std::uint32_t aoff) -> std::uint32_t {
+        const std::uint32_t w0 = hooks_.read_ram_u32(aoff + 0x424u);
+        const std::uint32_t w1 = hooks_.read_ram_u32(aoff + 0x428u);
+        return (w0 & 0xFFu) + ((w0 >> 8) & 0xFFu) + ((w0 >> 16) & 0xFFu) + ((w0 >> 24) & 0xFFu) +
+               (w1 & 0xFFu) + ((w1 >> 8) & 0xFFu) + ((w1 >> 16) & 0xFFu) + ((w1 >> 24) & 0xFFu);
+    };
+
     static constexpr std::uint32_t kPtrOffsets[3] = {0x54u, 0x50u, 0x4Cu};
     bool any_valid = false;
+    std::array<std::uint32_t, 3> cur_stat_sum{0u, 0u, 0u};
     for (int i = 0; i < 3; ++i) {
         const std::uint32_t actor = hooks_.read_ram_u32(root_off - kPtrOffsets[i]);
         if (actor < 0x80010000u || actor >= 0x801FE000u) continue;
@@ -822,21 +834,58 @@ void CoopSession::observe_koudelka_levels() {
         if (lv == 0u || lv > 99u) continue;
 
         any_valid = true;
+        cur_stat_sum[i] = read_stat_sum(aoff);
         if (!kdl_levels_primed_ || kdl_char_level_[i] == 0u) {
             kdl_char_level_[i] = lv;
+            kdl_char_stat_sum_[i] = cur_stat_sum[i];
         } else if (lv > kdl_char_level_[i]) {
             if (lv - kdl_char_level_[i] <= 10u) {
                 kdl_leveled_mask_ |= static_cast<std::uint8_t>(1u << i);
+                kdl_char_stat_sum_[i] = cur_stat_sum[i];
             }
             kdl_char_level_[i] = lv;
         } else if (lv < kdl_char_level_[i]) {
             // Save-state load / rollback: reset baseline cleanly
             kdl_char_level_[i] = lv;
+            kdl_char_stat_sum_[i] = cur_stat_sum[i];
             kdl_leveled_mask_ = 0u;
+            kdl_active_lvlup_char_ = 0xFFu;
+            kdl_lvlup_screen_open_ = false;
         }
     }
     if (any_valid && kdl_char_level_[0] >= 1u) {
         kdl_levels_primed_ = true;
+    }
+
+    // Track LevelUpBonusScreen open->close transitions on BOTH Host and Guest so that in
+    // multi-character level-ups (e.g. Koudelka then Edward), confirming char 0 clears its bit
+    // and immediately advances control to the next character in kdl_leveled_mask_.
+    const std::uint32_t gm = hooks_.read_ram_u32(0x0AF470u);
+    if (gm >= 0x80010000u && gm < 0x801FF000u) {
+        const std::uint32_t lvlup_ptr = hooks_.read_ram_u32((gm - 0x80000000u) + 0x358u);
+        const bool screen_open = (lvlup_ptr >= 0x80010000u && lvlup_ptr < 0x801FF000u);
+        if (screen_open) {
+            if (!kdl_lvlup_screen_open_ && kdl_leveled_mask_ != 0u) {
+                for (std::uint8_t c = 0; c < 3u; ++c) {
+                    if (kdl_leveled_mask_ & (1u << c)) {
+                        kdl_active_lvlup_char_ = c;
+                        break;
+                    }
+                }
+            }
+            kdl_lvlup_screen_open_ = true;
+        } else if (kdl_lvlup_screen_open_) {
+            kdl_lvlup_screen_open_ = false;
+            if (kdl_active_lvlup_char_ < 3u) {
+                const std::uint8_t c = kdl_active_lvlup_char_;
+                // Clear completed character's bit if they allocated points (or if multiple leveled)
+                if (cur_stat_sum[c] > kdl_char_stat_sum_[c] || (kdl_leveled_mask_ & ~(1u << c)) != 0u) {
+                    kdl_leveled_mask_ &= static_cast<std::uint8_t>(~(1u << c));
+                    kdl_char_stat_sum_[c] = cur_stat_sum[c];
+                }
+                kdl_active_lvlup_char_ = 0xFFu;
+            }
+        }
     }
 }
 
@@ -883,25 +932,31 @@ void CoopSession::observe_koudelka_ram() {
     const std::uint32_t scene_mode = hooks_.read_ram_u32(gm_off + 0x378u);
     const std::uint32_t active_char_u32 = hooks_.read_ram_u32(0x0B4D5Cu);
 
-    const std::uint8_t raw_active_char = (active_char_u32 < 3u) ? static_cast<std::uint8_t>(active_char_u32) : 0xFFu;
+    std::uint8_t verified_lvlup_char = 0xFFu;
+    if (kdl_levels_primed_ && kdl_leveled_mask_ != 0u) {
+        if (kdl_active_lvlup_char_ < 3u && (kdl_leveled_mask_ & (1u << kdl_active_lvlup_char_)) != 0u) {
+            verified_lvlup_char = kdl_active_lvlup_char_;
+        } else {
+            for (std::uint8_t c = 0; c < 3u; ++c) {
+                if (kdl_leveled_mask_ & (1u << c)) {
+                    verified_lvlup_char = c;
+                    break;
+                }
+            }
+        }
+    }
 
     KdlPhase phase = KdlPhase::Other;
     const bool was_post_battle_levelup = kdl_post_battle_levelup_;
     if (is_ps1_ptr(lvlup_ptr)) {
-        // Verify against actual party character levels (0x800B4100 -> s[i]+0x2D8) when available:
-        // Koudelka allocates LevelUpBonusScreen before switching 0x800B4D5C from stale 0 (Koudelka)
-        // to the character who actually leveled up (e.g. Edward). Never claim a Level-Up for a
-        // character whose level did not actually increase!
-        const bool verified_levelup = !kdl_levels_primed_ ||
-                                      (raw_active_char < 3u && (kdl_leveled_mask_ & (1u << raw_active_char)) != 0u);
-        if (verified_levelup) {
+        // Use verified party level-ups (0x800B4100 -> s[i]+0x2D8) instead of 0x800B4D5C:
+        // live telemetry proved 0x800B4D5C often stays stuck on the last battle actor (e.g. Edward=1
+        // while Koudelka is allocating points, or Koudelka=0 while Edward is allocating points).
+        if (!kdl_levels_primed_ || verified_lvlup_char < 3u) {
             phase = KdlPhase::LevelUp;
             kdl_post_battle_levelup_ = true;
         } else {
             phase = KdlPhase::Other;
-            if (kdl_leveled_mask_ != 0u) {
-                kdl_post_battle_levelup_ = true;
-            }
         }
     } else if (battle_flag == 1u || (ovl_id == 5u && sub_ovl == 9u)) {
         // Once post-battle Level-Up has started, Koudelka never returns to the same Battle;
@@ -934,6 +989,9 @@ void CoopSession::observe_koudelka_ram() {
     }
 
     std::uint8_t active_char = (active_char_u32 < 3u) ? static_cast<std::uint8_t>(active_char_u32) : 0xFFu;
+    if (phase == KdlPhase::LevelUp && kdl_levels_primed_ && verified_lvlup_char < 3u) {
+        active_char = verified_lvlup_char;
+    }
     std::uint32_t diag_cid = 0xFFu;
     if (phase == KdlPhase::Battle && is_ps1_ptr(scene_ptr)) {
         const std::uint32_t actor_ptr = hooks_.read_ram_u32((scene_ptr - 0x80000000u) + 0xA0u);
