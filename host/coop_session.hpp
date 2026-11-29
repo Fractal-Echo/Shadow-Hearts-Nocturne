@@ -72,8 +72,8 @@ public:
     // (either sender waiting for pre-handoff checkpoint ACK or spectator waiting for exact frame N).
     bool hold_emulation_frame() const { return hold_frame_; }
 
-    // True when spectator fell >6 frames behind authority and should run extra exact-locked catch-up steps
-    // (with hysteresis back down to <=2 frames so high-RTT jitter never oscillates).
+    // True when spectator fell >8 frames behind authority and should glide back up via graduated
+    // exact-locked catch-up (with hysteresis back down to <=3 frames so 83ms-RTT jitter never oscillates).
     bool wants_catchup_step() const {
         if (!active_.load(std::memory_order_acquire) || has_authority() || hold_frame_) {
             catching_up_ = false;
@@ -82,19 +82,27 @@ public:
         const std::uint32_t latest = jitter_.latest_frame();
         const std::uint32_t lag = (latest > last_frame_) ? (latest - last_frame_) : 0u;
         if (catching_up_) {
-            if (lag <= 2u) {
+            if (lag <= 3u) {
                 catching_up_ = false;
             }
-        } else if (lag > 6u) {
+        } else if (lag > 8u) {
             catching_up_ = true;
         }
         return catching_up_;
     }
 
     int catchup_steps() const {
-        // Cap at 2x so spectator CPU stays under 16.6ms (locked 60.0 FPS, tempo=1.00)
-        // instead of dipping to ~35 FPS / tempo=0.60 under 4x catch-up.
-        return wants_catchup_step() ? 2 : 1;
+        if (!wants_catchup_step()) return 1;
+        const std::uint32_t latest = jitter_.latest_frame();
+        const std::uint32_t lag = (latest > last_frame_) ? (latest - last_frame_) : 0u;
+        // 4-tier graduated glide instead of jarring binary 2x fast-forward:
+        //  - lag > 60 (>1s behind): 2.00x until back under 1s
+        //  - lag 25..60 (post-checkpoint): 1.25x (1 extra step every 4 presents)
+        //  - lag 9..24 (small drift): 1.125x (1 extra step every 8 presents — virtually invisible)
+        if (lag > 60u) return 2;
+        const std::uint32_t phase = catchup_phase_++;
+        if (lag > 24u) return ((phase & 3u) == 0u) ? 2 : 1;
+        return ((phase & 7u) == 0u) ? 2 : 1;
     }
 
     // Authority handoff & user actions
@@ -300,6 +308,7 @@ private:
     std::deque<ChatLine> chat_log_;
     std::uint64_t last_chat_send_ms_ = 0;
     mutable bool catching_up_ = false;
+    mutable std::uint32_t catchup_phase_ = 0u;
 };
 
 // Parse CLI flags (--coop-host, --coop-join, --coop-code, --coop-relay, --coop-name, --coop-campaign, --coop-port, --coop-slots)
