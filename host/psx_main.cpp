@@ -3120,14 +3120,24 @@ int main(int argc, char **argv) {
                 sys.run_frame();
             }
             suppress_catchup_audio = false;
-            if (coop_session.active() && coop_session.has_authority() && (sys.frame_count % 120u) == 0u) {
+            if (coop_session.active() && coop_session.is_host() && (sys.frame_count % 120u) == 0u) {
                 static fs::file_time_type kdl_last_mc_mtime{};
+                static std::uint64_t kdl_last_mc_hash = 0u;
                 static bool kdl_have_mc_mtime = false;
                 std::error_code mce;
                 const auto mt = fs::last_write_time(memcard_path, mce);
-                if (!mce) {
-                    if (kdl_have_mc_mtime && mt != kdl_last_mc_mtime) {
-                        coop_session.mirror_memcard_file(memcard_path.string());
+                if (!mce && (!kdl_have_mc_mtime || mt != kdl_last_mc_mtime)) {
+                    std::ifstream mc_in(memcard_path, std::ios::binary);
+                    if (mc_in.is_open()) {
+                        std::vector<std::uint8_t> mc_bytes((std::istreambuf_iterator<char>(mc_in)),
+                                                           std::istreambuf_iterator<char>());
+                        const std::uint64_t h = mc_bytes.empty()
+                                                    ? 0u
+                                                    : coop::fnv1a_64(mc_bytes.data(), mc_bytes.size());
+                        if (kdl_have_mc_mtime && h != 0u && h != kdl_last_mc_hash) {
+                            coop_session.mirror_memcard_file(memcard_path.string());
+                        }
+                        kdl_last_mc_hash = h;
                     }
                     kdl_last_mc_mtime = mt;
                     kdl_have_mc_mtime = true;
