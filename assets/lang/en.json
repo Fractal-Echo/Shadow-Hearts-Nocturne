@@ -6,7 +6,7 @@
     "author": "Shadow Hearts: Nocturne"
   },
   "strings": {
-    "launcher.trilogy_badge": "SHADOW HEARTS  •  NATIVE PC TRILOGY",
+    "launcher.trilogy_badge": "SHADOW HEARTS  •  NATIVE PC QUADRILOGY",
     "launcher.trilogy_title": "CHOOSE YOUR CHRONICLE",
     "launcher.subtitle": "Select a chapter to enter its dedicated command hub, settings, saves, and trophy gallery",
     "launcher.chimes_on": "Chimes: ON",
@@ -61,7 +61,7 @@
     "launcher.nav.dojo_sub": "0 ms Practice & Timing",
     "launcher.nav.cards": "Card Album",
     "launcher.nav.library": "Library",
-    "launcher.nav.trilogy": "All Games (Trilogy)",
+    "launcher.nav.trilogy": "All Games (Quadrilogy)",
     "launcher.btn.play": "PLAY {0}",
     "launcher.home.badge_ready": "NATIVE WINDOWS PC RECOMPILATION",
     "launcher.home.badge_upcoming": "UPCOMING NATIVE PC PORT",
@@ -121,7 +121,7 @@
     "launcher.settings.reset_toast": "Settings reset to defaults",
     "launcher.trophies.title": "Trophy Gallery",
     "launcher.trophies.back_home": "Back to Home",
-    "launcher.trophies.back_trilogy": "<- Return to Trilogy",
+    "launcher.trophies.back_trilogy": "<- Return to Quadrilogy",
     "launcher.saves.title": "Saves & Media",
     "launcher.saves.tab_states": "Save States ({0}/10)",
     "launcher.saves.tab_shots": "Screenshots ({0})",

@@ -1013,7 +1013,7 @@ void LauncherApp::render_titlebar(ID2D1RenderTarget *rt, float w, const Palette 
     draw_text(rt, "SHADOW HEARTS: NOCTURNE", fmt_card_title_, D2D1::RectF(44.0f, 0.0f, 302.0f, kTitlebarH),
               pal.accent, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
     const std::string tb_sub = (page_ == Page::Trilogy)
-        ? std::string("•  Trilogy Collection  •  Native PC Ports")
+        ? std::string("•  Quadrilogy Collection  •  Native PC Ports")
         : (std::string("•  ") + game_profile(active_game_).full_title + "  •  " + game_profile(active_game_).serials);
     draw_text(rt, tb_sub, fmt_small_, D2D1::RectF(308.0f, 1.0f, 700.0f, kTitlebarH),
               pal.text_dim, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
@@ -1177,7 +1177,7 @@ void LauncherApp::render_trilogy(ID2D1RenderTarget *rt, D2D1_RECT_F area, const 
         rt->DrawRoundedRectangle(D2D1::RoundedRect(badge, 11, 11), br, 1.0f);
         br->Release();
     }
-    draw_text(rt, nocturne::i18n::tr("launcher.trilogy_badge", "SHADOW HEARTS  •  NATIVE PC TRILOGY"), fmt_pill_, badge, col_rgba(255, 244, 214),
+    draw_text(rt, nocturne::i18n::tr("launcher.trilogy_badge", "SHADOW HEARTS  •  NATIVE PC QUADRILOGY"), fmt_pill_, badge, col_rgba(255, 244, 214),
               DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
 
     draw_text(rt, nocturne::i18n::tr("launcher.trilogy_title", "CHOOSE YOUR CHRONICLE"), fmt_h1_,
@@ -2276,11 +2276,11 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                         persist_settings(v ? "Launcher will hide & auto-restore" : "Launcher will close on Play");
                     });
     cy += 46.0f;
-    draw_toggle_row(rt, "set_auto_enter", lx + 6, cy, cw - 12, "Auto-Enter Last Game on Startup", "OFF (default) always greets you with the Trilogy Triptych",
+    draw_toggle_row(rt, "set_auto_enter", lx + 6, cy, cw - 12, "Auto-Enter Last Game on Startup", "OFF (default) always greets you with the Quadrilogy Hub",
                     global_cfg_.auto_enter_last_game, pal, [this](bool v) {
                         global_cfg_.auto_enter_last_game = v;
                         save_global_config(state_.paths.root_dir, global_cfg_);
-                        show_toast(v ? "Startup: Auto-enter last selected game" : "Startup: Always show Trilogy Triptych");
+                        show_toast(v ? "Startup: Auto-enter last selected game" : "Startup: Always show Quadrilogy Hub");
                     });
     cy += 46.0f;
     draw_toggle_row(rt, "set_fast", lx + 6, cy, cw - 12, "Fast SSD Disc Loading", "~16x faster area loads (OFF for authentic PS2 DVD speed)",
@@ -2578,7 +2578,7 @@ void LauncherApp::render_trophies(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                         page_ = Page::Home;
                     });
         draw_button(rt, "tr_back_trilogy", D2D1::RectF(mcx + 8.0f, cr.bottom - 56.0f, mcx + bw + 8.0f, cr.bottom - 18.0f),
-                    nocturne::i18n::tr("launcher.trophies.back_trilogy", "<- Return to Trilogy"), with_a(pal.accent_crimson, 0.55f), pal.border_hi, col_rgba(255, 248, 230), false, [this]() {
+                    nocturne::i18n::tr("launcher.trophies.back_trilogy", "<- Return to Quadrilogy"), with_a(pal.accent_crimson, 0.55f), pal.border_hi, col_rgba(255, 248, 230), false, [this]() {
                         audio_.play(SoundCue::TabSwitch);
                         return_to_trilogy();
                     });
@@ -5706,14 +5706,14 @@ void LauncherApp::render_card_album(ID2D1RenderTarget *rt, D2D1_RECT_F area, con
     // Top Navigation Bar: Back (if Trilogy), Title, Mode Switcher (Binder / Deck Builder / Judgment Ring Duel), Essence
     float title_x = area.left + pad_x;
     if (card_album_from_trilogy_) {
-        const D2D1_RECT_F back_r{title_x, y + 2.0f, title_x + 104.0f, y + 32.0f};
-        draw_button(rt, "album_back", back_r, "<- Trilogy",
+        const D2D1_RECT_F back_r{title_x, y + 2.0f, title_x + 132.0f, y + 32.0f};
+        draw_button(rt, "album_back", back_r, "< Quadrilogy",
                     col_rgba(24, 18, 34, 0.90f), pal.border, pal.accent, false, [this]() {
                         audio_.play(SoundCue::TabSwitch);
                         card_inspect_id_.clear();
                         return_to_trilogy();
                     });
-        title_x += 114.0f;
+        title_x += 144.0f;
     }
 
     draw_text(rt, "NOCTURNE CARD BINDER", fmt_h2_,

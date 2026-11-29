@@ -20,6 +20,7 @@ import time
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(SCRIPT_DIR)
+INSTALL_DIR = ROOT
 GAME_DIR = os.path.join(ROOT, "games", "sh2-covenant")
 DISC1_DIR = os.path.join(GAME_DIR, "disc1_files")
 DISC2_DIR = os.path.join(GAME_DIR, "disc2_files")
@@ -39,8 +40,9 @@ from ps2_disc_toolkit.cli import extract_disc, verify_disc  # noqa: E402
 
 
 def configure_install_dir(install_dir: str) -> None:
-    global GAME_DIR, DISC1_DIR, DISC2_DIR, FINAL_EXE, LAUNCHER_EXE
+    global INSTALL_DIR, GAME_DIR, DISC1_DIR, DISC2_DIR, FINAL_EXE, LAUNCHER_EXE
     install_dir = os.path.abspath(install_dir)
+    INSTALL_DIR = install_dir
     GAME_DIR = os.path.join(install_dir, "games", "sh2-covenant")
     DISC1_DIR = os.path.join(GAME_DIR, "disc1_files")
     DISC2_DIR = os.path.join(GAME_DIR, "disc2_files")
