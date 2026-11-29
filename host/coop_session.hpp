@@ -72,23 +72,30 @@ public:
     // (either sender waiting for pre-handoff checkpoint ACK or spectator waiting for exact frame N).
     bool hold_emulation_frame() const { return hold_frame_; }
 
-    // True when spectator fell >6 frames behind authority and should run 1 extra exact-locked catch-up step
-    // (with hysteresis back down to <=2 frames so high-RTT jitter never oscillates into a 30 FPS half-VSync lock).
+    // True when spectator fell >6 frames behind authority and should run extra exact-locked catch-up steps
+    // (with hysteresis back down to <=2 frames so high-RTT jitter never oscillates).
     bool wants_catchup_step() const {
         if (!active_.load(std::memory_order_acquire) || has_authority() || hold_frame_) {
             catching_up_ = false;
             return false;
         }
-        const std::size_t buffered = jitter_.buffered_count();
         const std::uint32_t latest = jitter_.latest_frame();
+        const std::uint32_t lag = (latest > last_frame_) ? (latest - last_frame_) : 0u;
         if (catching_up_) {
-            if (buffered <= 2u || latest <= last_frame_ + 2u) {
+            if (lag <= 2u) {
                 catching_up_ = false;
             }
-        } else if (buffered > 6u && latest > last_frame_ + 6u) {
+        } else if (lag > 6u) {
             catching_up_ = true;
         }
         return catching_up_;
+    }
+
+    int catchup_steps() const {
+        if (!wants_catchup_step()) return 1;
+        const std::uint32_t latest = jitter_.latest_frame();
+        const std::uint32_t lag = (latest > last_frame_) ? (latest - last_frame_) : 0u;
+        return (lag > 30u) ? 4 : 2;
     }
 
     // Authority handoff & user actions

@@ -508,9 +508,9 @@ void InputJitterBuffer::reset(std::uint32_t start_frame) {
 void InputJitterBuffer::push(const PadSample &sample) {
     frames_[sample.frame] = sample;
     if (sample.frame > latest_frame_) latest_frame_ = sample.frame;
-    // Keep up to 360 frames (~6 seconds) buffered so exact lockstep inputs streamed while a
-    // checkpoint is in flight are still present when the spectator finishes loading it.
-    while (frames_.size() > 360) frames_.erase(frames_.begin());
+    // Keep a 600-frame (~10 second) non-destructive history so when a spectator loads a
+    // checkpoint captured 1-5s ago (F_ckpt), every exact input F_ckpt..live is STILL present!
+    while (frames_.size() > 600) frames_.erase(frames_.begin());
 }
 
 bool InputJitterBuffer::pop_for_frame(std::uint32_t target_frame, PadSample &out, bool active_low_buttons) {
@@ -622,19 +622,19 @@ bool InputJitterBuffer::pop_exact(std::uint32_t target_frame, PadSample &out) {
         last_played_frame_ = target_frame;
         last_returned_ = out;
         has_last_ = true;
-        frames_.erase(frames_.begin(), std::next(it));
+        // Non-destructive read: keep the 600-frame rolling history intact (pruned in push())
+        // so loading an in-flight checkpoint at F_ckpt never loses frames already played!
         return true;
     }
     // If we already have frames strictly newer than target_frame (and target_frame isn't in the map),
-    // target_frame was permanently dropped across >3 consecutive UDP packets: advance to earliest newer
-    // frame so we never deadlock waiting for a frame that will never arrive.
+    // target_frame was permanently dropped: return the earliest newer frame WITHOUT erasing it
+    // (so it remains available when target_frame catches up to it) and count a stall.
     auto next_it = frames_.upper_bound(target_frame);
     if (next_it != frames_.end()) {
         out = next_it->second;
-        last_played_frame_ = next_it->first;
+        last_played_frame_ = target_frame;
         last_returned_ = out;
         has_last_ = true;
-        frames_.erase(frames_.begin(), std::next(next_it));
         ++stalls_;
         return true;
     }
