@@ -591,6 +591,57 @@ void test_koudelka_auto_turn_and_levelup() {
         pump(60);
         check(host.has_authority() && !guest.has_authority() && host.active_party_slot() == 0u,
               "Koudelka level-up with stale b4=1 automatically hands control to P1 (Koudelka)!");
+
+        // 7h. Live boss bug case: Edward (P2) levels up (4->5), confirms LevelUpBonusScreen (lvlup_ptr->0),
+        //     and game STAYS on ov=4 (post-boss cutscene/field) with bf=0, b4=1 -> MUST return to P1!
+        for (auto *ram : {&host_ram, &guest_ram}) {
+            wr32(*ram, 0x1F1590u + 0x358u, 0u);
+            wr32(*ram, 0x0B6DF0u, 5u);
+            wr32(*ram, 0x0D5DACu, 10u);
+            wr32(*ram, 0x1F1590u + 0x36Cu, 0u);
+            wr32(*ram, 0x0B4D5Cu, 0u);
+        }
+        pump(40);
+        for (auto *ram : {&host_ram, &guest_ram}) {
+            wr32(*ram, 0x0B6DF0u, 5u);
+            wr32(*ram, 0x0D5DACu, 9u);
+            wr32(*ram, 0x1F1590u + 0x36Cu, 1u);
+            wr32(*ram, 0x0B4D5Cu, 1u); // Edward's turn -> P2
+        }
+        pump(50);
+        check(!host.has_authority() && guest.has_authority(),
+              "Edward (P2) holds BattleTurn before boss level-up test");
+        for (auto *ram : {&host_ram, &guest_ram}) {
+            wr32(*ram, (act_edw - 0x80000000u) + 0x2D8u, 5u); // Edward Lv 4 -> 5
+            wr32(*ram, 0x0B6DF0u, 4u);
+            wr32(*ram, 0x1F1590u + 0x36Cu, 0u);
+            wr32(*ram, 0x1F1590u + 0x358u, 0x80090000u);      // Edward's LevelUp open
+            wr32(*ram, 0x0B4D5Cu, 1u);
+        }
+        pump(20);
+        check(!host.has_authority() && guest.has_authority(),
+              "Edward (P2) keeps control while allocating his Level-Up points");
+        // Edward confirms -> lvlup_ptr closes to 0 while staying on ov=4 (bf=0, b4=1)
+        for (auto *ram : {&host_ram, &guest_ram}) {
+            wr32(*ram, (act_edw - 0x80000000u) + 0x424u, 0x04000000u); // +4 base stat points
+            wr32(*ram, 0x1F1590u + 0x358u, 0u);                        // LevelUp closed!
+            wr32(*ram, 0x0B6DF0u, 4u);                                 // STILL on ov=4!
+        }
+        pump(60);
+        check(host.has_authority() && !guest.has_authority(),
+              "Closing Edward's last Level-Up on ov=4 automatically restores control to P1 (Koudelka)");
+
+        // 7i. Save-state load (is_quickload=true) mid-battle on Edward's turn -> auto-hands off to P2!
+        for (auto *ram : {&host_ram, &guest_ram}) {
+            wr32(*ram, 0x0B6DF0u, 5u);
+            wr32(*ram, 0x0D5DACu, 9u);
+            wr32(*ram, 0x1F1590u + 0x36Cu, 1u);
+            wr32(*ram, 0x0B4D5Cu, 1u); // Edward's turn in loaded state
+        }
+        host.broadcast_checkpoint(/*is_quickload=*/true);
+        pump(60);
+        check(!host.has_authority() && guest.has_authority() && guest.active_party_slot() == 1u,
+              "Quick-loading a mid-battle save on Edward's turn automatically hands control to P2 (Edward)");
     }
 
     // 7c. Monotonic InputJitterBuffer::pop_next() plays frames 1-by-1 without repeating or skipping

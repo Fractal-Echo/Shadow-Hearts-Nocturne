@@ -878,11 +878,8 @@ void CoopSession::observe_koudelka_levels() {
             kdl_lvlup_screen_open_ = false;
             if (kdl_active_lvlup_char_ < 3u) {
                 const std::uint8_t c = kdl_active_lvlup_char_;
-                // Clear completed character's bit if they allocated points (or if multiple leveled)
-                if (cur_stat_sum[c] > kdl_char_stat_sum_[c] || (kdl_leveled_mask_ & ~(1u << c)) != 0u) {
-                    kdl_leveled_mask_ &= static_cast<std::uint8_t>(~(1u << c));
-                    kdl_char_stat_sum_[c] = cur_stat_sum[c];
-                }
+                kdl_leveled_mask_ &= static_cast<std::uint8_t>(~(1u << c));
+                kdl_char_stat_sum_[c] = cur_stat_sum[c];
                 kdl_active_lvlup_char_ = 0xFFu;
             }
         }
@@ -963,7 +960,8 @@ void CoopSession::observe_koudelka_ram() {
         // ignore lingering battle_flag==1 frames during the post-level-up fade so we NEVER
         // falsely hand control to whoever took the last turn before the enemy died.
         phase = kdl_post_battle_levelup_ ? KdlPhase::Other : KdlPhase::Battle;
-    } else if (battle_flag == 0u && ovl_id == 5u && (sub_ovl == 10u || scene_mode == 2u)) {
+    } else if (battle_flag == 0u && ((ovl_id == 5u && (sub_ovl == 10u || scene_mode == 2u)) ||
+                                     (ovl_id == 4u && scene_mode == 2u))) {
         phase = KdlPhase::Field;
     }
 
@@ -1025,11 +1023,11 @@ void CoopSession::observe_koudelka_ram() {
             }
             char hud_buf[192];
             std::snprintf(hud_buf, sizeof(hud_buf),
-                          "CO-OP P%u (%ums %s) | ph=%d bf=%u ov=%u/%u b4=%u act=%u lm=%u rf=%u jb=%zu sl=%u,%u,%u",
+                          "CO-OP P%u (%ums %s) | ph=%d bf=%u sm=%u ov=%u/%u b4=%u act=%u lm=%u rf=%u jb=%zu sl=%u,%u,%u",
                           unsigned(authority_owner_) + 1u,
                           static_cast<unsigned>(max_peer_rtt_ms()),
                           any_direct ? "DIR" : (transport_.using_relay() ? "REL" : "LAN"),
-                          static_cast<int>(phase), battle_flag, ovl_id, sub_ovl,
+                          static_cast<int>(phase), battle_flag, scene_mode, ovl_id, sub_ovl,
                           active_char_u32, unsigned(active_char),
                           unsigned(kdl_leveled_mask_), kdl_return_host_on_field_ ? 1u : 0u,
                           jitter_.buffered_count(),
@@ -1168,6 +1166,26 @@ void CoopSession::observe_koudelka_ram() {
     // post-battle aftermath (ov=4) so spectators immediately see the victory / Got Items screen.
     if (kdl_phase_ == KdlPhase::Battle && phase == KdlPhase::Other) {
         maybe_auto_checkpoint();
+    }
+    // If the LAST post-battle LevelUpBonusScreen just closed (lvlup_ptr==0, kdl_leveled_mask_==0,
+    // battle_flag==0), all bonus points have been allocated and the battle is 100% over — return
+    // control to Koudelka's owner (P1) right away even if the game stays on ov=4 (post-boss
+    // cutscene or ov=4 field room) instead of waiting for ov=5.
+    if (was_post_battle_levelup && kdl_return_host_on_field_ && battle_flag == 0u &&
+        !is_ps1_ptr(lvlup_ptr) && kdl_leveled_mask_ == 0u) {
+        kdl_return_host_on_field_ = false;
+        kdl_synced_this_battle_ = false;
+        kdl_post_battle_levelup_ = false;
+        kdl_phase_ = phase;
+        kdl_char_ = active_char;
+        std::uint8_t field_owner = settings_.slot_owner[0];
+        if (field_owner >= kMaxPlayers || !transport_.peers()[field_owner].connected) {
+            field_owner = 0;
+        }
+        if (authority_owner_ != field_owner && transport_.peers()[field_owner].connected) {
+            grant_authority_to(field_owner, 0, AuthorityReason::FieldReturn);
+        }
+        return;
     }
     kdl_phase_ = phase;
     kdl_char_ = active_char;
@@ -1500,6 +1518,19 @@ void CoopSession::request_resync(bool force_full) {
 
 void CoopSession::broadcast_checkpoint(bool is_quickload, std::uint8_t target_slot, bool force_full, bool silent) {
     if (!active_ || !hooks_.save_state_mem) return;
+    if (is_quickload && settings_.game == GameKind::Koudelka) {
+        // Re-prime the Koudelka RAM observer after loading a save state so mid-battle saves
+        // immediately hand authority to whoever owns the active turn character (e.g. Edward -> P2).
+        kdl_observer_primed_ = false;
+        kdl_levels_primed_ = false;
+        kdl_char_level_ = {0u, 0u, 0u};
+        kdl_char_stat_sum_ = {0u, 0u, 0u};
+        kdl_leveled_mask_ = 0u;
+        kdl_active_lvlup_char_ = 0xFFu;
+        kdl_lvlup_screen_open_ = false;
+        kdl_pending_frames_ = 0;
+        auto_switch_cooldown_ = 0;
+    }
     wait_compress_idle();
     std::vector<std::uint8_t> snap;
     if (!hooks_.save_state_mem(snap) || snap.empty()) return;
