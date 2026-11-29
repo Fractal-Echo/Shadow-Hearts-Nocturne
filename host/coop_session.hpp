@@ -116,6 +116,10 @@ public:
     void set_memcard_path(const std::string &mc_path) { memcard_path_ = mc_path; }
     bool mod_mismatch() const { return mod_mismatch_.load(std::memory_order_acquire); }
     const std::string &mod_mismatch_detail() const { return mod_mismatch_detail_; }
+    // coop-tuning branch only: last live telemetry snapshot received from a remote peer
+    std::string remote_telemetry(std::uint8_t slot) const {
+        return (slot < kMaxPlayers) ? remote_telemetry_[slot] : std::string();
+    }
 
     // Accessors for HUD and F1 -> CO-OP menu
     bool is_host() const { return transport_.is_host(); }
@@ -149,6 +153,7 @@ private:
     void observe_battle_ram();
     void observe_koudelka_ram();
     void log_debug_event(const std::string &ev);
+    std::string format_peer_telemetry_snapshot(double tx_kbs, double rx_kbs, double retx_pct, int direct_cnt) const;
     void write_live_telemetry_if_due(bool force = false);
     void commit_authority_grant(std::uint8_t target_player, std::uint8_t party_slot, AuthorityReason reason);
     void maybe_auto_checkpoint();
@@ -203,6 +208,9 @@ private:
     std::uint32_t last_ckpt_load_ms_ = 0;
     std::string engine_diag_line_;
     std::deque<std::string> debug_events_;
+    // coop-tuning branch only: live Guest -> Host telemetry snapshots
+    std::array<std::string, kMaxPlayers> remote_telemetry_{};
+    std::array<std::uint64_t, kMaxPlayers> remote_telemetry_ms_{};
     int sync_mismatch_streak_ = 0;
     struct FrameHashEntry {
         std::uint32_t frame = 0xFFFFFFFFu;

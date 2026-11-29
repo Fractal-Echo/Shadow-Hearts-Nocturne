@@ -652,6 +652,17 @@ void test_koudelka_frame_matched_sync_hash_auto_heal() {
     check(guest_loads == loads_before + 1 && guest_ram == host_ram,
           "SyncHash test: 1-byte silent desync detected across 2 beacons (f=60,90) and auto-healed via delta");
 
+    // Verify coop-tuning PeerTelemetry arrives on Host from Guest (P2 = slot 1)
+    guest.set_engine_telemetry("fps=60.0 scale=2x vsync=0 audio=48ms");
+    for (int i = 0; i < 80 && host.remote_telemetry(1).find("[ENGINE] fps=60.0") == std::string::npos; ++i) {
+        host.tick_frame(hf, z, he);
+        guest.tick_frame(gf, z, ge);
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    check(host.remote_telemetry(1).find("[COOP] role=guest") != std::string::npos &&
+          host.remote_telemetry(1).find("[ENGINE] fps=60.0") != std::string::npos,
+          "coop-tuning: Guest PeerTelemetry snapshot arrives live on Host");
+
     host.stop();
     guest.stop();
     fs::remove_all(tmp, ec);

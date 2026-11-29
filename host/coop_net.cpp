@@ -1138,6 +1138,17 @@ void CoopTransport::send_mod_manifest(std::uint64_t gameplay_hash, const std::st
     broadcast_to_peers(make_packet(PacketType::ModManifest, body.data(), body.size()));
 }
 
+void CoopTransport::send_peer_telemetry(const std::string &snapshot) {
+    if (is_host_ || !is_open() || snapshot.empty()) return;
+    const std::size_t slen = std::min<std::size_t>(snapshot.size(), 1150u);
+    std::vector<std::uint8_t> body;
+    body.reserve(2u + slen);
+    body.push_back(static_cast<std::uint8_t>(slen & 0xFFu));
+    body.push_back(static_cast<std::uint8_t>((slen >> 8) & 0xFFu));
+    body.insert(body.end(), snapshot.begin(), snapshot.begin() + static_cast<std::ptrdiff_t>(slen));
+    send_to_peer(0, make_packet(PacketType::PeerTelemetry, body.data(), body.size()));
+}
+
 void CoopTransport::send_lan_beacon() {
     if (!is_host_ || !is_open()) return;
     std::vector<std::uint8_t> body;
@@ -1795,6 +1806,15 @@ void CoopTransport::handle_packet(const std::uint8_t *data, std::size_t len, con
         const std::size_t avail = std::min<std::size_t>(slen, body_len - 10u);
         std::string summary(reinterpret_cast<const char *>(body + 10), avail);
         if (cb_.on_mod_manifest) cb_.on_mod_manifest(sender, h, summary);
+        break;
+    }
+    case PacketType::PeerTelemetry: {
+        if (body_len < 2) return;
+        const std::uint16_t slen = static_cast<std::uint16_t>(body[0]) |
+                                   (static_cast<std::uint16_t>(body[1]) << 8);
+        const std::size_t avail = std::min<std::size_t>(slen, body_len - 2u);
+        std::string snap(reinterpret_cast<const char *>(body + 2), avail);
+        if (cb_.on_peer_telemetry) cb_.on_peer_telemetry(sender, snap);
         break;
     }
     case PacketType::LanBeacon: {

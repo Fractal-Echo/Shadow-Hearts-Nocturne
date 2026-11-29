@@ -110,6 +110,8 @@ bool CoopSession::start(const LaunchConfig &cfg, const std::string &game_root_di
     mod_mismatch_.store(false, std::memory_order_release);
     peer_mod_mismatch_.fill(false);
     mod_mismatch_detail_.clear();
+    for (auto &s : remote_telemetry_) s.clear();
+    remote_telemetry_ms_.fill(0);
     host_disconnected_.store(false, std::memory_order_release);
     authority_epoch_ = 1;
     active_party_slot_ = 0;
@@ -255,6 +257,8 @@ void CoopSession::setup_callbacks() {
 
     cb.on_peer_left = [this](std::uint8_t slot) {
         if (slot < kMaxPlayers) {
+            remote_telemetry_[slot].clear();
+            remote_telemetry_ms_[slot] = 0;
             peer_mod_mismatch_[slot] = false;
             bool any_mismatch = false;
             for (int i = 0; i < kMaxPlayers; ++i) {
@@ -521,6 +525,12 @@ void CoopSession::setup_callbacks() {
             mod_mismatch_detail_.clear();
             push_banner("MODS MATCHED", "Gameplay mods resumed in sync", 0x70D898FFu, 2600);
         }
+    };
+
+    cb.on_peer_telemetry = [this](std::uint8_t sender, const std::string &snapshot) {
+        if (!is_host() || sender >= kMaxPlayers || sender == local_slot()) return;
+        remote_telemetry_[sender] = snapshot;
+        remote_telemetry_ms_[sender] = steady_now_ms();
     };
 
     transport_.set_callbacks(std::move(cb));
@@ -998,26 +1008,58 @@ void CoopSession::set_debug_telemetry(bool enabled) {
 }
 
 void CoopSession::log_debug_event(const std::string &ev) {
-    if (!debug_telemetry_) return;
     debug_events_.push_back("f=" + std::to_string(last_frame_) + " " + ev);
     while (debug_events_.size() > 40) debug_events_.pop_front();
 }
 
+std::string CoopSession::format_peer_telemetry_snapshot(double tx_kbs, double rx_kbs, double retx_pct, int direct_cnt) const {
+    const auto &ns = transport_.net_stats();
+    std::string out;
+    out.reserve(768);
+    char buf[256];
+    std::snprintf(buf, sizeof(buf),
+                  "[COOP] role=%s slot=P%u owner=P%u epoch=%u frame=%u rtt_ms=%u path=%s\n",
+                  is_host() ? "host" : "guest",
+                  unsigned(local_slot()) + 1u, unsigned(authority_owner_) + 1u,
+                  unsigned(authority_epoch_), last_frame_, max_peer_rtt_ms(),
+                  (direct_cnt > 0 ? "DIRECT" : (transport_.using_relay() ? "RELAY" : "LAN")));
+    out += buf;
+    std::snprintf(buf, sizeof(buf),
+                  "[NET] tx=%.1fKB/s rx=%.1fKB/s retx=%llu(%.1f%%) dir_fb=%llu jb=%zu stalls=%u catchups=%u\n",
+                  tx_kbs, rx_kbs,
+                  static_cast<unsigned long long>(ns.chunks_retransmitted), retx_pct,
+                  static_cast<unsigned long long>(ns.direct_fallbacks),
+                  jitter_.buffered_count(), jitter_.stall_count(), jitter_.catchup_count());
+    out += buf;
+    std::snprintf(buf, sizeof(buf),
+                  "[SYNC] ckpt_rx=%u desyncs=%u xfer=%d%% last_load=%ums hitches=%u max_ms=%u\n",
+                  checkpoints_recv_, hash_desync_count_,
+                  transport_.state_transfer_active() ? transport_.state_transfer_percent() : 0,
+                  last_ckpt_load_ms_, hitch_count_, max_frame_ms_);
+    out += buf;
+    if (!engine_diag_line_.empty()) {
+        out += "[ENGINE] " + engine_diag_line_ + "\n";
+    }
+    if (!kdl_diag_line_.empty()) {
+        out += "[KDL] " + kdl_diag_line_ + "\n";
+    }
+    if (!debug_events_.empty()) {
+        const std::size_t start = (debug_events_.size() > 8u) ? (debug_events_.size() - 8u) : 0u;
+        out += "--- events ---\n";
+        for (std::size_t i = start; i < debug_events_.size(); ++i) {
+            if (out.size() + debug_events_[i].size() + 2u > 1140u) break;
+            out += debug_events_[i] + "\n";
+        }
+    }
+    return out;
+}
+
 void CoopSession::write_live_telemetry_if_due(bool force) {
-    static const bool env_force = [] {
-        const char *v = std::getenv("NOCTURNE_COOP_DEBUG");
-        return v && (v[0] == '1' || v[0] == 't' || v[0] == 'T');
-    }();
-    if (!debug_telemetry_ && !env_force) return;
+    // coop-tuning branch: always stream Guest -> Host live telemetry every 1s (no F10 toggle needed)
     const std::uint64_t now = steady_now_ms();
     const std::uint64_t dt_ms = (last_telemetry_ms_ != 0 && now > last_telemetry_ms_) ? (now - last_telemetry_ms_) : 1000u;
     if (!force && last_telemetry_ms_ != 0 && dt_ms < 1000) return;
     last_telemetry_ms_ = now;
-    std::error_code ec;
-    const auto path = std::filesystem::temp_directory_path(ec) / "nocturne_coop_live.txt";
-    if (ec) return;
-    std::ofstream ofs(path, std::ios::trunc);
-    if (!ofs.is_open()) return;
     const auto &ps = transport_.peers();
     const auto &ns = transport_.net_stats();
     const double sec = std::max(0.1, static_cast<double>(dt_ms) / 1000.0);
@@ -1030,6 +1072,14 @@ void CoopSession::write_live_telemetry_if_due(bool force) {
     for (int i = 0; i < kMaxPlayers; ++i) {
         if (i != transport_.local_slot() && ps[i].connected && ps[i].direct_ok) ++direct_cnt;
     }
+    if (!is_host() && connected_peers() > 1) {
+        transport_.send_peer_telemetry(format_peer_telemetry_snapshot(tx_kbs, rx_kbs, retx_pct, direct_cnt));
+    }
+    std::error_code ec;
+    const auto path = std::filesystem::temp_directory_path(ec) / "nocturne_coop_live.txt";
+    if (ec) return;
+    std::ofstream ofs(path, std::ios::trunc);
+    if (!ofs.is_open()) return;
     ofs << "[COOP] role=" << (is_host() ? "host" : "guest")
         << " slot=P" << (unsigned(local_slot()) + 1u)
         << " owner=P" << (unsigned(authority_owner_) + 1u)
@@ -1079,6 +1129,15 @@ void CoopSession::write_live_telemetry_if_due(bool force) {
     if (!debug_events_.empty()) {
         ofs << "--- recent events (" << debug_events_.size() << ") ---\n";
         for (const auto &e : debug_events_) ofs << e << "\n";
+    }
+    if (is_host()) {
+        for (int i = 0; i < kMaxPlayers; ++i) {
+            if (i == local_slot() || remote_telemetry_[i].empty()) continue;
+            const std::uint64_t age_ms = (now >= remote_telemetry_ms_[i]) ? (now - remote_telemetry_ms_[i]) : 0u;
+            const std::string &pname = !ps[i].name.empty() ? ps[i].name : ("P" + std::to_string(i + 1));
+            ofs << "\n=== REMOTE P" << (i + 1) << " (" << pname << ", age=" << age_ms << "ms) ===\n"
+                << remote_telemetry_[i];
+        }
     }
 }
 

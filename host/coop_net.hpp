@@ -55,6 +55,7 @@ enum class PacketType : std::uint8_t {
     TrophyShare = 0x41,
     EmotePing = 0x42,
     ModManifest = 0x43,
+    PeerTelemetry = 0x44, // coop-tuning branch only: Guest -> Host live diagnostics
 
     LanBeacon = 0x50,
 
@@ -263,6 +264,7 @@ struct TransportCallbacks {
     std::function<void(std::uint8_t sender, const std::string &trophy_id, const std::string &trophy_name)> on_trophy_share;
     std::function<void(std::uint8_t sender, EmoteKind emote)> on_emote_ping;
     std::function<void(std::uint8_t sender, std::uint64_t gameplay_hash, const std::string &summary)> on_mod_manifest;
+    std::function<void(std::uint8_t sender, const std::string &snapshot)> on_peer_telemetry;
     std::function<void(const LanRoomInfo &room)> on_lan_room_found;
 };
 
@@ -308,6 +310,7 @@ public:
     void send_trophy_share(const std::string &trophy_id, const std::string &trophy_name);
     void send_emote_ping(EmoteKind emote);
     void send_mod_manifest(std::uint64_t gameplay_hash, const std::string &summary);
+    void send_peer_telemetry(const std::string &snapshot);
 
     // Pump incoming packets, heartbeats, hole-punching, LAN beacons, and chunked blob retransmits
     void poll();
