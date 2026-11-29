@@ -508,8 +508,9 @@ void InputJitterBuffer::reset(std::uint32_t start_frame) {
 void InputJitterBuffer::push(const PadSample &sample) {
     frames_[sample.frame] = sample;
     if (sample.frame > latest_frame_) latest_frame_ = sample.frame;
-    // Keep at most 180 frames (~3 seconds) buffered
-    while (frames_.size() > 180) frames_.erase(frames_.begin());
+    // Keep up to 360 frames (~6 seconds) buffered so exact lockstep inputs streamed while a
+    // checkpoint is in flight are still present when the spectator finishes loading it.
+    while (frames_.size() > 360) frames_.erase(frames_.begin());
 }
 
 bool InputJitterBuffer::pop_for_frame(std::uint32_t target_frame, PadSample &out, bool active_low_buttons) {

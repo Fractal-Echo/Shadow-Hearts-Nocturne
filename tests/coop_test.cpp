@@ -628,15 +628,16 @@ void test_koudelka_frame_matched_sync_hash_auto_heal() {
     check(guest_loads == loads_before,
           "SyncHash test: frame-matched SyncHash(30) with 3-frame spectator lag has ZERO false-positive resyncs");
 
-    // Now inject a 1-byte silent desync into Guest RAM and advance through frame 60 -> MUST auto-heal!
+    // Now inject a 1-byte silent desync into Guest RAM and advance through frames 60 & 90 (2 consecutive
+    // mismatched SyncHashes = 1.0s) -> MUST auto-heal via delta checkpoint without manual F7!
     guest_ram[0x400] ^= 0xFFu;
-    while (hf <= 62 || gf <= 62) {
-        if (hf <= 62) {
+    while (hf <= 92 || gf <= 92) {
+        if (hf <= 92) {
             host_ram[0x100] = static_cast<std::uint8_t>(hf & 0xFFu);
             host.tick_frame(hf, z, he);
             ++hf;
         }
-        if (gf <= 62) {
+        if (gf <= 92) {
             guest_ram[0x100] = static_cast<std::uint8_t>(gf & 0xFFu);
             guest.tick_frame(gf, z, ge);
             if (!guest.hold_emulation_frame()) ++gf;
@@ -649,7 +650,7 @@ void test_koudelka_frame_matched_sync_hash_auto_heal() {
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
     check(guest_loads == loads_before + 1 && guest_ram == host_ram,
-          "SyncHash test: 1-byte silent desync detected at frame 60 and auto-healed without manual F7");
+          "SyncHash test: 1-byte silent desync detected across 2 beacons (f=60,90) and auto-healed via delta");
 
     host.stop();
     guest.stop();

@@ -400,7 +400,12 @@ void CoopSession::setup_callbacks() {
                             (is_delta ? "1" : "0"));
             sync_mismatch_streak_ = 0;
             reset_sync_hashes();
-            jitter_.reset(0);
+            // On Koudelka (exact frame-locked pop_exact), preserve buffered InputFrames that arrived
+            // while this checkpoint was in flight so the spectator can replay F_ckpt..live bit-exact!
+            // Only wipe jitter_ on PS2 (monotonic pop_next) or quick-loads jumping to a different timeline.
+            if (is_quickload || settings_.game != GameKind::Koudelka) {
+                jitter_.reset(0);
+            }
             if (is_quickload) {
                 push_banner("SYNCED QUICK-LOAD", "Loaded partner quick-state", 0x80C8F0FFu, 2200);
             } else if ((flags & 0x04u) == 0) {
@@ -422,10 +427,10 @@ void CoopSession::setup_callbacks() {
     cb.on_resync_request = [this](std::uint8_t sender, bool force_full) {
         if (!has_authority() || compress_busy_.load(std::memory_order_acquire) || transport_.state_transfer_active()) return;
         // In 2-player sessions, broadcast (0xFF) so Host and Guest update state_baseline_ identically
-        // and all future battle handoffs stay tiny ~80 KB deltas instead of 2 MB full blasts.
+        // and all future battle handoffs / resyncs stay tiny ~100-180 KB deltas instead of 1.7 MB full blasts.
         // In 3-4P sessions, send a targeted keyframe (flag 0x08) so other peers' shared baseline is preserved.
         const std::uint8_t dest = (connected_peers() <= 2) ? 0xFFu : sender;
-        broadcast_checkpoint(false, dest, true, !force_full);
+        broadcast_checkpoint(false, dest, force_full, !force_full);
     };
 
     cb.on_memcard_mirror = [this](std::uint8_t sender, const std::vector<std::uint8_t> &compressed_mc) {
@@ -1231,8 +1236,9 @@ void CoopSession::check_sync_hash_match(std::uint32_t frame, std::uint64_t local
                   frame,
                   static_cast<unsigned long long>(local_h),
                   static_cast<unsigned long long>(remote_h));
-    if (now - last_hash_resync_ms_ >= 2500u && !transport_.state_transfer_active()) {
+    if (now - last_hash_resync_ms_ >= 8000u && sync_mismatch_streak_ >= 2 && !transport_.state_transfer_active()) {
         last_hash_resync_ms_ = now;
+        sync_mismatch_streak_ = 0;
         log_debug_event(std::string(hex_buf) + " -> auto_resync");
         request_resync(false);
     } else {
