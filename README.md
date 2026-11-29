@@ -2,8 +2,11 @@
 
 # 🌙 Shadow Hearts: Nocturne
 
+## Stable Release Edition (`main`)
+
 **The Complete Native Windows PC Port of the *Koudelka* & *Shadow Hearts* Quadrilogy (PS1 + PS2)**
 
+[![Branch: Main](https://img.shields.io/badge/Branch-main%20(Stable)-2EA043?style=for-the-badge)](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/tree/main)
 [![Windows CI](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/actions/workflows/ci.yml/badge.svg)](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/actions/workflows/ci.yml)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-0078D6?style=for-the-badge&logo=windows)](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/releases)
 [![Release](https://img.shields.io/github/v/release/NfgOdin/Shadow-Hearts-Nocturne?include_prereleases&style=for-the-badge&color=9B1B30&label=Latest%20Release)](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/releases)
@@ -12,9 +15,17 @@
 
 *Unified inside a single 1890s Gothic Direct2D Command Hub (`Shadow Hearts Nocturne.exe`), powered by native C++20 static recompilation (`psxrecomp` + customized `ps2-native-recomp`) with a Shared Engine + Per-Game `game.dll` architecture for 3–5 second updates, battle-tested Online & LAN Co-op, a 4-Layer Lua/C++ Mod Engine, and an interactive Grimoire Lore Library.*
 
-[**⬇ Download Installer (`Install Shadow Hearts Nocturne.cmd`)**](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/releases) · [**🚀 Quick Start**](#quick-start-5-minutes-to-play) · [**👥 Co-op Guide**](#8-online--lan-turn-authority-co-op-multiplayer) · [**📖 Full Tutorials**](#complete-step-by-step-tutorials) · [**🛠 FAQ**](#troubleshooting--faq)
+[**⬇ Download Installer (`Install Shadow Hearts Nocturne.cmd`)**](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/releases) · [**🌙 Nightly Edition (`nightly`)**](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/tree/nightly) · [**🚀 Quick Start**](#quick-start-5-minutes-to-play) · [**👥 Co-op Guide**](#8-online--lan-turn-authority-co-op-multiplayer) · [**📖 Full Tutorials**](#complete-step-by-step-tutorials) · [**🛠 FAQ**](#troubleshooting--faq)
 
 </div>
+
+---
+
+> [!TIP]
+> **What the `main` Branch Is For**
+> `main` is the **Stable Release branch** for Shadow Hearts: Nocturne — recommended for most players who want the most playtested build and fewer unexpected regressions.
+>
+> Want the latest features before they hit `main` (PAL support & `xdelta3` patcher, EN/ES/IT localization, chord hotkeys, Co-op SyncHash self-heal, and *Koudelka* Durability Mod)? Check out the [**Nightly Edition (`nightly`)**](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/tree/nightly) branch or switch to **Channel: Nightly** in **Launcher → Tools → Updates**.
 
 ---
 
