@@ -1883,13 +1883,38 @@ int main(int argc, char **argv) {
             return psx::load_state_from_memory(data, size, sys, gpu, mdec, spu);
         };
         hooks.compute_ram_hash = [&]() -> std::uint64_t {
-            // Hash dynamic Koudelka gameplay RAM:
-            //  - 0x0B4000..0x0B7000: globals, active char, room ID, playtime, overlay state
-            //  - 0x1C8000..0x1D4000: party/actor structs (HP/MP/EXP/stats/battle state)
-            // (0x010000..0x0B3FFF is static read-only main EXE code and never changes.)
-            const std::uint64_t h1 = coop::fnv1a_64(sys.mem.ram + 0x000B4000u, 0x3000u);
-            const std::uint64_t h2 = coop::fnv1a_64(sys.mem.ram + 0x001C8000u, 0xC000u);
-            return h1 ^ (h2 * 1099511628211ull);
+            // Hash canonical semantic Koudelka gameplay state (immune to 1-cycle MDEC/DMA/SPU
+            // phase jitter after checkpoint loads, while instantly catching any real overlay,
+            // battle/field, room, turn, HP/MP/EXP/Level desync!).
+            auto rd32 = [&](std::uint32_t off) -> std::uint32_t {
+                std::uint32_t v = 0;
+                if (off + 4u <= psx::kRamSize) std::memcpy(&v, sys.mem.ram + off, 4);
+                return v;
+            };
+            const std::uint32_t gm_va = rd32(0x0AF470u);
+            const std::uint32_t gm_off = (gm_va >= 0x80000000u && gm_va < 0x80200000u - 0x400u)
+                                             ? (gm_va - 0x80000000u)
+                                             : 0u;
+            const psx_ach::PartySnapshot snap = psx_ach::inspect_ram(sys.mem.ram);
+            std::uint32_t words[28]{};
+            words[0] = rd32(0x0B6DF0u); // ovl_id (4=Menu/PostBattle, 5=Field/Battle, 6/7=FMV)
+            words[1] = (words[0] == 5u) ? rd32(0x0D5DACu) : 0u; // sub_ovl (9=Battle, 10=Field)
+            words[2] = rd32(0x0B4D5Cu); // active_char (0..2)
+            words[3] = gm_off ? rd32(gm_off + 0x36Cu) : 0u; // battle_flag
+            words[4] = gm_off ? rd32(gm_off + 0x378u) : 0u; // scene_mode
+            words[5] = (gm_off && rd32(gm_off + 0x358u) >= 0x80000000u) ? 1u : 0u; // lvlup open
+            words[6] = snap.valid ? snap.room_id : 0u;
+            words[7] = snap.valid ? static_cast<std::uint32_t>(snap.joined_count) : 0u;
+            for (int i = 0; i < 3; ++i) {
+                const int b = 8 + i * 6;
+                words[b + 0] = snap.valid ? static_cast<std::uint32_t>(snap.level[i]) : 0u;
+                words[b + 1] = snap.valid ? snap.exp[i] : 0u;
+                words[b + 2] = snap.valid ? snap.hp_cur[i] : 0u;
+                words[b + 3] = snap.valid ? snap.hp_max[i] : 0u;
+                words[b + 4] = snap.valid ? snap.mp_cur[i] : 0u;
+                words[b + 5] = snap.valid ? snap.mp_max[i] : 0u;
+            }
+            return coop::fnv1a_64(reinterpret_cast<const std::uint8_t *>(words), sizeof(words));
         };
         hooks.read_ram_u32 = [&](std::uint32_t addr) -> std::uint32_t {
             if (addr + 4u > psx::kRamSize) return 0u;
