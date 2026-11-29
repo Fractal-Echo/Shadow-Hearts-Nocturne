@@ -108,6 +108,7 @@ public:
     void share_trophy_unlock(const std::string &trophy_id, const std::string &trophy_name);
     void send_emote(EmoteKind emote);
     void cycle_emote_ping();
+    void send_chat(const std::string &text);
 
     // Settings updates (live from F1 -> CO-OP)
     void set_slot_owner(int party_slot, std::uint8_t player_slot);
@@ -115,6 +116,7 @@ public:
     void set_relay_combos(bool v);
     void set_show_hud(bool v);
     void set_allow_pings(bool v);
+    void set_show_chat(bool v);
     void set_debug_telemetry(bool enabled);
     bool debug_telemetry() const { return debug_telemetry_; }
     void set_engine_telemetry(const std::string &line) { engine_diag_line_ = line; }
@@ -146,6 +148,9 @@ public:
 
     // Active HUD banner (Turn Handoff / Ring Callout / Emote Ping), nullptr if expired
     const HudBanner *active_banner() const;
+
+    // Thread-safe recent room chat lines (max_age_ms == 0 returns all up to max_lines)
+    std::vector<ChatLine> recent_chat(std::size_t max_lines = 5, std::uint64_t max_age_ms = 0) const;
 
 private:
     enum class KdlPhase : std::uint8_t {
@@ -284,6 +289,9 @@ private:
     std::uint64_t pending_grant_started_ms_ = 0;
 
     HudBanner banner_{};
+    mutable std::mutex chat_mtx_;
+    std::deque<ChatLine> chat_log_;
+    std::uint64_t last_chat_send_ms_ = 0;
     mutable bool catching_up_ = false;
 };
 

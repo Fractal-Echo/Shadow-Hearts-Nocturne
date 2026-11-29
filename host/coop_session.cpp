@@ -166,6 +166,10 @@ void CoopSession::stop() {
     active_.store(false, std::memory_order_release);
     mod_mismatch_.store(false, std::memory_order_release);
     peer_mod_mismatch_.fill(false);
+    {
+        std::lock_guard<std::mutex> lk(chat_mtx_);
+        chat_log_.clear();
+    }
 }
 
 void CoopSession::wait_compress_idle() {
@@ -502,6 +506,18 @@ void CoopSession::setup_callbacks() {
                                     ? transport_.peers()[sender].name
                                     : ("P" + std::to_string(unsigned(sender) + 1u));
         push_banner(who + ": " + emote_label(emote), "Partner Ping", 0x98C8FFFFu, 2000);
+    };
+
+    cb.on_chat_message = [this](std::uint8_t sender, const std::string &sender_name, const std::string &text) {
+        if (text.empty()) return;
+        ChatLine line;
+        line.sender_slot = sender;
+        line.sender_name = sender_name.empty() ? ("P" + std::to_string(unsigned(sender) + 1u)) : sender_name;
+        line.text = text;
+        line.received_ms = steady_now_ms();
+        std::lock_guard<std::mutex> lk(chat_mtx_);
+        chat_log_.push_back(std::move(line));
+        while (chat_log_.size() > 32u) chat_log_.pop_front();
     };
 
     cb.on_mod_manifest = [this](std::uint8_t sender, std::uint64_t remote_hash, const std::string &remote_summary) {
@@ -1415,6 +1431,53 @@ void CoopSession::send_emote(EmoteKind emote) {
 void CoopSession::cycle_emote_ping() {
     send_emote(static_cast<EmoteKind>(next_emote_idx_ % 4));
     next_emote_idx_ = (next_emote_idx_ + 1) % 4;
+}
+
+void CoopSession::send_chat(const std::string &text) {
+    if (!active_.load(std::memory_order_acquire)) return;
+    std::string clean;
+    clean.reserve(std::min<std::size_t>(text.size(), 140u));
+    for (unsigned char c : text) {
+        if (c == '\r' || c == '\n' || c == '\t') clean.push_back(' ');
+        else if (c >= 0x20u && c != 0x7Fu) clean.push_back(static_cast<char>(c));
+        if (clean.size() >= 140u) break;
+    }
+    while (!clean.empty() && clean.front() == ' ') clean.erase(clean.begin());
+    while (!clean.empty() && clean.back() == ' ') clean.pop_back();
+    if (clean.empty()) return;
+
+    const std::uint64_t now = steady_now_ms();
+    if (last_chat_send_ms_ != 0 && now - last_chat_send_ms_ < 350u) return;
+    last_chat_send_ms_ = now;
+
+    transport_.send_chat_message(clean);
+
+    ChatLine line;
+    line.sender_slot = transport_.local_slot();
+    line.sender_name = launch_.player_name.empty() ? "You" : launch_.player_name;
+    line.text = clean;
+    line.received_ms = now;
+    std::lock_guard<std::mutex> lk(chat_mtx_);
+    chat_log_.push_back(std::move(line));
+    while (chat_log_.size() > 32u) chat_log_.pop_front();
+}
+
+void CoopSession::set_show_chat(bool v) {
+    settings_.show_chat = v;
+}
+
+std::vector<ChatLine> CoopSession::recent_chat(std::size_t max_lines, std::uint64_t max_age_ms) const {
+    std::vector<ChatLine> out;
+    const std::uint64_t now = steady_now_ms();
+    std::lock_guard<std::mutex> lk(chat_mtx_);
+    for (auto it = chat_log_.rbegin(); it != chat_log_.rend() && out.size() < max_lines; ++it) {
+        if (max_age_ms > 0 && now >= it->received_ms && (now - it->received_ms) > max_age_ms) {
+            continue;
+        }
+        out.push_back(*it);
+    }
+    std::reverse(out.begin(), out.end());
+    return out;
 }
 
 void CoopSession::set_slot_owner(int party_slot, std::uint8_t player_slot) {

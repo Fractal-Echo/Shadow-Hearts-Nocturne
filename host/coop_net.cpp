@@ -804,6 +804,7 @@ void CoopTransport::close() {
         peers_[i] = PeerInfo{};
         peers_[i].slot = static_cast<std::uint8_t>(i);
     }
+    kicked_ipv4s_.clear();
 }
 
 std::vector<std::uint8_t> CoopTransport::make_packet(PacketType type, const std::uint8_t *body,
@@ -882,6 +883,7 @@ bool CoopTransport::host_room(const std::string &player_name, const LobbySetting
     local_slot_ = 0;
     player_name_ = player_name.empty() ? "Host" : player_name;
     lobby_cfg_ = cfg;
+    kicked_ipv4s_.clear();
     for (int i = 0; i < kMaxPlayers; ++i) {
         peers_[i] = PeerInfo{};
         peers_[i].slot = static_cast<std::uint8_t>(i);
@@ -901,6 +903,8 @@ bool CoopTransport::host_room(const std::string &player_name, const LobbySetting
             body.push_back(static_cast<std::uint8_t>(cfg.game));
             body.push_back(cfg.max_players);
             put_str(body, player_name_, 24);
+            body.push_back(cfg.is_public ? 1u : 0u);
+            put_str(body, cfg.room_note, 40);
             send_raw(make_packet(PacketType::RelayCreateRoom, body.data(), body.size()), relay_ep_);
             return true;
         }
@@ -941,6 +945,7 @@ bool CoopTransport::join_by_code(const std::string &player_name, const std::stri
     notified_joined_ = false;
     last_connect_retry_ms_ = steady_now_ms();
     local_slot_ = 0xFF;
+    room_id_ = 0;
     room_code_ = norm;
     player_name_ = player_name.empty() ? "Guest" : player_name;
 
@@ -965,6 +970,8 @@ bool CoopTransport::join_direct(const std::string &player_name, const std::strin
     notified_joined_ = false;
     last_connect_retry_ms_ = steady_now_ms();
     local_slot_ = 0xFF;
+    room_id_ = 0;
+    room_code_.clear();
     player_name_ = player_name.empty() ? "Guest" : player_name;
 
     peers_[0] = PeerInfo{};
@@ -1013,6 +1020,10 @@ void CoopTransport::send_launch_together(const LobbySettings &cfg, std::uint16_t
     serialize_lobby_settings(body, cfg);
     body.push_back(use_relay ? 1u : 0u);
     put_str(body, normalize_room_code(game_room_code), 8);
+    // Auto-unlist public waiting room on the relay once launching into gameplay
+    if (is_host_ && using_relay_ && lobby_cfg_.is_public) {
+        set_room_public(false, lobby_cfg_.room_note);
+    }
     // Always also send LaunchTogether via Relay when relay is active so asymmetric NAT can never strand a guest in the lobby
     broadcast_to_peers(make_packet(PacketType::LaunchTogether, body.data(), body.size()), /*force_relay=*/true);
 }
@@ -1147,6 +1158,86 @@ void CoopTransport::send_peer_telemetry(const std::string &snapshot) {
     body.push_back(static_cast<std::uint8_t>((slen >> 8) & 0xFFu));
     body.insert(body.end(), snapshot.begin(), snapshot.begin() + static_cast<std::ptrdiff_t>(slen));
     send_to_peer(0, make_packet(PacketType::PeerTelemetry, body.data(), body.size()));
+}
+
+static std::string sanitize_coop_text(const std::string &raw, std::size_t max_len) {
+    std::string out;
+    out.reserve(std::min(raw.size(), max_len));
+    for (unsigned char c : raw) {
+        if (c == '\r' || c == '\n' || c == '\t') {
+            out.push_back(' ');
+        } else if (c >= 0x20u && c != 0x7Fu) {
+            out.push_back(static_cast<char>(c));
+        }
+        if (out.size() >= max_len) break;
+    }
+    while (!out.empty() && out.front() == ' ') out.erase(out.begin());
+    while (!out.empty() && out.back() == ' ') out.pop_back();
+    return out;
+}
+
+void CoopTransport::send_chat_message(const std::string &text) {
+    if (!is_open()) return;
+    const std::string clean = sanitize_coop_text(text, 140u);
+    if (clean.empty()) return;
+    std::vector<std::uint8_t> body;
+    put_str(body, player_name_, 24);
+    put_str(body, clean, 140);
+    broadcast_to_peers(make_packet(PacketType::ChatMessage, body.data(), body.size()), /*force_relay=*/true);
+}
+
+void CoopTransport::set_room_public(bool is_public, const std::string &note) {
+    lobby_cfg_.is_public = is_public;
+    lobby_cfg_.room_note = sanitize_coop_text(note, 40u);
+    if (!is_host_ || !is_open() || !using_relay_ || !relay_ep_.valid() || room_id_ == 0) return;
+    std::vector<std::uint8_t> body;
+    body.push_back(is_public ? 1u : 0u);
+    put_str(body, lobby_cfg_.room_note, 40);
+    send_raw(make_packet(PacketType::RelaySetPublic, body.data(), body.size()), relay_ep_);
+}
+
+void CoopTransport::request_public_rooms(const std::string &relay_host_port, std::uint8_t game_filter) {
+    if (relay_host_port.empty()) return;
+    if (!is_open() && !open(0, true)) return;
+    const Endpoint ep = Endpoint::parse(relay_host_port, kDefaultRelayPort);
+    if (!ep.valid()) return;
+    const std::uint8_t body[1] = {game_filter};
+    send_raw(make_packet(PacketType::RelayListRooms, body, 1), ep);
+}
+
+void CoopTransport::kick_peer(std::uint8_t target_slot, const std::string &reason) {
+    if (!is_host_ || !is_open() || target_slot == 0 || target_slot >= kMaxPlayers) return;
+    if (!peers_[target_slot].connected) return;
+
+    std::vector<std::uint8_t> kbody;
+    put_str(kbody, sanitize_coop_text(reason, 64u), 64);
+    const auto kpkt = make_packet(PacketType::KickPeer, kbody.data(), kbody.size());
+    send_to_peer(target_slot, kpkt);
+    send_to_peer(target_slot, kpkt);
+
+    if (peers_[target_slot].direct_ep.ipv4 != 0) {
+        const std::uint32_t ip = peers_[target_slot].direct_ep.ipv4;
+        if (std::find(kicked_ipv4s_.begin(), kicked_ipv4s_.end(), ip) == kicked_ipv4s_.end()) {
+            kicked_ipv4s_.push_back(ip);
+        }
+    }
+    if (using_relay_ && relay_ep_.valid() && room_id_ != 0) {
+        send_raw(make_packet(PacketType::RelayKickPeer, &target_slot, 1), relay_ep_);
+    }
+
+    peers_[target_slot].connected = false;
+    peers_[target_slot].ready = false;
+    peers_[target_slot].direct_ep = Endpoint{};
+    peers_[target_slot].direct_ok = false;
+    last_completed_state_blob_id_[target_slot] = 0;
+    last_completed_mc_blob_id_[target_slot] = 0;
+    const std::uint8_t bit = static_cast<std::uint8_t>(1u << target_slot);
+    state_out_.target_mask &= static_cast<std::uint8_t>(~bit);
+    state_out_.recount_acked();
+    mc_out_.target_mask &= static_cast<std::uint8_t>(~bit);
+    mc_out_.recount_acked();
+    broadcast_lobby_config(lobby_cfg_);
+    if (cb_.on_peer_left) cb_.on_peer_left(target_slot);
 }
 
 void CoopTransport::send_lan_beacon() {
@@ -1305,6 +1396,8 @@ void CoopTransport::poll() {
             body.push_back(static_cast<std::uint8_t>(lobby_cfg_.game));
             body.push_back(lobby_cfg_.max_players);
             put_str(body, player_name_, 24);
+            body.push_back(lobby_cfg_.is_public ? 1u : 0u);
+            put_str(body, lobby_cfg_.room_note, 40);
             send_raw(make_packet(PacketType::RelayCreateRoom, body.data(), body.size()), relay_ep_);
         } else if (pending_connect_ == PendingConnect::RelayJoin && local_slot_ == 0xFF &&
                    relay_ep_.valid() && room_code_.size() == 6) {
@@ -1393,6 +1486,7 @@ void CoopTransport::handle_packet(const std::uint8_t *data, std::size_t len, con
         type == PacketType::RelayRoomCreated ||
         type == PacketType::RelayJoinOk ||
         type == PacketType::RelayJoinErr ||
+        type == PacketType::RelayRoomList ||
         (type == PacketType::Hello && is_host_ && pkt_room_id == 0) ||
         (type == PacketType::Welcome && !is_host_ && !got_welcome_);
     if (!room_exempt && room_id_ != 0 && pkt_room_id != room_id_) {
@@ -1484,13 +1578,47 @@ void CoopTransport::handle_packet(const std::uint8_t *data, std::size_t len, con
     }
     case PacketType::RelayJoinErr: {
         const std::uint8_t err = body_len > 0 ? body[0] : 0;
+        pending_connect_ = PendingConnect::None;
         if (cb_.on_error) {
-            cb_.on_error(err == 2 ? "Co-op room is full." : "Co-op room code not found.");
+            if (err == 3) cb_.on_error("You were kicked from this room.");
+            else if (err == 2) cb_.on_error("Co-op room is full.");
+            else cb_.on_error("Co-op room code not found.");
         }
+        break;
+    }
+    case PacketType::RelayRoomList: {
+        if (body_len < 1) return;
+        const std::uint8_t count = body[0];
+        std::size_t off = 1;
+        std::vector<PublicRoomInfo> rooms;
+        rooms.reserve(count);
+        for (int i = 0; i < count && off + 9 <= body_len; ++i) {
+            PublicRoomInfo info;
+            info.room_code.assign(reinterpret_cast<const char *>(body + off), 6);
+            while (!info.room_code.empty() && info.room_code.back() == ' ') info.room_code.pop_back();
+            off += 6;
+            info.game = static_cast<GameKind>(body[off++] & 3u);
+            info.player_count = body[off++];
+            info.max_players = body[off++];
+            if (!get_str(body, body_len, off, info.host_name)) break;
+            if (!get_str(body, body_len, off, info.note)) break;
+            info.host_name = sanitize_coop_text(info.host_name, 24u);
+            info.note = sanitize_coop_text(info.note, 40u);
+            info.last_seen_ms = now;
+            rooms.push_back(std::move(info));
+        }
+        if (cb_.on_public_rooms_listed) cb_.on_public_rooms_listed(rooms);
         break;
     }
     case PacketType::Hello: {
         if (!is_host_) return;
+        if ((flags & kFlagRelayed) == 0 && from.ipv4 != 0 &&
+            std::find(kicked_ipv4s_.begin(), kicked_ipv4s_.end(), from.ipv4) != kicked_ipv4s_.end()) {
+            std::vector<std::uint8_t> kbody;
+            put_str(kbody, "You were kicked from this room.", 64);
+            send_raw(make_packet(PacketType::KickPeer, kbody.data(), kbody.size()), from);
+            return;
+        }
         std::size_t off = 0;
         std::string pname;
         if (!get_str(body, body_len, off, pname)) pname = "Guest";
@@ -1623,6 +1751,17 @@ void CoopTransport::handle_packet(const std::uint8_t *data, std::size_t len, con
         }
         lobby_cfg_ = cfg;
         if (cb_.on_launch_together) cb_.on_launch_together(cfg, game_port, use_relay, game_code);
+        break;
+    }
+    case PacketType::KickPeer: {
+        if (is_host_ || sender != 0) return;
+        std::size_t off = 0;
+        std::string reason;
+        if (!get_str(body, body_len, off, reason) || reason.empty()) {
+            reason = "You were kicked by the host.";
+        }
+        reason = sanitize_coop_text(reason, 64u);
+        if (cb_.on_kicked) cb_.on_kicked(reason);
         break;
     }
     case PacketType::Leave: {
@@ -1815,6 +1954,20 @@ void CoopTransport::handle_packet(const std::uint8_t *data, std::size_t len, con
         const std::size_t avail = std::min<std::size_t>(slen, body_len - 2u);
         std::string snap(reinterpret_cast<const char *>(body + 2), avail);
         if (cb_.on_peer_telemetry) cb_.on_peer_telemetry(sender, snap);
+        break;
+    }
+    case PacketType::ChatMessage: {
+        std::size_t off = 0;
+        std::string sname, msg;
+        if (!get_str(body, body_len, off, sname)) return;
+        if (!get_str(body, body_len, off, msg)) return;
+        sname = sanitize_coop_text(sname, 24u);
+        msg = sanitize_coop_text(msg, 140u);
+        if (msg.empty()) return;
+        if (sname.empty() && sender < kMaxPlayers && !peers_[sender].name.empty()) {
+            sname = peers_[sender].name;
+        }
+        if (cb_.on_chat_message) cb_.on_chat_message(sender, sname, msg);
         break;
     }
     case PacketType::LanBeacon: {

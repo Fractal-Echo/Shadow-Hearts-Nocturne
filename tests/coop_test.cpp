@@ -695,6 +695,91 @@ void test_koudelka_frame_matched_sync_hash_auto_heal() {
     fs::remove_all(tmp, ec);
 }
 
+void test_chat_and_kick_semantics() {
+    coop::CoopTransport host, guest;
+    check(host.open(0, false), "Chat/Kick test: host opens ephemeral UDP port");
+    check(guest.open(0, false), "Chat/Kick test: guest opens ephemeral UDP port");
+
+    std::string host_got_chat;
+    std::string guest_got_chat;
+    std::string kicked_reason;
+    bool guest_joined = false;
+
+    coop::TransportCallbacks hcb;
+    hcb.on_chat_message = [&](std::uint8_t, const std::string &who, const std::string &msg) {
+        host_got_chat = who + ":" + msg;
+    };
+    host.set_callbacks(std::move(hcb));
+
+    coop::TransportCallbacks gcb;
+    gcb.on_joined_room = [&](std::uint8_t, std::uint32_t) { guest_joined = true; };
+    gcb.on_chat_message = [&](std::uint8_t, const std::string &who, const std::string &msg) {
+        guest_got_chat = who + ":" + msg;
+    };
+    gcb.on_kicked = [&](const std::string &why) { kicked_reason = why; };
+    guest.set_callbacks(std::move(gcb));
+
+    coop::LobbySettings cfg;
+    cfg.game = coop::GameKind::SH2;
+    cfg.max_players = 4;
+    check(host.host_room("Yuri", cfg), "Chat/Kick test: host creates room");
+    const std::string addr = "127.0.0.1:" + std::to_string(host.local_port());
+    check(guest.join_direct("Alice", addr), "Chat/Kick test: guest joins direct");
+
+    for (int i = 0; i < 60 && (!guest_joined || host.connected_peer_count() < 2); ++i) {
+        host.poll();
+        guest.poll();
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    check(guest_joined && host.connected_peer_count() == 2, "Chat/Kick test: peer handshake succeeded");
+
+    host.send_chat_message("Ready for boss?");
+    guest.send_chat_message("Yep, let's go!");
+    for (int i = 0; i < 60 && (host_got_chat.empty() || guest_got_chat.empty()); ++i) {
+        host.poll();
+        guest.poll();
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    check(guest_got_chat == "Yuri:Ready for boss?", "Chat/Kick test: Guest received Host chat message");
+    check(host_got_chat == "Alice:Yep, let's go!", "Chat/Kick test: Host received Guest chat message");
+
+    // Kick guest (slot 1) -> Guest receives KickPeer and cannot rejoin the same room instance
+    host.kick_peer(1, "AFK test");
+    for (int i = 0; i < 60 && kicked_reason.empty(); ++i) {
+        host.poll();
+        guest.poll();
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    check(kicked_reason == "AFK test" && host.connected_peer_count() == 1,
+          "Chat/Kick test: KickPeer delivered and slot evicted");
+
+    // Attempt rejoin to the SAME room -> blocked and re-kicked
+    guest_joined = false;
+    kicked_reason.clear();
+    guest.join_direct("Alice", addr);
+    for (int i = 0; i < 30 && kicked_reason.empty(); ++i) {
+        host.poll();
+        guest.poll();
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    check(!guest_joined && !kicked_reason.empty(), "Chat/Kick test: kicked peer blocked from same room instance");
+
+    // Host starts a BRAND NEW room -> previously kicked player CAN join again
+    guest_joined = false;
+    kicked_reason.clear();
+    check(host.host_room("Yuri", cfg), "Chat/Kick test: host opens fresh room");
+    guest.join_direct("Alice", addr);
+    for (int i = 0; i < 60 && !guest_joined; ++i) {
+        host.poll();
+        guest.poll();
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    check(guest_joined && kicked_reason.empty(), "Chat/Kick test: previously kicked player can join a new room");
+
+    host.close();
+    guest.close();
+}
+
 } // namespace
 
 int main() {
@@ -703,6 +788,7 @@ int main() {
     test_loopback_turn_authority_session();
     test_koudelka_auto_turn_and_levelup();
     test_koudelka_frame_matched_sync_hash_auto_heal();
+    test_chat_and_kick_semantics();
     if (g_fails == 0) {
         std::printf("ALL WAVE E CO-OP TESTS PASSED!\n");
     } else {
