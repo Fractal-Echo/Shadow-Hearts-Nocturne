@@ -3515,10 +3515,11 @@ int main(int argc, char **argv) {
         if (idle_minimized) {
             next_frame_deadline = steady_seconds();
             host_pace::sleep_seconds_hires(0.016);
-        } else if (!turbo_active && !did_coop_catchup && (!menu_open || coop_session.active())) {
+        } else if (!turbo_active && (!menu_open || coop_session.active())) {
             const double target_fps = (idle_unfocused && !coop_session.active()) ? 15.0 : 60.0;
             const double wait_t0 = steady_seconds();
-            if (!idle_unfocused && audio_dev != 0) {
+            const bool coop_spectator = coop_session.active() && !coop_session.has_authority();
+            if (!idle_unfocused && !coop_spectator && !did_coop_catchup && audio_dev != 0) {
                 int guard = 0;
                 while (sound_pipe.full() && guard++ < 80) {
                     host_pace::sleep_seconds_hires(0.0005);
