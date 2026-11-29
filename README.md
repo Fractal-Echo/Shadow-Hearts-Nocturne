@@ -20,6 +20,18 @@
 
 ---
 
+⭐ **If this project helps you, please star the repo — it helps more people find it.**
+
+> *"Companies move on and let classics fade into shelves and old hardware. This was built by fans who refused to let them disappear—one late night and one stubborn bug at a time. If it brought back even one memory you thought was gone, a dollar goes a long way toward keeping the lights on and the servers running."*
+>
+> — **NfgOdin**
+
+[![Donate via PayPal](https://img.shields.io/badge/Donate_via_PayPal-00457C?style=for-the-badge&logo=paypal&logoColor=white)](https://www.paypal.com/donate/?hosted_button_id=JDKMLHCTTYAGE)
+
+<sub>Donations are voluntary gifts that support development time and Co-op relay server hosting. They are not a purchase: they buy no game content, access, builds, or perks. Everything in this repository is and will remain free and open-source.</sub>
+
+---
+
 > [!IMPORTANT]
 > **Legal Notice — Bring Your Own Discs (BYOD):**
 > This repository and its releases contain **ZERO** copyrighted game code, Sony BIOS files, disc images, extracted binaries, overlays, textures, audio, or saves. You must supply your own legally dumped retail disc images (`.iso`, `.chd`, `.cso`, or `.bin`/`.cue`). Each game's code is statically recompiled **locally on your own PC** into `games\<slug>\game.dll`.
@@ -658,5 +670,5 @@ For deep engine architecture notes (`SDRV_IOP`, `IOPUTY`, `FIO`, `MWo3` overlays
 ## Credits & License
 
 - Built on **MIT-licensed** static recompilation foundations (`psxrecomp` + customized `ps2-native-recomp`), **SDL2**, **wgpu-native**, **Direct2D / DirectWrite / D3D11**, **Lua 5.4**, **cgltf**, **stb_image**, and **LZ4**.
-- *Koudelka*, *Shadow Hearts*, *Shadow Hearts: Covenant*, and *Shadow Hearts: From the New World* are trademarks of their respective copyright holders (Sacnoth / Nautilus / Aruze / Midway / XSEED). This project is an independent, non-commercial, clean-room technical preservation effort and contains **zero** copyrighted game assets.
+- *Koudelka*, *Shadow Hearts*, *Shadow Hearts: Covenant*, and *Shadow Hearts: From the New World* are trademarks of their respective copyright holders (Sacnoth / Nautilus / Aruze / Midway / XSEED). This project is an independent, clean-room technical preservation effort and contains **zero** copyrighted game assets.
 - Released under the [MIT License](LICENSE).
