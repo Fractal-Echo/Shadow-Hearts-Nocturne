@@ -1029,7 +1029,7 @@ std::string CoopSession::format_peer_telemetry_snapshot(double tx_kbs, double rx
                   tx_kbs, rx_kbs,
                   static_cast<unsigned long long>(ns.chunks_retransmitted), retx_pct,
                   static_cast<unsigned long long>(ns.direct_fallbacks),
-                  jitter_.buffered_count(), jitter_.stall_count(), jitter_.catchup_count());
+                  jitter_.unplayed_after(last_frame_), jitter_.stall_count(), jitter_.catchup_count());
     out += buf;
     std::snprintf(buf, sizeof(buf),
                   "[SYNC] ckpt_rx=%u desyncs=%u xfer=%d%% last_load=%ums hitches=%u max_ms=%u\n",

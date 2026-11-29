@@ -188,6 +188,10 @@ public:
     // or false if `target_frame` has not arrived yet (caller should hold emulation for 1 tick).
     bool pop_exact(std::uint32_t target_frame, PadSample &out);
     std::size_t buffered_count() const { return frames_.size(); }
+    std::size_t unplayed_after(std::uint32_t frame) const {
+        if (frames_.empty() || latest_frame_ <= frame) return 0u;
+        return static_cast<std::size_t>(latest_frame_ - frame);
+    }
     std::uint32_t latest_frame() const { return latest_frame_; }
     std::uint32_t stall_count() const { return stalls_; }
     std::uint32_t catchup_count() const { return catchups_; }

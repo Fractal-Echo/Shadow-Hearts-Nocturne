@@ -663,6 +663,33 @@ void test_koudelka_frame_matched_sync_hash_auto_heal() {
           host.remote_telemetry(1).find("[ENGINE] fps=60.0") != std::string::npos,
           "coop-tuning: Guest PeerTelemetry snapshot arrives live on Host");
 
+    // Verify non-destructive pop_exact history: playing frames 1..60 then rewinding to F_ckpt=20
+    // (simulating an in-flight checkpoint arriving 40 frames later) hits EVERY frame with ZERO stalls!
+    {
+        coop::InputJitterBuffer jb;
+        jb.reset(0);
+        for (std::uint32_t fn = 1; fn <= 60; ++fn) {
+            coop::PadSample ps{};
+            ps.frame = fn;
+            ps.buttons = static_cast<std::uint32_t>(0xFFFFu ^ (fn & 0xFFu));
+            jb.push(ps);
+        }
+        coop::PadSample out{};
+        bool first_pass_ok = true;
+        for (std::uint32_t fn = 1; fn <= 60; ++fn) {
+            if (!jb.pop_exact(fn, out) || out.frame != fn) first_pass_ok = false;
+        }
+        bool rewind_ok = true;
+        for (std::uint32_t fn = 20; fn <= 60; ++fn) {
+            if (!jb.pop_exact(fn, out) || out.frame != fn ||
+                out.buttons != static_cast<std::uint32_t>(0xFFFFu ^ (fn & 0xFFu))) {
+                rewind_ok = false;
+            }
+        }
+        check(first_pass_ok && rewind_ok && jb.stall_count() == 0u,
+              "InputJitterBuffer::pop_exact preserves history across checkpoint rewinds with ZERO stalls");
+    }
+
     host.stop();
     guest.stop();
     fs::remove_all(tmp, ec);

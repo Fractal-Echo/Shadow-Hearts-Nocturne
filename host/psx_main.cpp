@@ -1781,8 +1781,11 @@ int main(int argc, char **argv) {
     sound_pipe.set_volume(std::clamp(cfg.master_volume, 0, 100) / 100.0f);
     sound_pipe.set_muted(cfg.mute != 0);
 
+    bool suppress_catchup_audio = false;
     spu.set_audio_callback([&](const std::int16_t *lr, std::size_t frames) {
-        sound_pipe.push(lr, frames, steady_seconds());
+        if (!suppress_catchup_audio) {
+            sound_pipe.push(lr, frames, steady_seconds());
+        }
     });
 
     SDL_AudioSpec want = {}, have = {};
@@ -2948,7 +2951,7 @@ int main(int argc, char **argv) {
                 steps = 1;
                 photo_step_once = false;
             } else if (coop_session.active() && coop_session.wants_catchup_step()) {
-                steps = 2; // Exact frame-locked catch-up (executes F and F+1 with their exact authoritative pads)
+                steps = coop_session.catchup_steps(); // Exact frame-locked catch-up (2x normal, 4x after checkpoint)
                 did_coop_catchup = true;
             } else if (turbo_active) {
                 if (turbo_mul == 15) {
@@ -2958,6 +2961,7 @@ int main(int argc, char **argv) {
                 }
             }
             for (int s = 0; s < steps && !sys.cpu.halted; ++s) {
+                suppress_catchup_audio = did_coop_catchup && (s + 1 < steps);
                 if (s > 0 && coop_session.active()) {
                     coop::PadSample lp2{};
                     lp2.frame = static_cast<std::uint32_t>(sys.frame_count);
@@ -3090,6 +3094,7 @@ int main(int argc, char **argv) {
                 }
                 sys.run_frame();
             }
+            suppress_catchup_audio = false;
             if (coop_session.active() && coop_session.has_authority() && (sys.frame_count % 120u) == 0u) {
                 static fs::file_time_type kdl_last_mc_mtime{};
                 static bool kdl_have_mc_mtime = false;
