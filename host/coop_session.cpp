@@ -936,12 +936,18 @@ void CoopSession::observe_koudelka_ram() {
     // (overworld Pause/Equip/Status Menu where highlighting Edward sets 0x800B4D5C = 1!).
     const bool char_changed_in_play = (!returning_from_levelup && active_char < 3u && active_char != kdl_char_ &&
                                        ovl_id == 5u && !kdl_post_battle_levelup_);
-    if (((phase == KdlPhase::Battle || phase == KdlPhase::LevelUp) && active_char < 3u) || char_changed_in_play) {
-        if (phase == KdlPhase::Battle || phase == KdlPhase::LevelUp || char_changed_in_play) {
+    const bool battle_owner_mismatch = (kdl_synced_this_battle_ && ovl_id == 5u && active_char < 3u &&
+                                        !kdl_post_battle_levelup_ &&
+                                        settings_.slot_owner[active_char] < kMaxPlayers &&
+                                        transport_.peers()[settings_.slot_owner[active_char]].connected &&
+                                        settings_.slot_owner[active_char] != authority_owner_);
+    if (((phase == KdlPhase::Battle || phase == KdlPhase::LevelUp) && active_char < 3u) ||
+        char_changed_in_play || battle_owner_mismatch) {
+        if (phase == KdlPhase::Battle || phase == KdlPhase::LevelUp || char_changed_in_play || battle_owner_mismatch) {
             kdl_return_host_on_field_ = true;
             if (char_changed_in_play) kdl_synced_this_battle_ = true;
         }
-        if (phase != kdl_phase_ || active_char != kdl_char_) {
+        if (phase != kdl_phase_ || active_char != kdl_char_ || battle_owner_mismatch) {
             const bool first_battle_frame = (phase == KdlPhase::Battle && !kdl_synced_this_battle_);
             if (phase == KdlPhase::Battle) kdl_synced_this_battle_ = true;
             kdl_phase_ = phase;
