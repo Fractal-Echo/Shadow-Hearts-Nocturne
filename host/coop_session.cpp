@@ -317,9 +317,9 @@ void CoopSession::setup_callbacks() {
         if (settings_.game == GameKind::Koudelka) {
             if (reason == AuthorityReason::BattleTurn) {
                 kdl_observer_primed_ = true;
-                kdl_phase_ = KdlPhase::Unknown;
+                kdl_phase_ = KdlPhase::Battle;
                 kdl_char_ = party_slot;
-                kdl_return_host_on_field_ = false;
+                kdl_return_host_on_field_ = true;
                 kdl_post_battle_levelup_ = false;
                 kdl_synced_this_battle_ = true;
             } else if (reason == AuthorityReason::LevelUp) {
@@ -333,6 +333,16 @@ void CoopSession::setup_callbacks() {
                 kdl_observer_primed_ = true;
                 kdl_phase_ = KdlPhase::Field;
                 // Adopt live 0x800B4D5C (may still hold last battle actor until next battle starts)
+                const std::uint32_t live_c = hooks_.read_ram_u32 ? hooks_.read_ram_u32(0x0B4D5Cu) : 0u;
+                kdl_char_ = (live_c < 3u) ? static_cast<std::uint8_t>(live_c) : party_slot;
+                kdl_return_host_on_field_ = false;
+                kdl_post_battle_levelup_ = false;
+                kdl_synced_this_battle_ = false;
+                kdl_leveled_mask_ = 0u;
+            } else if (reason == AuthorityReason::ManualF6 || reason == AuthorityReason::PassStick) {
+                // Adopt live 0x800B4D5C and clear stale battle-sync flags so manual F6 / Pass-the-Stick
+                // on the overworld is never immediately bounced back to the previous battle actor.
+                kdl_observer_primed_ = true;
                 const std::uint32_t live_c = hooks_.read_ram_u32 ? hooks_.read_ram_u32(0x0B4D5Cu) : 0u;
                 kdl_char_ = (live_c < 3u) ? static_cast<std::uint8_t>(live_c) : party_slot;
                 kdl_return_host_on_field_ = false;
@@ -612,6 +622,10 @@ bool CoopSession::tick_frame(std::uint32_t frame, const PadSample &local_pad, Pa
         }
     }
 
+    if (settings_.game == GameKind::Koudelka) {
+        observe_koudelka_levels();
+    }
+
     if (has_authority()) {
         // Zero-lag local authority: execute immediately on local machine and stream to peers
         effective_pad = local_pad;
@@ -781,6 +795,51 @@ void CoopSession::observe_battle_ram() {
     prev_combo_hits_ = combo;
 }
 
+void CoopSession::observe_koudelka_levels() {
+    if (!hooks_.read_ram_u32) return;
+    if (hooks_.read_ram_u32(0x01705Cu) != 0x64756F4Bu) {
+        kdl_levels_primed_ = false;
+        kdl_char_level_ = {0u, 0u, 0u};
+        kdl_leveled_mask_ = 0u;
+        return;
+    }
+
+    // Fixed global party root pointer at 0x800B4100 -> actor structs at [root-0x54, -0x50, -0x4C]
+    // Each party actor stores canonical char_id (0..2) at +0x4BC and level (1..99) at +0x2D8.
+    const std::uint32_t root = hooks_.read_ram_u32(0x0B4100u);
+    if (root < 0x80010100u || root >= 0x801FF000u) return;
+    const std::uint32_t root_off = root - 0x80000000u;
+
+    static constexpr std::uint32_t kPtrOffsets[3] = {0x54u, 0x50u, 0x4Cu};
+    bool any_valid = false;
+    for (int i = 0; i < 3; ++i) {
+        const std::uint32_t actor = hooks_.read_ram_u32(root_off - kPtrOffsets[i]);
+        if (actor < 0x80010000u || actor >= 0x801FE000u) continue;
+        const std::uint32_t aoff = actor - 0x80000000u;
+        const std::uint32_t cid = hooks_.read_ram_u32(aoff + 0x4BCu) & 0xFFu;
+        if (cid != static_cast<std::uint32_t>(i)) continue;
+        const std::uint32_t lv = hooks_.read_ram_u32(aoff + 0x2D8u);
+        if (lv == 0u || lv > 99u) continue;
+
+        any_valid = true;
+        if (!kdl_levels_primed_ || kdl_char_level_[i] == 0u) {
+            kdl_char_level_[i] = lv;
+        } else if (lv > kdl_char_level_[i]) {
+            if (lv - kdl_char_level_[i] <= 10u) {
+                kdl_leveled_mask_ |= static_cast<std::uint8_t>(1u << i);
+            }
+            kdl_char_level_[i] = lv;
+        } else if (lv < kdl_char_level_[i]) {
+            // Save-state load / rollback: reset baseline cleanly
+            kdl_char_level_[i] = lv;
+            kdl_leveled_mask_ = 0u;
+        }
+    }
+    if (any_valid && kdl_char_level_[0] >= 1u) {
+        kdl_levels_primed_ = true;
+    }
+}
+
 void CoopSession::observe_koudelka_ram() {
     if (!hooks_.read_ram_u32 || !has_authority()) return;
 
@@ -824,11 +883,26 @@ void CoopSession::observe_koudelka_ram() {
     const std::uint32_t scene_mode = hooks_.read_ram_u32(gm_off + 0x378u);
     const std::uint32_t active_char_u32 = hooks_.read_ram_u32(0x0B4D5Cu);
 
+    const std::uint8_t raw_active_char = (active_char_u32 < 3u) ? static_cast<std::uint8_t>(active_char_u32) : 0xFFu;
+
     KdlPhase phase = KdlPhase::Other;
     const bool was_post_battle_levelup = kdl_post_battle_levelup_;
     if (is_ps1_ptr(lvlup_ptr)) {
-        phase = KdlPhase::LevelUp;
-        kdl_post_battle_levelup_ = true;
+        // Verify against actual party character levels (0x800B4100 -> s[i]+0x2D8) when available:
+        // Koudelka allocates LevelUpBonusScreen before switching 0x800B4D5C from stale 0 (Koudelka)
+        // to the character who actually leveled up (e.g. Edward). Never claim a Level-Up for a
+        // character whose level did not actually increase!
+        const bool verified_levelup = !kdl_levels_primed_ ||
+                                      (raw_active_char < 3u && (kdl_leveled_mask_ & (1u << raw_active_char)) != 0u);
+        if (verified_levelup) {
+            phase = KdlPhase::LevelUp;
+            kdl_post_battle_levelup_ = true;
+        } else {
+            phase = KdlPhase::Other;
+            if (kdl_leveled_mask_ != 0u) {
+                kdl_post_battle_levelup_ = true;
+            }
+        }
     } else if (battle_flag == 1u || (ovl_id == 5u && sub_ovl == 9u)) {
         // Once post-battle Level-Up has started, Koudelka never returns to the same Battle;
         // ignore lingering battle_flag==1 frames during the post-level-up fade so we NEVER
@@ -893,12 +967,13 @@ void CoopSession::observe_koudelka_ram() {
             }
             char hud_buf[192];
             std::snprintf(hud_buf, sizeof(hud_buf),
-                          "CO-OP P%u (%ums %s) | ph=%d bf=%u ov=%u/%u b4=%u act=%u jb=%zu sl=%u,%u,%u",
+                          "CO-OP P%u (%ums %s) | ph=%d bf=%u ov=%u/%u b4=%u act=%u lm=%u rf=%u jb=%zu sl=%u,%u,%u",
                           unsigned(authority_owner_) + 1u,
                           static_cast<unsigned>(max_peer_rtt_ms()),
                           any_direct ? "DIR" : (transport_.using_relay() ? "REL" : "LAN"),
                           static_cast<int>(phase), battle_flag, ovl_id, sub_ovl,
                           active_char_u32, unsigned(active_char),
+                          unsigned(kdl_leveled_mask_), kdl_return_host_on_field_ ? 1u : 0u,
                           jitter_.buffered_count(),
                           unsigned(settings_.slot_owner[0]) + 1u, unsigned(settings_.slot_owner[1]) + 1u, unsigned(settings_.slot_owner[2]) + 1u);
             kdl_diag_line_ = hud_buf;
@@ -945,15 +1020,17 @@ void CoopSession::observe_koudelka_ram() {
 
     // Verified on live Koudelka (SLUS_010.51..54): during real battles, ovl=5/sub=10 and gm+0x36C
     // can both stay 0/10 while 0x800B4D5C actively tracks the current turn character (0=Koudelka,
-    // 1=Edward, 2=James). Trigger turn handoff whenever active_char changes on ovl 4/5, OR when
-    // entering Battle/LevelUp (but NOT when returning from LevelUp -> Field).
-    const bool returning_from_levelup = (kdl_phase_ == KdlPhase::LevelUp && phase == KdlPhase::Field);
+    // 1=Edward, 2=James). Trigger turn handoff whenever active_char changes on ovl=5, OR when
+    // entering Battle/LevelUp (but NEVER when returning from LevelUp/Other -> Field).
+    const bool returning_from_transition =
+        (kdl_phase_ == KdlPhase::LevelUp || kdl_phase_ == KdlPhase::Other || was_post_battle_levelup) &&
+        (phase == KdlPhase::Field);
     // Only trigger live actor-index turn handoffs on ovl=5 (Battle/Field) — NEVER on ovl=4
     // (overworld Pause/Equip/Status Menu where highlighting Edward sets 0x800B4D5C = 1!).
-    const bool char_changed_in_play = (!returning_from_levelup && active_char < 3u && active_char != kdl_char_ &&
+    const bool char_changed_in_play = (!returning_from_transition && active_char < 3u && active_char != kdl_char_ &&
                                        ovl_id == 5u && !kdl_post_battle_levelup_);
-    const bool battle_owner_mismatch = (kdl_synced_this_battle_ && ovl_id == 5u && active_char < 3u &&
-                                        !kdl_post_battle_levelup_ &&
+    const bool battle_owner_mismatch = (!returning_from_transition && kdl_synced_this_battle_ && ovl_id == 5u &&
+                                        active_char < 3u && !kdl_post_battle_levelup_ &&
                                         settings_.slot_owner[active_char] < kMaxPlayers &&
                                         transport_.peers()[settings_.slot_owner[active_char]].connected &&
                                         settings_.slot_owner[active_char] != authority_owner_);
@@ -965,7 +1042,10 @@ void CoopSession::observe_koudelka_ram() {
         }
         if (phase != kdl_phase_ || active_char != kdl_char_ || battle_owner_mismatch) {
             const bool first_battle_frame = (phase == KdlPhase::Battle && !kdl_synced_this_battle_);
-            if (phase == KdlPhase::Battle) kdl_synced_this_battle_ = true;
+            if (phase == KdlPhase::Battle) {
+                kdl_synced_this_battle_ = true;
+                if (first_battle_frame) kdl_leveled_mask_ = 0u;
+            }
             kdl_phase_ = phase;
             kdl_char_ = active_char;
 
@@ -1008,13 +1088,19 @@ void CoopSession::observe_koudelka_ram() {
         if (kdl_return_host_on_field_ && (was_lvlup_or_transition || active_char == 0u)) {
             kdl_return_host_on_field_ = false;
             kdl_synced_this_battle_ = false;
-            if (authority_owner_ != 0 && transport_.peers()[0].connected) {
-                grant_authority_to(0, 0, AuthorityReason::FieldReturn);
+            kdl_leveled_mask_ = 0u;
+            std::uint8_t field_owner = settings_.slot_owner[0];
+            if (field_owner >= kMaxPlayers || !transport_.peers()[field_owner].connected) {
+                field_owner = 0;
+            }
+            if (authority_owner_ != field_owner && transport_.peers()[field_owner].connected) {
+                grant_authority_to(field_owner, 0, AuthorityReason::FieldReturn);
             } else if (was_lvlup_or_transition || was_explicit_battle_or_lvlup) {
                 maybe_auto_checkpoint();
             }
         } else if (!kdl_return_host_on_field_) {
             kdl_synced_this_battle_ = false;
+            kdl_leveled_mask_ = 0u;
         }
         return;
     }

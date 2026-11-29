@@ -475,6 +475,102 @@ void test_koudelka_auto_turn_and_levelup() {
     check(host.has_authority() && !guest.has_authority(),
           "Live Koudelka battle turn (b4=1->0) switches control back to P1 (Koudelka)");
 
+    // 7e. Verified Level-Up gating: only Edward (lv 3->4) leveled up; stale b4=0 on LevelUpBonusScreen
+    //     MUST NOT falsely switch control to P1 (Koudelka), and exiting battle after Edward's turn
+    //     MUST automatically return control to P1 (Koudelka) on Field!
+    {
+        // Populate canonical party root at 0x800B4100 -> actors at root-0x54 (Koudelka), -0x50 (Edward), -0x4C (James)
+        const std::uint32_t party_root = 0x801E0100u;
+        const std::uint32_t act_kdl = 0x801E1000u;
+        const std::uint32_t act_edw = 0x801E2000u;
+        const std::uint32_t act_jam = 0x801E3000u;
+        for (auto *ram : {&host_ram, &guest_ram}) {
+            wr32(*ram, 0x0B4100u, party_root);
+            wr32(*ram, (party_root - 0x80000000u) - 0x54u, act_kdl);
+            wr32(*ram, (party_root - 0x80000000u) - 0x50u, act_edw);
+            wr32(*ram, (party_root - 0x80000000u) - 0x4Cu, act_jam);
+            wr32(*ram, (act_kdl - 0x80000000u) + 0x4BCu, 0u);
+            wr32(*ram, (act_edw - 0x80000000u) + 0x4BCu, 1u);
+            wr32(*ram, (act_jam - 0x80000000u) + 0x4BCu, 2u);
+            wr32(*ram, (act_kdl - 0x80000000u) + 0x2D8u, 3u); // Koudelka Lv 3
+            wr32(*ram, (act_edw - 0x80000000u) + 0x2D8u, 3u); // Edward Lv 3
+            wr32(*ram, (act_jam - 0x80000000u) + 0x2D8u, 3u); // James Lv 3
+        }
+        pump(10); // prime party levels on both Host and Guest
+
+        // Switch to Edward's battle turn (P2)
+        for (auto *ram : {&host_ram, &guest_ram}) {
+            wr32(*ram, 0x0B6DF0u, 5u);
+            wr32(*ram, 0x0D5DACu, 10u);
+            wr32(*ram, 0x1F1590u + 0x36Cu, 0u);
+            wr32(*ram, 0x0B4D5Cu, 1u); // Edward (P2)
+        }
+        pump(50);
+        check(!host.has_authority() && guest.has_authority(),
+              "Edward (P2) receives BattleTurn authority before level-up test");
+
+        // Edward levels up (3 -> 4), Koudelka stays Lv 3; LevelUpBonusScreen opens with stale b4=0 (Koudelka)
+        for (auto *ram : {&host_ram, &guest_ram}) {
+            wr32(*ram, (act_edw - 0x80000000u) + 0x2D8u, 4u); // Edward Lv 4
+            wr32(*ram, 0x0B6DF0u, 4u);
+            wr32(*ram, 0x1F1590u + 0x358u, 0x80090000u);      // LevelUpBonusScreen* open
+            wr32(*ram, 0x0B4D5Cu, 0u);                        // stale 0 (Koudelka!)
+        }
+        pump(50);
+        check(!host.has_authority() && guest.has_authority(),
+              "Stale b4=0 on LevelUpBonusScreen does NOT falsely switch to P1 (Koudelka didn't level up)");
+
+        // Now game finishes battle via ov=4 (Other) and returns to Field (ov=5/10, bf=0) with lingering b4=1 (Edward)
+        for (auto *ram : {&host_ram, &guest_ram}) {
+            wr32(*ram, 0x1F1590u + 0x358u, 0u); // LevelUp closed
+            wr32(*ram, 0x0B6DF0u, 4u);          // ov=4 victory/fade
+            wr32(*ram, 0x0B4D5Cu, 1u);          // lingering Edward index
+        }
+        pump(15);
+        for (auto *ram : {&host_ram, &guest_ram}) {
+            wr32(*ram, 0x0B6DF0u, 5u);          // back on Field
+            wr32(*ram, 0x0D5DACu, 10u);
+            wr32(*ram, 0x1F1590u + 0x36Cu, 0u);
+            wr32(*ram, 0x0B4D5Cu, 1u);          // 0x800B4D5C still lingering on 1 (Edward)
+        }
+        pump(60);
+        check(host.has_authority() && !guest.has_authority(),
+              "Returning to Field after Edward's battle turn automatically restores control to P1 (Koudelka)");
+
+        // 7f. Battle ends with NO level-up at all on Edward's turn (ov=5/10 bf=0 -> ov=4 -> ov=5/10 bf=0)
+        for (auto *ram : {&host_ram, &guest_ram}) {
+            wr32(*ram, 0x0B6DF0u, 5u);
+            wr32(*ram, 0x0D5DACu, 9u);
+            wr32(*ram, 0x1F1590u + 0x36Cu, 1u);
+            wr32(*ram, 0x0B4D5Cu, 1u); // Edward (P2)
+        }
+        pump(50);
+        check(!host.has_authority() && guest.has_authority(),
+              "Edward (P2) receives BattleTurn authority for no-level-up battle");
+        // Mid-battle menu flip (ov=5/10 bf=0 while Edward is still acting) MUST stay on P2
+        for (auto *ram : {&host_ram, &guest_ram}) {
+            wr32(*ram, 0x0D5DACu, 10u);
+            wr32(*ram, 0x1F1590u + 0x36Cu, 0u);
+        }
+        pump(45);
+        check(!host.has_authority() && guest.has_authority(),
+              "Mid-battle ov=5/10 bf=0 flip during Edward's turn keeps control on P2");
+        // Battle ends -> ov=4 victory -> Field ov=5/10 bf=0 (b4 still 1) -> MUST return to P1!
+        for (auto *ram : {&host_ram, &guest_ram}) {
+            wr32(*ram, 0x0B6DF0u, 4u);
+        }
+        pump(15);
+        for (auto *ram : {&host_ram, &guest_ram}) {
+            wr32(*ram, 0x0B6DF0u, 5u);
+            wr32(*ram, 0x0D5DACu, 10u);
+            wr32(*ram, 0x1F1590u + 0x36Cu, 0u);
+            wr32(*ram, 0x0B4D5Cu, 1u);
+        }
+        pump(60);
+        check(host.has_authority() && !guest.has_authority(),
+              "No-level-up battle ending on Edward's turn automatically restores control to P1 (Koudelka) on Field");
+    }
+
     // 7c. Monotonic InputJitterBuffer::pop_next() plays frames 1-by-1 without repeating or skipping
     {
         coop::InputJitterBuffer jb;

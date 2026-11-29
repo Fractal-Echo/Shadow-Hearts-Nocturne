@@ -162,6 +162,7 @@ private:
     };
 
     void observe_battle_ram();
+    void observe_koudelka_levels();
     void observe_koudelka_ram();
     void log_debug_event(const std::string &ev);
     std::string format_peer_telemetry_snapshot(double tx_kbs, double rx_kbs, double retx_pct, int direct_cnt) const;
@@ -268,6 +269,9 @@ private:
     bool kdl_return_host_on_field_ = false;
     bool kdl_post_battle_levelup_ = false;
     bool kdl_synced_this_battle_ = false;
+    bool kdl_levels_primed_ = false;
+    std::array<std::uint32_t, 3> kdl_char_level_{0u, 0u, 0u};
+    std::uint8_t kdl_leveled_mask_ = 0u;
     KdlPhase kdl_phase_ = KdlPhase::Unknown;
     std::uint8_t kdl_char_ = 0xFFu;
     std::uint32_t kdl_room_id_ = 0u;
