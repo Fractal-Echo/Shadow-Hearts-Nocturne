@@ -833,7 +833,7 @@ Settings load_settings(const std::filesystem::path &keys_ini_path) {
         else if (k == "launcher_chimes") s.launcher_chimes = parse_bool(v, true);
         else if (k == "launcher_hero_screenshot") s.launcher_hero_screenshot = parse_bool(v, true);
         else if (k == "launcher_fullscreen") s.launcher_fullscreen = parse_bool(v, false);
-        else if (k == "cover_mode") s.cover_mode = (vl == "crest") ? "crest" : "auto";
+        else if (k == "cover_mode") s.cover_mode = (vl == "auto") ? "auto" : "crest";
         else if (k == "settings_schema") schema = std::atoi(v.c_str());
     }
     if (schema < 2) {
@@ -951,7 +951,7 @@ bool save_settings(const std::filesystem::path &keys_ini_path, const Settings &s
     set("launcher_chimes", s.launcher_chimes ? "on" : "off");
     set("launcher_hero_screenshot", s.launcher_hero_screenshot ? "on" : "off");
     set("launcher_fullscreen", s.launcher_fullscreen ? "on" : "off");
-    set("cover_mode", (s.cover_mode == "crest") ? "crest" : "auto");
+    set("cover_mode", (s.cover_mode == "auto") ? "auto" : "crest");
     return write_text_atomic(keys_ini_path, text);
 }
 

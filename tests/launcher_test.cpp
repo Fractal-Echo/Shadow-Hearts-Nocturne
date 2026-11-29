@@ -228,8 +228,15 @@ void test_slots_backup_and_launch_cmd() {
     check(launcher::save_settings(st.paths.keys_ini, st.settings), "save_settings writes HD mod & Wave 3 settings");
     const auto reloaded = launcher::load_settings(st.paths.keys_ini);
     check(reloaded.tex_dump && reloaded.fmv_dump && reloaded.texture_packs == "HD_World,!HD_UI" &&
-          !reloaded.true_widescreen && !reloaded.autosave,
-          "HD texture pack order, true_widescreen, and autosave flags round-trip through keys.ini");
+          !reloaded.true_widescreen && !reloaded.autosave && reloaded.cover_mode == "crest",
+          "HD texture pack order, true_widescreen, autosave, and default cover_mode=crest round-trip through keys.ini");
+    {
+        auto auto_cov = reloaded;
+        auto_cov.cover_mode = "auto";
+        check(launcher::save_settings(st.paths.keys_ini, auto_cov) &&
+              launcher::load_settings(st.paths.keys_ini).cover_mode == "auto",
+              "cover_mode=auto round-trips through keys.ini");
+    }
 
     // Verify clear_live_caches removes both files and work subdirectories (ee-live/work-*, vu1-live/*)
     std::filesystem::create_directories(gdir / "ee-live" / "work-001", ec);

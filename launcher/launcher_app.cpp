@@ -1915,7 +1915,7 @@ void LauncherApp::render_home(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pal
                     pal.card_bg, pal.border, pal.text_dim, false, [this]() {
                         std::string msg;
                         restore_default_cover(state_.paths, &msg);
-                        state_.settings.cover_mode = "auto";
+                        state_.settings.cover_mode = "crest";
                         persist_settings();
                         clear_bitmap_caches();
                         refresh_all(state_);

@@ -169,7 +169,7 @@ struct Settings {
     bool launcher_chimes = true;
     bool launcher_hero_screenshot = true;
     bool launcher_fullscreen = false;
-    std::string cover_mode = "auto";  // "auto" (custom or default placeholder) or "crest" (procedural Gothic crest)
+    std::string cover_mode = "crest"; // "crest" (procedural Gothic crest, default) or "auto" (custom or bundled cover art)
 };
 
 struct TrophyEntry {
