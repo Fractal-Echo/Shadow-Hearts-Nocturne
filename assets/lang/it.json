@@ -6,7 +6,7 @@
     "author": "Shadow Hearts: Nocturne"
   },
   "strings": {
-    "launcher.trilogy_badge": "SHADOW HEARTS  •  TRILOGIA NATIVA PC",
+    "launcher.trilogy_badge": "SHADOW HEARTS  •  QUADRILOGIA NATIVA PC",
     "launcher.trilogy_title": "SCEGLI LA TUA CRONACA",
     "launcher.subtitle": "Seleziona un capitolo per aprire il suo hub di comando, impostazioni, salvataggi e galleria trofei",
     "launcher.chimes_on": "Suoni: SÌ",
@@ -121,7 +121,7 @@
     "launcher.settings.reset_toast": "Impostazioni ripristinate",
     "launcher.trophies.title": "Galleria Trofei",
     "launcher.trophies.back_home": "Torna alla Home",
-    "launcher.trophies.back_trilogy": "<- Torna alla Trilogia",
+    "launcher.trophies.back_trilogy": "<- Torna alla Quadrilogia",
     "launcher.saves.title": "Salvataggi e Media",
     "launcher.saves.tab_states": "Stati ({0}/10)",
     "launcher.saves.tab_shots": "Catture ({0})",
