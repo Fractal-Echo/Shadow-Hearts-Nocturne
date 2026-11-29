@@ -92,10 +92,9 @@ public:
     }
 
     int catchup_steps() const {
-        if (!wants_catchup_step()) return 1;
-        const std::uint32_t latest = jitter_.latest_frame();
-        const std::uint32_t lag = (latest > last_frame_) ? (latest - last_frame_) : 0u;
-        return (lag > 30u) ? 4 : 2;
+        // Cap at 2x so spectator CPU stays under 16.6ms (locked 60.0 FPS, tempo=1.00)
+        // instead of dipping to ~35 FPS / tempo=0.60 under 4x catch-up.
+        return wants_catchup_step() ? 2 : 1;
     }
 
     // Authority handoff & user actions

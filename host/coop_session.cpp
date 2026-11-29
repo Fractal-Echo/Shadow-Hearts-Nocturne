@@ -303,6 +303,8 @@ void CoopSession::setup_callbacks() {
         authority_owner_ = new_owner;
         active_party_slot_ = party_slot;
         last_remote_input_ms_ = steady_now_ms();
+        lockstep_wait_start_ms_ = 0;
+        last_lockstep_resync_ms_ = last_remote_input_ms_;
         reset_sync_hashes();
         jitter_.reset(0);
         auto_switch_cooldown_ = 30;
@@ -660,7 +662,7 @@ bool CoopSession::tick_frame(std::uint32_t frame, const PadSample &local_pad, Pa
         }
         const std::uint64_t now = steady_now_ms();
         if (lockstep_wait_start_ms_ == 0) lockstep_wait_start_ms_ = now;
-        if (now - lockstep_wait_start_ms_ < 400u) {
+        if (now - lockstep_wait_start_ms_ < 1200u) {
             hold_frame_ = true;
             effective_pad = PadSample{};
             effective_pad.buttons = 0xFFFFu;
@@ -808,9 +810,7 @@ void CoopSession::observe_koudelka_ram() {
 
     KdlPhase phase = KdlPhase::Other;
     const bool was_post_battle_levelup = kdl_post_battle_levelup_;
-    const bool in_battle_context = (kdl_synced_this_battle_ || kdl_post_battle_levelup_ || battle_flag == 1u ||
-                                    kdl_phase_ == KdlPhase::Battle || kdl_phase_ == KdlPhase::LevelUp);
-    if (is_ps1_ptr(lvlup_ptr) && in_battle_context) {
+    if (is_ps1_ptr(lvlup_ptr)) {
         phase = KdlPhase::LevelUp;
         kdl_post_battle_levelup_ = true;
     } else if (battle_flag == 1u || (ovl_id == 5u && sub_ovl == 9u)) {
