@@ -800,11 +800,15 @@ void CoopTransport::close() {
     mc_in_ = BlobTransferIn{};
     room_id_ = 0;
     room_code_.clear();
+    recent_chat_seq_ = {};
+    recent_chat_seq_idx_ = {};
     for (int i = 0; i < kMaxPlayers; ++i) {
         peers_[i] = PeerInfo{};
         peers_[i].slot = static_cast<std::uint8_t>(i);
     }
     kicked_ipv4s_.clear();
+    recent_chat_seq_ = {};
+    recent_chat_seq_idx_ = {};
 }
 
 std::vector<std::uint8_t> CoopTransport::make_packet(PacketType type, const std::uint8_t *body,
@@ -884,6 +888,8 @@ bool CoopTransport::host_room(const std::string &player_name, const LobbySetting
     player_name_ = player_name.empty() ? "Host" : player_name;
     lobby_cfg_ = cfg;
     kicked_ipv4s_.clear();
+    recent_chat_seq_ = {};
+    recent_chat_seq_idx_ = {};
     for (int i = 0; i < kMaxPlayers; ++i) {
         peers_[i] = PeerInfo{};
         peers_[i].slot = static_cast<std::uint8_t>(i);
@@ -947,6 +953,8 @@ bool CoopTransport::join_by_code(const std::string &player_name, const std::stri
     local_slot_ = 0xFF;
     room_id_ = 0;
     room_code_ = norm;
+    recent_chat_seq_ = {};
+    recent_chat_seq_idx_ = {};
     player_name_ = player_name.empty() ? "Guest" : player_name;
 
     std::vector<std::uint8_t> body;
@@ -972,6 +980,8 @@ bool CoopTransport::join_direct(const std::string &player_name, const std::strin
     local_slot_ = 0xFF;
     room_id_ = 0;
     room_code_.clear();
+    recent_chat_seq_ = {};
+    recent_chat_seq_idx_ = {};
     player_name_ = player_name.empty() ? "Guest" : player_name;
 
     peers_[0] = PeerInfo{};
@@ -1476,6 +1486,7 @@ void CoopTransport::handle_packet(const std::uint8_t *data, std::size_t len, con
     const std::uint8_t sender = data[6];
     const std::uint8_t flags = data[7];
     const std::uint32_t pkt_room_id = get_u32(data + 8);
+    const std::uint32_t pkt_seq = get_u32(data + 12);
     const std::uint8_t *body = data + kHeaderSize;
     const std::size_t body_len = len - kHeaderSize;
     const std::uint64_t now = steady_now_ms();
@@ -1957,6 +1968,15 @@ void CoopTransport::handle_packet(const std::uint8_t *data, std::size_t len, con
         break;
     }
     case PacketType::ChatMessage: {
+        // Deduplicate dual-path (Direct UDP + RelayForward) copies sharing the same pkt_seq.
+        if (sender < kMaxPlayers && pkt_seq != 0u) {
+            auto &ring = recent_chat_seq_[sender];
+            for (std::uint32_t prev : ring) {
+                if (prev == pkt_seq) return;
+            }
+            ring[recent_chat_seq_idx_[sender] & 7u] = pkt_seq;
+            recent_chat_seq_idx_[sender] = static_cast<std::uint8_t>((recent_chat_seq_idx_[sender] + 1u) & 7u);
+        }
         std::size_t off = 0;
         std::string sname, msg;
         if (!get_str(body, body_len, off, sname)) return;

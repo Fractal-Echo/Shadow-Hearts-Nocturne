@@ -415,6 +415,8 @@ private:
 
     std::array<PeerInfo, kMaxPlayers> peers_{};
     std::vector<std::uint32_t> kicked_ipv4s_{}; // per-room-instance only; cleared on close/host_room
+    std::array<std::array<std::uint32_t, 8>, kMaxPlayers> recent_chat_seq_{};
+    std::array<std::uint8_t, kMaxPlayers> recent_chat_seq_idx_{};
     static constexpr int kInputRedundancy = 8;
     std::array<PadSample, kInputRedundancy> recent_inputs_{};
     int recent_input_count_ = 0;
