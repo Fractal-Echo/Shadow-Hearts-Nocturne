@@ -808,7 +808,9 @@ void CoopSession::observe_koudelka_ram() {
 
     KdlPhase phase = KdlPhase::Other;
     const bool was_post_battle_levelup = kdl_post_battle_levelup_;
-    if (is_ps1_ptr(lvlup_ptr)) {
+    const bool in_battle_context = (kdl_synced_this_battle_ || kdl_post_battle_levelup_ || battle_flag == 1u ||
+                                    kdl_phase_ == KdlPhase::Battle || kdl_phase_ == KdlPhase::LevelUp);
+    if (is_ps1_ptr(lvlup_ptr) && in_battle_context) {
         phase = KdlPhase::LevelUp;
         kdl_post_battle_levelup_ = true;
     } else if (battle_flag == 1u || (ovl_id == 5u && sub_ovl == 9u)) {
@@ -930,11 +932,14 @@ void CoopSession::observe_koudelka_ram() {
     // 1=Edward, 2=James). Trigger turn handoff whenever active_char changes on ovl 4/5, OR when
     // entering Battle/LevelUp (but NOT when returning from LevelUp -> Field).
     const bool returning_from_levelup = (kdl_phase_ == KdlPhase::LevelUp && phase == KdlPhase::Field);
+    // Only trigger live actor-index turn handoffs on ovl=5 (Battle/Field) — NEVER on ovl=4
+    // (overworld Pause/Equip/Status Menu where highlighting Edward sets 0x800B4D5C = 1!).
     const bool char_changed_in_play = (!returning_from_levelup && active_char < 3u && active_char != kdl_char_ &&
-                                       (ovl_id == 4u || ovl_id == 5u) && !kdl_post_battle_levelup_);
+                                       ovl_id == 5u && !kdl_post_battle_levelup_);
     if (((phase == KdlPhase::Battle || phase == KdlPhase::LevelUp) && active_char < 3u) || char_changed_in_play) {
-        if (phase == KdlPhase::Battle || phase == KdlPhase::LevelUp) {
+        if (phase == KdlPhase::Battle || phase == KdlPhase::LevelUp || char_changed_in_play) {
             kdl_return_host_on_field_ = true;
+            if (char_changed_in_play) kdl_synced_this_battle_ = true;
         }
         if (phase != kdl_phase_ || active_char != kdl_char_) {
             const bool first_battle_frame = (phase == KdlPhase::Battle && !kdl_synced_this_battle_);
