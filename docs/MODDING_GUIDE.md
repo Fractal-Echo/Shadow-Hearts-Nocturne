@@ -129,7 +129,7 @@ Common RPG mechanics require **zero hex addresses** and work across all 4 games.
 | `on_ring_perfect(streak)` | On a Perfect Judgment Ring strike (`streak` = consecutive perfects). |
 | `on_ring_hit(streak)` | On a non-perfect Judgment Ring hit (`streak` = consecutive hits). |
 | `on_ring_miss(prev_streak)` | When a Judgment Ring attempt misses (`prev_streak` = broken streak). |
-| `on_hotkey(key)` | Edge-triggered when top-row number keys `1`–`9`, `0`, or `*` are pressed (engine/launcher actions use `F1`–`F12`, and save states use Numpad `0`–`9` / `Shift+Numpad 0`–`9`). |
+| `on_hotkey(key)` | Edge-triggered when top-row number keys `1`–`9`, `0`, or `*` are pressed (engine/launcher actions use `F1`–`F12`, and save states use `Ctrl+Numpad 0`–`9` / `Shift+Numpad 0`–`9`). |
 | `on_setting_changed(key, val)` | Immediately when a player adjusts a setting live in `F1 -> MODS` (without resetting Lua globals). |
 
 ### High-Level Semantic Built-ins (All 4 Games)

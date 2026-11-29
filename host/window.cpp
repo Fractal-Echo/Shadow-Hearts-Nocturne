@@ -3975,9 +3975,16 @@ void poll() {
                 const int kp_slot = (e.key.keysym.scancode == SDL_SCANCODE_KP_0)
                     ? 0
                     : (1 + static_cast<int>(e.key.keysym.scancode - SDL_SCANCODE_KP_1));
+                bool ctrl_held = ((e.key.keysym.mod & KMOD_CTRL) != 0) ||
+                                 ((SDL_GetModState() & KMOD_CTRL) != 0);
                 bool shift_held = ((e.key.keysym.mod & KMOD_SHIFT) != 0) ||
                                   ((SDL_GetModState() & KMOD_SHIFT) != 0);
 #ifdef _WIN32
+                if (!ctrl_held) {
+                    ctrl_held = ((GetAsyncKeyState(VK_LCONTROL) & 0x8000) != 0) ||
+                                ((GetAsyncKeyState(VK_RCONTROL) & 0x8000) != 0) ||
+                                ((GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0);
+                }
                 // Windows kbdhid/i8042 injects a synthetic Shift-UP right before Shift+Numpad 0-9 when NumLock is ON.
                 if (!shift_held) {
                     const bool win_shift = ((GetAsyncKeyState(VK_LSHIFT) & 0x8000) != 0) ||
@@ -3991,9 +3998,13 @@ void poll() {
                     shift_held = win_shift || synth_shift_up;
                 }
 #endif
-                set_active_save_slot(kp_slot, false);
-                if (shift_held) do_slot_load(kp_slot, false);
-                else do_slot_save(kp_slot, false);
+                if (shift_held && !ctrl_held) {
+                    set_active_save_slot(kp_slot, false);
+                    do_slot_load(kp_slot, false);
+                } else if (ctrl_held && !shift_held) {
+                    set_active_save_slot(kp_slot, false);
+                    do_slot_save(kp_slot, false);
+                }
             } else if (e.key.keysym.scancode == SDL_SCANCODE_F9) {
                 bool handled_dev = false;
                 {

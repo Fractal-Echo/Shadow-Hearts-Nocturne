@@ -431,9 +431,9 @@ Shadow Hearts: Nocturne includes a **4-Layer Gameplay Mod Engine** across PS2 an
   - **PS2 games:** `games\<slug>\memcard.ps2` (standard 8 MB PS2 memory card with ECC — compatible with PCSX2 / MyMC).
   - **Koudelka (PS1):** `games\koudelka\memcard.mcr` (standard 128 KB PS1 memory card — debounced atomic writes, compatible with DuckStation / MemcardRex).
   - Rotating automatic backups are stored in `games\<slug>\backups\`.
-- **Save States (`Numpad 0–9` Save · `Shift + Numpad 0–9` Load):**
+- **Save States (`Ctrl + Numpad 0–9` Save · `Shift + Numpad 0–9` Load):**
   - Stored in `games\<slug>\states\` (`slot_0.state` through `slot_9.state`).
-  - Press **`Numpad 0`–`9`** anytime to quick-save directly to that slot; press **`Shift + Numpad 0`–`9`** to quick-load that slot (automatically syncing Co-op partners).
+  - Press **`Ctrl + Numpad 0`–`9`** anytime to quick-save directly to that slot; press **`Shift + Numpad 0`–`9`** to quick-load that slot (automatically syncing Co-op partners).
   - **PS2 games** use LZ4-compressed states with live `160×112` thumbnails and optional **Area Autosave** (`autosave.state`, written on area transitions while avoiding mid-battle/cutscene saves).
   - **Koudelka (PS1)** uses fast uncompressed **`PSXSTAT3`** states (`slot_0.state`–`slot_9.state`, no automatic area-autosave yet).
 - **Backup & Export:** Use **Saves & Media** or **Tools → System Health → Export Full Save & State Bundle (`.nocturne-save.zip`)** in `Shadow Hearts Nocturne.exe` to back up your saves before testing new Nightly builds.
@@ -463,11 +463,11 @@ To bake all captured VU1/VU0 programs directly into your `games\<slug>\game.dll`
 
 ### Universal Shortcuts
 
-> **Clean Key Layout:** Engine & Launcher actions live on **`F1`–`F12`**, Save States live on **`Numpad 0–9`** (`Shift+Numpad 0–9` to load), and Game / Mod shortcuts live on the **top number row (`1`–`9`, `0`)** above the letters.
+> **Clean Key Layout:** Engine & Launcher actions live on **`F1`–`F12`**, Save States live on **`Ctrl + Numpad 0–9`** (Save) and **`Shift + Numpad 0–9`** (Load), and Game / Mod shortcuts live on the **top number row (`1`–`9`, `0`)** above the letters.
 
 | Key / Combo | PS2 (*SH1 / SH2 / SH3*) | PS1 (*Koudelka*) |
 |---|---|---|
-| **`Numpad 0`–`9`** | Quick Save directly to Slot `0`–`9` | Quick Save directly to Slot `0`–`9` |
+| **`Ctrl + Numpad 0`–`9`** | Quick Save directly to Slot `0`–`9` | Quick Save directly to Slot `0`–`9` |
 | **`Shift + Numpad 0`–`9`** | Quick Load Slot `0`–`9` *(syncs Co-op partners)* | Quick Load Slot `0`–`9` *(syncs Co-op partners)* |
 | **`F1`** *(or `Start+Select` on PS1 & PS2 / `Guide` on PS2)* | Open / close **Quick Menu Hub** | Open / close **Quick Menu Hub** *(swallowed from game)* |
 | **`F2`** | Cycle picture filter / look (6 styles) | Toggle CRT Scanlines (`0%` / `25%`) |

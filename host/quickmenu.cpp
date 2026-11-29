@@ -22,7 +22,7 @@ constexpr int kMainEntries = 10;
 constexpr Command kMainCmds[kMainEntries] = {
     Command::resume, Command::save, Command::load, Command::open_save_states, Command::photo_mode, Command::screenshot, Command::open_achievements, Command::open_mods, Command::open_settings, Command::quit
 };
-constexpr const char *kMainKeys[kMainEntries] = {"F1", "Num 0-9", "Shift+Num", "", "F4", "F12", "", "", "", ""};
+constexpr const char *kMainKeys[kMainEntries] = {"F1", "Ctrl+Num", "Shift+Num", "", "F4", "F12", "", "", "", ""};
 
 // Settings > Graphics Tab (45 items + Back = 46; Anisotropic Filtering hidden since 3D GS shaders sample storage buffers directly)
 constexpr int kGfxEntries = 46;
@@ -1782,7 +1782,7 @@ void Menu::draw_keys(int window_width, int window_height, const Values &values, 
     ui_draw::draw_text(surf, ix, ny + spx(19.0f, 14), ui_draw::FontStyle::Sans, spx(11.0f, 8), false,
                        "Enter / Click: Rebind Action   •   Esc / Circle: Back", pal::kTextSoft, false);
     ui_draw::draw_text(surf, ix, ny + spx(35.0f, 26), ui_draw::FontStyle::Sans, spx(10.5f, 8), false,
-                       "Reserved hotkeys: F1 (Menu), F2, F3 (Turbo), F4 (Photo), F6/F7 (Co-op), F10 (HUD), F11 (Fullscreen), F12 (Shot), Numpad 0-9 (Save/Shift+Load)", pal::kDim, false);
+                       "Reserved hotkeys: F1 (Menu), F2, F3 (Turbo), F4 (Photo), F6/F7 (Co-op), F10 (HUD), F11 (Fullscreen), F12 (Shot), Ctrl/Shift+Num 0-9 (Save/Load)", pal::kDim, false);
 }
 
 namespace {
@@ -2521,7 +2521,7 @@ void Menu::draw_save_states(int window_width, int window_height, const Values &v
         }
     } else {
         ui_draw::draw_wrapped_text(surf, cx0, cy_pos, cw, 3, spx(4.0f, 2), ui_draw::FontStyle::Sans, spx(13.0f, 10), false,
-                                   "No save state stored in this slot yet. Press X (or Numpad 0-9 in-game) to capture your position and screenshot.",
+                                   "No save state stored in this slot yet. Press X (or Ctrl+Numpad 0-9 in-game) to capture your position and screenshot.",
                                    pal::kDim, false);
     }
 

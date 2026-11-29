@@ -15,7 +15,7 @@ Double-click **`Shadow Hearts Nocturne.exe`** to open the modern Native Direct2D
   - Compact Main Hub: `Resume`, `Quick save (Slot N)`, `Quick load (Slot N)`, `Save States (0-9) >`, `Take screenshot`, `Achievements (XX / 110)`, `Settings >`, and `Quit the game`.
   - **Save States Manager (`F1 → Save States`) & 0–9 Slots:**
     - 10 independent slots (`Slot 0`–`Slot 9`) stored as compact LZ4-compressed 1×-VRAM saves (`~10 MB` at any resolution scale — **~10× smaller** than 104 MB 4× uncompressed states, while preserving backward compatibility with legacy `.state` files).
-    - **Instant Hotkeys:** `Numpad 0–9` saves directly to Slot `0–9`, and `Shift + Numpad 0–9` loads Slot `0–9`.
+    - **Instant Hotkeys:** `Ctrl + Numpad 0–9` saves directly to Slot `0–9`, and `Shift + Numpad 0–9` loads Slot `0–9`.
     - **Slot Manager & Optional Picker:** Browse all 10 slots with live `160×112` thumbnail previews, timestamps, area/map, party level, playtime, disc #, and Save (`S`/`X`), Load (`Enter`/`L`), or Delete (`Del`/`Y`). Toggle `F5/F8 opens slot picker` in `Settings > Controls` to pop open the Slot 0–9 Picker directly on `F5`/`F8`.
   - **Settings > Graphics Tab** (`Q`/`E` or `L1`/`R1` or click tabs):
     - **Resolution (2^n):** Cycles powers of 2 (`1x`, `2x`, `4x`, `8x`, ..., up to GPU-safe maximum based on `maxStorageBufferBindingSize`) with live pixel resolution and estimated VRAM (`MB`/`GB`).

@@ -814,7 +814,7 @@ void draw_quick_menu_overlay(ui_draw::Surface &surf, int tab, int cursor, int sc
         vals[4] = cfg.audio_stretch != 0 ? "On" : "Off";
     } else if (tab == 2) {
         labels[0] = "Active Save Slot";
-        labels[1] = "Save State to Active Slot (Numpad 0-9)";
+        labels[1] = "Save State to Active Slot (Ctrl+Num 0-9)";
         labels[2] = "Load State from Active Slot (Shift+Num 0-9)";
         labels[3] = "Photo Mode (Free-Cam) (F4)";
         labels[4] = "Take Clean Screenshot (F12)";
@@ -1046,10 +1046,10 @@ void draw_quick_menu_overlay(ui_draw::Surface &surf, int tab, int cursor, int sc
                 ty += 20;
             }
             draw_text(surf, tx, ty, FontStyle::Sans, 11, false,
-                      "Numpad 0-9: Save  •  Shift+Num 0-9: Load  •  Left/Right: Switch Slot", rgba(145, 138, 162));
+                      "Ctrl+Num 0-9: Save  •  Shift+Num 0-9: Load  •  Left/Right: Switch Slot", rgba(145, 138, 162));
         } else {
             draw_text(surf, tx, ty, FontStyle::Sans, 13, false,
-                      "Press Numpad 0-9 or click Save State above to capture this slot.", rgba(182, 174, 196));
+                      "Press Ctrl+Num 0-9 or click Save State above to capture this slot.", rgba(182, 174, 196));
             ty += 22;
             draw_text(surf, tx, ty, FontStyle::Sans, 11, false,
                       "Saves include a 160x112 preview shared with the Nocturne Launcher.", rgba(145, 138, 162));
@@ -2732,9 +2732,16 @@ int main(int argc, char **argv) {
                     const int kp_slot = (ev.key.keysym.scancode == SDL_SCANCODE_KP_0)
                         ? 0
                         : (1 + static_cast<int>(ev.key.keysym.scancode - SDL_SCANCODE_KP_1));
+                    bool ctrl_held = ((ev.key.keysym.mod & KMOD_CTRL) != 0) ||
+                                     ((SDL_GetModState() & KMOD_CTRL) != 0);
                     bool shift_held = ((ev.key.keysym.mod & KMOD_SHIFT) != 0) ||
                                       ((SDL_GetModState() & KMOD_SHIFT) != 0);
 #ifdef _WIN32
+                    if (!ctrl_held) {
+                        ctrl_held = ((GetAsyncKeyState(VK_LCONTROL) & 0x8000) != 0) ||
+                                    ((GetAsyncKeyState(VK_RCONTROL) & 0x8000) != 0) ||
+                                    ((GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0);
+                    }
                     // Windows kbdhid/i8042 injects a synthetic Shift-UP right before Shift+Numpad 0-9 when NumLock is ON.
                     if (!shift_held) {
                         const bool win_shift = ((GetAsyncKeyState(VK_LSHIFT) & 0x8000) != 0) ||
@@ -2748,26 +2755,28 @@ int main(int argc, char **argv) {
                         shift_held = win_shift || synth_shift_up;
                     }
 #endif
-                    cfg.save_slot = kp_slot;
-                    keys_text = keymap::with_setting(keys_text, "save_slot", std::to_string(cfg.save_slot));
-                    persist_keys();
-                    invalidate_slot_preview();
-                    if (shift_held) {
-                        if (psx::load_state_file(slot_path(kp_slot), sys, gpu, mdec, spu)) {
-                            sound_pipe.flush();
-                            if (coop_session.active() && coop_session.has_authority()) {
-                                coop_session.broadcast_checkpoint(true);
+                    if (shift_held != ctrl_held) {
+                        cfg.save_slot = kp_slot;
+                        keys_text = keymap::with_setting(keys_text, "save_slot", std::to_string(cfg.save_slot));
+                        persist_keys();
+                        invalidate_slot_preview();
+                        if (shift_held) {
+                            if (psx::load_state_file(slot_path(kp_slot), sys, gpu, mdec, spu)) {
+                                sound_pipe.flush();
+                                if (coop_session.active() && coop_session.has_authority()) {
+                                    coop_session.broadcast_checkpoint(true);
+                                }
+                                show_toast("Loaded State from Slot " + std::to_string(kp_slot));
+                            } else {
+                                show_toast("Slot " + std::to_string(kp_slot) + " is Empty");
                             }
-                            show_toast("Loaded State from Slot " + std::to_string(kp_slot));
                         } else {
-                            show_toast("Slot " + std::to_string(kp_slot) + " is Empty");
-                        }
-                    } else {
-                        if (save_koudelka_slot(states_dir, kp_slot, sys, gpu, mdec, spu)) {
-                            invalidate_slot_preview();
-                            show_toast("Saved State to Slot " + std::to_string(kp_slot));
-                        } else {
-                            show_toast("Save State Failed");
+                            if (save_koudelka_slot(states_dir, kp_slot, sys, gpu, mdec, spu)) {
+                                invalidate_slot_preview();
+                                show_toast("Saved State to Slot " + std::to_string(kp_slot));
+                            } else {
+                                show_toast("Save State Failed");
+                            }
                         }
                     }
                 } else if (sym == SDLK_F12) {
