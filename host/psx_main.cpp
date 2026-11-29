@@ -2941,6 +2941,7 @@ int main(int argc, char **argv) {
                 sound_pipe.set_paused(coop_holding);
             }
         }
+        bool did_coop_catchup = false;
         if (!emu_paused) {
             int steps = 1;
             if (photo_mode && photo_step_once) {
@@ -2948,6 +2949,7 @@ int main(int argc, char **argv) {
                 photo_step_once = false;
             } else if (coop_session.active() && coop_session.wants_catchup_step()) {
                 steps = 2; // Exact frame-locked catch-up (executes F and F+1 with their exact authoritative pads)
+                did_coop_catchup = true;
             } else if (turbo_active) {
                 if (turbo_mul == 15) {
                     steps = ((turbo_half_phase++ & 1) == 0) ? 2 : 1;  // 1.5x average (3 emulated frames per 2 display presents)
@@ -3513,7 +3515,7 @@ int main(int argc, char **argv) {
         if (idle_minimized) {
             next_frame_deadline = steady_seconds();
             host_pace::sleep_seconds_hires(0.016);
-        } else if (!turbo_active && (!menu_open || coop_session.active())) {
+        } else if (!turbo_active && !did_coop_catchup && (!menu_open || coop_session.active())) {
             const double target_fps = (idle_unfocused && !coop_session.active()) ? 15.0 : 60.0;
             const double wait_t0 = steady_seconds();
             if (!idle_unfocused && audio_dev != 0) {
@@ -3541,7 +3543,7 @@ int main(int argc, char **argv) {
             sound_pipe.note_wait(steady_seconds() - wait_t0);
         } else {
             next_frame_deadline = steady_seconds();
-            if (menu_open) {
+            if (menu_open && !coop_session.active()) {
                 host_pace::sleep_seconds_hires(1.0 / 60.0);
             }
         }

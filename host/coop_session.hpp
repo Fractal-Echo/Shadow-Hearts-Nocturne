@@ -72,10 +72,23 @@ public:
     // (either sender waiting for pre-handoff checkpoint ACK or spectator waiting for exact frame N).
     bool hold_emulation_frame() const { return hold_frame_; }
 
-    // True when spectator fell >4 frames behind authority and should run 1 extra exact-locked catch-up step.
+    // True when spectator fell >6 frames behind authority and should run 1 extra exact-locked catch-up step
+    // (with hysteresis back down to <=2 frames so high-RTT jitter never oscillates into a 30 FPS half-VSync lock).
     bool wants_catchup_step() const {
-        return active_.load(std::memory_order_acquire) && !has_authority() && !hold_frame_ &&
-               jitter_.buffered_count() > 4 && jitter_.latest_frame() > last_frame_ + 4u;
+        if (!active_.load(std::memory_order_acquire) || has_authority() || hold_frame_) {
+            catching_up_ = false;
+            return false;
+        }
+        const std::size_t buffered = jitter_.buffered_count();
+        const std::uint32_t latest = jitter_.latest_frame();
+        if (catching_up_) {
+            if (buffered <= 2u || latest <= last_frame_ + 2u) {
+                catching_up_ = false;
+            }
+        } else if (buffered > 6u && latest > last_frame_ + 6u) {
+            catching_up_ = true;
+        }
+        return catching_up_;
     }
 
     // Authority handoff & user actions
@@ -239,6 +252,7 @@ private:
     std::uint64_t pending_grant_started_ms_ = 0;
 
     HudBanner banner_{};
+    mutable bool catching_up_ = false;
 };
 
 // Parse CLI flags (--coop-host, --coop-join, --coop-code, --coop-relay, --coop-name, --coop-campaign, --coop-port, --coop-slots)
