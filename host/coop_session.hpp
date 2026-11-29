@@ -152,6 +152,10 @@ private:
     void write_live_telemetry_if_due(bool force = false);
     void commit_authority_grant(std::uint8_t target_player, std::uint8_t party_slot, AuthorityReason reason);
     void maybe_auto_checkpoint();
+    void reset_sync_hashes();
+    void record_local_sync_hash(std::uint32_t frame, std::uint64_t hash);
+    void record_remote_sync_hash(std::uint32_t frame, std::uint64_t hash);
+    void check_sync_hash_match(std::uint32_t frame, std::uint64_t local_h, std::uint64_t remote_h);
     void push_banner(const std::string &title, const std::string &subtitle,
                      std::uint32_t accent_rgba, std::uint64_t duration_ms = 2600);
     void setup_callbacks();
@@ -200,6 +204,18 @@ private:
     std::string engine_diag_line_;
     std::deque<std::string> debug_events_;
     int sync_mismatch_streak_ = 0;
+    struct FrameHashEntry {
+        std::uint32_t frame = 0xFFFFFFFFu;
+        std::uint64_t hash = 0;
+        bool compared = false;
+    };
+    static constexpr std::uint32_t kSyncHashInterval = 30u;
+    static constexpr std::size_t kSyncHashRingSize = 16u;
+    std::array<FrameHashEntry, kSyncHashRingSize> local_hashes_{};
+    std::array<FrameHashEntry, kSyncHashRingSize> remote_hashes_{};
+    std::uint32_t last_sent_hash_frame_ = 0xFFFFFFFFu;
+    std::uint64_t last_hash_resync_ms_ = 0;
+    std::uint32_t hash_desync_count_ = 0;
     std::uint32_t prev_authority_buttons_ = 0;
     bool prev_authority_buttons_valid_ = false;
     int next_emote_idx_ = 0;

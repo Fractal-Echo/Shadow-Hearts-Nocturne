@@ -537,6 +537,125 @@ void test_koudelka_auto_turn_and_levelup() {
     fs::remove_all(tmp, ec);
 }
 
+void test_koudelka_frame_matched_sync_hash_auto_heal() {
+    namespace fs = std::filesystem;
+    const fs::path tmp = fs::temp_directory_path() / "nocturne_coop_synchash_test";
+    std::error_code ec;
+    fs::remove_all(tmp, ec);
+    fs::create_directories(tmp, ec);
+
+    std::vector<std::uint8_t> host_ram(65536, 0x11u);
+    std::vector<std::uint8_t> guest_ram(65536, 0x22u);
+    int guest_loads = 0;
+
+    auto make_hooks = [](std::vector<std::uint8_t> &ram, int *load_counter) {
+        coop::SessionHooks h;
+        h.save_state_mem = [&ram](std::vector<std::uint8_t> &out) {
+            out = ram;
+            return true;
+        };
+        h.load_state_mem = [&ram, load_counter](const std::uint8_t *d, std::size_t n) {
+            ram.assign(d, d + n);
+            if (load_counter) ++(*load_counter);
+            return true;
+        };
+        h.compute_ram_hash = [&ram]() {
+            return coop::fnv1a_64(ram.data(), ram.size());
+        };
+        h.read_ram_u32 = [](std::uint32_t) { return 0u; };
+        return h;
+    };
+
+    const std::uint16_t port = 47299;
+    coop::CoopSession host, guest;
+    coop::LaunchConfig hcfg;
+    hcfg.enabled = true;
+    hcfg.is_host = true;
+    hcfg.local_port = port;
+    hcfg.player_name = "Host";
+    hcfg.settings.game = coop::GameKind::Koudelka;
+    hcfg.settings.auto_battle_turn = false;
+    check(host.start(hcfg, (tmp / "host").string(), make_hooks(host_ram, nullptr)),
+          "SyncHash test: Koudelka Host starts");
+
+    coop::LaunchConfig gcfg;
+    gcfg.enabled = true;
+    gcfg.is_host = false;
+    gcfg.direct_addr = "127.0.0.1:" + std::to_string(port);
+    gcfg.local_port = 0;
+    gcfg.player_name = "Guest";
+    gcfg.settings.game = coop::GameKind::Koudelka;
+    gcfg.settings.auto_battle_turn = false;
+    check(guest.start(gcfg, (tmp / "guest").string(), make_hooks(guest_ram, &guest_loads)),
+          "SyncHash test: Koudelka Guest connects");
+
+    coop::PadSample z{};
+    z.buttons = 0xFFFFu;
+    coop::PadSample he{}, ge{};
+
+    // Wait for initial join keyframe sync
+    for (int i = 0; i < 120 && guest_loads == 0; ++i) {
+        host.tick_frame(1, z, he);
+        guest.tick_frame(1, z, ge);
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    check(guest_loads == 1 && guest_ram == host_ram,
+          "SyncHash test: initial keyframe synced Guest RAM bit-for-bit");
+
+    // Simulate realistic 3-frame spectator lag: Host runs frames 2..35 while Guest lags 3 frames behind.
+    // Both execute identical deterministic state transitions on each frame -> 0 false-positive resyncs!
+    const int loads_before = guest_loads;
+    std::uint32_t hf = 2, gf = 2;
+    for (int step = 0; step < 36; ++step) {
+        if (hf <= 35) {
+            host_ram[0x100] = static_cast<std::uint8_t>(hf & 0xFFu);
+            host.tick_frame(hf, z, he);
+            ++hf;
+        }
+        if (step >= 3 && gf <= 35) {
+            guest_ram[0x100] = static_cast<std::uint8_t>(gf & 0xFFu);
+            guest.tick_frame(gf, z, ge);
+            if (!guest.hold_emulation_frame()) ++gf;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    // Pump briefly to ensure no spurious resync arrives
+    for (int i = 0; i < 20; ++i) {
+        host.tick_frame(hf, z, he);
+        guest.tick_frame(gf, z, ge);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    check(guest_loads == loads_before,
+          "SyncHash test: frame-matched SyncHash(30) with 3-frame spectator lag has ZERO false-positive resyncs");
+
+    // Now inject a 1-byte silent desync into Guest RAM and advance through frame 60 -> MUST auto-heal!
+    guest_ram[0x400] ^= 0xFFu;
+    while (hf <= 62 || gf <= 62) {
+        if (hf <= 62) {
+            host_ram[0x100] = static_cast<std::uint8_t>(hf & 0xFFu);
+            host.tick_frame(hf, z, he);
+            ++hf;
+        }
+        if (gf <= 62) {
+            guest_ram[0x100] = static_cast<std::uint8_t>(gf & 0xFFu);
+            guest.tick_frame(gf, z, ge);
+            if (!guest.hold_emulation_frame()) ++gf;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    for (int i = 0; i < 120 && guest_loads == loads_before; ++i) {
+        host.tick_frame(hf, z, he);
+        guest.tick_frame(gf, z, ge);
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    check(guest_loads == loads_before + 1 && guest_ram == host_ram,
+          "SyncHash test: 1-byte silent desync detected at frame 60 and auto-healed without manual F7");
+
+    host.stop();
+    guest.stop();
+    fs::remove_all(tmp, ec);
+}
+
 } // namespace
 
 int main() {
@@ -544,6 +663,7 @@ int main() {
     test_room_codes_and_cli();
     test_loopback_turn_authority_session();
     test_koudelka_auto_turn_and_levelup();
+    test_koudelka_frame_matched_sync_hash_auto_heal();
     if (g_fails == 0) {
         std::printf("ALL WAVE E CO-OP TESTS PASSED!\n");
     } else {

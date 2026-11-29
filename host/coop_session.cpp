@@ -115,6 +115,9 @@ bool CoopSession::start(const LaunchConfig &cfg, const std::string &game_root_di
     active_party_slot_ = 0;
     observer_primed_ = false;
     sync_mismatch_streak_ = 0;
+    hash_desync_count_ = 0;
+    last_hash_resync_ms_ = 0;
+    reset_sync_hashes();
     last_auto_checkpoint_ms_ = 0;
     last_init_resync_ms_ = 0;
     last_lockstep_resync_ms_ = 0;
@@ -296,6 +299,7 @@ void CoopSession::setup_callbacks() {
         authority_owner_ = new_owner;
         active_party_slot_ = party_slot;
         last_remote_input_ms_ = steady_now_ms();
+        reset_sync_hashes();
         jitter_.reset(0);
         auto_switch_cooldown_ = 30;
         kdl_pending_frames_ = 0;
@@ -395,6 +399,7 @@ void CoopSession::setup_callbacks() {
                             " load=" + std::to_string(load_ms) + "ms delta=" +
                             (is_delta ? "1" : "0"));
             sync_mismatch_streak_ = 0;
+            reset_sync_hashes();
             jitter_.reset(0);
             if (is_quickload) {
                 push_banner("SYNCED QUICK-LOAD", "Loaded partner quick-state", 0x80C8F0FFu, 2200);
@@ -404,12 +409,14 @@ void CoopSession::setup_callbacks() {
         }
     };
 
-    cb.on_sync_hash = [](std::uint8_t /*sender*/, std::uint32_t /*frame*/, std::uint64_t /*remote_hash*/) {
-        // NOTE: Do NOT trigger automatic state reloads on frame-skewed live RAM hashes.
-        // Because spectators intentionally trail the authority by 2-4 frames in InputJitterBuffer,
-        // live RAM hashes naturally differ on animated frames; forcing reloads every 2s causes
-        // snap-back / doubled actions and starves battle turn detection. Sync is maintained cleanly
-        // via initial join keyframe, ordered authority handoff, room transitions, and F8 quick-load.
+    cb.on_sync_hash = [this](std::uint8_t sender, std::uint32_t frame, std::uint64_t remote_hash) {
+        // Exact frame-matched desync detection (Koudelka PS1 exact frame-N lockstep):
+        // compares remote_hash(frame) ONLY against the spectator's own hash captured at that
+        // EXACT same frame N (never against a frame-skewed live RAM snapshot) -> 0 false positives.
+        if (settings_.game != GameKind::Koudelka) return;
+        if (has_authority() || sender != authority_owner_) return;
+        if (state_baseline_.empty() || transport_.state_transfer_active()) return;
+        record_remote_sync_hash(frame, remote_hash);
     };
 
     cb.on_resync_request = [this](std::uint8_t sender, bool force_full) {
@@ -564,6 +571,14 @@ bool CoopSession::tick_frame(std::uint32_t frame, const PadSample &local_pad, Pa
         effective_pad.frame = frame;
         transport_.send_input_frame(effective_pad, authority_epoch_);
 
+        // Koudelka exact-frame SyncHash beacon (every 30 frames = 0.5s, 12 bytes)
+        if (settings_.game == GameKind::Koudelka && hooks_.compute_ram_hash &&
+            connected_peers() > 1 && !transport_.state_transfer_active() &&
+            (frame % kSyncHashInterval) == 0u && frame != last_sent_hash_frame_) {
+            last_sent_hash_frame_ = frame;
+            transport_.send_sync_hash(frame, hooks_.compute_ram_hash());
+        }
+
         // Observe SH2/SH3 Judgment Ring & Combo RAM or Koudelka Battle/Level-Up RAM
         observe_battle_ram();
         write_live_telemetry_if_due();
@@ -609,6 +624,9 @@ bool CoopSession::tick_frame(std::uint32_t frame, const PadSample &local_pad, Pa
     if (settings_.game == GameKind::Koudelka && !state_baseline_.empty() && connected_peers() > 1) {
         if (jitter_.pop_exact(frame, effective_pad)) {
             lockstep_wait_start_ms_ = 0;
+            if (hooks_.compute_ram_hash && (frame % kSyncHashInterval) == 0u) {
+                record_local_sync_hash(frame, hooks_.compute_ram_hash());
+            }
             return true;
         }
         const std::uint64_t now = steady_now_ms();
@@ -1035,6 +1053,7 @@ void CoopSession::write_live_telemetry_if_due(bool force) {
     }
     ofs << "[SYNC] ckpt_tx=" << checkpoints_sent_
         << " ckpt_rx=" << checkpoints_recv_
+        << " desyncs=" << hash_desync_count_
         << " xfer=" << (transport_.state_transfer_active() ? transport_.state_transfer_percent() : 0) << "%"
         << " last_tx=" << ckpt_raw_kb << "KB->" << ckpt_comp_kb << "KB (" << ckpt_ms << "ms)"
         << " last_load=" << last_ckpt_load_ms_ << "ms"
@@ -1168,6 +1187,56 @@ void CoopSession::commit_authority_grant(std::uint8_t target_player, std::uint8_
         push_banner("YOUR TURN — RING READY!", reason_label(reason), 0xF0C850FFu, 2600);
     } else {
         push_banner("PASSED TO " + authority_owner_name(), reason_label(reason), 0x8AA8E0FFu, 2000);
+    }
+}
+
+void CoopSession::reset_sync_hashes() {
+    for (auto &e : local_hashes_) e = FrameHashEntry{};
+    for (auto &e : remote_hashes_) e = FrameHashEntry{};
+    last_sent_hash_frame_ = 0xFFFFFFFFu;
+}
+
+void CoopSession::record_local_sync_hash(std::uint32_t frame, std::uint64_t hash) {
+    const std::size_t idx = (frame / kSyncHashInterval) % kSyncHashRingSize;
+    local_hashes_[idx] = FrameHashEntry{frame, hash, false};
+    const auto &rem = remote_hashes_[idx];
+    if (rem.frame == frame && !rem.compared) {
+        local_hashes_[idx].compared = true;
+        remote_hashes_[idx].compared = true;
+        check_sync_hash_match(frame, hash, rem.hash);
+    }
+}
+
+void CoopSession::record_remote_sync_hash(std::uint32_t frame, std::uint64_t hash) {
+    const std::size_t idx = (frame / kSyncHashInterval) % kSyncHashRingSize;
+    remote_hashes_[idx] = FrameHashEntry{frame, hash, false};
+    const auto &loc = local_hashes_[idx];
+    if (loc.frame == frame && !loc.compared) {
+        local_hashes_[idx].compared = true;
+        remote_hashes_[idx].compared = true;
+        check_sync_hash_match(frame, loc.hash, hash);
+    }
+}
+
+void CoopSession::check_sync_hash_match(std::uint32_t frame, std::uint64_t local_h, std::uint64_t remote_h) {
+    if (local_h == remote_h) {
+        sync_mismatch_streak_ = 0;
+        return;
+    }
+    ++sync_mismatch_streak_;
+    ++hash_desync_count_;
+    const std::uint64_t now = steady_now_ms();
+    char hex_buf[96];
+    std::snprintf(hex_buf, sizeof(hex_buf), "HASH_DESYNC f=%u loc=%016llX rem=%016llX",
+                  frame,
+                  static_cast<unsigned long long>(local_h),
+                  static_cast<unsigned long long>(remote_h));
+    if (now - last_hash_resync_ms_ >= 2500u && !transport_.state_transfer_active()) {
+        last_hash_resync_ms_ = now;
+        log_debug_event(std::string(hex_buf) + " -> auto_resync");
+        request_resync(false);
+    } else {
+        log_debug_event(hex_buf);
     }
 }
 
