@@ -195,6 +195,7 @@ private:
     std::uint64_t lockstep_wait_start_ms_ = 0;
     std::uint64_t last_lockstep_resync_ms_ = 0;
     bool hold_frame_ = false;
+    bool just_loaded_checkpoint_ = false;
     std::uint64_t last_telemetry_ms_ = 0;
     std::uint64_t last_tick_wall_ms_ = 0;
     std::uint32_t checkpoints_sent_ = 0;
