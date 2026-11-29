@@ -2,8 +2,11 @@
 
 # 🌙 Shadow Hearts: Nocturne
 
-**Native Windows PC Port Collection of *Koudelka* & the *Shadow Hearts* Quadrilogy (PS1 + PS2) — Active Beta**
+## Nightly Edition (`nightly`)
 
+**Native Windows PC Port Collection of *Koudelka* & the *Shadow Hearts* Quadrilogy (PS1 + PS2) — Bleeding-Edge Pre-Release**
+
+[![Branch: Nightly](https://img.shields.io/badge/Branch-nightly-9B1B30?style=for-the-badge)](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/tree/nightly)
 [![Windows CI](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/actions/workflows/ci.yml/badge.svg)](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/actions/workflows/ci.yml)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-0078D6?style=for-the-badge&logo=windows)](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/releases)
 [![Release](https://img.shields.io/github/v/release/NfgOdin/Shadow-Hearts-Nocturne?include_prereleases&style=for-the-badge&color=9B1B30&label=Latest%20Release)](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/releases)
@@ -12,11 +15,30 @@
 
 *Unified inside a single 1890s Gothic Direct2D Command Hub (`Shadow Hearts Nocturne.exe`), powered by native C++20 static recompilation (`psxrecomp` + customized `ps2-native-recomp`) with a Shared Engine + Per-Game `game.dll` architecture for fast Quick Updates, a clean-room *Covenant* Director's Cut Upgrader, *Koudelka* high-poly `.glb` 3D Model Swaps, Online & LAN Co-op (Beta), a 4-Layer Lua/C++ Mod Engine, an interactive Grimoire Archives Library, and a Collectible Card Album.*
 
-[**⬇ Download Installer (`Install Shadow Hearts Nocturne.cmd`)**](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/releases) · [**🚀 Quick Start**](#quick-start-5-minutes-to-play) · [**⚔ Director's Cut**](#tutorial-directors-cut) · [**🗿 3D Model Swaps**](#tutorial-model-swap) · [**👥 Co-op (Beta)**](#tutorial-coop) · [**📖 All Tutorials**](#complete-step-by-step-tutorials) · [**🛠 FAQ**](#troubleshooting--faq)
+[**✨ What's New in Nightly**](#whats-new-in-nightly-vs-main) · [**🏁 Stable Release (`main`)**](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/tree/main) · [**⬇ Download Installer**](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/releases) · [**🚀 Quick Start**](#quick-start-5-minutes-to-play) · [**📖 All Tutorials**](#complete-step-by-step-tutorials) · [**🛠 FAQ**](#troubleshooting--faq)
 
 </div>
 
-<!-- Screenshot slot: Hero / Gothic Command Hub Launcher (e.g., ![Gothic Command Hub](docs/screenshots/launcher-hub.png)) -->
+---
+
+> [!NOTE]
+> **What the `nightly` Branch Is For**
+> `nightly` is the **active pre-release integration branch** for Shadow Hearts: Nocturne. New features, netcode tuning, bug fixes, and localization updates land here first for community playtesting before being promoted to the [**Stable Release (`main`)**](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/tree/main) branch.
+>
+> You can opt into Nightly updates anytime via **Launcher → Tools → Updates → Channel: Nightly → Quick Update**. Active experimental work-in-progress branches targeting `nightly` include [`retro-achievements`](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/tree/retro-achievements) and [`coop-tuning`](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/tree/coop-tuning).
+
+---
+
+## ✨ What's New in Nightly (vs. `main`)
+
+Compared to the current [`main`](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/tree/main) release, **Nightly Edition** adds:
+
+- **PAL Region Support & Optional `xdelta3` Patcher** — Recognizes PAL serials across the Quadrilogy with automatic 50 Hz PAL timing (`--ntsc` override), dynamic `MWo3`/`.CPX` overlay support for SH2/SH3, and optional `--patch` / `--patch1` / `--patch2` `xdelta3` fan-translation patching during build.
+- **Multi-Language UI Localization (`EN` / `ES` / `IT`)** — Shared UTF-8 localization engine across the Quadrilogy Hub, Launcher pages, F1 Settings, and PS1/PS2 achievement unlock toasts, with a live language switcher in the Launcher.
+- **Chord Hotkeys, Safer Quick-Saves & Custom Cover Art** — Customizable hotkey chords (including gamepad `L3` toggle / `R3` hold Turbo Fast-Forward), safer `Ctrl+Numpad 0–9` quick-save & `Shift+Numpad 0–9` quick-load states, and custom per-game cover art on the Launcher Home screen.
+- **Co-op Netcode & Desync Recovery Overhaul (Beta)** — Frame-matched `SyncHash` ring buffer for automatic `<1s` desync self-heal, 8-frame UDP input redundancy, semantic *Koudelka* `SyncHash` (eliminating false resyncs), Host-only memory card mirroring, locked 60 Hz spectator / capped 2× catch-up pacing, and cleaner battle-turn handoffs.
+- **Standalone *Koudelka* Durability Mod & Mod Engine Fixes** — New standalone Nocturne Durability Mod displaying the currently highlighted weapon's durability in Equip/Battle menus, plus heap-relocated controller scanning.
+- **Quadrilogy Polish & Stability Fixes** — Unified "Quadrilogy" branding across the Launcher, SH3-as-SH1 matcher fix, *Koudelka* `Start+Select` soft-reset & PGXP 2D bleed fixes, `sh2_build.py` `INSTALL_DIR` fix (#10), and clean headless/no-audio shutdown.
 
 ---
 
@@ -48,6 +70,7 @@
 
 ## Quick Navigation (Table of Contents)
 
+- [✨ What's New in Nightly (vs. `main`)](#whats-new-in-nightly-vs-main)
 - [Supported Collection Titles](#supported-collection-titles)
 - [How It Works (Shared Engine + `game.dll` Fast Updates)](#how-it-works-shared-engine--gamedll-fast-updates)
 - [Highlights & Feature Showcase](#highlights--feature-showcase)
