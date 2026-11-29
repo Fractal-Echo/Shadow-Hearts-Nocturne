@@ -374,7 +374,8 @@ private:
     LobbySettings lobby_cfg_{};
 
     std::array<PeerInfo, kMaxPlayers> peers_{};
-    std::array<PadSample, 3> recent_inputs_{};
+    static constexpr int kInputRedundancy = 8;
+    std::array<PadSample, kInputRedundancy> recent_inputs_{};
     int recent_input_count_ = 0;
 
     // Reliable blob channels (state + memcard) — track completed blob IDs per sender so 3-4P

@@ -117,6 +117,7 @@ bool CoopSession::start(const LaunchConfig &cfg, const std::string &game_root_di
     sync_mismatch_streak_ = 0;
     last_auto_checkpoint_ms_ = 0;
     last_init_resync_ms_ = 0;
+    last_lockstep_resync_ms_ = 0;
     prev_authority_buttons_ = 0;
     prev_authority_buttons_valid_ = false;
     kdl_observer_primed_ = false;
@@ -619,7 +620,14 @@ bool CoopSession::tick_frame(std::uint32_t frame, const PadSample &local_pad, Pa
             effective_pad.frame = frame;
             return true;
         }
-        // Safety fallback after 400ms wait: fall back to monotonic pop_next so UI/audio never freezes
+        // Safety fallback after 400ms wait: we just broke exact lockstep (likely UDP burst loss),
+        // so request a fast delta resync from authority (rate-limited to every 3s) and fall back
+        // to monotonic pop_next so UI/audio never freezes.
+        if (now - last_lockstep_resync_ms_ >= 3000u && !transport_.state_transfer_active()) {
+            last_lockstep_resync_ms_ = now;
+            log_debug_event("LOCKSTEP_MISS f=" + std::to_string(frame) + " -> auto_resync");
+            request_resync(false);
+        }
         if (jitter_.pop_next(effective_pad, true, false, 1)) {
             lockstep_wait_start_ms_ = 0;
             return true;
@@ -937,7 +945,12 @@ void CoopSession::observe_koudelka_ram() {
         return;
     }
 
-    // Other (loading / menus / FMV): keep kdl_return_host_on_field_ intact across overlay loads
+    // Other (loading / menus / FMV / post-battle Got Items screen): keep kdl_return_host_on_field_
+    // intact across overlay loads, and push a fast delta checkpoint when exiting Battle into
+    // post-battle aftermath (ov=4) so spectators immediately see the victory / Got Items screen.
+    if (kdl_phase_ == KdlPhase::Battle && phase == KdlPhase::Other) {
+        maybe_auto_checkpoint();
+    }
     kdl_phase_ = phase;
     kdl_char_ = active_char;
 }

@@ -1017,11 +1017,12 @@ void CoopTransport::send_launch_together(const LobbySettings &cfg, std::uint16_t
 }
 
 void CoopTransport::send_input_frame(const PadSample &sample, std::uint16_t epoch) {
-    // Shift redundant history (last 3 frames) so single/double UDP drops heal immediately
-    recent_inputs_[2] = recent_inputs_[1];
-    recent_inputs_[1] = recent_inputs_[0];
+    // Shift redundant history (last 8 frames = ~133ms) so UDP burst drops heal automatically
+    for (int i = kInputRedundancy - 1; i > 0; --i) {
+        recent_inputs_[i] = recent_inputs_[i - 1];
+    }
     recent_inputs_[0] = sample;
-    if (recent_input_count_ < 3) ++recent_input_count_;
+    if (recent_input_count_ < kInputRedundancy) ++recent_input_count_;
 
     std::vector<std::uint8_t> body;
     put_u16(body, epoch);
