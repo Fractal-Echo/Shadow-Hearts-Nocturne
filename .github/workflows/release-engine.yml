@@ -118,16 +118,14 @@ jobs:
             "- **Existing players:** Just click **Quick Update** inside the Launcher — it pulls this automatically (or you can build locally from source instead).",
             "- **Build info:** Commit ``$shortSha`` on ``$channel`` — contains zero copyrighted game code or assets."
           ) -join "`n"
-          $isPre = if ($channel -eq "nightly" -or $channel -eq "coop-tuning") { "--prerelease" } else { "" }
+          # Always mark rolling engine-* auto-updater feeds as prerelease so they never steal
+          # GitHub's "Latest" badge from actual player-facing versioned releases.
+          $isPre = "--prerelease"
 
           gh release view $tag 2>$null
           if ($LASTEXITCODE -eq 0) {
-            gh release edit $tag --title $title --notes $notes --target "${{ github.sha }}"
+            gh release edit $tag --title $title --notes $notes --target "${{ github.sha }}" --prerelease
             gh release upload $tag nocturne-engine-win64.zip engine-manifest.json --clobber
           } else {
-            if ($isPre) {
-              gh release create $tag nocturne-engine-win64.zip engine-manifest.json --title $title --notes $notes --target "${{ github.sha }}" --prerelease
-            } else {
-              gh release create $tag nocturne-engine-win64.zip engine-manifest.json --title $title --notes $notes --target "${{ github.sha }}"
-            }
+            gh release create $tag nocturne-engine-win64.zip engine-manifest.json --title $title --notes $notes --target "${{ github.sha }}" --prerelease
           }

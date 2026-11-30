@@ -748,6 +748,19 @@ def sync_launcher_source_repo(target_root: str, repo_root: str = REPO_ROOT) -> N
         f.write("\n".join(lines) + "\n")
     os.replace(tmp, ini_path)
 
+    # Also stage self-contained updater helper scripts into standalone installs so
+    # Quick Update keeps working even if the user later moves or deletes the source repo.
+    dst_scripts = os.path.join(target_abs, "scripts")
+    os.makedirs(dst_scripts, exist_ok=True)
+    for fname in ("nocturne_update.py", "nocturne_ui.py", "nocturne_setup.py", "nocturne_mods.py"):
+        src_f = os.path.join(repo_abs, "scripts", fname)
+        dst_f = os.path.join(dst_scripts, fname)
+        if os.path.isfile(src_f):
+            try:
+                shutil.copy2(src_f, dst_f)
+            except OSError:
+                pass
+
 
 def stage_shared_runtime_dlls(target_root: str, build_dir: str = "") -> None:
     """Copy required shared DLLs (SDL2, DXC, llvm-mingw C++/pthread/unwind) into target_root."""

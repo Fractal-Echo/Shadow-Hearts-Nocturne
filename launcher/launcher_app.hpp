@@ -180,6 +180,8 @@ private:
     void trigger_ring_dojo_press();
     void launch_game_with_args(int load_slot, const std::string &extra_args, bool is_coop);
     void render_status_toast(ID2D1RenderTarget *rt, float w, float h, const Palette &pal);
+    void register_tooltip(D2D1_RECT_F rect, const std::string &text);
+    void render_hover_tooltip(ID2D1RenderTarget *rt, float w, float h, const Palette &pal);
     void render_focus_ring(ID2D1RenderTarget *rt, const Palette &pal);
     void render_lightbox(ID2D1RenderTarget *rt, float w, float h, const Palette &pal);
     void draw_medallion_d2d(ID2D1RenderTarget *rt, float cx, float cy, float r, int tier_index,
@@ -341,9 +343,10 @@ private:
     std::string catalog_pending_toast_;
     bool catalog_needs_refresh_ = false;
 
-    // Bottom status toast
+    // Bottom status toast & universal hover tooltip
     std::string status_toast_;
     float status_toast_until_ = 0.0f;
+    std::string hover_tooltip_text_;
 
     // Wave E: Co-op Lobby state
     coop::CoopTransport coop_net_;

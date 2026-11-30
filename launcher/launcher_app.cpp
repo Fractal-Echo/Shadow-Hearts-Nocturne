@@ -732,6 +732,54 @@ bool LauncherApp::any_non_titlebar_hit_in_y_band(float y0, float y1) const {
     return false;
 }
 
+namespace {
+const char *tooltip_for_control_id(const std::string &id) {
+    if (id == "set_scale") return "Multiplies the original PS1/PS2 internal rendering resolution (e.g. 4x = ~1440p/4K crispness). Higher values sharpen 3D geometry and text at higher GPU cost.";
+    if (id == "set_aspect") return "Output aspect ratio. Auto matches your monitor; 16:9 / 21:9 / 32:9 work best with True Hor+ Widescreen enabled.";
+    if (id == "set_api") return "Selects the GPU backend. Auto tries Vulkan first and falls back to Direct3D 12 automatically.";
+    if (id == "set_pm") return "Mailbox: low-latency tear-free VSync (recommended). Fifo: standard locked VSync. Immediate: uncapped lowest latency (may tear).";
+    if (id == "set_kdl_rend") return "D3D11 HW renders Koudelka at high resolution with PGXP and filters. CPU Soft uses authentic 1x PS1 software rasterization.";
+    if (id == "set_kdl_f3d") return "Texture filtering for Koudelka's 3D characters and objects. Nearest = crisp PS1 pixels; Sharp = clean HD edges without blur.";
+    if (id == "set_kdl_preset") return "Color & post-processing look for Koudelka (Raw PS1, atmospheric Noir, Crisp HD, or Vibrant).";
+    if (id == "set_hud_anchor") return "Keeps 2D menus, battle HUD, and the Judgment Ring centered in a clean 4:3/16:9 safe zone on widescreen/ultrawide displays.";
+    if (id == "set_lod_bias") return "Adjusts PS2 mipmap sharpness. Slightly negative values (-0.5) sharpen distant textures; too low can cause shimmering.";
+    if (id == "set_turbo") return "Fast-forward multiplier when holding Tab / F3 / Select+R2 (or toggling L3). Max runs uncapped.";
+    if (id == "set_theme") return "Changes the Launcher accent palette and in-game Trophy unlock toast style.";
+    if (id == "set_vram_budget") return "Caps the GPU HD Texture Replacement pool (PS2_VRAM_BUDGET_MB). Auto uses the largest safe pool up to the 512 MiB WebGPU shader limit; lower values help 2-4 GB GPUs.";
+    if (id == "set_fsr") return "AMD FidelityFX Super Resolution 1.0 edge-adaptive upscaling. Sharpens lower internal scales to fill 1440p/4K monitors.";
+    if (id == "set_cas") return "AMD Contrast Adaptive Sharpening strength. Adds crisp detail without ringing artifacts.";
+    if (id == "set_aa") return "Post-process anti-aliasing to smooth jagged polygon edges (Off, Fast FXAA, or Quality FXAA).";
+    if (id == "set_ssao") return "Screen-Space Ambient Occlusion adds soft contact shadows in corners and creases.";
+    if (id == "set_ssgi") return "Screen-Space Global Illumination adds subtle bounced lighting from bright surfaces (heavier GPU cost).";
+    if (id == "set_bloom") return "Soft glow around bright spells, lamps, and highlights.";
+    if (id == "set_vignette") return "Subtle dark gothic frame around the screen edges.";
+    if (id == "set_sat") return "Adjusts overall color saturation (100% = original colors).";
+    if (id == "set_preset_0") return "Nocturne Turbo: Vulkan 4x scale, FSR Quality, CAS sharpening, and adaptive battle scaling for smooth high-FPS play.";
+    if (id == "set_preset_1") return "Balanced 1080p: Vulkan 3x scale with Fast FXAA and subtle CAS sharpening — great default for most GPUs.";
+    if (id == "set_preset_2") return "Authentic PS2: Original 4:3 aspect ratio and 1x native resolution with no post-processing.";
+    if (id == "set_preset_3") return "4K Ultra: Vulkan 6x scale, FSR Ultra, Quality FXAA, SSAO, Bloom, and Filmic tone mapping for high-end GPUs.";
+    if (id == "btn_clear_shader_cache") return "Deletes compiled GPU shader caches across all games. Safe to use if you see graphical glitches after a GPU driver update.";
+    if (id == "upd_chan") return "Stable (main) tracks playtest-verified releases. Nightly (Opt-In) receives the latest fixes, mods, and features as soon as they pass CI.";
+    if (id == "upd_check_now") return "Queries GitHub for the latest commit on your selected release channel without modifying any files.";
+    if (id == "upd_install_now") return "Downloads and applies the latest shared engine (~3-5s) and bundled mod updates, then restarts the Launcher. Saves & discs are preserved.";
+    if (id == "upd_open_wizard") return "Closes the Launcher and opens the 6-step Setup Walkthrough to add games, re-scan discs, or reconfigure your install.";
+    if (id == "tool_bake_vu1") return "Optional: Permanently bakes newly captured PS2 VU1/VU0 battle/spell microprograms into game.dll (~5-10s) to eliminate first-seen micro-stutters. Games already compile & cache them automatically while playing — only needed when (+N new) is shown.";
+    if (id == "tool_export_bundle") return "Packs your Memory Card, Save States, and Trophies for this game into a single portable .nocturne-save.zip backup.";
+    if (id == "tool_backup") return "Creates a timestamped backup copy of your current Memory Card in this game's backups/ folder.";
+    if (id == "tool_cache") return "Clears temporary live-recompiled EE/VU1 caches (ee-live / vu1-live). Safe troubleshooting step; caches rebuild automatically as you play.";
+    if (id == "tool_rebuild") return "Closes the Launcher and runs the game builder to verify unpacked discs or recompile game.dll from scratch.";
+    if (id == "tool_dc_upgrade") return "Upgrades your Shadow Hearts: Covenant install using your own Japanese Director's Cut (SLPS-73214) discs while preserving saves.";
+    if (id == "mod_oneclick_all") return "Extracts all textures from your unpacked disc(s) and runs the local 4x AI upscaler directly into texture_packs/.";
+    if (id == "mod_dump_all_disc") return "Extracts raw textures from your unpacked disc(s) into dumps/textures/ without upscaling yet.";
+    if (id == "mod_run_upscaler") return "Runs the local 4x AI upscaler on PNGs already dumped in dumps/textures/ and outputs a ready-to-use HD Texture Pack.";
+    if (id == "mod_fmv_oneclick") return "Extracts all cutscenes from your unpacked disc(s) and AI-upscales them into video_packs/ (.mp4).";
+    if (id == "mod_fmv_dump_all") return "Extracts playable .mp4 cutscenes (with 48 kHz audio) from your unpacked disc(s) into dumps/fmv/.";
+    if (id == "mod_fmv_upscale") return "AI-upscales already-dumped .mp4 cutscenes from dumps/fmv/ into video_packs/.";
+    if (id == "mod_import_zip") return "Imports a .zip or .nocturne-mod archive containing a gameplay mod, HD texture pack, or HD video pack.";
+    return nullptr;
+}
+}  // namespace
+
 void LauncherApp::draw_button(ID2D1RenderTarget *rt, const std::string &id, D2D1_RECT_F rect, const std::string &label,
                               D2D1_COLOR_F bg, D2D1_COLOR_F border, D2D1_COLOR_F text_col, bool primary,
                               std::function<void()> on_click) {
@@ -748,6 +796,9 @@ void LauncherApp::draw_button(ID2D1RenderTarget *rt, const std::string &id, D2D1
     draw_text(rt, label, primary ? fmt_play_ : fmt_body_, rect, text_col,
               DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true);
     push_hit({id, rect, std::move(on_click), nullptr, false});
+    if (const char *tip = tooltip_for_control_id(id)) {
+        register_tooltip(rect, tip);
+    }
 }
 
 void LauncherApp::draw_toggle_row(ID2D1RenderTarget *rt, const std::string &id, float x, float y, float w,
@@ -781,6 +832,11 @@ void LauncherApp::draw_toggle_row(ID2D1RenderTarget *rt, const std::string &id, 
         br->Release();
     }
     push_hit({id, row, [on_change, value]() { on_change(!value); }, nullptr, false});
+    if (const char *tip = tooltip_for_control_id(id)) {
+        register_tooltip(row, tip);
+    } else if (!sub.empty()) {
+        register_tooltip(row, label + "\n" + sub);
+    }
 }
 
 void LauncherApp::draw_slider_row(ID2D1RenderTarget *rt, const std::string &id, float x, float y, float w,
@@ -810,12 +866,18 @@ void LauncherApp::draw_slider_row(ID2D1RenderTarget *rt, const std::string &id, 
     }
     const D2D1_RECT_F hit{track.left - 4.0f, y + 18.0f, track.right + 4.0f, y + h};
     push_hit({id, hit, nullptr, std::move(on_change), true, clamped});
+    if (const char *tip = tooltip_for_control_id(id)) {
+        register_tooltip(D2D1::RectF(x, y, x + w, y + h), tip);
+    }
 }
 
 void LauncherApp::draw_segmented_row(ID2D1RenderTarget *rt, const std::string &id_prefix, float x, float y, float w,
                                      const std::string &label, const std::vector<std::string> &opts, int active_idx,
                                      const Palette &pal, std::function<void(int)> on_change) {
     draw_text(rt, label, fmt_body_, D2D1::RectF(x + 10.0f, y + 2.0f, x + w - 10.0f, y + 20.0f), pal.text);
+    if (const char *tip = tooltip_for_control_id(id_prefix)) {
+        register_tooltip(D2D1::RectF(x, y, x + w, y + 50.0f), tip);
+    }
     const int n = static_cast<int>(opts.size());
     if (n <= 0) return;
     const float gap = 6.0f;
@@ -2397,14 +2459,18 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                     });
     cy += 46.0f;
     {
-        static constexpr int kVramMB[5] = {0, 512, 1024, 2048, 4096};
+        static constexpr int kVramMB[5] = {0, 64, 128, 256, 512};
         int vi = 0;
-        for (int i = 0; i < 5; ++i)
-            if (kVramMB[i] == state_.settings.vram_budget) vi = i;
-        draw_segmented_row(rt, "set_vram_budget", lx + 6, cy, cw - 12, "VRAM Texture Cache Budget",
-                           {"Auto", "512M", "1G", "2G", "4G"}, vi, pal, [this](int idx) {
+        if (state_.settings.vram_budget > 512) {
+            vi = 4;  // Legacy keys.ini values (1024/2048/4096) clamp to the 512 MiB shader pool ceiling
+        } else {
+            for (int i = 0; i < 5; ++i)
+                if (kVramMB[i] == state_.settings.vram_budget) vi = i;
+        }
+        draw_segmented_row(rt, "set_vram_budget", lx + 6, cy, cw - 12, "HD Texture Pool Budget (Max 512M)",
+                           {"Auto", "64M", "128M", "256M", "512M"}, vi, pal, [this](int idx) {
                                state_.settings.vram_budget = kVramMB[std::clamp(idx, 0, 4)];
-                               persist_settings("VRAM Texture Cache Budget updated");
+                               persist_settings("HD Texture Pool Budget updated");
                            });
     }
     cy += 56.0f;
@@ -3177,7 +3243,7 @@ void LauncherApp::start_update_check() {
         std::error_code ec;
         if (script.empty() || !std::filesystem::is_regular_file(script, ec)) {
             res.ok = false;
-            res.error = "Updater script (scripts/nocturne_update.py) not found in this folder.";
+            res.error = "Updater script not found. Re-run Install Shadow Hearts Nocturne.cmd in this folder (saves & games are preserved), or verify source_repo in launcher.ini.";
         } else {
             const std::filesystem::path portable_py = root_dir / "tools" / "portable" / "python" / "python.exe";
             const std::wstring py_exe = std::filesystem::is_regular_file(portable_py, ec) ? portable_py.wstring() : L"python.exe";
@@ -3576,7 +3642,7 @@ void LauncherApp::render_tools(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pa
                             return;
                         }
                         if (state_.paths.build_cmd.empty() || !std::filesystem::is_regular_file(state_.paths.build_cmd, ec)) {
-                            show_toast("Updater script not found in this folder.");
+                            show_toast("Updater script not found — re-run Install Shadow Hearts Nocturne.cmd (saves preserved) or check launcher.ini.");
                             return;
                         }
                         const std::wstring params = L"/c \"timeout /t 1 /nobreak >nul & call \"" +
@@ -3896,7 +3962,7 @@ void LauncherApp::render_tools(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pa
         } else {
             const D2D1_RECT_F list_view{pc.left + 8.0f, pc.top + 46.0f, pc.right - 16.0f, pc.bottom - 10.0f};
             const float list_h = std::max(1.0f, list_view.bottom - list_view.top);
-            const float row_pitch = (packs_view_mode_ == 2) ? 74.0f : 60.0f;
+            const float row_pitch = (packs_view_mode_ == 2) ? 92.0f : 60.0f;
             const float total_h = static_cast<float>(active_list_count) * row_pitch;
             tools_mods_max_scroll_ = std::max(0.0f, total_h - list_h);
             tools_mods_scroll_ = std::clamp(tools_mods_scroll_, 0.0f, tools_mods_max_scroll_);
@@ -3912,7 +3978,7 @@ void LauncherApp::render_tools(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pa
                               : (packs_view_mode_ == 1) ? state_.video_packs[i].enabled
                               : state_.mods[i].enabled;
                 const bool has_conflict = is_mod && !state_.mods[i].conflicts_with.empty();
-                const float rh = is_mod ? 66.0f : 52.0f;
+                const float rh = is_mod ? 84.0f : 52.0f;
                 const D2D1_RECT_F row{pc.left + 12.0f, py, list_view.right - 4.0f, py + rh};
                 if (row.bottom >= list_view.top - 4.0f && row.top <= list_view.bottom + 4.0f) {
                     if (SUCCEEDED(rt->CreateSolidColorBrush(en ? with_a(pal.card_hover, 0.9f) : with_a(pal.card_bg, 0.5f), &b)) && b) {
@@ -3938,29 +4004,36 @@ void LauncherApp::render_tools(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pa
                                   en ? pal.text : pal.text_dim);
                         const std::string meta = std::to_string(pk.png_count) + " textures  |  " + format_bytes(pk.bytes);
                         draw_text(rt, meta, fmt_small_, D2D1::RectF(row.left + 68, row.top + 27, row.right - 92, row.top + 45), pal.text_dim);
+                        register_tooltip(row, pk.name + "\n" + meta + "\nHigher packs in the list override lower ones.");
                     } else if (packs_view_mode_ == 1) {
                         const auto &vp = state_.video_packs[i];
                         draw_text(rt, vp.name, fmt_body_, D2D1::RectF(row.left + 68, row.top + 7, row.right - 92, row.top + 27),
                                   en ? pal.text : pal.text_dim);
                         const std::string meta = std::to_string(vp.mp4_count) + " cutscenes (.mp4)  |  " + format_bytes(vp.bytes);
                         draw_text(rt, meta, fmt_small_, D2D1::RectF(row.left + 68, row.top + 27, row.right - 92, row.top + 45), pal.text_dim);
+                        register_tooltip(row, vp.name + "\n" + meta + "\nReplaces matching in-game FMV cutscenes via WMF hardware decode.");
                     } else {
                         const auto &m = state_.mods[i];
-                        const float text_r = m.settings.empty() ? (row.right - 92) : (row.right - 152);
-                        const std::string title = m.name + "  v" + m.version + "  by " + m.author;
-                        draw_text(rt, title, fmt_body_, D2D1::RectF(row.left + 68, row.top + 6, text_r, row.top + 25),
+                        const float text_r = row.right - 152.0f;
+                        const std::string title = m.name + "  v" + m.version;
+                        draw_text(rt, title, fmt_body_, D2D1::RectF(row.left + 68, row.top + 6, text_r, row.top + 24),
                                   en ? pal.text : pal.text_dim);
-                        draw_text(rt, m.description, fmt_small_, D2D1::RectF(row.left + 68, row.top + 25, text_r, row.top + 43), pal.text_dim);
+                        draw_text(rt, m.description, fmt_small_, D2D1::RectF(row.left + 68, row.top + 25, text_r, row.top + 60),
+                                  pal.text_dim, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_NEAR, false);
                         std::string layer_line;
                         if (has_conflict) {
                             layer_line = "CONFLICT with: " + m.conflicts_with.front() + " (top priority wins)";
                         } else {
-                            layer_line = "Files: " + std::to_string(m.file_override_count) +
+                            layer_line = "by " + m.author + "  •  Files: " + std::to_string(m.file_override_count) +
                                          "  •  Patches: " + std::to_string(m.pnach_patch_count) +
-                                         "  •  Lua Hooks: " + std::to_string(m.lua_hook_count);
+                                         "  •  Lua: " + std::to_string(m.lua_hook_count);
                         }
-                        draw_text(rt, layer_line, fmt_pill_, D2D1::RectF(row.left + 68, row.top + 44, text_r, row.top + 62),
+                        draw_text(rt, layer_line, fmt_pill_, D2D1::RectF(row.left + 68, row.top + 63, text_r, row.top + 80),
                                   has_conflict ? pal.warn : pal.accent);
+                        std::string mod_tip = m.name + " v" + m.version + " by " + m.author;
+                        if (!m.description.empty()) mod_tip += "\n" + m.description;
+                        if (!m.settings.empty()) mod_tip += "\n(Click 'Config' to customize options)";
+                        register_tooltip(D2D1::RectF(row.left + 64, row.top, text_r, row.bottom), mod_tip);
                     }
 
                     if (is_mod) {
@@ -4495,6 +4568,67 @@ void LauncherApp::render_status_toast(ID2D1RenderTarget *rt, float w, float h, c
         b->Release();
     }
     draw_text(rt, status_toast_, fmt_body_, r, pal.text, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+}
+
+void LauncherApp::register_tooltip(D2D1_RECT_F rect, const std::string &text) {
+    if (text.empty()) return;
+    if (mouse_pt_.x < rect.left || mouse_pt_.x > rect.right ||
+        mouse_pt_.y < rect.top || mouse_pt_.y > rect.bottom) {
+        return;
+    }
+    if (has_clip_rect_) {
+        if (mouse_pt_.x < active_clip_rect_.left || mouse_pt_.x > active_clip_rect_.right ||
+            mouse_pt_.y < active_clip_rect_.top || mouse_pt_.y > active_clip_rect_.bottom) {
+            return;
+        }
+    }
+    hover_tooltip_text_ = text;
+}
+
+void LauncherApp::render_hover_tooltip(ID2D1RenderTarget *rt, float w, float h, const Palette &pal) {
+    if (hover_tooltip_text_.empty() || !dwrite_factory_ || !fmt_small_) return;
+    if (!lightbox_image_.empty() || !card_inspect_id_.empty() || card_rules_open_ || reader_open_) return;
+
+    const std::wstring ws = utf8_to_wide(hover_tooltip_text_);
+    if (ws.empty()) return;
+
+    constexpr float kMaxTextW = 360.0f;
+    constexpr float kPadX = 12.0f;
+    constexpr float kPadY = 8.0f;
+    IDWriteTextLayout *layout = nullptr;
+    if (FAILED(dwrite_factory_->CreateTextLayout(ws.c_str(), static_cast<UINT32>(ws.size()),
+                                                 fmt_small_, kMaxTextW, 240.0f, &layout)) || !layout) {
+        return;
+    }
+    layout->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
+    layout->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+    layout->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+
+    DWRITE_TEXT_METRICS tm{};
+    layout->GetMetrics(&tm);
+    const float box_w = std::min(kMaxTextW, std::max(120.0f, tm.widthIncludingTrailingWhitespace)) + kPadX * 2.0f;
+    const float box_h = std::min(240.0f, std::max(22.0f, tm.height)) + kPadY * 2.0f;
+
+    float tx = mouse_pt_.x + 16.0f;
+    float ty = mouse_pt_.y + 20.0f;
+    if (tx + box_w > w - 12.0f) tx = std::max(12.0f, mouse_pt_.x - box_w - 12.0f);
+    if (ty + box_h > h - 12.0f) ty = std::max(kTitlebarH + 8.0f, mouse_pt_.y - box_h - 12.0f);
+
+    const D2D1_RECT_F shadow{tx + 2.0f, ty + 3.0f, tx + box_w + 2.0f, ty + box_h + 3.0f};
+    const D2D1_RECT_F box{tx, ty, tx + box_w, ty + box_h};
+    if (ID2D1SolidColorBrush *sb = solid_brush(rt, col_rgba(2, 2, 6, 0.72f))) {
+        rt->FillRoundedRectangle(D2D1::RoundedRect(shadow, 8.0f, 8.0f), sb);
+    }
+    if (ID2D1SolidColorBrush *bg = solid_brush(rt, col_rgba(14, 15, 24, 0.96f))) {
+        rt->FillRoundedRectangle(D2D1::RoundedRect(box, 8.0f, 8.0f), bg);
+    }
+    if (ID2D1SolidColorBrush *bd = solid_brush(rt, with_a(pal.border_hi, 0.88f))) {
+        rt->DrawRoundedRectangle(D2D1::RoundedRect(box, 8.0f, 8.0f), bd, 1.2f);
+    }
+    if (ID2D1SolidColorBrush *tb = solid_brush(rt, pal.text)) {
+        rt->DrawTextLayout(D2D1::Point2F(tx + kPadX, ty + kPadY), layout, tb, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    }
+    layout->Release();
 }
 
 void LauncherApp::render_lightbox(ID2D1RenderTarget *rt, float w, float h, const Palette &pal) {
@@ -8234,6 +8368,7 @@ void LauncherApp::render_card_rules_modal(ID2D1RenderTarget *rt, float w, float 
 
 void LauncherApp::render_frame(ID2D1RenderTarget *rt, float w, float h) {
     hits_.clear();
+    hover_tooltip_text_.clear();
     has_clip_rect_ = false;
     const Palette pal = current_palette();
     rt->BeginDraw();
@@ -8269,6 +8404,7 @@ void LauncherApp::render_frame(ID2D1RenderTarget *rt, float w, float h) {
 
     render_focus_ring(rt, pal);
     render_status_toast(rt, w, h, pal);
+    render_hover_tooltip(rt, w, h, pal);
     render_lightbox(rt, w, h, pal);
     render_card_inspector(rt, w, h, pal);
     render_card_rules_modal(rt, w, h, pal);
