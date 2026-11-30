@@ -19,7 +19,7 @@ local SH1_FAST_OBJ   = 0x00AEBD60
 local sh1_cached_obj = 0
 local sh1_scan_cd    = 0
 local sh1_speed_patched = false
-local sh1_orig_rev   = 0.0
+local sh1_fired_start = -1
 
 local PROFILES = {
     sh1 = {
@@ -133,7 +133,8 @@ local function tick_sh1(p)
     local obj = get_active_sh1_obj()
     if obj == 0 then
         sh1_speed_patched = false
-        sh1_orig_rev = 0.0
+        sh1_fired_start = -1
+        press_hold = 0
         press_cooldown = 0
         prev_needle_deg = nil
         return
@@ -144,29 +145,79 @@ local function tick_sh1(p)
     local spinning = (raw_angle > 0.01 and raw_angle < 360.0)
 
     if not spinning then
-        if sh1_speed_patched and sh1_orig_rev > 0.15 then
-            write_f32(obj + p.rev_cur_off, sh1_orig_rev)
-        end
         sh1_speed_patched = false
-        sh1_orig_rev = 0.0
+        sh1_fired_start = -1
+        press_hold = 0
         press_cooldown = 0
         prev_needle_deg = nil
         return
     end
 
-    -- Patch ONLY active rev_cur (+0x70) once per ring spin, leaving rev_base (+0x6C) untouched
-    -- and restoring rev_cur when the ring exits so SH1's persistent CRing object stays clean.
+    -- 1) Needle speed: SH1 re-derives rev_cur (+0x70) from rev_base (+0x6C), so patch BOTH
+    --    (this is the variant verified working live).
     if not sh1_speed_patched then
         local spd_idx = clamp(floor(get_setting("ring_speed", 0) + 0.5), 0, 3)
         local speed_factor = SPEED_FACTORS[spd_idx] or 1.0
         if speed_factor < 0.999 then
             local rev = read_f32(obj + p.rev_cur_off)
             if rev > 0.15 and rev < 12.0 then
-                sh1_orig_rev = rev
-                write_f32(obj + p.rev_cur_off, rev / speed_factor)
+                local new_rev = rev / speed_factor
+                write_f32(obj + p.rev_base_off, new_rev)
+                write_f32(obj + p.rev_cur_off, new_rev)
             end
         end
         sh1_speed_patched = true
+    end
+
+    -- 2) Auto-Ring: READ-ONLY use of the active sector fields (+0x26/+0x28/+0x2C).
+    --    Never write these (writing them corrupts the ring texture animation).
+    local auto_mode = clamp(floor(get_setting("auto_ring", 0) + 0.5), 0, 2)
+    if auto_mode == 0 then return end
+
+    if press_hold > 0 then
+        pad_press("CROSS")
+        press_hold = press_hold - 1
+        return
+    end
+    if press_cooldown > 0 then
+        press_cooldown = press_cooldown - 1
+        return
+    end
+
+    local st = read_s16(obj + p.sec_start_off)
+    local hw = read_s16(obj + p.sec_hit_off)
+    local sw = read_s16(obj + p.sec_strike_off)
+    if st < 0 or st >= 360 or hw <= 0 or hw > 355 then return end
+    if sh1_fired_start == st then return end
+
+    local deg = norm_deg(raw_angle)
+    local step = 3.8
+    if prev_needle_deg ~= nil then
+        local d = deg - prev_needle_deg
+        if d > 0.1 and d < 30.0 then step = d end
+    end
+    prev_needle_deg = deg
+
+    local fire = false
+    if auto_mode == 2 and sw > 0 and sw <= hw then
+        local zone_lo = st + hw - sw
+        local zone_hi = st + hw
+        local fire_lo = zone_lo + min(1.0, sw * 0.2)
+        local fire_hi = zone_hi - 0.5
+        if fire_lo > fire_hi then fire_lo = zone_lo end
+        fire = (deg >= fire_lo and deg <= fire_hi + step * 0.35)
+    else
+        local zone_hi = st + hw
+        local safe_hi = (sw > 0 and hw > sw + 8) and (zone_hi - sw - 2) or (zone_hi - 1)
+        local fire_lo = st + min(4.0, (safe_hi - st) * 0.25)
+        fire = (deg >= fire_lo and deg <= safe_hi)
+    end
+
+    if fire then
+        pad_press("CROSS")
+        press_hold = 1
+        press_cooldown = 3
+        sh1_fired_start = st
     end
 end
 
