@@ -854,7 +854,7 @@ fn blend4_crisp_aa(c00: u32, c10: u32, c01: u32, c11: u32, fx: f32, fy: f32) -> 
     let b = vec4<f32>(vec4<u32>(c10 & 0xFFu, (c10 >> 8u) & 0xFFu, (c10 >> 16u) & 0xFFu, c10 >> 24u));
     let c = vec4<f32>(vec4<u32>(c01 & 0xFFu, (c01 >> 8u) & 0xFFu, (c01 >> 16u) & 0xFFu, c01 >> 24u));
     let d = vec4<f32>(vec4<u32>(c11 & 0xFFu, (c11 >> 8u) & 0xFFu, (c11 >> 16u) & 0xFFu, c11 >> 24u));
-    let gain = max(f32(SCALE) * 0.85, 1.5);
+    let gain = max(f32(SCALE) * 1.20, 2.0);
     let sx = clamp((fx - 0.5) * gain + 0.5, 0.0, 1.0);
     let sy = clamp((fy - 0.5) * gain + 0.5, 0.0, 1.0);
     let hx = sx * sx * (3.0 - 2.0 * sx);
@@ -1552,6 +1552,32 @@ fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
             let t2 = vertex_tex(p, 2u);
             var t = weighted4(t0, t1, t2, w0, w1, w2);
             t.w = bary1(t0.w, t1.w, t2.w, w1, w2);
+            let tri_hd_override = s.dec != 0xFFFFFFFFu && ((s.dec >> 28u) & 7u) > 0u;
+            if (SHARP == 3u && SCALE > 1u && has(s, F_TME) && (rect || has(s, F_FST)) && !tri_hd_override && !upscaled_source && !mip_levels(s)) {
+                var u0 = t0.x;
+                var u1 = t1.x;
+                var u2 = t2.x;
+                var v0 = t0.y;
+                var v1 = t1.y;
+                var v2 = t2.y;
+                if (has(s, F_FST)) {
+                    u0 = u0 / 16.0; u1 = u1 / 16.0; u2 = u2 / 16.0;
+                    v0 = v0 / 16.0; v1 = v1 / 16.0; v2 = v2 / 16.0;
+                } else {
+                    let q0 = select(t0.z, 1.0, t0.z == 0.0);
+                    let q1 = select(t1.z, 1.0, t1.z == 0.0);
+                    let q2 = select(t2.z, 1.0, t2.z == 0.0);
+                    let twf = f32(1u << s.tw);
+                    let thf = f32(1u << s.th);
+                    u0 = u0 / q0 * twf; u1 = u1 / q1 * twf; u2 = u2 / q2 * twf;
+                    v0 = v0 / q0 * thf; v1 = v1 / q1 * thf; v2 = v2 / q2 * thf;
+                }
+                sprite_u_lo = i32(floor(min(u0, min(u1, u2))));
+                sprite_u_hi = max(sprite_u_lo, i32(ceil(max(u0, max(u1, u2)))) - 1);
+                sprite_v_lo = i32(floor(min(v0, min(v1, v2))));
+                sprite_v_hi = max(sprite_v_lo, i32(ceil(max(v0, max(v1, v2)))) - 1);
+                crisp_aa_sprite = true;
+            }
             at = Attr(c.x, c.y, c.z, c.w, t.x, t.y, t.z, t.w, z_at(p, sum2(fat(p + 25u), fat(p + 26u), w1, w2)));
         }
         case 1u {
@@ -1592,10 +1618,8 @@ fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
             let exact = (abs(du) >= abs(dx) * 0.999 || abs(abs(du) - abs(dx)) <= 1.05) && (abs(dv) >= abs(dy) * 0.999 || abs(abs(dv) - abs(dy)) <= 1.05);
             rt_copy = SCALE > 1u && has(s, F_TME) && direct && s.dec == 0xFFFFFFFFu && near_x && near_y && !exact;
             // HD Crisp-AA (SHARP == 3): smooth diagonal anti-aliasing on both Nearest & Bilinear 2D UI/font sprites
-            // (within 25% of 1:1 to also cover widescreen-adjusted menus & dialogue boxes), clamped to the sprite's own texel rect.
-            let near_ui_x = abs(dx) > 0.0 && abs(abs(du) - abs(dx)) <= abs(dx) * 0.25;
-            let near_ui_y = abs(dy) > 0.0 && abs(abs(dv) - abs(dy)) <= abs(dy) * 0.25;
-            crisp_aa_sprite = SHARP == 3u && SCALE > 1u && has(s, F_TME) && !is_hd_override && !upscaled_source && !rt_copy && !mip_levels(s) && near_ui_x && near_ui_y;
+            // (including 480i interlaced 2:1 glyphs and scaled headers/banners), clamped to the sprite's own texel rect.
+            crisp_aa_sprite = SHARP == 3u && SCALE > 1u && has(s, F_TME) && !is_hd_override && !upscaled_source && !rt_copy && !mip_levels(s);
             if (crisp_aa_sprite) {
                 var ua = a.x;
                 var ub = b.x;
