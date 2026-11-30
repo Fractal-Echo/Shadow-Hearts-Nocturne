@@ -1,7 +1,6 @@
 -- Judgment Ring Assist (Shadow Hearts Trilogy — All Rings)
 -- Supports:
 --   * Ring needle speed scaling (100% / 75% / 50% / 25%) at native 60 FPS + normal audio
---   * Hit area & Strike area width scaling (increase or decrease, overlap-safe)
 --   * Auto-Ring: Off / Always Hit / Always Strike (works on 1-hit, multi-hit, shop & lottery rings)
 --   * Achievements are automatically paused while this mod is enabled (pauses_achievements: true)
 --   * Automatically suspended in online Co-op (coop_safe: false)
@@ -11,15 +10,18 @@ local SPEED_LABELS  = { [0] = "100%", [1] = "75%", [2] = "50%", [3] = "25%" }
 local AUTO_LABELS   = { [0] = "Off", [1] = "Auto-Hit", [2] = "Auto-Strike" }
 
 -- Verified live CRing layouts in EE RAM:
---   SH1           (SLUS-20347)            — signature "Ch" @ 0x004CAE40, CRing vtable 0x004D4A60 (fast-path 0x00AEBD60)
+--   SH1           (SLUS-20347)            — signature "Ch" @ 0x004CAE40, CRing vtable 0x004D4A60 (fast-path 0x00AEBD60, size 0x4560)
 --   SH2: Covenant (SLUS-21041/21044 + DC) — signature "BTL0" @ 0x00100120, CRing* pair @ 0x0043FD38/0x0043FD3C
 --   SH3: FTNW     (SLUS-21326)            — signature "BTL " @ 0x00100D40, CRing* pair @ 0x003C868C/0x003C8690
-local SH1_VTABLE     = 0x004D4A60
-local SH1_FAST_OBJ   = 0x00AEBD60
-local sh1_cached_obj = 0
-local sh1_scan_cd    = 0
+local SH1_VTABLE        = 0x004D4A60
+local SH1_PARENT_PTR    = 0x00AEA474
+local SH1_FAST_OBJ      = 0x00AEBD60
+local sh1_cached_obj    = 0
+local sh1_scan_cd       = 0
 local sh1_speed_patched = false
-local sh1_fired_start = -1
+local sh1_fired         = {}
+local sh1_prev_raw      = nil
+local sh1_static_frames = 0
 
 local PROFILES = {
     sh1 = {
@@ -28,9 +30,9 @@ local PROFILES = {
         rev_base_off   = 0x06C,      -- f32: seconds per 360 deg revolution (1.6f)
         rev_cur_off    = 0x070,      -- f32: active seconds per revolution (1.6f)
         needle_off     = 0x074,      -- f32: current needle angle in degrees (0..360)
-        sec_start_off  = 0x026,      -- s16: active sector start angle (deg)
-        sec_hit_off    = 0x028,      -- s16: active sector hit width (deg)
-        sec_strike_off = 0x02C,      -- s16: active sector strike width (deg)
+        sec_base       = 0x42F0,     -- sector array (up to 6 slots, stride 0x18; unused slots have start == -1.0f)
+        sec_stride     = 0x18,       -- +0x04 f32 start_deg, +0x08 f32 end_deg, +0x0C f32 strike_width_deg
+        sec_max        = 6,
     },
     sh2 = {
         sig_addr       = 0x00100120,
@@ -112,6 +114,11 @@ local function get_active_sh1_obj()
     if sh1_cached_obj ~= 0 and is_valid_sh1_ring(sh1_cached_obj) then
         return sh1_cached_obj
     end
+    local parent_ptr = read_u32(SH1_PARENT_PTR)
+    if is_valid_sh1_ring(parent_ptr) then
+        sh1_cached_obj = parent_ptr
+        return sh1_cached_obj
+    end
     if is_valid_sh1_ring(SH1_FAST_OBJ) then
         sh1_cached_obj = SH1_FAST_OBJ
         return sh1_cached_obj
@@ -129,32 +136,54 @@ local function get_active_sh1_obj()
     return 0
 end
 
+local function reset_sh1_ring_state()
+    sh1_speed_patched = false
+    sh1_fired = {}
+    press_hold = 0
+    press_cooldown = 0
+    prev_needle_deg = nil
+end
+
 local function tick_sh1(p)
     local obj = get_active_sh1_obj()
     if obj == 0 then
-        sh1_speed_patched = false
-        sh1_fired_start = -1
-        press_hold = 0
-        press_cooldown = 0
-        prev_needle_deg = nil
+        reset_sh1_ring_state()
+        sh1_prev_raw = nil
+        sh1_static_frames = 0
         return
     end
 
     local raw_angle = read_f32(obj + p.needle_off)
     if raw_angle ~= raw_angle then return end -- NaN guard
-    local spinning = (raw_angle > 0.01 and raw_angle < 360.0)
 
-    if not spinning then
-        sh1_speed_patched = false
-        sh1_fired_start = -1
-        press_hold = 0
-        press_cooldown = 0
-        prev_needle_deg = nil
+    -- Detect idle/ended rings: out-of-range needle OR needle frozen for >= 10 frames.
+    if raw_angle <= 0.01 or raw_angle >= 360.0 then
+        reset_sh1_ring_state()
+        sh1_prev_raw = raw_angle
+        sh1_static_frames = 0
         return
     end
 
-    -- 1) Needle speed: SH1 re-derives rev_cur (+0x70) from rev_base (+0x6C), so patch BOTH
-    --    (this is the variant verified working live).
+    if sh1_prev_raw ~= nil then
+        local delta = raw_angle - sh1_prev_raw
+        if delta < -10.0 then
+            -- New ring started immediately (needle wrapped back near 0)
+            reset_sh1_ring_state()
+            sh1_static_frames = 0
+        elseif math.abs(delta) < 0.001 then
+            sh1_static_frames = sh1_static_frames + 1
+            if sh1_static_frames >= 10 then
+                reset_sh1_ring_state()
+                sh1_prev_raw = raw_angle
+                return
+            end
+        else
+            sh1_static_frames = 0
+        end
+    end
+    sh1_prev_raw = raw_angle
+
+    -- 1) Needle speed: SH1 re-derives rev_cur (+0x70) from rev_base (+0x6C), so patch BOTH.
     if not sh1_speed_patched then
         local spd_idx = clamp(floor(get_setting("ring_speed", 0) + 0.5), 0, 3)
         local speed_factor = SPEED_FACTORS[spd_idx] or 1.0
@@ -169,8 +198,8 @@ local function tick_sh1(p)
         sh1_speed_patched = true
     end
 
-    -- 2) Auto-Ring: READ-ONLY use of the active sector fields (+0x26/+0x28/+0x2C).
-    --    Never write these (writing them corrupts the ring texture animation).
+    -- 2) Auto-Ring: read verified multi-hit sector array at CRing + 0x42F0 (stride 0x18).
+    --    Each slot: +0x04 f32 start_deg (-1.0 if unused), +0x08 f32 end_deg, +0x0C f32 strike_width_deg.
     local auto_mode = clamp(floor(get_setting("auto_ring", 0) + 0.5), 0, 2)
     if auto_mode == 0 then return end
 
@@ -184,12 +213,6 @@ local function tick_sh1(p)
         return
     end
 
-    local st = read_s16(obj + p.sec_start_off)
-    local hw = read_s16(obj + p.sec_hit_off)
-    local sw = read_s16(obj + p.sec_strike_off)
-    if st < 0 or st >= 360 or hw <= 0 or hw > 355 then return end
-    if sh1_fired_start == st then return end
-
     local deg = norm_deg(raw_angle)
     local step = 3.8
     if prev_needle_deg ~= nil then
@@ -198,26 +221,43 @@ local function tick_sh1(p)
     end
     prev_needle_deg = deg
 
-    local fire = false
-    if auto_mode == 2 and sw > 0 and sw <= hw then
-        local zone_lo = st + hw - sw
-        local zone_hi = st + hw
-        local fire_lo = zone_lo + min(1.0, sw * 0.2)
-        local fire_hi = zone_hi - 0.5
-        if fire_lo > fire_hi then fire_lo = zone_lo end
-        fire = (deg >= fire_lo and deg <= fire_hi + step * 0.35)
-    else
-        local zone_hi = st + hw
-        local safe_hi = (sw > 0 and hw > sw + 8) and (zone_hi - sw - 2) or (zone_hi - 1)
-        local fire_lo = st + min(4.0, (safe_hi - st) * 0.25)
-        fire = (deg >= fire_lo and deg <= safe_hi)
-    end
+    for i = 0, p.sec_max - 1 do
+        if not sh1_fired[i] then
+            local s  = obj + p.sec_base + i * p.sec_stride
+            local st = read_f32(s + 0x04)
+            local ed = read_f32(s + 0x08)
+            local sw = read_f32(s + 0x0C)
+            -- Unused slots have start == -1.0f; skip NaN or invalid arcs.
+            if st == st and ed == ed and sw == sw and st >= 0.0 and st < 360.0 and ed > st + 1.0 and ed <= 360.5 then
+                local fire = false
+                if auto_mode == 2 and sw > 0.5 and sw <= (ed - st) then
+                    -- Always Strike: trailing edge [ed - sw, ed].
+                    -- Compensate for 1-frame pad-poll latency by evaluating the predicted next-frame angle (deg + step),
+                    -- so narrow 10-12 deg Strike zones are hit dead-center instead of overshooting past ed.
+                    local pred = deg + step
+                    local zone_lo = ed - sw
+                    local zone_hi = ed
+                    local margin = min(1.0, sw * 0.15)
+                    local fire_lo = zone_lo + margin
+                    local fire_hi = zone_hi - 0.5
+                    if fire_lo > fire_hi then fire_lo = zone_lo end
+                    fire = (pred >= fire_lo and pred <= fire_hi)
+                else
+                    -- Always Hit: safe interior of [st, ed - sw] (or full arc if no strike zone)
+                    local safe_hi = (sw > 0.5 and (ed - st) > sw + 8.0) and (ed - sw - 2.0) or (ed - 1.0)
+                    local fire_lo = st + min(4.0, (safe_hi - st) * 0.25)
+                    fire = (deg >= fire_lo and deg <= safe_hi)
+                end
 
-    if fire then
-        pad_press("CROSS")
-        press_hold = 1
-        press_cooldown = 3
-        sh1_fired_start = st
+                if fire then
+                    pad_press("CROSS")
+                    press_hold = 1
+                    press_cooldown = 3
+                    sh1_fired[i] = true
+                    break
+                end
+            end
+        end
     end
 end
 
