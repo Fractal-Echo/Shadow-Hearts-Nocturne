@@ -8,7 +8,7 @@
   "pauses_achievements": true,
   "default_enabled": false,
   "category": "Accessibility",
-  "description": "Customize Judgment Ring speed (25% / 50% / 75% slower), Hit & Strike zone sizes, and Auto-Ring (Always Hit / Always Strike) across all rings (battle, shop, lottery). Automatically pauses Achievements while enabled and suspends during online Co-op.",
+  "description": "Customize Judgment Ring needle speed (25% / 50% / 75% slower) and Auto-Ring (Always Hit / Always Strike) across all rings (battle, shop, lottery). Automatically pauses Achievements while enabled and suspends during online Co-op.",
   "settings": [
     {
       "key": "ring_speed",
@@ -26,7 +26,7 @@
     {
       "key": "auto_ring",
       "label": "Auto-Ring Assist",
-      "description": "Automatically press Confirm inside each sector's Hit or Strike zone",
+      "description": "Automatically press Confirm inside each sector's Hit or Strike zone (SH2 & SH3)",
       "type": "choice",
       "default": 0,
       "options": [
@@ -34,26 +34,6 @@
         "Always Hit",
         "Always Strike"
       ]
-    },
-    {
-      "key": "hit_area_scale",
-      "label": "Hit Area Size",
-      "description": "Scale the Hit area width (0.25x for challenge runs, up to 2.5x for wider windows)",
-      "type": "float",
-      "default": 1.0,
-      "min": 0.25,
-      "max": 2.5,
-      "step": 0.25
-    },
-    {
-      "key": "strike_area_scale",
-      "label": "Strike Area Size",
-      "description": "Scale the Strike area width (0.25x up to 3.0x, safely clamped within Hit area)",
-      "type": "float",
-      "default": 1.0,
-      "min": 0.25,
-      "max": 3.0,
-      "step": 0.25
     },
     {
       "key": "show_hud",

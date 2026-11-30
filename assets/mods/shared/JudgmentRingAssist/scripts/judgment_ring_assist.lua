@@ -18,9 +18,8 @@ local SH1_VTABLE     = 0x004D4A60
 local SH1_FAST_OBJ   = 0x00AEBD60
 local sh1_cached_obj = 0
 local sh1_scan_cd    = 0
-local sh1_last_start = -1
-local sh1_fired_start = -1
 local sh1_speed_patched = false
+local sh1_orig_rev   = 0.0
 
 local PROFILES = {
     sh1 = {
@@ -134,8 +133,7 @@ local function tick_sh1(p)
     local obj = get_active_sh1_obj()
     if obj == 0 then
         sh1_speed_patched = false
-        sh1_last_start = -1
-        sh1_fired_start = -1
+        sh1_orig_rev = 0.0
         press_cooldown = 0
         prev_needle_deg = nil
         return
@@ -146,24 +144,26 @@ local function tick_sh1(p)
     local spinning = (raw_angle > 0.01 and raw_angle < 360.0)
 
     if not spinning then
+        if sh1_speed_patched and sh1_orig_rev > 0.15 then
+            write_f32(obj + p.rev_cur_off, sh1_orig_rev)
+        end
         sh1_speed_patched = false
-        sh1_last_start = -1
-        sh1_fired_start = -1
+        sh1_orig_rev = 0.0
         press_cooldown = 0
         prev_needle_deg = nil
         return
     end
 
-    -- 1) Patch SH1 needle revolution time once per ring spin
+    -- Patch ONLY active rev_cur (+0x70) once per ring spin, leaving rev_base (+0x6C) untouched
+    -- and restoring rev_cur when the ring exits so SH1's persistent CRing object stays clean.
     if not sh1_speed_patched then
         local spd_idx = clamp(floor(get_setting("ring_speed", 0) + 0.5), 0, 3)
         local speed_factor = SPEED_FACTORS[spd_idx] or 1.0
         if speed_factor < 0.999 then
             local rev = read_f32(obj + p.rev_cur_off)
             if rev > 0.15 and rev < 12.0 then
-                local new_rev = rev / speed_factor
-                write_f32(obj + p.rev_base_off, new_rev)
-                write_f32(obj + p.rev_cur_off, new_rev)
+                sh1_orig_rev = rev
+                write_f32(obj + p.rev_cur_off, rev / speed_factor)
             end
         end
         sh1_speed_patched = true
@@ -186,96 +186,31 @@ local function update_hud()
     end
     local spd_idx = clamp(floor(get_setting("ring_speed", 0) + 0.5), 0, 3)
     local auto_idx = clamp(floor(get_setting("auto_ring", 0) + 0.5), 0, 2)
-    local hit_sc = get_setting("hit_area_scale", 1.0)
-    local str_sc = get_setting("strike_area_scale", 1.0)
 
     local parts = {}
     if spd_idx > 0 then parts[#parts + 1] = "Spd " .. SPEED_LABELS[spd_idx] end
     if auto_idx > 0 then parts[#parts + 1] = AUTO_LABELS[auto_idx] end
-    if abs(hit_sc - 1.0) > 0.01 then parts[#parts + 1] = string.format("Hit %.2gx", hit_sc) end
-    if abs(str_sc - 1.0) > 0.01 then parts[#parts + 1] = string.format("Str %.2gx", str_sc) end
 
     local summary = (#parts > 0) and table.concat(parts, " | ") or "Default (100%)"
     hud_set("ring_assist", "RING ASSIST (ACH PAUSED)", summary, "#E8B858")
 end
 
--- Patch speed and Hit/Strike sector widths once per newly spawned Judgment Ring.
+-- Patch needle speed once per newly spawned Judgment Ring.
+-- Note: CRing pre-allocates its arc vertex buffer for the original sector width on creation,
+-- so post-allocation hit_width enlargement is intentionally NOT performed here (would overflow
+-- the heap vertex buffer).
 local function patch_new_ring(p, base)
     local spd_idx = clamp(floor(get_setting("ring_speed", 0) + 0.5), 0, 3)
     local speed_factor = SPEED_FACTORS[spd_idx] or 1.0
-    local hit_scale = clamp(get_setting("hit_area_scale", 1.0), 0.25, 2.5)
-    local strike_scale = clamp(get_setting("strike_area_scale", 1.0), 0.25, 3.0)
 
-    -- 1) Needle speed scaling: CRing stores seconds-per-360-deg revolution (e.g. 1.6s = 225 deg/s).
-    --    Dividing by speed_factor slows the needle smoothly while keeping 60 FPS & audio untouched.
+    -- Needle speed scaling: CRing stores seconds-per-360-deg revolution (e.g. 1.6s = 225 deg/s).
+    -- Dividing by speed_factor slows the needle smoothly while keeping 60 FPS & audio untouched.
     if speed_factor < 0.999 then
         local rev = read_f32(base + p.rev_cur_off)
         if rev > 0.15 and rev < 12.0 then
             local new_rev = rev / speed_factor
             write_f32(base + p.rev_base_off, new_rev)
             write_f32(base + p.rev_cur_off, new_rev)
-        end
-    end
-
-    -- 2) Hit & Strike sector width scaling across all active sectors (both primary & working arrays).
-    if abs(hit_scale - 1.0) > 0.01 or abs(strike_scale - 1.0) > 0.01 then
-        local count = read_u32(base + p.count_off)
-        if count >= 1 and count <= 12 then
-            local starts = {}
-            local hits = {}
-            local strikes = {}
-            for i = 0, count - 1 do
-                local s = base + p.sec_working + i * p.sec_stride
-                starts[i] = read_s16(s + 0x04)
-                hits[i] = read_s16(s + 0x06)
-                strikes[i] = read_s16(s + 0x08)
-            end
-
-            local prev_end = 0
-            for i = 0, count - 1 do
-                local st = starts[i]
-                local hw = hits[i]
-                local sw = strikes[i]
-                if st >= 0 and st < 360 and hw > 0 and hw <= 355 then
-                    local new_hw = clamp(floor(hw * hit_scale + 0.5), 4, 340)
-
-                    -- Compute safe angular bounds so sectors never wrap past 358 deg or collide.
-                    local max_end = 358
-                    if i + 1 < count and starts[i + 1] > st then
-                        max_end = starts[i + 1] - 4
-                    end
-                    local min_start = (i == 0) and 2 or (prev_end + 4)
-
-                    -- Expand/shrink symmetrically around original center when room permits.
-                    local delta = new_hw - hw
-                    local new_st = st - floor(delta * 0.5)
-                    if new_st < min_start then new_st = min_start end
-                    if new_st + new_hw > max_end then
-                        new_st = max_end - new_hw
-                        if new_st < min_start then
-                            new_st = min_start
-                            new_hw = max(4, max_end - min_start)
-                        end
-                    end
-
-                    local new_sw = sw
-                    if sw > 0 then
-                        new_sw = clamp(floor(sw * strike_scale + 0.5), 2, new_hw)
-                    end
-
-                    prev_end = new_st + new_hw
-
-                    -- Write to both primary & working sector tables so hit-testing and visuals match.
-                    local sp = base + p.sec_primary + i * p.sec_stride
-                    local swk = base + p.sec_working + i * p.sec_stride
-                    write_s16(sp + 0x04, new_st)
-                    write_s16(sp + 0x06, new_hw)
-                    write_s16(sp + 0x08, new_sw)
-                    write_s16(swk + 0x04, new_st)
-                    write_s16(swk + 0x06, new_hw)
-                    write_s16(swk + 0x08, new_sw)
-                end
-            end
         end
     end
 end
