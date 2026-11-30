@@ -1991,9 +1991,12 @@ bool install_flagship_sh1_mod(LauncherState &state, std::string *out_msg) {
     const std::filesystem::path dst = state.paths.mods_dir / "ChronicleUnleashed";
     std::filesystem::create_directories(dst / "scripts", ec);
 
-    // Prefer copying from repo assets/mods/sh1/ChronicleUnleashed if present
+    // Prefer copying from repo assets/mods (or _staging) if present
     const std::filesystem::path sr = state.paths.scripts_root.empty() ? state.paths.root_dir : state.paths.scripts_root;
-    const std::filesystem::path repo_src = sr / "assets" / "mods" / "sh1" / "ChronicleUnleashed";
+    std::filesystem::path repo_src = sr / "assets" / "mods" / "sh1" / "ChronicleUnleashed";
+    if (!std::filesystem::is_directory(repo_src, ec)) {
+        repo_src = sr / "assets" / "mods" / "_staging" / "sh1" / "ChronicleUnleashed";
+    }
     if (std::filesystem::is_directory(repo_src, ec)) {
         std::filesystem::copy(repo_src, dst,
                               std::filesystem::copy_options::recursive | std::filesystem::copy_options::overwrite_existing, ec);
@@ -2119,7 +2122,10 @@ bool install_crimson_flow_mod(LauncherState &state, std::string *out_msg) {
     std::filesystem::create_directories(dst / "scripts", ec);
 
     const std::filesystem::path sr = state.paths.scripts_root.empty() ? state.paths.root_dir : state.paths.scripts_root;
-    const std::filesystem::path repo_src = sr / "assets" / "mods" / "shared" / "CrimsonFlow";
+    std::filesystem::path repo_src = sr / "assets" / "mods" / "shared" / "CrimsonFlow";
+    if (!std::filesystem::is_directory(repo_src, ec)) {
+        repo_src = sr / "assets" / "mods" / "_staging" / "shared" / "CrimsonFlow";
+    }
     if (std::filesystem::is_directory(repo_src, ec)) {
         std::filesystem::copy(repo_src, dst,
                               std::filesystem::copy_options::recursive | std::filesystem::copy_options::overwrite_existing, ec);

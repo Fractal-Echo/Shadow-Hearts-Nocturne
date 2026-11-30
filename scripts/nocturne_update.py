@@ -376,17 +376,33 @@ def _parse_semver(ver: str) -> tuple[int, ...]:
 
 
 def sync_bundled_mods(install_dir: Path, installed_games: list[str]) -> None:
-    """Upgrade already-installed official bundled mods when assets/mods/ has a newer version.
+    """Upgrade already-installed public catalog mods when assets/mods/ has a newer version.
+    Only syncs mods listed in assets/mods/catalog.json (never touches _staging/ or unreleased mods).
     Always preserves user settings (mod_config.ini, mod_state.ini, settings.json) and never
     touches custom/third-party mods.
     """
     preserve = {"settings.json", "mod_config.ini", "mod_state.ini"}
 
+    # Allowlist: only public mods explicitly listed in assets/mods/catalog.json.
+    public_folders: set[str] = set()
+    catalog_path = Path(REPO_ROOT) / "assets" / "mods" / "catalog.json"
+    if catalog_path.is_file():
+        try:
+            cat = json.loads(catalog_path.read_text(encoding="utf-8"))
+            for entry in cat.get("mods", []):
+                folder = str(entry.get("folder", "")).strip()
+                if folder:
+                    public_folders.add(folder)
+        except Exception:
+            pass
+    if not public_folders:
+        return
+
     def _upgrade_pair(src_root: Path, dst_root: Path) -> None:
         if not src_root.is_dir() or not dst_root.is_dir():
             return
         for src_mod in sorted(src_root.iterdir()):
-            if not src_mod.is_dir():
+            if not src_mod.is_dir() or src_mod.name not in public_folders:
                 continue
             src_json = src_mod / "mod.json"
             dst_mod = dst_root / src_mod.name
