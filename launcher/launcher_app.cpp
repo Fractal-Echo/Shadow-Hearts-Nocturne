@@ -139,6 +139,9 @@ GamepadSample sample_system_gamepad() {
             const bool has_caps = (joyGetDevCapsW(id, &caps, sizeof(caps)) == JOYERR_NOERROR);
             out.is_sony = has_caps && (caps.wMid == 0x054Cu);       // Sony Interactive Entertainment (DS4 / DualSense)
             const bool is_nintendo = has_caps && (caps.wMid == 0x057Eu);  // Nintendo (Switch Pro / Joy-Con / Switch-mode pads)
+            const bool is_switch_wired_hid =
+                has_caps && caps.wNumButtons == 14u &&
+                (caps.wMid == 0x0E6Fu || caps.wMid == 0x0F0Du || caps.wMid == 0x20D6u);  // PDP / HORI / PowerA Switch USB HID
 
             const DWORD btn = ji.dwButtons;
             // Reject uninitialized or noisy WinMM HID reports (e.g., Switch Pro over USB
@@ -188,6 +191,16 @@ GamepadSample sample_system_gamepad() {
                 if (btn & (1u << 1)) out.mask |= GP_A;
                 if (btn & (1u << 2)) out.mask |= GP_Y;
                 if (btn & (1u << 3)) out.mask |= GP_X;
+                if (btn & (1u << 4)) out.mask |= GP_LB;
+                if (btn & (1u << 5)) out.mask |= GP_RB;
+                if (btn & (1u << 9)) out.mask |= GP_START;
+            } else if (is_switch_wired_hid) {
+                // Licensed Switch 14-button USB HID (PDP 0x0E6F / HORI 0x0F0D / PowerA 0x20D6):
+                // bit0=Y, bit1=B, bit2=A, bit3=X, bit4=L, bit5=R, bit6=ZL, bit7=ZR, bit8=Minus, bit9=Plus(+)
+                if (btn & (1u << 0)) out.mask |= GP_X;
+                if (btn & (1u << 1)) out.mask |= GP_B;
+                if (btn & (1u << 2)) out.mask |= GP_A;
+                if (btn & (1u << 3)) out.mask |= GP_Y;
                 if (btn & (1u << 4)) out.mask |= GP_LB;
                 if (btn & (1u << 5)) out.mask |= GP_RB;
                 if (btn & (1u << 9)) out.mask |= GP_START;
