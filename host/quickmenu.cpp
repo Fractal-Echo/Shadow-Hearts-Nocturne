@@ -44,11 +44,11 @@ constexpr Command kAudCmds[kAudEntries] = {
     Command::bgm_volume, Command::sfx_volume, Command::none
 };
 
-// Settings > Controls & Co-op Tab (6 core + 11 Wave E Co-op + Back = 18; Numpad 0-9 / Shift+Numpad 0-9 handle save/load directly)
-constexpr int kCtlEntries = 18;
+// Settings > Controls & Co-op Tab (7 core + 11 Wave E Co-op + Back = 19; Numpad 0-9 / Shift+Numpad 0-9 handle save/load directly)
+constexpr int kCtlEntries = 19;
 constexpr Command kCtlCmds[kCtlEntries] = {
     Command::fast_disc, Command::switch_disc, Command::autosave,
-    Command::turbo_speed, Command::keys, Command::change_keys,
+    Command::turbo_speed, Command::turbo_ring_pause, Command::keys, Command::change_keys,
     Command::coop_pass_control, Command::coop_resync,
     Command::coop_slot_1, Command::coop_slot_2, Command::coop_slot_3, Command::coop_slot_4,
     Command::coop_auto_turn, Command::coop_relay_combos, Command::coop_hud_toggle, Command::coop_ping_toggle,
@@ -234,7 +234,7 @@ bool is_side_command(Command c) {
     case Command::fullscreen: case Command::perf_hud: case Command::ring_hud: case Command::strict_ring: case Command::title_perf:
     case Command::master_volume: case Command::mute: case Command::audio_device: case Command::audio_stretch:
     case Command::chime_volume: case Command::bgm_volume: case Command::sfx_volume:
-    case Command::fast_disc: case Command::switch_disc: case Command::slot_picker_toggle: case Command::autosave: case Command::turbo_speed:
+    case Command::fast_disc: case Command::switch_disc: case Command::slot_picker_toggle: case Command::autosave: case Command::turbo_speed: case Command::turbo_ring_pause:
     case Command::coop_slot_1: case Command::coop_slot_2: case Command::coop_slot_3: case Command::coop_slot_4:
     case Command::coop_auto_turn: case Command::coop_relay_combos: case Command::coop_hud_toggle:
     case Command::coop_ping_toggle: case Command::coop_chat_toggle:
@@ -709,6 +709,12 @@ SettingRowInfo describe_setting_row(SettingsTab tab, int i, const Values &v, boo
         r.kind = WidgetKind::selector;
         r.value = v.turbo_speed <= 0 ? "Max (Uncapped)" : (v.turbo_speed == 15 ? "1.5x Speed" : (std::to_string(v.turbo_speed) + "x Speed"));
         r.help = "Fast-forward multiplier with selective non-displayed frame-skipping (1.5x, 2x, 3x, 4x, or Max).";
+        return r;
+    case Command::turbo_ring_pause:
+        r.label = "Auto-Pause Turbo on Judgment Ring";
+        r.kind = WidgetKind::toggle;
+        r.toggle_on = v.turbo_ring_pause;
+        r.help = "Temporarily suspends F3/L3 fast-forward while a Judgment Ring is on screen, restoring it afterward if it was on.";
         return r;
     case Command::keys:
         r.label = "Show Current Keybindings";

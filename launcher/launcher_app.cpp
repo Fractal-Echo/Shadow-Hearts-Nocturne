@@ -2266,9 +2266,9 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                         });
     }
 
-    // Left Middle: Launcher, Turbo & Disc Controls (470px)
+    // Left Middle: Launcher, Turbo & Disc Controls (516px)
     const float lb_y = base_y + lt_h + 16.0f;
-    panel(lx, lb_y, cw, 470.0f, "LAUNCHER, TURBO & DISC BEHAVIOR");
+    panel(lx, lb_y, cw, 516.0f, "LAUNCHER, TURBO & DISC BEHAVIOR");
     cy = lb_y + 34.0f;
     draw_toggle_row(rt, "set_hide", lx + 6, cy, cw - 12, "Hide Launcher While Playing", "0% CPU/GPU during gameplay, auto-restores on exit",
                     state_.settings.launcher_hide_on_play, pal, [this](bool v) {
@@ -2306,6 +2306,13 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
         });
     }
     cy += 56.0f;
+    draw_toggle_row(rt, "set_turbo_ring_pause", lx + 6, cy, cw - 12, "Auto-Pause Turbo on Judgment Ring",
+                    "Suspend F3/L3 fast-forward during Judgment Rings and restore afterward",
+                    state_.settings.turbo_ring_pause, pal, [this](bool v) {
+                        state_.settings.turbo_ring_pause = v;
+                        persist_settings(v ? "Auto-Pause Turbo on Ring: ON" : "Auto-Pause Turbo on Ring: OFF");
+                    });
+    cy += 46.0f;
     draw_toggle_row(rt, "set_herobg", lx + 6, cy, cw - 12, "Screenshot Hero Backdrop", "Crossfade latest captured screenshot softly on Home",
                     state_.settings.launcher_hero_screenshot, pal, [this](bool v) {
                         state_.settings.launcher_hero_screenshot = v;
@@ -2326,7 +2333,7 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                     });
 
     // Left Bottom: Advanced Engine & GPU Expert Controls (354px)
-    const float le_y = lb_y + 470.0f + 16.0f;
+    const float le_y = lb_y + 516.0f + 16.0f;
     panel(lx, le_y, cw, 354.0f, "ADVANCED ENGINE & GPU EXPERT CONTROLS");
     cy = le_y + 34.0f;
     draw_toggle_row(rt, "set_hw_rast", lx + 6, cy, cw - 12, "Hardware Rasterizer (PS2_GPU_HW)",

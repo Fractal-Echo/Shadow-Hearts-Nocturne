@@ -648,6 +648,11 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
             }
             continue;
         }
+        if (name == "turboringpause") {
+            const std::string v = squash(value);
+            config.turbo_ring_pause = (v == "on" || v == "yes" || v == "1" || v == "true") ? 1 : 0;
+            continue;
+        }
         if (name == "renderer" || name == "pgxp" || name == "filter3d" || name == "vsync" ||
             name == "psxbloom" || name == "psxfxaa" || name == "psxvignette" || name == "dedither" ||
             name == "visualpreset") {

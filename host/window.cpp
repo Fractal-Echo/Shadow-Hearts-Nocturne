@@ -7,6 +7,7 @@
 #include "hires_sleep.hpp"
 #include "mod_engine.hpp"
 #include "mod_overlays.hpp"
+#include "ring_detect.hpp"
 #include "stick_map.hpp"
 
 #include "ps2/disc.hpp"
@@ -193,6 +194,10 @@ std::atomic<bool> g_turbo_toggled{false};
 std::atomic<bool> g_pad_turbo_held{false};
 nocturne::hotkeys::HotkeyConfig g_hotkeys{};
 std::atomic<int> g_turbo_speed{3};  // 2, 3, 4, or 0 = Max
+std::atomic<bool> g_turbo_ring_pause{false};
+std::atomic<bool> g_ring_active{false};
+nocturne::ring::Detector g_ring_detector;
+nocturne::ring::DifferentialProbe g_ring_probe;
 std::atomic<double> g_emu_cpu_ms{0.0};  // main emulation thread CPU time in ms (for single-core main thread % in the title bar)
 // A short note drawn over the picture for a moment after the menu is closed ("Saved", "Loaded"): the menu asked for a quick save or load
 bool g_note_wanted = false;  // a save or load was asked by the menu: the next message about it is shown over the picture
@@ -381,10 +386,23 @@ void queue_audio(const std::int16_t *samples, std::size_t frames);
 void menu_paint(bool show_again = true);
 
 bool turbo_active_now() {
-    return (g_turbo_held.load(std::memory_order_relaxed) ||
-            g_pad_turbo_held.load(std::memory_order_relaxed) ||
-            g_turbo_toggled.load(std::memory_order_relaxed)) &&
-           !ps2::fmv_active() && !g_coop.active();
+    return nocturne::ring::effective_turbo(
+        g_turbo_toggled.load(std::memory_order_relaxed),
+        g_turbo_held.load(std::memory_order_relaxed) || g_pad_turbo_held.load(std::memory_order_relaxed),
+        g_turbo_ring_pause.load(std::memory_order_relaxed),
+        g_ring_active.load(std::memory_order_relaxed),
+        ps2::fmv_active(),
+        g_coop.active());
+}
+
+bool turbo_paused_for_ring_now() {
+    return nocturne::ring::turbo_paused_for_ring(
+        g_turbo_toggled.load(std::memory_order_relaxed),
+        g_turbo_held.load(std::memory_order_relaxed) || g_pad_turbo_held.load(std::memory_order_relaxed),
+        g_turbo_ring_pause.load(std::memory_order_relaxed),
+        g_ring_active.load(std::memory_order_relaxed),
+        ps2::fmv_active(),
+        g_coop.active());
 }
 
 const char *default_game_title() {
@@ -771,6 +789,7 @@ void load_keys() {
     g_ring_hud = config.ring_hud != 0;
     g_strict_ring = config.strict_ring_challenge != 0;
     g_turbo_speed.store((config.turbo_speed == 0 || config.turbo_speed == 15 || config.turbo_speed == 2 || config.turbo_speed == 3 || config.turbo_speed == 4) ? config.turbo_speed : 3, std::memory_order_relaxed);
+    g_turbo_ring_pause.store(config.turbo_ring_pause != 0, std::memory_order_relaxed);
     g_brightness = std::clamp(config.brightness, -50, 50);
     g_contrast = std::clamp(config.contrast, 50, 150);
     g_saturation = std::clamp(config.saturation, 0, 200);
@@ -1593,7 +1612,7 @@ void menu_paint(bool show_again) {
     const bool photo_bar = g_photo_mode && !g_menu.is_open() && g_photo_show_bar;
     const bool coop_hud = !g_menu.is_open() && !g_photo_mode && g_note_text.empty() && g_coop.active() && g_coop.settings().show_hud;
     const bool coop_ov_want = !g_menu.is_open() && !g_photo_mode && g_coop_overlay.has_visible_content(g_coop);
-    const bool hud_want = !g_menu.is_open() && !g_photo_mode && g_note_text.empty() && (g_perf_hud || g_ring_hud || g_strict_ring || turbo_active_now()) && !g_hud_text.empty();
+    const bool hud_want = !g_menu.is_open() && !g_photo_mode && g_note_text.empty() && (g_perf_hud || g_ring_hud || g_strict_ring || turbo_active_now() || turbo_paused_for_ring_now()) && !g_hud_text.empty();
     bool mod_hud_want = false;
     bool mod_dev_want = false;
     {
@@ -1714,6 +1733,7 @@ void menu_paint(bool show_again) {
         v.slot_picker_on_quickkey = g_slot_picker_on_quickkey;
         v.autosave = g_autosave_on.load(std::memory_order_relaxed);
         v.turbo_speed = g_turbo_speed.load(std::memory_order_relaxed);
+        v.turbo_ring_pause = g_turbo_ring_pause.load(std::memory_order_relaxed);
         if (g_menu.on_save_states_page()) {
             for (int i = 0; i < 10; ++i) v.slots[i] = ps2::quick_slot_info(i);
             v.autosave_slot = ps2::quick_slot_info(ps2::kAutosaveSlot);
@@ -3177,6 +3197,18 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
         set_notice("Fast-Forward Speed (L3 Toggle / R3 Hold / F3 / Tab): " + word);
         break;
     }
+    case Command::turbo_ring_pause: {
+        const bool next = !g_turbo_ring_pause.load(std::memory_order_relaxed);
+        g_turbo_ring_pause.store(next, std::memory_order_relaxed);
+        g_keys.turbo_ring_pause = next ? 1 : 0;
+        if (!next) {
+            g_ring_detector.reset();
+            g_ring_active.store(false, std::memory_order_relaxed);
+        }
+        save_setting("turbo_ring_pause", next ? "on" : "off", "auto-pause turbo on Judgment Ring");
+        set_notice(std::string("Auto-Pause Turbo on Judgment Ring: ") + (next ? "ON" : "OFF"));
+        break;
+    }
     case Command::fullscreen: toggle_fullscreen(); break;
     case Command::perf_hud:
         g_perf_hud = !g_perf_hud;
@@ -3960,7 +3992,13 @@ void poll() {
                 show_key_card((std::string("key ") + SDL_GetScancodeName(e.key.keysym.scancode) + " went down").c_str());
             if (e.key.keysym.scancode == SDL_SCANCODE_F2) cycle_look();
             if (e.key.keysym.scancode == SDL_SCANCODE_F3) {
-                if (g_coop.active()) {
+                if ((e.key.keysym.mod & KMOD_CTRL) && nocturne::ring::probe_enabled()) {
+                    const std::string msg = g_ring_probe.step(ps2::g_ram, ps2::kRamSize, nocturne::active_ps2_game_slug());
+                    set_notice(msg);
+                    g_note_text = msg;
+                    g_note_until = SDL_GetTicks() + 2600;
+                    menu_paint(false);
+                } else if (g_coop.active()) {
                     const std::string msg = "Turbo disabled in Co-op";
                     set_notice(msg);
                     g_note_text = msg;
@@ -4257,9 +4295,18 @@ void pace() {
         return;
     }
     const bool idle_unfocused = psave_on && !g_win_focused.load(std::memory_order_relaxed);
+    if (g_turbo_ring_pause.load(std::memory_order_relaxed)) {
+        const bool raw_ring = nocturne::ring::probe_ram(nocturne::active_ps2_game(), ps2::g_ram, ps2::kRamSize);
+        g_ring_active.store(g_ring_detector.update(raw_ring), std::memory_order_relaxed);
+    }
     const double base_hz = ps2::g_options.pal ? 50.0 : 60.0;
     double target_hz = idle_unfocused ? 15.0 : base_hz;
     const bool turbo = turbo_active_now();
+    static bool s_prev_turbo = false;
+    if (turbo != s_prev_turbo) {
+        s_prev_turbo = turbo;
+        g_last.store(0, std::memory_order_relaxed);
+    }
     if (turbo) {
         const int mult = g_turbo_speed.load(std::memory_order_relaxed);
         const double scale = (mult == 15) ? 1.5 : static_cast<double>(mult);
@@ -4403,8 +4450,9 @@ void show_speed() {
     }
     const double hud_sec = static_cast<double>(now - hud_start) / freq;
     const bool turbo_now = turbo_active_now();
+    const bool turbo_ring_paused = turbo_paused_for_ring_now();
     const bool want_hud = !g_menu.is_open() && g_note_text.empty() &&
-                          (g_perf_hud || g_ring_hud || g_strict_ring || turbo_now || g_coop_overlay.has_visible_content(g_coop));
+                          (g_perf_hud || g_ring_hud || g_strict_ring || turbo_now || turbo_ring_paused || g_coop_overlay.has_visible_content(g_coop));
     if (hud_sec >= 0.25 || (want_hud && !hud_was_visible)) {
         const double fps = hud_sec > 0.01 ? (static_cast<double>(hud_frames) / hud_sec) : 60.0;
         const double ms = fps > 0.1 ? (1000.0 / fps) : 0.0;
@@ -4418,6 +4466,8 @@ void show_speed() {
                 std::snprintf(hbuf, sizeof hbuf, "TURBO 1.5x  |  %.0f FPS  |  %.1f ms  |  %dx %s", fps, ms, g_scale_now, api_short);
             else
                 std::snprintf(hbuf, sizeof hbuf, "TURBO %dx  |  %.0f FPS  |  %.1f ms  |  %dx %s", m, fps, ms, g_scale_now, api_short);
+        } else if (turbo_ring_paused) {
+            std::snprintf(hbuf, sizeof hbuf, "TURBO PAUSED (RING)  |  %.1f FPS  |  %dx %s", fps, g_scale_now, api_short);
         } else if (g_perf_hud) {
             std::snprintf(hbuf, sizeof hbuf, "%.1f FPS  |  %.1f ms  |  %dx %s", fps, ms, g_scale_now, api_short);
         } else {
