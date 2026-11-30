@@ -4994,7 +4994,21 @@ void draw(const State &st, const Vertex *v, int count) {
     }
     int sroute = 0;
     if (g_live) {  // a batch is wholly card or wholly painter, cut at a switch; lines and points are the painter's, a shape the chip draws nothing for goes with the batch it is in
-        sroute = (rec[1] & kKindMask) > 1 ? 0 : cache.route;
+        const std::uint32_t kind = rec[1] & kKindMask;
+        sroute = kind > 1 ? 0 : cache.route;
+        if (sroute == 1 && g_sharp_2d == 3u && g_scale > 1u && (flags & 2u) && !cache.mip_top) {
+            // HD Crisp-AA (PS2_SHARP_2D=3) runs in gs.wgsl's compute painter; route eligible 2D UI/font
+            // sprites and UV/axis-aligned 2D quads to the painter so large UI batches (>= PS2_GPU_HW_SWITCH_MIN)
+            // don't drop back to plain bilinear/nearest in hwdraw.wgsl, while keeping 3D geometry on hwdraw.
+            bool crisp_2d = (kind == 1u) || fst;
+            if (!crisp_2d && kind == 0u && count >= 3) {
+                const bool flat = v[0].y == v[1].y || v[1].y == v[2].y || v[2].y == v[0].y;
+                const bool upright = v[0].x == v[1].x || v[1].x == v[2].x || v[2].x == v[0].x;
+                const bool level = v[0].z == v[1].z && v[1].z == v[2].z;
+                crisp_2d = flat && upright && level;
+            }
+            if (crisp_2d) sroute = 0;
+        }
         if (sroute == 2) sroute = b.prims.empty() ? 0 : b.route;
         if (!b.prims.empty() && sroute != b.route) {
             g_why = kWhyRoute;
