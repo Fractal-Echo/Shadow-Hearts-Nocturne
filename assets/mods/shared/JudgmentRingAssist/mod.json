@@ -16,7 +16,7 @@
       "description": "Slow down the Judgment Ring needle without affecting 60 FPS animations or audio",
       "type": "choice",
       "default": 0,
-      "choices": [
+      "options": [
         "100% (Normal)",
         "75% (25% Slower)",
         "50% (50% Slower)",
@@ -29,7 +29,7 @@
       "description": "Automatically press Confirm inside each sector's Hit or Strike zone",
       "type": "choice",
       "default": 0,
-      "choices": [
+      "options": [
         "Off",
         "Always Hit",
         "Always Strike"
