@@ -326,8 +326,8 @@ SettingRowInfo describe_setting_row(SettingsTab tab, int i, const Values &v, boo
             r.help = "Controls presentation filtering and edge sharpening applied to the final frame.";
             return r;
         case Command::sharp_2d: {
-            static const char *const kNames[] = {"Soft", "Sharp", "Sharpest"};
-            const auto name = [](int n) { return kNames[n >= 0 && n <= 2 ? n : 1]; };
+            static const char *const kNames[] = {"Soft", "Sharp", "Sharpest", "HD Crisp-AA"};
+            const auto name = [](int n) { return kNames[n >= 0 && n <= 3 ? n : 1]; };
             r.label = "2D Text & UI Sharpness";
             r.kind = WidgetKind::selector;
             r.locked = v.sharp_locked;

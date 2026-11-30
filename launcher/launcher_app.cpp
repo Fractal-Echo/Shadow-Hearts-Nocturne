@@ -2475,9 +2475,11 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
     draw_toggle_row(rt, "set_filmic", rx + 6, cy, cw - 12, "Filmic Tone Mapping", "Rich cinematic contrast curve in blit.wgsl",
                     state_.settings.filmic, pal, [this](bool v) { state_.settings.filmic = v; persist_settings("Filmic tone map updated"); });
     cy += 46.0f;
-    int s2d_i = state_.settings.sharp_2d == "soft" ? 0 : (state_.settings.sharp_2d == "sharp" ? 1 : 2);
-    draw_segmented_row(rt, "set_s2d", rx + 6, cy, cw - 12, "2D Text & UI Filtering", {"Soft", "Sharp", "Sharpest"}, s2d_i, pal, [this](int idx) {
-        static const char *const kS2D[3] = {"soft", "sharp", "sharpest"};
+    int s2d_i = state_.settings.sharp_2d == "soft" ? 0
+              : (state_.settings.sharp_2d == "sharp" ? 1
+              : (state_.settings.sharp_2d == "hd_crisp" ? 3 : 2));
+    draw_segmented_row(rt, "set_s2d", rx + 6, cy, cw - 12, "2D Text & UI Filtering", {"Soft", "Sharp", "Sharpest", "HD Crisp-AA"}, s2d_i, pal, [this](int idx) {
+        static const char *const kS2D[4] = {"soft", "sharp", "sharpest", "hd_crisp"};
         state_.settings.sharp_2d = kS2D[idx];
         persist_settings("2D filtering updated");
     });

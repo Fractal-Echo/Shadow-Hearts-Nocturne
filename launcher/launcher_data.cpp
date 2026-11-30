@@ -739,6 +739,7 @@ Settings load_settings(const std::filesystem::path &keys_ini_path) {
         else if (k == "sharp_2d") {
             if (vl == "soft" || vl == "0") s.sharp_2d = "soft";
             else if (vl == "sharp" || vl == "1") s.sharp_2d = "sharp";
+            else if (vl == "hd_crisp" || vl == "hdcrisp" || vl == "3") s.sharp_2d = "hd_crisp";
             else s.sharp_2d = "sharpest";
         } else if (k == "sharp_3d") s.sharp_3d = parse_bool(v, false);
         else if (k == "deinterlace") s.deinterlace = parse_bool(v, true);
