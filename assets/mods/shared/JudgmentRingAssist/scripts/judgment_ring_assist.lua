@@ -68,6 +68,7 @@ local ring_was_active = false
 local ring_patched = false
 local ring_last_state = -1
 local ring_fired = {}
+local press_hold = 0
 local press_cooldown = 0
 local prev_needle_deg = nil
 
@@ -197,6 +198,11 @@ local function tick_sh1(p)
         -- 3) Auto-Ring (Always Hit / Always Strike)
         local auto_mode = clamp(floor(get_setting("auto_ring", 0) + 0.5), 0, 2)
         if auto_mode > 0 then
+            if press_hold > 0 then
+                pad_press("CROSS")
+                press_hold = press_hold - 1
+                return
+            end
             if press_cooldown > 0 then
                 press_cooldown = press_cooldown - 1
             elseif sh1_fired_start ~= st then
@@ -216,6 +222,7 @@ local function tick_sh1(p)
                     if fire_lo > fire_hi then fire_lo = zone_lo end
                     if deg >= fire_lo and deg <= fire_hi + step * 0.35 then
                         pad_press("CROSS")
+                        press_hold = 1
                         sh1_fired_start = st
                         press_cooldown = 3
                     end
@@ -226,6 +233,7 @@ local function tick_sh1(p)
                     local fire_lo = zone_lo + min(4.0, (safe_hi - zone_lo) * 0.25)
                     if deg >= fire_lo and deg <= safe_hi then
                         pad_press("CROSS")
+                        press_hold = 1
                         sh1_fired_start = st
                         press_cooldown = 3
                     end
@@ -345,15 +353,21 @@ local function patch_new_ring(p, base)
     end
 end
 
--- Auto-Ring: fire a clean 1-frame Confirm press when the spinning needle enters the target window.
+-- Auto-Ring: fire a clean 2-frame Confirm press when the spinning needle enters each target window.
 local function tick_auto_ring(p, base, state)
     local auto_mode = clamp(floor(get_setting("auto_ring", 0) + 0.5), 0, 2)
     if auto_mode == 0 then return end
     if state ~= 4 then
+        press_hold = 0
         prev_needle_deg = nil
         return
     end
 
+    if press_hold > 0 then
+        pad_press("CROSS")
+        press_hold = press_hold - 1
+        return
+    end
     if press_cooldown > 0 then
         press_cooldown = press_cooldown - 1
         return
@@ -378,40 +392,38 @@ local function tick_auto_ring(p, base, state)
         if not ring_fired[i] then
             local s = base + p.sec_working + i * p.sec_stride
             local sflag = read_u16(s + 0x00)
-            -- 8 = pending, 9 = currently active target, 10 = already resolved/missed
-            if sflag == 8 or sflag == 9 then
-                local st = read_s16(s + 0x04)
-                local hw = read_s16(s + 0x06)
-                local sw = read_s16(s + 0x08)
-                if st >= 0 and st < 360 and hw > 0 then
-                    local zone_lo, zone_hi
-                    if auto_mode == 2 and sw > 0 then
-                        -- Always Strike: trailing edge of the Hit arc [st + hw - sw, st + hw]
-                        zone_lo = st + hw - sw
-                        zone_hi = st + hw
-                        -- Trigger right inside the Strike zone (with tiny lookahead for thin zones)
-                        local margin = min(1.5, sw * 0.2)
-                        local fire_lo = zone_lo + margin
-                        local fire_hi = zone_hi - 0.5
-                        if fire_lo > fire_hi then fire_lo = zone_lo end
-                        if deg >= fire_lo and deg <= fire_hi + step * 0.35 then
-                            pad_press("CROSS")
-                            ring_fired[i] = true
-                            press_cooldown = 3
-                            return
-                        end
-                    else
-                        -- Always Hit: aim cleanly in the Hit area (before Strike zone if wide enough)
-                        zone_lo = st
-                        zone_hi = st + hw
-                        local safe_hi = (sw > 0 and hw > sw + 8) and (zone_hi - sw - 2) or (zone_hi - 1)
-                        local fire_lo = zone_lo + min(4.0, (safe_hi - zone_lo) * 0.25)
-                        if deg >= fire_lo and deg <= safe_hi then
-                            pad_press("CROSS")
-                            ring_fired[i] = true
-                            press_cooldown = 3
-                            return
-                        end
+            local st = read_s16(s + 0x04)
+            local hw = read_s16(s + 0x06)
+            local sw = read_s16(s + 0x08)
+            -- Skip only already-missed (10) or invalid sectors
+            if sflag ~= 10 and st >= 0 and st < 360 and hw > 0 then
+                if auto_mode == 2 and sw > 0 then
+                    -- Always Strike: trailing edge of the Hit arc [st + hw - sw, st + hw]
+                    local zone_lo = st + hw - sw
+                    local zone_hi = st + hw
+                    local margin = min(1.5, sw * 0.2)
+                    local fire_lo = zone_lo + margin
+                    local fire_hi = zone_hi - 0.5
+                    if fire_lo > fire_hi then fire_lo = zone_lo end
+                    if deg >= fire_lo and deg <= fire_hi + step * 0.35 then
+                        pad_press("CROSS")
+                        press_hold = 1
+                        ring_fired[i] = true
+                        press_cooldown = 3
+                        return
+                    end
+                else
+                    -- Always Hit: aim cleanly in the Hit area (before Strike zone if wide enough)
+                    local zone_lo = st
+                    local zone_hi = st + hw
+                    local safe_hi = (sw > 0 and hw > sw + 8) and (zone_hi - sw - 2) or (zone_hi - 1)
+                    local fire_lo = zone_lo + min(4.0, (safe_hi - zone_lo) * 0.25)
+                    if deg >= fire_lo and deg <= safe_hi then
+                        pad_press("CROSS")
+                        press_hold = 1
+                        ring_fired[i] = true
+                        press_cooldown = 3
+                        return
                     end
                 end
                 break -- Only evaluate the next unresolved sector in order
