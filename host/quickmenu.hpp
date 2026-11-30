@@ -37,7 +37,7 @@ enum class Command {
     fast_disc, switch_disc, slot_picker_toggle, autosave, turbo_speed, keys, change_keys, key_edit, key_defaults,
     // Wave E: Live Co-op Controls
     coop_pass_control, coop_resync, coop_slot_1, coop_slot_2, coop_slot_3, coop_slot_4,
-    coop_auto_turn, coop_relay_combos, coop_hud_toggle, coop_ping_toggle
+    coop_auto_turn, coop_relay_combos, coop_hud_toggle, coop_ping_toggle, coop_chat_toggle
 };
 
 struct Values {
@@ -165,6 +165,7 @@ struct Values {
     bool coop_relay_combos = true;
     bool coop_show_hud = true;
     bool coop_allow_pings = true;
+    bool coop_show_chat = true;
     int coop_peer_count = 1;
 };
 
