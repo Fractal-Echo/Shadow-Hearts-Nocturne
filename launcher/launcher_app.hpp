@@ -273,7 +273,10 @@ private:
     bool gamepad_nav_active_ = false;
     bool gamepad_connected_ = false;
     bool gamepad_is_sony_ = false;
+    bool gp_primed_ = false;
     std::uint32_t gp_prev_mask_ = 0;
+    std::uint32_t gp_raw_prev_mask_ = 0;
+    float gp_action_cooldown_until_ = 0.0f;
     int gp_repeat_dx_ = 0;
     int gp_repeat_dy_ = 0;
     float gp_repeat_next_ = 0.0f;
