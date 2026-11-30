@@ -2821,7 +2821,7 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
             set_notice("Text and menus are set by PS2_SHARP_2D; remove it to choose here");
             break;
         }
-        g_sharp_next = (g_sharp_next + step + 3) % 3;
+        g_sharp_next = (g_sharp_next + step + 4) % 4;
         g_keys.sharp_2d = g_sharp_next;
         rewrite_keys_file([](const std::string &t) { return keymap::with_sharp_2d(t, g_sharp_next); }, "2D art filter");
         set_notice(std::string("Text and menus: ") + keymap::sharp_2d_word(g_sharp_next) + (g_sharp_next == g_sharp_now ? "" : ", used when the game starts the next time"));
@@ -4873,7 +4873,7 @@ bool open_window(bool fullscreen) {
     // the 2D art filter the same way: PS2_SHARP_2D, else the 'sharp_2d' line of keys.ini, else sharp (gpu.cpp reads it at its start)
     g_sharp_locked = !ps2::os::env("PS2_SHARP_2D").empty();
     if (!g_sharp_locked && g_keys.sharp_2d >= 0) ps2::os::set_env("PS2_SHARP_2D", std::to_string(g_keys.sharp_2d));
-    g_sharp_now = ps2::os::env("PS2_SHARP_2D").empty() ? 1 : std::clamp(std::atoi(ps2::os::env("PS2_SHARP_2D").c_str()), 0, 2);
+    g_sharp_now = ps2::os::env("PS2_SHARP_2D").empty() ? 1 : std::clamp(std::atoi(ps2::os::env("PS2_SHARP_2D").c_str()), 0, 3);
     g_sharp_next = g_sharp_locked ? g_sharp_now : (g_keys.sharp_2d >= 0 ? g_keys.sharp_2d : g_sharp_now);
     if (ps2::os::env("PS2_SHARP_3D").empty() && g_keys.sharp_3d >= 0) {
         ps2::os::set_env("PS2_SHARP_3D", g_keys.sharp_3d ? "1" : "0");

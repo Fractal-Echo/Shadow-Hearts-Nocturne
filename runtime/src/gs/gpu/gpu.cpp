@@ -4549,8 +4549,8 @@ bool init(Mode m) {
                          asked, static_cast<unsigned long long>(g_max_binding_bytes >> 20), max_sc, g_scale);
     }
     // PS2_SHARP_2D: how upscaled 2D art (text, icons, menus) is filtered, see SHARP in gs.wgsl: 0 plain bilinear, 1 sharp (the
-    // default), 2 sharpest. PS2_SHARP_3D: 1 tightens 3D bilinear texture filtering for crisper oblique floors/walls.
-    if (const char *sharp = std::getenv("PS2_SHARP_2D")) g_sharp_2d = std::clamp<std::uint32_t>(static_cast<std::uint32_t>(std::atoi(sharp)), 0u, 2u);
+    // default), 2 sharpest, 3 HD Crisp-AA (diagonal-aware anti-aliased 2D UI/font upscaler). PS2_SHARP_3D: 1 tightens 3D bilinear texture filtering for crisper oblique floors/walls.
+    if (const char *sharp = std::getenv("PS2_SHARP_2D")) g_sharp_2d = std::clamp<std::uint32_t>(static_cast<std::uint32_t>(std::atoi(sharp)), 0u, 3u);
     if (const char *s3 = std::getenv("PS2_SHARP_3D")) g_sharp_3d = std::atoi(s3) != 0;
     g_allocated_scale = g_scale;
     g_copy_words = (1u << 20) * g_scale * g_scale;
