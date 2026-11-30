@@ -388,6 +388,25 @@ void test_wave_c_packs_mods_playtime_and_save_bundle() {
           "mod_engine::Engine loads active mod layers and skips !disabled mods");
     check(!eng.resolve_file_override("DATA/BTL_PARAM.BIN").empty(),
           "mod_engine::Engine resolves Layer 1 virtual disc file override");
+    check(!eng.achievements_paused(), "Normal mods do not pause achievements by default");
+
+    // 2b. Verify pauses_achievements manifest flag (Issue #14 Judgment Ring Assist)
+    std::filesystem::create_directories(gdir / "mods" / "ring_assist_test", ec);
+    std::ofstream(gdir / "mods" / "ring_assist_test" / "mod.json")
+        << R"({"id":"ring_assist_test","name":"Judgment Ring Assist","version":"1.0.0","coop_safe":false,"pauses_achievements":true,"default_enabled":false})";
+    {
+        mod_engine::Engine eng_ach;
+        eng_ach.load_from_game_dir(gdir, "ring_assist_test,!hardcore_ring,!alt_rebalance", true);
+        check(eng_ach.achievements_paused() && eng_ach.achievements_paused_by().find("Judgment Ring Assist") != std::string::npos,
+              "Enabling a pauses_achievements mod pauses achievements and records mod name");
+        eng_ach.set_coop_gameplay_paused(true);
+        check(!eng_ach.achievements_paused(),
+              "Suspending gameplay mods in Co-op also releases achievement pause");
+        eng_ach.load_from_game_dir(gdir, "!ring_assist_test,!hardcore_ring,!alt_rebalance", true);
+        check(!eng_ach.achievements_paused(),
+              "Disabling pauses_achievements mod resumes achievements");
+    }
+    std::filesystem::remove_all(gdir / "mods" / "ring_assist_test", ec);
 
     std::vector<std::uint8_t> fake_ram(0x200000u, 0u);
     eng.on_boot(fake_ram.data(), fake_ram.size());

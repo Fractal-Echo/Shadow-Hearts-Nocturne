@@ -1775,6 +1775,8 @@ void menu_paint(bool show_again) {
         {
             std::lock_guard<std::mutex> mlk(g_mod_mutex);
             v.active_mod_count = static_cast<int>(g_mod_engine.active_mod_count());
+            v.ach_paused = g_mod_engine.achievements_paused();
+            v.ach_paused_by = g_mod_engine.achievements_paused_by();
             if (g_menu.on_mods_page()) {
                 v.mod_rows.clear();
                 v.mod_rows.reserve(g_installed_mods.size());
@@ -2158,6 +2160,7 @@ void poll_autosave_emulation() {
 }
 
 void poll_achievements_emulation() {
+    bool ach_paused = false;
     {
         std::lock_guard<std::mutex> mlk(g_mod_mutex);
         if (g_mod_engine.active_mod_count() > 0 || g_mod_engine.dev_mode()) {
@@ -2174,8 +2177,9 @@ void poll_achievements_emulation() {
                 if (g_mod_toast_pending.size() < 8) g_mod_toast_pending.push_back(std::move(t));
             }
         }
+        ach_paused = g_mod_engine.achievements_paused();
     }
-    {
+    if (!ach_paused) {
         static std::uint32_t s_ach_poll_div = 0;
         if ((++s_ach_poll_div % 6u) == 0u) {
             std::lock_guard<std::mutex> lk(g_ach_mutex);

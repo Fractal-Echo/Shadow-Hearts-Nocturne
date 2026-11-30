@@ -1896,8 +1896,12 @@ void Menu::draw_achievements(int window_width, int window_height, const Values &
                        std::string(game_display_title()) + "  —  Trophy Gallery", ui_draw::rgba(246, 212, 126, 255), true);
 
     const int pct = values.ach_total > 0 ? (values.ach_unlocked * 100 / values.ach_total) : 0;
-    const std::string pct_str = std::to_string(values.ach_unlocked) + " / " + std::to_string(values.ach_total) +
-                                " Unlocked  (" + std::to_string(pct) + "%)";
+    std::string pct_str = std::to_string(values.ach_unlocked) + " / " + std::to_string(values.ach_total) +
+                          " Unlocked  (" + std::to_string(pct) + "%)";
+    if (values.ach_paused) {
+        pct_str += "   •   PAUSED BY MOD";
+        if (!values.ach_paused_by.empty()) pct_str += " (" + values.ach_paused_by + ")";
+    }
     const int bar_y = pad + spx(34.0f, 22);
     const int bar_w = std::min(spx(340.0f, 180), inner_w * 42 / 100);
     const int bar_h = spx(12.0f, 8);

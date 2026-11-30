@@ -134,6 +134,8 @@ struct Values {
     const std::vector<achievements::Entry> *ach_entries = nullptr;
     int ach_unlocked = 0;
     int ach_total = 0;
+    bool ach_paused = false;
+    std::string ach_paused_by;
 
     // Mods page (Layer 1-3 live viewer & hot-toggle + per-mod settings)
     struct ModSettingRow {
