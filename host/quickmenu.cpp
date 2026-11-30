@@ -44,14 +44,15 @@ constexpr Command kAudCmds[kAudEntries] = {
     Command::bgm_volume, Command::sfx_volume, Command::none
 };
 
-// Settings > Controls & Co-op Tab (6 core + 10 Wave E Co-op + Back = 17; Numpad 0-9 / Shift+Numpad 0-9 handle save/load directly)
-constexpr int kCtlEntries = 17;
+// Settings > Controls & Co-op Tab (6 core + 11 Wave E Co-op + Back = 18; Numpad 0-9 / Shift+Numpad 0-9 handle save/load directly)
+constexpr int kCtlEntries = 18;
 constexpr Command kCtlCmds[kCtlEntries] = {
     Command::fast_disc, Command::switch_disc, Command::autosave,
     Command::turbo_speed, Command::keys, Command::change_keys,
     Command::coop_pass_control, Command::coop_resync,
     Command::coop_slot_1, Command::coop_slot_2, Command::coop_slot_3, Command::coop_slot_4,
     Command::coop_auto_turn, Command::coop_relay_combos, Command::coop_hud_toggle, Command::coop_ping_toggle,
+    Command::coop_chat_toggle,
     Command::none
 };
 
@@ -235,7 +236,8 @@ bool is_side_command(Command c) {
     case Command::chime_volume: case Command::bgm_volume: case Command::sfx_volume:
     case Command::fast_disc: case Command::switch_disc: case Command::slot_picker_toggle: case Command::autosave: case Command::turbo_speed:
     case Command::coop_slot_1: case Command::coop_slot_2: case Command::coop_slot_3: case Command::coop_slot_4:
-    case Command::coop_auto_turn: case Command::coop_relay_combos: case Command::coop_hud_toggle: case Command::coop_ping_toggle:
+    case Command::coop_auto_turn: case Command::coop_relay_combos: case Command::coop_hud_toggle:
+    case Command::coop_ping_toggle: case Command::coop_chat_toggle:
         return true;
     default:
         return false;
@@ -765,7 +767,14 @@ SettingRowInfo describe_setting_row(SettingsTab tab, int i, const Values &v, boo
         r.kind = WidgetKind::toggle;
         r.toggle_on = v.coop_allow_pings;
         r.value = v.coop_allow_pings ? "On" : "Off";
-        r.help = "Allows spectating teammates to send quick non-blocking pings (Nice!, Heal!, Combo!, Pass Stick!).";
+        r.help = "Allows teammates to open the F7 emote picker (Nice!, Heal!, Combo!, Pass Stick!).";
+        return r;
+    case Command::coop_chat_toggle:
+        r.label = "Co-op: Show In-Game Chat (F8)";
+        r.kind = WidgetKind::toggle;
+        r.toggle_on = v.coop_show_chat;
+        r.value = v.coop_show_chat ? "On" : "Off";
+        r.help = "Shows auto-fading room chat in the bottom-left corner during Co-op. Press F8 to type.";
         return r;
     default:
         return r;

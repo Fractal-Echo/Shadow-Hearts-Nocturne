@@ -1,6 +1,7 @@
 #include "window.hpp"
 #include "hotkeys.hpp"
 #include "big_stack_thread.hpp"
+#include "coop_overlay.hpp"
 #include "coop_session.hpp"
 #include "fmv_player.hpp"
 #include "hires_sleep.hpp"
@@ -224,6 +225,7 @@ bool g_photo_mode = false;
 coop::LaunchConfig g_coop_launch;
 std::string g_coop_game_dir;
 coop::CoopSession g_coop;
+coop::CoopOverlayState g_coop_overlay;
 std::atomic<bool> g_coop_emu_req{false};
 std::atomic<bool> g_coop_emu_ack{false};
 std::atomic<bool> g_emu_threaded{false};
@@ -1031,6 +1033,7 @@ void mouse_stick_value(std::uint8_t &x, std::uint8_t &y) {
 
 // the keyboard and the mouse as the first controller
 void read_keyboard(std::uint16_t &pressed, std::uint8_t &lx, std::uint8_t &ly, std::uint8_t &rx, std::uint8_t &ry) {
+    if (g_coop_overlay.capturing_keyboard()) return;
     static const std::uint16_t kDpad[] = {kUp, kDown, kLeft, kRight};
     const Uint8 *keys = SDL_GetKeyboardState(nullptr);
     // mouse buttons only count while the window is the one in front (a click on another window is not for the game)
@@ -1589,6 +1592,7 @@ void menu_paint(bool show_again) {
     if (show_again) g_menu_redraw = true;
     const bool photo_bar = g_photo_mode && !g_menu.is_open() && g_photo_show_bar;
     const bool coop_hud = !g_menu.is_open() && !g_photo_mode && g_note_text.empty() && g_coop.active() && g_coop.settings().show_hud;
+    const bool coop_ov_want = !g_menu.is_open() && !g_photo_mode && g_coop_overlay.has_visible_content(g_coop);
     const bool hud_want = !g_menu.is_open() && !g_photo_mode && g_note_text.empty() && (g_perf_hud || g_ring_hud || g_strict_ring || turbo_active_now()) && !g_hud_text.empty();
     bool mod_hud_want = false;
     bool mod_dev_want = false;
@@ -1598,7 +1602,7 @@ void menu_paint(bool show_again) {
                        (!g_mod_engine.hud_widgets().empty() || !g_mod_engine.canvas_cmds().empty());
         mod_dev_want = !g_menu.is_open() && g_mod_engine.dev_mode() && g_mod_dev_inspector_open;
     }
-    g_overlay_on = g_menu.is_open() || photo_bar || !g_note_text.empty() || coop_hud || hud_want || mod_hud_want || mod_dev_want;
+    g_overlay_on = g_menu.is_open() || photo_bar || !g_note_text.empty() || coop_hud || coop_ov_want || hud_want || mod_hud_want || mod_dev_want;
     if (!g_overlay_on) {
 #ifdef PS2_GPU
         if (g_gpu_present) ps2::gs::gpu::set_overlay(nullptr, 0, 0, 0, 0);
@@ -1786,6 +1790,7 @@ void menu_paint(bool show_again) {
         v.coop_relay_combos = g_coop.settings().relay_combos;
         v.coop_show_hud = g_coop.settings().show_hud;
         v.coop_allow_pings = g_coop.settings().allow_pings;
+        v.coop_show_chat = g_coop.settings().show_chat;
         v.coop_peer_count = g_coop.connected_peers();
         g_menu.draw(w, h, v, g_menu_picture);
     } else if (!g_note_text.empty()) {
@@ -1807,7 +1812,7 @@ void menu_paint(bool show_again) {
         g_menu_picture.height = h;
         g_menu_picture.rgba.assign(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), 0u);
     }
-    if ((mod_hud_want || mod_dev_want) && g_menu_picture.width > 0 && g_menu_picture.height > 0) {
+    if ((mod_hud_want || mod_dev_want || coop_ov_want) && g_menu_picture.width > 0 && g_menu_picture.height > 0) {
         if (g_menu_picture.x != 0 || g_menu_picture.y != 0 || g_menu_picture.width != w || g_menu_picture.height != h) {
             std::vector<std::uint32_t> full(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), 0u);
             for (int ry = 0; ry < g_menu_picture.height; ++ry) {
@@ -1827,12 +1832,17 @@ void menu_paint(bool show_again) {
             g_menu_picture.height = h;
         }
         ui_draw::Surface msurf(g_menu_picture.rgba.data(), g_menu_picture.width, g_menu_picture.height);
-        std::lock_guard<std::mutex> mlk(g_mod_mutex);
-        if (mod_hud_want) {
-            mod_overlays::draw_canvas_commands(msurf, g_mod_engine.canvas_cmds());
-            mod_overlays::draw_hud_widgets(msurf, g_mod_engine.hud_widgets());
+        if (mod_hud_want || mod_dev_want) {
+            std::lock_guard<std::mutex> mlk(g_mod_mutex);
+            if (mod_hud_want) {
+                mod_overlays::draw_canvas_commands(msurf, g_mod_engine.canvas_cmds());
+                mod_overlays::draw_hud_widgets(msurf, g_mod_engine.hud_widgets());
+            }
+            if (mod_dev_want) mod_overlays::draw_dev_inspector(msurf, g_mod_engine, ps2::g_ram, ps2::kRamSize);
         }
-        if (mod_dev_want) mod_overlays::draw_dev_inspector(msurf, g_mod_engine, ps2::g_ram, ps2::kRamSize);
+        if (coop_ov_want) {
+            g_coop_overlay.draw(msurf, g_coop);
+        }
     }
     const quickmenu::Picture &p = g_menu_picture;
 #ifdef PS2_GPU
@@ -3346,6 +3356,9 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
     case Command::coop_ping_toggle:
         g_coop.set_allow_pings(!g_coop.settings().allow_pings);
         break;
+    case Command::coop_chat_toggle:
+        g_coop.set_show_chat(!g_coop.settings().show_chat);
+        break;
     case Command::quit:
         std::fprintf(stderr, "[menu] Quit the game: the memory card is written, the game ends\n");
         ps2::flush_memory_card();  // right away, as when the window is closed
@@ -3921,6 +3934,13 @@ void poll() {
         }
         if (photo_mode_event(e)) continue;
         if (menu_event(e)) continue;
+        {
+            bool coop_ov_dirty = false;
+            if (g_coop_overlay.handle_sdl_event(e, g_coop, g_menu.is_open(), coop_ov_dirty)) {
+                if (coop_ov_dirty) menu_paint(false);
+                continue;
+            }
+        }
         if (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_TAB && !e.key.repeat) {
             g_turbo_held.store(true, std::memory_order_relaxed);
             g_last.store(0, std::memory_order_relaxed);
@@ -4383,7 +4403,8 @@ void show_speed() {
     }
     const double hud_sec = static_cast<double>(now - hud_start) / freq;
     const bool turbo_now = turbo_active_now();
-    const bool want_hud = !g_menu.is_open() && g_note_text.empty() && (g_perf_hud || g_ring_hud || g_strict_ring || turbo_now);
+    const bool want_hud = !g_menu.is_open() && g_note_text.empty() &&
+                          (g_perf_hud || g_ring_hud || g_strict_ring || turbo_now || g_coop_overlay.has_visible_content(g_coop));
     if (hud_sec >= 0.25 || (want_hud && !hud_was_visible)) {
         const double fps = hud_sec > 0.01 ? (static_cast<double>(hud_frames) / hud_sec) : 60.0;
         const double ms = fps > 0.1 ? (1000.0 / fps) : 0.0;
