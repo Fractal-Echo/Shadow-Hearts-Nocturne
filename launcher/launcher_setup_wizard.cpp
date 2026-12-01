@@ -266,8 +266,32 @@ static int run_process_streaming(const std::filesystem::path &cwd,
 static bool portable_toolchain_ready(const std::filesystem::path &root_dir) {
     std::error_code ec;
     return std::filesystem::is_regular_file(root_dir / "tools" / "portable" / "llvm-mingw" / "bin" / "clang++.exe", ec) &&
+           std::filesystem::is_regular_file(root_dir / "tools" / "portable" / "cmake" / "bin" / "cmake.exe", ec) &&
+           std::filesystem::is_regular_file(root_dir / "tools" / "portable" / "ninja" / "ninja.exe", ec) &&
            std::filesystem::is_regular_file(root_dir / "tools" / "portable" / "python" / "python.exe", ec) &&
-           std::filesystem::is_regular_file(root_dir / "tools" / "portable" / "ninja" / "ninja.exe", ec);
+           std::filesystem::is_regular_file(root_dir / "tools" / "portable" / "mingit" / "usr" / "bin" / "sh.exe", ec);
+}
+
+static std::wstring safe_win_arg_path(const std::filesystem::path &p) {
+    std::wstring s = p.wstring();
+    while (s.size() > 1 && (s.back() == L'\\' || s.back() == L'/')) {
+        if (s.size() == 3 && s[1] == L':') {
+            s += L'.';
+            break;
+        }
+        s.pop_back();
+    }
+    return s;
+}
+
+static std::wstring escape_ps_single_quoted(const std::wstring &s) {
+    std::wstring out;
+    out.reserve(s.size());
+    for (wchar_t c : s) {
+        if (c == L'\'') out += L"''";
+        else out.push_back(c);
+    }
+    return out;
 }
 
 }  // namespace
@@ -436,7 +460,7 @@ void LauncherApp::start_setup_build() {
             set_status(nocturne::i18n::tr("launcher.setup.fetching_kit",
                 "Downloading Nocturne open-source build kit from GitHub (first-time only)..."), 0.08f);
             push_log("=== Downloading open-source build kit (" + branch_utf8 + ") ===");
-            const std::wstring sr_escaped = sr.wstring();
+            const std::wstring sr_escaped = escape_ps_single_quoted(safe_win_arg_path(sr));
             std::wstring ps_cmd =
                 L"powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command \""
                 L"$ErrorActionPreference='Stop'; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; "
@@ -508,24 +532,24 @@ void LauncherApp::start_setup_build() {
                     break;
                 }
 
-                std::wstring cmd = L"\"" + py_exe + L"\" \"" + script.wstring() + L"\"";
+                std::wstring cmd = L"\"" + py_exe + L"\" -X utf8 \"" + script.wstring() + L"\"";
                 if (gidx == 0) {
-                    const std::filesystem::path kpath(disc1_copy[0]);
-                    cmd += L" --source \"" + kpath.wstring() + L"\"";
+                    const std::filesystem::path kpath(utf8_to_wide(disc1_copy[0]));
+                    cmd += L" --source \"" + safe_win_arg_path(kpath) + L"\"";
                     // If the user/scanner pointed at a single-disc subfolder (e.g. ".../Koudelka (USA) (Disc 1)"),
                     // also pass its parent folder so koudelka_build.py discovers Discs 1-4 automatically.
                     const std::string klow = to_lower_ascii(kpath.filename().string());
                     if ((klow.find("disc 1") != std::string::npos || klow.find("disc1") != std::string::npos) &&
                         kpath.has_parent_path()) {
-                        cmd += L" --source \"" + kpath.parent_path().wstring() + L"\"";
+                        cmd += L" --source \"" + safe_win_arg_path(kpath.parent_path()) + L"\"";
                     }
                 } else if (gidx == 2) {
-                    cmd += L" --disc1 \"" + utf8_to_wide(disc1_copy[2]) + L"\"";
-                    if (!disc2_copy[2].empty()) cmd += L" --disc2 \"" + utf8_to_wide(disc2_copy[2]) + L"\"";
+                    cmd += L" --disc1 \"" + safe_win_arg_path(std::filesystem::path(utf8_to_wide(disc1_copy[2]))) + L"\"";
+                    if (!disc2_copy[2].empty()) cmd += L" --disc2 \"" + safe_win_arg_path(std::filesystem::path(utf8_to_wide(disc2_copy[2]))) + L"\"";
                 } else {
-                    cmd += L" --disc \"" + utf8_to_wide(disc1_copy[gidx]) + L"\"";
+                    cmd += L" --disc \"" + safe_win_arg_path(std::filesystem::path(utf8_to_wide(disc1_copy[gidx]))) + L"\"";
                 }
-                cmd += L" --install-dir \"" + install_dir.wstring() + L"\" --non-interactive --skip-app-check --jobs 2";
+                cmd += L" --install-dir \"" + safe_win_arg_path(install_dir) + L"\" --non-interactive --skip-app-check --jobs 2";
                 // Skip rebuilding the shared engine when prebuilt engine EXEs are already staged
                 const std::filesystem::path need_eng = install_dir / "engine" / (gidx == 0 ? "nocturne_psx.exe" : "nocturne_ps2.exe");
                 if (std::filesystem::is_regular_file(need_eng, ec)) {
@@ -547,10 +571,10 @@ void LauncherApp::start_setup_build() {
                     if (std::filesystem::is_regular_file(dc_script, ec)) {
                         set_status(nocturne::i18n::tr("launcher.setup.upgrading_dc",
                             "Applying Shadow Hearts: Covenant Director's Cut upgrade..."), base_p + step_span * 0.7f);
-                        std::wstring dcmd = L"\"" + py_exe + L"\" \"" + dc_script.wstring() +
-                                            L"\" --dc1 \"" + utf8_to_wide(dc1_copy) + L"\"";
-                        if (!dc2_copy.empty()) dcmd += L" --dc2 \"" + utf8_to_wide(dc2_copy) + L"\"";
-                        dcmd += L" --install-dir \"" + install_dir.wstring() +
+                        std::wstring dcmd = L"\"" + py_exe + L"\" -X utf8 \"" + dc_script.wstring() +
+                                            L"\" --dc1 \"" + safe_win_arg_path(std::filesystem::path(dc1_copy)) + L"\"";
+                        if (!dc2_copy.empty()) dcmd += L" --dc2 \"" + safe_win_arg_path(std::filesystem::path(dc2_copy)) + L"\"";
+                        dcmd += L" --install-dir \"" + safe_win_arg_path(install_dir) +
                                 L"\" --edition regular --non-interactive --skip-app-check --jobs 2";
                         push_log("=== Applying Covenant Director's Cut Upgrade ===");
                         const int drc = run_process_streaming(sr, dcmd, push_log);

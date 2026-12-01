@@ -114,6 +114,9 @@ jobs:
           foreach ($srcDir in @("runtime", "psxruntime", "recomp", "host", "launcher")) {
             if (Test-Path $srcDir) { Copy-Item $srcDir "$stage/$srcDir" -Recurse -Force }
           }
+          if ($chan -eq "nightly") {
+            Set-Content -Encoding UTF8 "$stage/launcher.ini" "update_channel = nightly"
+          }
 
           Compress-Archive -Path "$stage/*" -DestinationPath $zipName -Force
 

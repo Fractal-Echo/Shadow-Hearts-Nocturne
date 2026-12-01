@@ -84,6 +84,9 @@ jobs:
             Copy-Item "scripts/*.py" "$stage/scripts/" -Force
             if (Test-Path "scripts/portable.ps1") { Copy-Item "scripts/portable.ps1" "$stage/scripts/" -Force }
           }
+          if ("${{ github.ref_name }}" -eq "nightly") {
+            Set-Content -Encoding UTF8 "$stage/launcher.ini" "update_channel = nightly"
+          }
 
           $env:PATH = "$stage;$env:PATH"
           $ps2Abi = (& "$stage/engine/nocturne_ps2.exe" --print-abi | Out-String).Trim() | ConvertFrom-Json
