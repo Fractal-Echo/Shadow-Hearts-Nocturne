@@ -145,10 +145,13 @@ float4 ps_main(PSIn i) : SV_Target {
             float u_f = i.uv.x;
             float v_f = i.uv.y;
             if (u_filter_mode == 2) {
-                // Smooth Hermite Sharp-3D bilinear
-                float2 fl = floor(float2(u_f, v_f));
-                float2 fr = frac(float2(u_f, v_f));
-                float gain = min(max(float(u_scale), 2.0f), 3.0f);
+                // Derivative-aware Sharp-3D bilinear: keeps close-up texels crisp while relaxing to
+                // smooth bilinear on small/moving 3D character texels so skin textures never crawl.
+                float2 uv2 = float2(u_f, v_f);
+                float2 fw = max(fwidth(uv2), float2(1e-4f, 1e-4f));
+                float2 gain = clamp(1.0f / fw, 1.0f, 2.25f);
+                float2 fl = floor(uv2);
+                float2 fr = frac(uv2);
                 float2 s = clamp((fr - 0.5f) * gain + 0.5f, 0.0f, 1.0f);
                 s = s * s * (3.0f - 2.0f * s);
                 u_f = fl.x + s.x;
@@ -350,7 +353,9 @@ float4 ps_present(VsOut i) : SV_Target {
         float lnw = fsr_luma(nw), lne = fsr_luma(ne), lsw = fsr_luma(sw), lse = fsr_luma(se);
         float lmin = min(lm, min(min(lnw, lne), min(lsw, lse)));
         float lmax = max(lm, max(max(lnw, lne), max(lsw, lse)));
-        if ((lmax - lmin) > max(0.055f, lmax * 0.14f)) {
+        float thr = max(0.055f, lmax * 0.14f);
+        float lrange = lmax - lmin;
+        if (lrange > thr) {
             float2 dir = float2(-((lnw + lne) - (lsw + lse)), ((lnw + lsw) - (lne + lse)));
             float dir_red = max((lnw + lne + lsw + lse) * 0.03125f, 1.0f / 128.0f);
             float rcp_min = 1.0f / (min(abs(dir.x), abs(dir.y)) + dir_red);
@@ -360,7 +365,11 @@ float4 ps_present(VsOut i) : SV_Target {
             float3 b = 0.5f * a + 0.25f * (g_src.SampleLevel(g_samp, clamp(i.uv + dir * -0.5f, uv_min, uv_max), 0).rgb +
                                            g_src.SampleLevel(g_samp, clamp(i.uv + dir *  0.5f, uv_min, uv_max), 0).rgb);
             float lb = fsr_luma(b);
-            c = (lb < lmin || lb > lmax) ? a : b;
+            float3 fxaa_col = (lb < lmin || lb > lmax) ? a : b;
+            // Smooth transition across contrast threshold so shaded skin pixels never pop/crawl
+            // between FSR and FXAA when both filters are enabled.
+            float edge_w = smoothstep(thr, thr * 1.85f, lrange) * ((u_fsr.x > 0.5f) ? 0.65f : 1.0f);
+            c = lerp(c, fxaa_col, edge_w);
         }
     }
 
@@ -375,7 +384,8 @@ float4 ps_present(VsOut i) : SV_Target {
         float3 mn = min(c, min(min(n, s), min(w, e)));
         float3 mx = max(c, max(max(n, s), max(w, e)));
         float3 avg = (n + s + w + e) * 0.25f;
-        float3 sharp = c + (c - avg) * 0.45f;
+        float cas_strength = (u_fsr.x > 0.5f) ? 0.25f : 0.45f;
+        float3 sharp = c + (c - avg) * cas_strength;
         c = clamp(sharp, mn, mx);
     }
 

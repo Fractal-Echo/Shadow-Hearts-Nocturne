@@ -71,8 +71,17 @@ bool load_psx_game_dll(const std::filesystem::path &dll_path, psx::System &sys, 
         h.mem_write8 = [](psx::Memory *m, psx::System &s, std::uint32_t a, std::uint8_t v) { m->write8(s, a, v); };
         h.mem_write16 = [](psx::Memory *m, psx::System &s, std::uint32_t a, std::uint16_t v) { m->write16(s, a, v); };
         h.mem_write32 = [](psx::Memory *m, psx::System &s, std::uint32_t a, std::uint32_t v) { m->write32(s, a, v); };
+        h.mem_read32_reg = [](const psx::Memory *m, psx::System &s, std::uint32_t a, std::uint32_t r) { return m->read32_reg(s, a, r); };
+        h.mem_write32_reg = [](psx::Memory *m, psx::System &s, std::uint32_t a, std::uint32_t r, std::uint32_t v) { m->write32_reg(s, a, r, v); };
+        h.mem_read32_gte = [](const psx::Memory *m, psx::System &s, std::uint32_t a, std::uint32_t r) { return m->read32_gte(s, a, r); };
+        h.mem_write32_gte = [](psx::Memory *m, psx::System &s, std::uint32_t a, std::uint32_t r, std::uint32_t v) { m->write32_gte(s, a, r, v); };
+        h.mem_pgxp_move_reg = [](const psx::Memory *m, std::uint32_t d, std::uint32_t s) { m->pgxp_move_reg(d, s); };
         h.gte_mfc2 = [](const psx::Gte *g, std::uint32_t r) { return g->mfc2(r); };
         h.gte_mtc2 = [](psx::Gte *g, std::uint32_t r, std::uint32_t v) { g->mtc2(r, v); };
+        h.gte_mfc2_raw = [](const psx::Gte *g, std::uint32_t r) { return g->mfc2_raw(r); };
+        h.gte_mtc2_raw = [](psx::Gte *g, std::uint32_t r, std::uint32_t v) { g->mtc2_raw(r, v); };
+        h.gte_mfc2_reg = [](const psx::Gte *g, std::uint32_t rt, std::uint32_t r) { return g->mfc2_reg(rt, r); };
+        h.gte_mtc2_reg = [](psx::Gte *g, std::uint32_t rt, std::uint32_t r, std::uint32_t v) { g->mtc2_reg(rt, r, v); };
         h.gte_cfc2 = [](const psx::Gte *g, std::uint32_t r) { return g->cfc2(r); };
         h.gte_ctc2 = [](psx::Gte *g, std::uint32_t r, std::uint32_t v) { g->ctc2(r, v); };
         h.gte_execute = [](psx::Gte *g, std::uint32_t c) { g->execute(c); };

@@ -392,8 +392,8 @@ void Gpu::draw_triangle(const Vertex &v0, const Vertex &v1, const Vertex &v2,
     auto pgxp_vert_ok = [](const Vertex &v) -> bool {
         return v.has_pgxp && std::isfinite(v.fx) && std::isfinite(v.fy) && std::isfinite(v.fz) &&
                v.fz >= 1.0f &&
-               std::fabs(v.fx - static_cast<float>(v.x)) <= 1.05f &&
-               std::fabs(v.fy - static_cast<float>(v.y)) <= 1.05f;
+               std::fabs(v.fx - static_cast<float>(v.x)) <= 2.5f &&
+               std::fabs(v.fy - static_cast<float>(v.y)) <= 2.5f;
     };
     const bool use_pgxp = pgxp_enabled && pgxp_vert_ok(v0) && pgxp_vert_ok(v1) && pgxp_vert_ok(v2);
     // Perspective-correct 1/w UVs require stricter coherence than subpixel (fx, fy):
@@ -1400,8 +1400,8 @@ void Gpu::execute_gp0_packet() {
         for (int i = 0; i < nverts; ++i) {
             if (!v[i].has_pgxp || !std::isfinite(v[i].fx) || !std::isfinite(v[i].fy) || !std::isfinite(v[i].fz) ||
                 v[i].fz < 1.0f ||
-                std::fabs(v[i].fx - static_cast<float>(v[i].x)) > 1.05f ||
-                std::fabs(v[i].fy - static_cast<float>(v[i].y)) > 1.05f) {
+                std::fabs(v[i].fx - static_cast<float>(v[i].x)) > 2.5f ||
+                std::fabs(v[i].fy - static_cast<float>(v[i].y)) > 2.5f) {
                 poly_pgxp = false;
                 break;
             }
