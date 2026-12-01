@@ -566,5 +566,9 @@
     "launcher.tooltip.setup_finish": "Return to the Soul Chronicle Hub and launch your newly built game!",
     "launcher.tooltip.setup_retry": "Return to disc selection to adjust paths and retry.",
     "launcher.setup.fetching_kit": "Downloading Nocturne open-source build kit from GitHub (first-time only)..."
-  }
+  },
+  "qm.graphics.debug_hud": "Debug & Performance HUD (F10)",
+  "qm.graphics.debug_hud_compact": "Compact",
+  "qm.graphics.debug_hud_full": "Full",
+  "qm.graphics.debug_hud_help": "Cycles Off -> Compact FPS Pill -> Full F3-style Debug Overlay with frame-time graph and live telemetry."
 }

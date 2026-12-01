@@ -3,6 +3,7 @@
 #include "big_stack_thread.hpp"
 #include "coop_overlay.hpp"
 #include "coop_session.hpp"
+#include "debug_hud.hpp"
 #include "fmv_player.hpp"
 #include "hires_sleep.hpp"
 #include "mod_engine.hpp"
@@ -185,7 +186,15 @@ bool g_gpu_locked = false;
 std::string g_gpu_api_now = "auto", g_gpu_api_next = "auto";
 bool g_gpu_api_locked = false;
 bool g_gpu_submit_on = true;
-bool g_perf_hud = false;
+int g_perf_hud = 0;  // 0 = Off, 1 = Compact Pill, 2 = Full F3-style Debug Overlay
+debug_hud::FrameTimeHistory g_debug_frame_hist;
+double g_dbg_fps = 60.0;
+double g_dbg_total_cpu_pct = 0.0;
+double g_dbg_main_cpu_pct = 0.0;
+double g_dbg_gpu_pct = 0.0;
+double g_dbg_ram_mb = 0.0;
+double g_dbg_audio_ms = 0.0;
+std::uint64_t g_dbg_total_frames = 0;
 bool g_ring_hud = false;
 bool g_strict_ring = false;
 std::string g_hud_text;
@@ -785,7 +794,7 @@ void load_keys() {
     g_film_grain = std::clamp(config.film_grain, 0, 100);
     g_crt_mask = std::clamp(config.crt_mask, 0, 2);
     g_title_perf = config.title_perf != 0;
-    g_perf_hud = config.perf_hud != 0;
+    g_perf_hud = debug_hud::clamp_mode(config.perf_hud);
     g_ring_hud = config.ring_hud != 0;
     g_strict_ring = config.strict_ring_challenge != 0;
     g_turbo_speed.store((config.turbo_speed == 0 || config.turbo_speed == 15 || config.turbo_speed == 2 || config.turbo_speed == 3 || config.turbo_speed == 4) ? config.turbo_speed : 3, std::memory_order_relaxed);
@@ -1606,13 +1615,246 @@ std::uint64_t estimate_scale_vram(int scale) {
 #endif
 }
 
+debug_hud::Snapshot build_ps2_debug_hud_snapshot(int win_w, int win_h) {
+    debug_hud::Snapshot snap;
+    const auto prof = nocturne::active_ps2_game();
+    snap.title = std::string(nocturne::active_ps2_game_title()) + " (PS2)";
+    const int d_cur = std::max(1, ps2::disc::active_disc() + 1);
+    const int d_cnt = std::max(1, ps2::disc::disc_count());
+    const char *serial = (prof == nocturne::Ps2GameProfile::Sh1) ? "SLUS-20347"
+                       : (prof == nocturne::Ps2GameProfile::Sh3) ? "SLUS-21326"
+                                                                 : (d_cur == 2 ? "SLUS-21044" : "SLUS-21041");
+    char sub_buf[160];
+    std::snprintf(sub_buf, sizeof(sub_buf), "%s  •  Disc %d/%d  •  Nocturne PS2 Static Recomp", serial, d_cur, d_cnt);
+    snap.subtitle = sub_buf;
+
+    const bool turbo_now = turbo_active_now();
+    const bool turbo_ring_paused = turbo_paused_for_ring_now();
+    snap.turbo_active = turbo_now || turbo_ring_paused;
+    if (turbo_now) {
+        const int m = g_turbo_speed.load(std::memory_order_relaxed);
+        if (m <= 0) snap.turbo_badge = "TURBO MAX";
+        else if (m == 15) snap.turbo_badge = "TURBO 1.5x";
+        else snap.turbo_badge = "TURBO " + std::to_string(m) + "x";
+    } else if (turbo_ring_paused) {
+        snap.turbo_badge = "TURBO PAUSED";
+    }
+
+    const auto fstats = g_debug_frame_hist.compute_stats();
+    const double cur_fps = g_dbg_fps > 0.1 ? g_dbg_fps : static_cast<double>(fstats.fps_avg);
+    const double cur_ms = cur_fps > 0.1 ? (1000.0 / cur_fps) : static_cast<double>(fstats.avg_ms);
+
+    // ---- LEFT 1: PERFORMANCE & TIMING ----
+    {
+        debug_hud::Section sec;
+        sec.title = "PERFORMANCE & TIMING";
+        char buf[128];
+
+        std::snprintf(buf, sizeof(buf), "%.1f FPS  (1%% low %.0f)", cur_fps, fstats.count > 0 ? fstats.fps_1pct_low : cur_fps);
+        const debug_hud::Tone fps_tone = turbo_now ? debug_hud::Tone::Accent
+                                       : (cur_fps >= 55.0 ? debug_hud::Tone::Good
+                                       : (cur_fps >= 30.0 ? debug_hud::Tone::Warn : debug_hud::Tone::Bad));
+        sec.rows.push_back({"Frame Rate", buf, fps_tone});
+
+        std::snprintf(buf, sizeof(buf), "%.2f ms  (avg %.1f / max %.1f)", cur_ms, fstats.avg_ms, fstats.max_ms);
+        const debug_hud::Tone ms_tone = (cur_ms <= 18.5) ? debug_hud::Tone::Good
+                                      : (cur_ms <= 34.0 ? debug_hud::Tone::Warn : debug_hud::Tone::Bad);
+        sec.rows.push_back({"Frame Time", buf, ms_tone});
+
+        std::snprintf(buf, sizeof(buf), "%.0f%% total  •  %.0f%% emu", g_dbg_total_cpu_pct, g_dbg_main_cpu_pct);
+        sec.rows.push_back({"CPU Load", buf, g_dbg_main_cpu_pct > 88.0 ? debug_hud::Tone::Warn : debug_hud::Tone::Normal});
+
+        double sub_ms = 0.0;
+#ifdef PS2_GPU
+        if (g_gpu_present) sub_ms = ps2::gs::gpu::recent_submit_ms();
+#endif
+        std::snprintf(buf, sizeof(buf), "%.0f%% busy  •  %.1f ms submit", g_dbg_gpu_pct, sub_ms);
+        sec.rows.push_back({"GPU Load", buf, g_dbg_gpu_pct > 90.0 ? debug_hud::Tone::Warn : debug_hud::Tone::Normal});
+
+        std::snprintf(buf, sizeof(buf), "%.0f MB resident  •  frame #%llu",
+                      g_dbg_ram_mb, static_cast<unsigned long long>(g_dbg_total_frames));
+        sec.rows.push_back({"Memory / Frame", buf, debug_hud::Tone::Normal});
+
+        snap.left_sections.push_back(std::move(sec));
+    }
+
+    // ---- LEFT 2: CONSOLE & AUDIO INTERNALS ----
+    {
+        debug_hud::Section sec;
+        sec.title = "PS2 CORE & AUDIO";
+        char buf[128];
+
+        const auto fmv = ps2::fmv_stream_info();
+        if (fmv.active) {
+            std::snprintf(buf, sizeof(buf), "IPU FMV %ux%u @ %.2f fps (#%llu)",
+                          fmv.width, fmv.height, fmv.fps, static_cast<unsigned long long>(fmv.frame_index));
+            sec.rows.push_back({"Video Decoder", buf, debug_hud::Tone::Accent});
+        } else {
+            std::snprintf(buf, sizeof(buf), "EE/GS Active  •  Fast Disc %s", g_fast_disc ? "ON" : "OFF");
+            sec.rows.push_back({"Core / CDVD", buf, debug_hud::Tone::Normal});
+        }
+
+        const auto ps = g_pipe ? g_pipe->stats() : ps2sound::PipeStats{};
+        const double tempo = g_pipe ? g_pipe->tempo() : 1.0;
+        const double qms = g_pipe ? g_pipe->queued_ms() : g_dbg_audio_ms;
+        std::snprintf(buf, sizeof(buf), "%.0f ms buf  •  tempo %.2fx%s",
+                      qms, tempo, g_audio_stretch ? " (stretch)" : "");
+        const debug_hud::Tone aud_tone = (qms < 8.0 || qms > 180.0) ? debug_hud::Tone::Warn : debug_hud::Tone::Good;
+        sec.rows.push_back({"SPU2 Audio", buf, aud_tone});
+
+        std::snprintf(buf, sizeof(buf), "dry %llu  •  drop %llu  •  vol %s",
+                      static_cast<unsigned long long>(ps.dry),
+                      static_cast<unsigned long long>(ps.dropped),
+                      g_muted ? "MUTED" : (std::to_string(g_master_vol) + "%").c_str());
+        sec.rows.push_back({"Audio Health", buf, (ps.dry > 0 || ps.dropped > 0) ? debug_hud::Tone::Warn : debug_hud::Tone::Muted});
+
+        snap.left_sections.push_back(std::move(sec));
+    }
+
+    // ---- RIGHT 1: RENDERER & VISUALS ----
+    {
+        debug_hud::Section sec;
+        sec.title = "RENDERER & VISUALS";
+        char buf[160];
+
+        std::string adapter = "Software";
+        std::string backend = g_gpu_api_now;
+        std::string pmode = g_present_mode;
+        std::uint64_t vram_mb = 0;
+#ifdef PS2_GPU
+        if (g_gpu_present) {
+            if (!ps2::gs::gpu::active_adapter().empty()) adapter = ps2::gs::gpu::active_adapter();
+            if (!ps2::gs::gpu::active_backend().empty()) backend = ps2::gs::gpu::active_backend();
+            if (!ps2::gs::gpu::active_present_mode().empty()) pmode = ps2::gs::gpu::active_present_mode();
+            vram_mb = ps2::gs::gpu::estimate_vram_bytes(static_cast<std::uint32_t>(std::max(1, g_scale_now))) / (1024ull * 1024ull);
+        }
+#endif
+        sec.rows.push_back({"GPU Adapter", adapter, debug_hud::Tone::Normal});
+
+        std::snprintf(buf, sizeof(buf), "%s  •  %s  •  Async %s  •  Bin %s",
+                      backend.c_str(), pmode.c_str(),
+                      g_gpu_submit_on ? "ON" : "OFF", g_gpu_binning_on ? "ON" : "OFF");
+        sec.rows.push_back({"API / Sync", buf, debug_hud::Tone::Accent});
+
+        const int int_w = 640 * std::max(1, g_scale_now);
+        const int int_h = 448 * std::max(1, g_scale_now);
+        std::snprintf(buf, sizeof(buf), "Win %dx%d  •  GS %dx%d (%dx%s)",
+                      win_w, win_h, int_w, int_h, g_scale_now, g_adaptive_scale ? " Dyn" : "");
+        sec.rows.push_back({"Resolution", buf, debug_hud::Tone::Normal});
+
+        static const char *const kAspectShort[7] = {"4:3", "16:9", "Stretch", "Auto", "16:10", "21:9", "32:9"};
+        static const char *const kAnchorShort[3] = {"Off", "UW", "All-WS"};
+        std::snprintf(buf, sizeof(buf), "%s  •  Hor+ %s  •  Anchor %s  •  ~%llu MB VRAM",
+                      kAspectShort[std::clamp(g_aspect_mode, 0, 6)],
+                      g_true_widescreen ? "ON" : "OFF",
+                      kAnchorShort[std::clamp(g_hud_anchor_mode, 0, 2)],
+                      static_cast<unsigned long long>(vram_mb));
+        sec.rows.push_back({"Viewport", buf, debug_hud::Tone::Muted});
+
+        std::string fx;
+        if (g_fsr_upscale > 0) fx += (g_fsr_upscale == 2 ? "FSR-Ultra " : "FSR-Qual ");
+        if (g_aa_mode > 0) fx += (g_aa_mode == 2 ? "FXAA-HQ " : "FXAA ");
+        if (g_ssao > 0) fx += "SSAO ";
+        if (g_bloom > 0) fx += "Bloom ";
+        if (g_crt_mask > 0) fx += "CRT ";
+        if (g_deinterlace) fx += "Deint";
+        if (fx.empty()) fx = "Stock Clean";
+        sec.rows.push_back({"Post-FX", fx, debug_hud::Tone::Muted});
+
+#ifdef PS2_GPU
+        if (g_gpu_present) {
+            const auto ts = ps2::gs::gpu::tex_pack_stats();
+            std::snprintf(buf, sizeof(buf), "%s  •  %zu packs  •  %zu/%zu res (%.0f MB)",
+                          ts.overrides_enabled ? "ON" : "OFF",
+                          ts.active_packs, ts.resident_textures, ts.indexed_textures,
+                          static_cast<double>(ts.resident_bytes) / (1024.0 * 1024.0));
+            sec.rows.push_back({"HD Tex Packs", buf, ts.active_packs > 0 && ts.overrides_enabled ? debug_hud::Tone::Good : debug_hud::Tone::Muted});
+        }
+#endif
+        snap.right_sections.push_back(std::move(sec));
+    }
+
+    // ---- RIGHT 2: SESSION, MODS & CO-OP ----
+    {
+        debug_hud::Section sec;
+        sec.title = "SESSION, MODS & CO-OP";
+        char buf[160];
+
+        std::size_t mod_cnt = 0;
+        bool dev_mode = false;
+        {
+            std::lock_guard<std::mutex> mlk(g_mod_mutex);
+            mod_cnt = g_mod_engine.active_mod_names().size();
+            dev_mode = g_mod_engine.dev_mode();
+        }
+        std::snprintf(buf, sizeof(buf), "%zu loaded%s", mod_cnt, dev_mode ? "  (MOD-DEV: Shift+F10)" : "");
+        sec.rows.push_back({"Gameplay Mods", buf, mod_cnt > 0 ? debug_hud::Tone::Accent : debug_hud::Tone::Muted});
+
+        std::string pad_str = "Keyboard";
+        if (g_pads[0]) {
+            pad_str = std::string("P1: ") + pad_kind(g_pads[0]);
+            if (g_pads[1]) pad_str += std::string("  •  P2: ") + pad_kind(g_pads[1]);
+        }
+        sec.rows.push_back({"Input", pad_str, debug_hud::Tone::Normal});
+
+        if (g_coop.active()) {
+            const std::uint32_t rtt = g_coop.max_peer_rtt_ms();
+            std::snprintf(buf, sizeof(buf), "%s  •  %s  •  RTT %u ms",
+                          g_coop.has_authority() ? "AUTHORITY" : "SPECTATING",
+                          g_coop.authority_owner_name().c_str(), rtt);
+            const debug_hud::Tone ct = rtt > 140 ? debug_hud::Tone::Bad
+                                     : (rtt > 80 ? debug_hud::Tone::Warn : debug_hud::Tone::Good);
+            sec.rows.push_back({"Co-op Status", buf, ct});
+            if (!g_coop.room_code().empty()) {
+                sec.rows.push_back({"Co-op Room", g_coop.room_code() + "  •  " + g_coop.status_summary(), debug_hud::Tone::Accent});
+            }
+        } else {
+            sec.rows.push_back({"Co-op", "Solo Offline", debug_hud::Tone::Muted});
+        }
+
+        snap.right_sections.push_back(std::move(sec));
+    }
+
+    // ---- RIGHT 3: LIVE GAME STATE (SH2 / SH3 Judgment Ring) ----
+    if (prof == nocturne::Ps2GameProfile::Sh2 || prof == nocturne::Ps2GameProfile::Sh3) {
+        auto rd32 = [](std::uint32_t addr) -> std::uint32_t {
+            std::uint32_t v = 0;
+            if (addr + 4u <= ps2::kRamSize) std::memcpy(&v, ps2::g_ram + addr, 4);
+            return v;
+        };
+        std::uint32_t att = 0, hit = 0, perf = 0, miss = 0;
+        if (prof == nocturne::Ps2GameProfile::Sh3) {
+            att = rd32(0x00338274u); hit = rd32(0x00338278u); perf = rd32(0x0033827Cu); miss = rd32(0x00338284u);
+        } else {
+            att = rd32(0x002634F8u); hit = rd32(0x002634FCu); perf = rd32(0x00263504u); miss = rd32(0x00263508u);
+        }
+        if (att <= 1000000u && hit <= att && perf <= att && miss <= att) {
+            debug_hud::Section sec;
+            sec.title = "LIVE GAME STATE";
+            const double pct = att > 0 ? (100.0 * static_cast<double>(hit) / static_cast<double>(att)) : 100.0;
+            char buf[128];
+            std::snprintf(buf, sizeof(buf), "%u/%u (%.1f%%)  •  %u Perf  •  %u Miss", hit, att, pct, perf, miss);
+            sec.rows.push_back({"Judgment Ring", buf, miss == 0 ? debug_hud::Tone::Good : debug_hud::Tone::Accent});
+            if (g_strict_ring) {
+                sec.rows.push_back({"Strict Ring", miss == 0 ? "UNBROKEN (0 MISS)" : "BROKEN",
+                                    miss == 0 ? debug_hud::Tone::Good : debug_hud::Tone::Bad});
+            }
+            snap.right_sections.push_back(std::move(sec));
+        }
+    }
+
+    return snap;
+}
+
 // Makes the panel (the menu, Photo Mode bar, the note after it, or the compact corner FPS/Turbo HUD) for the window's size and hands it to the one who draws (or takes it away).
 void menu_paint(bool show_again) {
     if (show_again) g_menu_redraw = true;
     const bool photo_bar = g_photo_mode && !g_menu.is_open() && g_photo_show_bar;
     const bool coop_hud = !g_menu.is_open() && !g_photo_mode && g_note_text.empty() && g_coop.active() && g_coop.settings().show_hud;
     const bool coop_ov_want = !g_menu.is_open() && !g_photo_mode && g_coop_overlay.has_visible_content(g_coop);
-    const bool hud_want = !g_menu.is_open() && !g_photo_mode && g_note_text.empty() && (g_perf_hud || g_ring_hud || g_strict_ring || turbo_active_now() || turbo_paused_for_ring_now()) && !g_hud_text.empty();
+    const bool debug_full_want = !g_menu.is_open() && !g_photo_mode && g_note_text.empty() && (g_perf_hud == 2);
+    const bool hud_want = !g_menu.is_open() && !g_photo_mode && g_note_text.empty() && !debug_full_want &&
+                          ((g_perf_hud == 1) || g_ring_hud || g_strict_ring || turbo_active_now() || turbo_paused_for_ring_now()) && !g_hud_text.empty();
     bool mod_hud_want = false;
     bool mod_dev_want = false;
     {
@@ -1621,7 +1863,7 @@ void menu_paint(bool show_again) {
                        (!g_mod_engine.hud_widgets().empty() || !g_mod_engine.canvas_cmds().empty());
         mod_dev_want = !g_menu.is_open() && g_mod_engine.dev_mode() && g_mod_dev_inspector_open;
     }
-    g_overlay_on = g_menu.is_open() || photo_bar || !g_note_text.empty() || coop_hud || coop_ov_want || hud_want || mod_hud_want || mod_dev_want;
+    g_overlay_on = g_menu.is_open() || photo_bar || !g_note_text.empty() || coop_hud || coop_ov_want || hud_want || debug_full_want || mod_hud_want || mod_dev_want;
     if (!g_overlay_on) {
 #ifdef PS2_GPU
         if (g_gpu_present) ps2::gs::gpu::set_overlay(nullptr, 0, 0, 0, 0);
@@ -1834,7 +2076,8 @@ void menu_paint(bool show_again) {
         g_menu_picture.height = h;
         g_menu_picture.rgba.assign(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), 0u);
     }
-    if ((mod_hud_want || mod_dev_want || coop_ov_want) && g_menu_picture.width > 0 && g_menu_picture.height > 0) {
+    if ((mod_hud_want || mod_dev_want || coop_ov_want || debug_full_want || (coop_hud && hud_want)) &&
+        g_menu_picture.width > 0 && g_menu_picture.height > 0) {
         if (g_menu_picture.x != 0 || g_menu_picture.y != 0 || g_menu_picture.width != w || g_menu_picture.height != h) {
             std::vector<std::uint32_t> full(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), 0u);
             for (int ry = 0; ry < g_menu_picture.height; ++ry) {
@@ -1864,6 +2107,23 @@ void menu_paint(bool show_again) {
         }
         if (coop_ov_want) {
             g_coop_overlay.draw(msurf, g_coop);
+        }
+        if (debug_full_want) {
+            const auto snap = build_ps2_debug_hud_snapshot(w, h);
+            debug_hud::draw_full(msurf, snap, g_debug_frame_hist, 0);
+        } else if (coop_hud && hud_want) {
+            quickmenu::Picture pill;
+            quickmenu::Menu::draw_perf_hud(w, h, g_hud_text, turbo_active_now(), pill);
+            for (int ry = 0; ry < pill.height; ++ry) {
+                const int dy = pill.y + ry;
+                if (dy < 0 || dy >= h) continue;
+                for (int rx = 0; rx < pill.width; ++rx) {
+                    const int dx = pill.x + rx;
+                    if (dx < 0 || dx >= w) continue;
+                    const std::uint32_t px = pill.rgba[static_cast<std::size_t>(ry) * static_cast<std::size_t>(pill.width) + static_cast<std::size_t>(rx)];
+                    if ((px >> 24) != 0u) msurf.blend_px(dx, dy, px);
+                }
+            }
         }
     }
     const quickmenu::Picture &p = g_menu_picture;
@@ -2565,8 +2825,8 @@ void apply_graphics_preset(int idx) {
     g_keys.deinterlace = 1;
     g_adaptive_scale = p.adaptive_scale;
     g_keys.adaptive_scale = g_adaptive_scale ? 1 : 0;
-    g_perf_hud = p.perf_hud;
-    g_keys.perf_hud = g_perf_hud ? 1 : 0;
+    g_perf_hud = p.perf_hud ? 1 : 0;
+    g_keys.perf_hud = g_perf_hud;
     g_audio_stretch = true;
     g_keys.audio_stretch = 1;
     apply_video_params();
@@ -2596,7 +2856,7 @@ void apply_graphics_preset(int idx) {
         s = keymap::with_setting(s, "scanlines", "0");
         s = keymap::with_setting(s, "deinterlace", "on");
         s = keymap::with_setting(s, "adaptive_scale", g_adaptive_scale ? "on" : "off");
-        s = keymap::with_setting(s, "perf_hud", g_perf_hud ? "on" : "off");
+        s = keymap::with_setting(s, "perf_hud", debug_hud::mode_config_value(g_perf_hud));
         s = keymap::with_setting(s, "audio_stretch", "on");
         return s;
     }, "performance preset");
@@ -3215,11 +3475,11 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
     }
     case Command::fullscreen: toggle_fullscreen(); break;
     case Command::perf_hud:
-        g_perf_hud = !g_perf_hud;
-        g_keys.perf_hud = g_perf_hud ? 1 : 0;
-        if (g_coop.active()) g_coop.set_debug_telemetry(g_perf_hud);
-        save_setting("perf_hud", g_perf_hud ? "on" : "off", "corner FPS HUD");
-        set_notice(std::string("Debug HUD & Co-op Telemetry (F10): ") + (g_perf_hud ? "ON" : "OFF"));
+        g_perf_hud = debug_hud::next_mode(g_perf_hud, step);
+        g_keys.perf_hud = g_perf_hud;
+        if (g_coop.active()) g_coop.set_debug_telemetry(g_perf_hud != 0);
+        save_setting("perf_hud", debug_hud::mode_config_value(g_perf_hud), "debug & performance HUD");
+        set_notice(std::string("Debug HUD (F10): ") + debug_hud::mode_label_en(g_perf_hud));
         break;
     case Command::ring_hud:
         g_ring_hud = !g_ring_hud;
@@ -4088,16 +4348,17 @@ void poll() {
                     std::lock_guard<std::mutex> mlk(g_mod_mutex);
                     is_dev = g_mod_engine.dev_mode();
                 }
-                if (is_dev) {
+                const bool shift_held = (e.key.keysym.mod & KMOD_SHIFT) != 0;
+                if (is_dev && shift_held) {
                     g_mod_dev_inspector_open = !g_mod_dev_inspector_open;
-                    set_notice(std::string("Mod Dev Inspector (F10): ") + (g_mod_dev_inspector_open ? "ON" : "OFF"));
+                    set_notice(std::string("Mod Dev Inspector (Shift+F10): ") + (g_mod_dev_inspector_open ? "ON" : "OFF"));
                     menu_paint(true);
                 } else {
-                    g_perf_hud = !g_perf_hud;
-                    g_keys.perf_hud = g_perf_hud ? 1 : 0;
-                    if (g_coop.active()) g_coop.set_debug_telemetry(g_perf_hud);
-                    save_setting("perf_hud", g_perf_hud ? "on" : "off", "corner FPS HUD");
-                    set_notice(std::string("Fullscreen Corner FPS HUD (F10): ") + (g_perf_hud ? "ON" : "OFF"));
+                    g_perf_hud = debug_hud::next_mode(g_perf_hud, 1);
+                    g_keys.perf_hud = g_perf_hud;
+                    if (g_coop.active()) g_coop.set_debug_telemetry(g_perf_hud != 0);
+                    save_setting("perf_hud", debug_hud::mode_config_value(g_perf_hud), "debug & performance HUD");
+                    set_notice(std::string("Debug HUD (F10): ") + debug_hud::mode_label_en(g_perf_hud));
                     menu_paint(false);
                 }
             }
@@ -4425,20 +4686,25 @@ double resident_mb() {
 void show_speed() {
     tick_fmv_player();
     static std::uint64_t start = 0, frames = 0;
-    static std::uint64_t hud_start = 0, hud_frames = 0;
+    static std::uint64_t hud_start = 0, hud_frames = 0, prev_frame_counter = 0;
     static bool hud_was_visible = false;
     static double cpu_start = 0.0, emu_start = 0.0, gpu_start = 0.0;
     static const double logical_cores = static_cast<double>(std::max(1u, std::thread::hardware_concurrency()));
     const std::uint64_t now = SDL_GetPerformanceCounter();
     const double freq = static_cast<double>(SDL_GetPerformanceFrequency());
     if (!start) {
-        start = hud_start = now;
+        start = hud_start = prev_frame_counter = now;
         cpu_start = process_cpu_seconds();
         emu_start = g_emu_cpu_ms.load(std::memory_order_relaxed);
         gpu_start = ps2::gpu_busy_ms();
+    } else if (!g_menu.is_open() && !g_photo_mode) {
+        const double dt_ms = static_cast<double>(now - prev_frame_counter) * 1000.0 / freq;
+        if (dt_ms > 0.05 && dt_ms < 250.0) g_debug_frame_hist.push(static_cast<float>(dt_ms));
     }
+    prev_frame_counter = now;
     ++frames;
     ++hud_frames;
+    ++g_dbg_total_frames;
     {
         std::string mod_toast;
         {
@@ -4456,9 +4722,11 @@ void show_speed() {
     const bool turbo_now = turbo_active_now();
     const bool turbo_ring_paused = turbo_paused_for_ring_now();
     const bool want_hud = !g_menu.is_open() && g_note_text.empty() &&
-                          (g_perf_hud || g_ring_hud || g_strict_ring || turbo_now || turbo_ring_paused || g_coop_overlay.has_visible_content(g_coop));
-    if (hud_sec >= 0.25 || (want_hud && !hud_was_visible)) {
+                          ((g_perf_hud != 0) || g_ring_hud || g_strict_ring || turbo_now || turbo_ring_paused || g_coop_overlay.has_visible_content(g_coop));
+    const double hud_interval = (g_perf_hud == 2) ? 0.10 : 0.25;
+    if (hud_sec >= hud_interval || (want_hud && !hud_was_visible)) {
         const double fps = hud_sec > 0.01 ? (static_cast<double>(hud_frames) / hud_sec) : 60.0;
+        if (hud_sec >= 0.05) g_dbg_fps = fps;
         const double ms = fps > 0.1 ? (1000.0 / fps) : 0.0;
         const char *api_short = g_gpu_api_now == "vulkan" ? "VK" : (g_gpu_api_now == "metal" ? "MTL" : "DX12");
         char hbuf[192];
@@ -4508,7 +4776,7 @@ void show_speed() {
             }
         }
         g_hud_text = hbuf;
-        if (hud_sec >= 0.25) {
+        if (hud_sec >= hud_interval) {
             hud_start = now;
             hud_frames = 0;
         }
@@ -4528,14 +4796,21 @@ void show_speed() {
     const double cpu = process_cpu_seconds(), emu = g_emu_cpu_ms.load(std::memory_order_relaxed), gpu = ps2::gpu_busy_ms();
     const double total_cpu_pct = std::clamp((cpu - cpu_start) / seconds * 100.0 / logical_cores, 0.0, 100.0);
     const double main_cpu_pct = std::clamp((emu - emu_start) / (seconds * 10.0), 0.0, 100.0);
+    const double gpu_pct = std::clamp((gpu - gpu_start) / (seconds * 10.0), 0.0, 100.0);
+    const double ram_mb = resident_mb();
     char title[224];
     const double queued = queued_ms();
+    g_dbg_total_cpu_pct = total_cpu_pct;
+    g_dbg_main_cpu_pct = main_cpu_pct;
+    g_dbg_gpu_pct = gpu_pct;
+    g_dbg_ram_mb = ram_mb;
+    g_dbg_audio_ms = queued;
     char stretched[40] = "";  // "audio 62 ms" is the game's sound waiting; when it is played slower, by how much
     if (g_pipe && g_pipe->tempo() < 0.995) std::snprintf(stretched, sizeof stretched, ", stretched x%.1f", 1.0 / g_pipe->tempo());
     std::snprintf(title, sizeof title, "%.1f fps  CPU %.0f%% (main %.0f%%)  GPU %.0f%%  RAM %.0f MB  audio %.0f ms%s",
-                  static_cast<double>(frames) / seconds, total_cpu_pct, main_cpu_pct, (gpu - gpu_start) / (seconds * 10.0), resident_mb(), queued, stretched);
+                  static_cast<double>(frames) / seconds, total_cpu_pct, main_cpu_pct, gpu_pct, ram_mb, queued, stretched);
     g_speed_title = title;
-    if (g_coop.active() && g_perf_hud) {
+    if (g_coop.active() && g_perf_hud != 0) {
         const auto ps = g_pipe ? g_pipe->stats() : ps2sound::PipeStats{};
         char ebuf[256];
         std::snprintf(ebuf, sizeof ebuf,
@@ -5192,7 +5467,7 @@ int run_window(const std::function<int()> &emulate) {
         };
         g_coop.start(g_coop_launch, g_coop_game_dir, std::move(hooks));
         if (!ps2::g_options.memcard_path.empty()) g_coop.set_memcard_path(ps2::g_options.memcard_path);
-        g_coop.set_debug_telemetry(g_perf_hud);
+        g_coop.set_debug_telemetry(g_perf_hud != 0);
     }
     // Wave C+: Load enabled Gameplay Mods (Layer 1-4 + optional --mod-dev hot-reload & F10 Inspector)
     if (!ps2::g_options.game_dir.empty()) {

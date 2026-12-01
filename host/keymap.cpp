@@ -625,7 +625,9 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
         }
         if (name == "perfhud") {
             const std::string v = squash(value);
-            config.perf_hud = (v == "on" || v == "yes" || v == "1" || v == "true") ? 1 : 0;
+            if (v == "2" || v == "full" || v == "expanded" || v == "debug" || v == "f3") config.perf_hud = 2;
+            else if (v == "on" || v == "yes" || v == "1" || v == "true" || v == "compact" || v == "pill") config.perf_hud = 1;
+            else config.perf_hud = 0;
             continue;
         }
         if (name == "ringhud") {

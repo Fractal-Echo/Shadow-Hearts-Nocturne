@@ -95,7 +95,7 @@ struct Values {
     std::size_t tex_dumped_count = 0;
     bool fmv_dump_on = false;
     bool fullscreen = false;
-    bool perf_hud = false;
+    int perf_hud = 0;  // 0 = Off, 1 = Compact Pill, 2 = Full Debug Overlay
     bool ring_hud = false;
     bool strict_ring = false;
     bool title_perf = false;

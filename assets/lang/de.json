@@ -566,5 +566,9 @@
     "launcher.tooltip.setup_finish": "Zur Seelenchronik zurückkehren und dein neues Spiel starten!",
     "launcher.tooltip.setup_retry": "Zurück zur Disc-Auswahl, um Pfade anzupassen und erneut zu versuchen.",
     "launcher.setup.fetching_kit": "Lade Nocturne Open-Source-Build-Kit von GitHub herunter (nur beim ersten Mal)..."
-  }
+  },
+  "qm.graphics.debug_hud": "Debug- & Leistungs-HUD (F10)",
+  "qm.graphics.debug_hud_compact": "Kompakt",
+  "qm.graphics.debug_hud_full": "Vollständig",
+  "qm.graphics.debug_hud_help": "Wechselt zwischen Aus -> Kompakte FPS-Anzeige -> Vollständiges F3-Debug-Overlay mit Frame-Time-Graph und Live-Telemetrie."
 }

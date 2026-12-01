@@ -612,12 +612,16 @@ SettingRowInfo describe_setting_row(SettingsTab tab, int i, const Values &v, boo
             r.toggle_on = v.fullscreen;
             r.help = "Toggles borderless fullscreen display (also bound to F11 / Alt+Enter).";
             return r;
-        case Command::perf_hud:
-            r.label = "Fullscreen Corner FPS HUD (F10)";
-            r.kind = WidgetKind::toggle;
-            r.toggle_on = v.perf_hud;
-            r.help = "Shows a compact live FPS, frame time, resolution, and Turbo indicator pill in the top-left corner.";
+        case Command::perf_hud: {
+            r.label = nocturne::i18n::tr("qm.graphics.debug_hud", "Debug & Performance HUD (F10)");
+            r.kind = WidgetKind::selector;
+            const int m = std::clamp(v.perf_hud, 0, 2);
+            if (m == 1) r.value = nocturne::i18n::tr("qm.graphics.debug_hud_compact", "Compact");
+            else if (m == 2) r.value = nocturne::i18n::tr("qm.graphics.debug_hud_full", "Full");
+            else r.value = nocturne::i18n::tr("qm.common.off", "Off");
+            r.help = nocturne::i18n::tr("qm.graphics.debug_hud_help", "Cycles Off -> Compact FPS Pill -> Full F3-style Debug Overlay with frame-time graph and live telemetry.");
             return r;
+        }
         case Command::ring_hud:
             r.label = "Battle Judgment Ring Streak HUD";
             r.kind = WidgetKind::toggle;

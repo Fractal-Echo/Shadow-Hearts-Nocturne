@@ -566,5 +566,9 @@
     "launcher.tooltip.setup_finish": "Torna all’Hub e avvia il tuo gioco appena compilato!",
     "launcher.tooltip.setup_retry": "Torna alla selezione dei dischi per riprovare.",
     "launcher.setup.fetching_kit": "Download del kit di compilazione open-source di Nocturne da GitHub (solo la prima volta)..."
-  }
+  },
+  "qm.graphics.debug_hud": "HUD Debug e Prestazioni (F10)",
+  "qm.graphics.debug_hud_compact": "Compatto",
+  "qm.graphics.debug_hud_full": "Completo",
+  "qm.graphics.debug_hud_help": "Alterna Off -> Pillola FPS compatta -> Overlay debug completo stile F3 con grafico dei frame e telemetria live."
 }

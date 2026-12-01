@@ -566,5 +566,9 @@
     "launcher.tooltip.setup_finish": "Voltar à Crônica da Alma e jogar seu novo título!",
     "launcher.tooltip.setup_retry": "Voltar à seleção de discos para ajustar os caminhos e tentar novamente.",
     "launcher.setup.fetching_kit": "Baixando kit de compilação open-source do Nocturne no GitHub (apenas na primeira vez)..."
-  }
+  },
+  "qm.graphics.debug_hud": "HUD de Depuração e Desempenho (F10)",
+  "qm.graphics.debug_hud_compact": "Compacto",
+  "qm.graphics.debug_hud_full": "Completo",
+  "qm.graphics.debug_hud_help": "Alterna Desligado -> Pílula compacta de FPS -> Overlay completo estilo F3 com gráfico de frame-time e telemetria ao vivo."
 }

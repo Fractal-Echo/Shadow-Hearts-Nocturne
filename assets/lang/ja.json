@@ -566,5 +566,9 @@
     "launcher.tooltip.setup_finish": "魂の年代記ハブに戻って新しいゲームを起動します！",
     "launcher.tooltip.setup_retry": "ディスク選択に戻ってパスを確認し、再試行します。",
     "launcher.setup.fetching_kit": "GitHub から Nocturne オープンソースビルドキットを取得中（初回のみ）..."
-  }
+  },
+  "qm.graphics.debug_hud": "デバッグ＆パフォーマンスHUD (F10)",
+  "qm.graphics.debug_hud_compact": "コンパクト",
+  "qm.graphics.debug_hud_full": "フル表示",
+  "qm.graphics.debug_hud_help": "オフ → コンパクトFPS表示 → フレーム時間グラフとライブテレメトリ付きF3風フルデバッグオーバーレイを切り替えます。"
 }

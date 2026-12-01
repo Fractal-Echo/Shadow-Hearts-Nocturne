@@ -566,5 +566,9 @@
     "launcher.tooltip.setup_finish": "Volver a Crónica del Alma y lanzar tu juego recién instalado.",
     "launcher.tooltip.setup_retry": "Volver a la selección de discos para corregir rutas y reintentar.",
     "launcher.setup.fetching_kit": "Descargando el kit de compilación abierto de Nocturne desde GitHub (solo la primera vez)..."
-  }
+  },
+  "qm.graphics.debug_hud": "HUD de depuración y rendimiento (F10)",
+  "qm.graphics.debug_hud_compact": "Compacto",
+  "qm.graphics.debug_hud_full": "Completo",
+  "qm.graphics.debug_hud_help": "Alterna entre Desactivado -> Barra compacta de FPS -> Superposición completa estilo F3 con gráfico de fotogramas y telemetría en vivo."
 }

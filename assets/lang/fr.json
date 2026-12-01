@@ -566,5 +566,9 @@
     "launcher.tooltip.setup_finish": "Revenir à la Chronique de l’Âme et lancer votre jeu !",
     "launcher.tooltip.setup_retry": "Revenir à la sélection des disques pour réessayer.",
     "launcher.setup.fetching_kit": "Téléchargement du kit de compilation open-source Nocturne depuis GitHub (première fois uniquement)..."
-  }
+  },
+  "qm.graphics.debug_hud": "HUD Debug & Performances (F10)",
+  "qm.graphics.debug_hud_compact": "Compact",
+  "qm.graphics.debug_hud_full": "Complet",
+  "qm.graphics.debug_hud_help": "Bascule Désactivé -> Pastille FPS compacte -> Overlay debug complet style F3 avec graphe de frame-time et télémétrie en direct."
 }
