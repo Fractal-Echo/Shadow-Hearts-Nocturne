@@ -708,6 +708,7 @@ if(PS2_GENERATED)
                 launcher/launcher_chronicle.cpp
                 launcher/launcher_settings.cpp
                 launcher/launcher_pages.cpp
+                launcher/launcher_setup_wizard.cpp
                 launcher/launcher_trophies.cpp
                 launcher/launcher_mods.cpp
                 launcher/launcher_library.cpp
@@ -805,6 +806,7 @@ if(PSX_GENERATED AND NOT EMSCRIPTEN)
                     launcher/launcher_chronicle.cpp
                     launcher/launcher_settings.cpp
                     launcher/launcher_pages.cpp
+                launcher/launcher_setup_wizard.cpp
                     launcher/launcher_trophies.cpp
                     launcher/launcher_mods.cpp
                     launcher/launcher_library.cpp
@@ -860,6 +862,7 @@ if(NOT EMSCRIPTEN)
             launcher/launcher_chronicle.cpp
             launcher/launcher_settings.cpp
             launcher/launcher_pages.cpp
+            launcher/launcher_setup_wizard.cpp
             launcher/launcher_trophies.cpp
             launcher/launcher_mods.cpp
             launcher/launcher_library.cpp

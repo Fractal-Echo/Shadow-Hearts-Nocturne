@@ -58,7 +58,7 @@ jobs:
             -DCMAKE_CXX_COMPILER=clang++ `
             -DPS2_WGPU_DIR="$PWD/third_party/wgpu-native" `
             -DCMAKE_PREFIX_PATH="$PWD/third_party/sdl2"
-          ninja -C build/engine sh2launcher nocturne_ps2 nocturne_psx
+          ninja -C build/engine sh2launcher nocturne_ps2 nocturne_psx eerecomp psxrecomp vurecomp chdunpack
 
       - name: Package Portable Quiver-Compatible ZIP & Publish Release
         shell: pwsh
@@ -103,6 +103,17 @@ jobs:
             Copy-Item "assets/mods/catalog.json" "$stage/assets/mods/" -Force
           }
           Copy-Item "scripts/*.py" "$stage/scripts/" -Force
+          if (Test-Path "scripts/portable.ps1") { Copy-Item "scripts/portable.ps1" "$stage/scripts/" -Force }
+          if (Test-Path "scripts/fetch_sdl2.sh") { Copy-Item "scripts/fetch_sdl2.sh" "$stage/scripts/" -Force }
+          if (Test-Path "scripts/fetch_wgpu.sh") { Copy-Item "scripts/fetch_wgpu.sh" "$stage/scripts/" -Force }
+          if (Test-Path "CMakeLists.txt") { Copy-Item "CMakeLists.txt" "$stage/" -Force }
+          New-Item -ItemType Directory -Force -Path "$stage/build/engine" | Out-Null
+          foreach ($tool in @("eerecomp.exe", "psxrecomp.exe", "vurecomp.exe", "chdunpack.exe")) {
+            if (Test-Path "build/engine/$tool") { Copy-Item "build/engine/$tool" "$stage/build/engine/" -Force }
+          }
+          foreach ($srcDir in @("runtime", "psxruntime", "recomp", "host", "launcher")) {
+            if (Test-Path $srcDir) { Copy-Item $srcDir "$stage/$srcDir" -Recurse -Force }
+          }
 
           Compress-Archive -Path "$stage/*" -DestinationPath $zipName -Force
 

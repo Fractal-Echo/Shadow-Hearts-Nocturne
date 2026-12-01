@@ -267,6 +267,9 @@ LauncherApp::~LauncherApp() {
     if (catalog_thread_.joinable()) {
         catalog_thread_.join();
     }
+    if (setup_thread_.joinable()) {
+        setup_thread_.join();
+    }
     release_device_resources();
     const DWRITE_TRIMMING no_trim{DWRITE_TRIMMING_GRANULARITY_NONE, 0, 0};
     for (auto &kv : trim_signs_) {
@@ -1792,6 +1795,8 @@ void LauncherApp::render_frame(ID2D1RenderTarget *rt, float w, float h) {
         render_card_album(rt, D2D1::RectF(0.0f, kTitlebarH, w, h), pal);
     } else if (page_ == Page::Links && card_album_from_trilogy_) {
         render_links(rt, D2D1::RectF(0.0f, kTitlebarH, w, h), pal);
+    } else if (page_ == Page::SetupWizard) {
+        render_setup_wizard(rt, D2D1::RectF(0.0f, kTitlebarH, w, h), pal);
     } else {
         render_sidebar(rt, h, pal);
         const D2D1_RECT_F content{kSidebarW, kTitlebarH, w, h};
@@ -2189,6 +2194,11 @@ void LauncherApp::gamepad_back() {
         return;
     }
     if (page_ == Page::Links && card_album_from_trilogy_) {
+        page_ = Page::Trilogy;
+        audio_.play(SoundCue::TabSwitch);
+        return;
+    }
+    if (page_ == Page::SetupWizard && !setup_building_) {
         page_ = Page::Trilogy;
         audio_.play(SoundCue::TabSwitch);
         return;
@@ -3188,6 +3198,17 @@ LRESULT LauncherApp::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
 int LauncherApp::run(HINSTANCE hinst, int show_cmd) {
     if (!init_factories()) return 1;
+
+    // Auto-open the native Setup Walkthrough on first interactive launch when 0 games are installed yet
+    if (page_ == Page::Trilogy && !npc_duel_mode_) {
+        bool any_installed = false;
+        for (const auto &s : trilogy_summaries_) {
+            if (s.ready_to_play) { any_installed = true; break; }
+        }
+        if (!any_installed) {
+            open_setup_wizard(-1);
+        }
+    }
 
     WNDCLASSEXW wc{};
     wc.cbSize = sizeof(wc);

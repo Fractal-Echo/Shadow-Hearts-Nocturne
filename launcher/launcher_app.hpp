@@ -48,7 +48,8 @@ enum class Page : int {
     Library = 7,
     CardAlbum = 8,
     Links = 9,
-    Count = 10
+    SetupWizard = 10,
+    Count = 11
 };
 
 class LauncherApp {
@@ -160,6 +161,10 @@ private:
     void render_archives(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Palette &pal);
     void render_updates_view(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Palette &pal);
     void render_links(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Palette &pal);
+    void open_setup_wizard(int focus_game_idx = -1);
+    void start_setup_rom_scan(const std::filesystem::path &folder);
+    void start_setup_build();
+    void render_setup_wizard(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Palette &pal);
     void render_tools(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Palette &pal);
     void render_coop_lobby(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Palette &pal);
     void render_ring_dojo(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Palette &pal);
@@ -448,6 +453,26 @@ private:
     bool card_music_scanned_ = false;
     void sync_card_music(bool force_next = false);
     D2D1_POINT_2F mouse_pt_{0.0f, 0.0f};
+
+    // Native In-Launcher Setup Walkthrough (launcher_setup_wizard.cpp)
+    int setup_step_ = 0;
+    bool setup_selected_[4] = {false, false, false, false};
+    std::string setup_disc1_[4];
+    std::string setup_disc2_[4];
+    std::string setup_dc_d1_;
+    std::string setup_dc_d2_;
+    bool setup_keep_sources_ = true;
+    bool setup_apply_dc_ = false;
+    bool setup_scanning_ = false;
+    bool setup_building_ = false;
+    bool setup_build_done_ = false;
+    bool setup_build_ok_ = false;
+    float setup_progress_ = 0.0f;
+    std::string setup_status_line_;
+    std::string setup_scan_summary_;
+    std::vector<std::string> setup_log_lines_;
+    std::mutex setup_mu_;
+    std::thread setup_thread_;
 };
 
 }  // namespace launcher

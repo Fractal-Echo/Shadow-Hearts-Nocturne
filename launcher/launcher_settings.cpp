@@ -980,17 +980,10 @@ void LauncherApp::render_updates_view(ID2D1RenderTarget *rt, D2D1_RECT_F area, c
     ay += 58.0f;
 
     draw_button(rt, "upd_open_wizard", D2D1::RectF(ac.left + 16, ay, ac.left + 16 + bw, ay + 40),
-                nocturne::i18n::tr("launcher.updates.wizard_btn", "Run 6-Step Setup Walkthrough (Closes Launcher)"),
-                pal.card_hover, pal.border, pal.text, false, [this]() {
-                    std::error_code ec;
-                    if (state_.paths.build_cmd.empty() || !std::filesystem::is_regular_file(state_.paths.build_cmd, ec)) {
-                        show_toast("Shadow Hearts Nocturne Setup.cmd not found in this folder.");
-                        return;
-                    }
-                    const std::filesystem::path sr = state_.paths.scripts_root.empty() ? state_.paths.root_dir : state_.paths.scripts_root;
-                    const std::wstring params = L"/c \"timeout /t 1 /nobreak >nul & call \"" + state_.paths.build_cmd.wstring() + L"\" wizard\"";
-                    ShellExecuteW(nullptr, L"open", L"cmd.exe", params.c_str(), sr.c_str(), SW_SHOWNORMAL);
-                    if (hwnd_) PostMessageW(hwnd_, WM_CLOSE, 0, 0);
+                nocturne::i18n::tr("launcher.updates.wizard_btn", "Open Setup Walkthrough (Add / Install Discs)"),
+                pal.card_hover, pal.border_hi, pal.text, false, [this]() {
+                    audio_.play(SoundCue::TabSwitch);
+                    open_setup_wizard(-1);
                 });
 }
 

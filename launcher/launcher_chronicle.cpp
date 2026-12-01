@@ -165,23 +165,28 @@ void LauncherApp::render_trilogy(ID2D1RenderTarget *rt, D2D1_RECT_F area, const 
     draw_text(rt, meta_line, fmt_small_, D2D1::RectF(hx, meta_y, hx + info_w, meta_y + 22.0f),
               sel_sum.ready_to_play ? sel_pal.good : sel_pal.warn);
 
-    // Separate PLAY, CONTINUE (newest save slot), and ENTER GAME HUB buttons
+    // Separate PLAY (or glowing INSTALL GAME when unbuilt), CONTINUE (newest save slot), and ENTER GAME HUB buttons
     const bool has_latest = sel_sum.ready_to_play && sel_sum.latest_slot >= 0;
-    const D2D1_RECT_F r_play{hx, btn_y, hx + 168.0f, btn_y + 50.0f};
+    const D2D1_RECT_F r_play{hx, btn_y, hx + 188.0f, btn_y + 50.0f};
     draw_button(rt, "animus_play_now", r_play,
-                nocturne::i18n::tr("launcher.animus.play_btn", "PLAY"),
-                sel_sum.ready_to_play ? sel_pal.accent_crimson : col_rgba(44, 40, 52),
+                sel_sum.ready_to_play
+                    ? nocturne::i18n::tr("launcher.animus.play_btn", "PLAY")
+                    : nocturne::i18n::tr("launcher.animus.install_btn", "INSTALL GAME"),
+                sel_pal.accent_crimson,
                 sel_pal.border_hi, col_rgba(255, 250, 238), true, [this, sel_id, sel_sum]() {
-                    select_game(sel_id, true);
                     if (sel_sum.ready_to_play) {
+                        select_game(sel_id, true);
                         launch_game(-1);
                     } else {
-                        show_toast(nocturne::i18n::tr("launcher.animus.toast_not_ready",
-                            "Game not built yet — run Setup Walkthrough in Updates or Builder in Settings."));
+                        audio_.play(SoundCue::TabSwitch);
+                        open_setup_wizard(static_cast<int>(sel_id));
                     }
                 });
-    register_tooltip(r_play, nocturne::i18n::tr("launcher.tooltip.animus_play",
-        "Launch this title normally from its boot screen with your saved graphics, audio, and mod configuration."));
+    register_tooltip(r_play, sel_sum.ready_to_play
+        ? nocturne::i18n::tr("launcher.tooltip.animus_play",
+            "Launch this title normally from its boot screen with your saved graphics, audio, and mod configuration.")
+        : nocturne::i18n::tr("launcher.tooltip.animus_install",
+            "Open the built-in Setup Walkthrough to point to your retail disc image (.iso / .chd / .bin) and install this game."));
 
     const D2D1_RECT_F r_cont{r_play.right + 12.0f, btn_y, r_play.right + 196.0f, btn_y + 50.0f};
     draw_button(rt, "animus_continue_now", r_cont,
