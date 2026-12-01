@@ -49,6 +49,7 @@ struct VSIn {
     uint   tex_depth  : TEXCOORD5;
     uint   tex_window : TEXCOORD6;
     uint   flags      : TEXCOORD7;
+    uint   uv_bounds  : TEXCOORD8;
 };
 
 struct PSIn {
@@ -56,7 +57,7 @@ struct PSIn {
     noperspective float3 color  : COLOR0;
     float2 uv                   : TEXCOORD0;
     nointerpolation uint4 tp_cl : TEXCOORD1; // texpage_x, texpage_y, clut_x, clut_y
-    nointerpolation uint3 dw_fl : TEXCOORD2; // tex_depth, tex_window, flags
+    nointerpolation uint4 dw_fl : TEXCOORD2; // tex_depth, tex_window, flags, uv_bounds
 };
 
 PSIn vs_main(VSIn v) {
@@ -68,7 +69,7 @@ PSIn vs_main(VSIn v) {
     o.color = v.color;
     o.uv = v.uv;
     o.tp_cl = uint4(v.texpage_x, v.texpage_y, v.clut_x, v.clut_y);
-    o.dw_fl = uint3(v.tex_depth, v.tex_window, v.flags);
+    o.dw_fl = uint4(v.tex_depth, v.tex_window, v.flags, v.uv_bounds);
     return o;
 }
 
@@ -140,6 +141,11 @@ float4 ps_main(PSIn i) : SV_Target {
         uint cl_y = i.tp_cl.w;
         uint depth = i.dw_fl.x;
         uint tw    = i.dw_fl.y;
+        uint uvb   = i.dw_fl.w;
+        int min_u  = int(uvb & 0xFFu);
+        int min_v  = int((uvb >> 8u) & 0xFFu);
+        int max_u  = int((uvb >> 16u) & 0xFFu);
+        int max_v  = int((uvb >> 24u) & 0xFFu);
 
         if (is_3d_poly && u_filter_mode > 0) {
             float u_f = i.uv.x;
@@ -162,20 +168,32 @@ float4 ps_main(PSIn i) : SV_Target {
             float fx = frac(u_f);
             float fy = frac(v_f);
 
-            uint t00 = sample_vram_texel(u0,     v0,     tp_x, tp_y, depth, cl_x, cl_y, tw);
-            uint t10 = sample_vram_texel(u0 + 1, v0,     tp_x, tp_y, depth, cl_x, cl_y, tw);
-            uint t01 = sample_vram_texel(u0,     v0 + 1, tp_x, tp_y, depth, cl_x, cl_y, tw);
-            uint t11 = sample_vram_texel(u0 + 1, v0 + 1, tp_x, tp_y, depth, cl_x, cl_y, tw);
+            int cu0 = clamp(u0,     min_u, max_u);
+            int cu1 = clamp(u0 + 1, min_u, max_u);
+            int cv0 = clamp(v0,     min_v, max_v);
+            int cv1 = clamp(v0 + 1, min_v, max_v);
 
-            uint center = sample_vram_texel(int(floor(i.uv.x + 0.5f)), int(floor(i.uv.y + 0.5f)),
-                                            tp_x, tp_y, depth, cl_x, cl_y, tw);
+            uint t00 = sample_vram_texel(cu0, cv0, tp_x, tp_y, depth, cl_x, cl_y, tw);
+            uint t10 = sample_vram_texel(cu1, cv0, tp_x, tp_y, depth, cl_x, cl_y, tw);
+            uint t01 = sample_vram_texel(cu0, cv1, tp_x, tp_y, depth, cl_x, cl_y, tw);
+            uint t11 = sample_vram_texel(cu1, cv1, tp_x, tp_y, depth, cl_x, cl_y, tw);
+
+            int ctu = clamp(int(floor(i.uv.x + 0.5f)), min_u, max_u);
+            int ctv = clamp(int(floor(i.uv.y + 0.5f)), min_v, max_v);
+            uint center = sample_vram_texel(ctu, ctv, tp_x, tp_y, depth, cl_x, cl_y, tw);
             if (center == 0u) discard;
             tex_semi_bit = (center & 0x8000u) != 0u;
 
-            float w00 = (t00 != 0u) ? ((1.0f - fx) * (1.0f - fy)) : 0.0f;
-            float w10 = (t10 != 0u) ? (fx * (1.0f - fy)) : 0.0f;
-            float w01 = (t01 != 0u) ? ((1.0f - fx) * fy) : 0.0f;
-            float w11 = (t11 != 0u) ? (fx * fy) : 0.0f;
+            // Never blend across transparent cutouts OR across opaque/semi-transparent texel boundaries
+            bool ok00 = (t00 != 0u) && (!semi_trans || (((t00 & 0x8000u) != 0u) == tex_semi_bit));
+            bool ok10 = (t10 != 0u) && (!semi_trans || (((t10 & 0x8000u) != 0u) == tex_semi_bit));
+            bool ok01 = (t01 != 0u) && (!semi_trans || (((t01 & 0x8000u) != 0u) == tex_semi_bit));
+            bool ok11 = (t11 != 0u) && (!semi_trans || (((t11 & 0x8000u) != 0u) == tex_semi_bit));
+
+            float w00 = ok00 ? ((1.0f - fx) * (1.0f - fy)) : 0.0f;
+            float w10 = ok10 ? (fx * (1.0f - fy)) : 0.0f;
+            float w01 = ok01 ? ((1.0f - fx) * fy) : 0.0f;
+            float w11 = ok11 ? (fx * fy) : 0.0f;
             float wsum = w00 + w10 + w01 + w11;
             float3 tcol = (wsum > 0.001f)
                 ? ((unpack_rgb555(t00) * w00 + unpack_rgb555(t10) * w10 +
@@ -192,8 +210,8 @@ float4 ps_main(PSIn i) : SV_Target {
             }
         } else {
             float bias = is_3d_poly ? 0.5f : 0.0f;
-            int tu = int(floor(i.uv.x + bias));
-            int tv = int(floor(i.uv.y + bias));
+            int tu = clamp(int(floor(i.uv.x + bias)), min_u, max_u);
+            int tv = clamp(int(floor(i.uv.y + bias)), min_v, max_v);
             uint texel = sample_vram_texel(tu, tv, tp_x, tp_y, depth, cl_x, cl_y, tw);
             if (texel == 0u) discard;
             tex_semi_bit = (texel & 0x8000u) != 0u;
@@ -984,6 +1002,7 @@ bool GpuHwBackend::init(int initial_scale) {
         {"TEXCOORD", 5, DXGI_FORMAT_R32_UINT,        0, offsetof(HwVertex, tex_depth),  D3D11_INPUT_PER_VERTEX_DATA, 0},
         {"TEXCOORD", 6, DXGI_FORMAT_R32_UINT,        0, offsetof(HwVertex, tex_window), D3D11_INPUT_PER_VERTEX_DATA, 0},
         {"TEXCOORD", 7, DXGI_FORMAT_R32_UINT,        0, offsetof(HwVertex, flags),      D3D11_INPUT_PER_VERTEX_DATA, 0},
+        {"TEXCOORD", 8, DXGI_FORMAT_R32_UINT,        0, offsetof(HwVertex, uv_bounds),  D3D11_INPUT_PER_VERTEX_DATA, 0},
     };
     if (FAILED(impl_->device->CreateInputLayout(ied, static_cast<UINT>(std::size(ied)),
                                                 vs_bc.data(), vs_bc.size(),

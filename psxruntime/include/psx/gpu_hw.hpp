@@ -24,6 +24,7 @@ struct HwVertex {
     std::uint32_t tex_depth = 0;
     std::uint32_t tex_window = 0;
     std::uint32_t flags = 0;  // bit0=textured, bit1=raw_tex, bit2=semi_trans, bit3=pass_only_semi, bit4=pass_only_opaq, bit5=3d_poly, bit6=force_additive_glow
+    std::uint32_t uv_bounds = 0xFFFF0000u;  // packed [min_u | (min_v<<8) | (max_u<<16) | (max_v<<24)] for zero-bleed UV clamping
 };
 
 class GpuHwBackend {

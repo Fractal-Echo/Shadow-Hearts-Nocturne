@@ -427,6 +427,11 @@ void Gpu::draw_triangle(const Vertex &v0, const Vertex &v1, const Vertex &v2,
                                     (raw_tex ? 2u : 0u) |
                                     (semi_trans ? 4u : 0u) |
                                     (is_axis_aligned_2d ? 0u : 32u);  // bit 5 = 3D polygon
+        const std::uint32_t min_u = static_cast<std::uint32_t>(std::clamp(std::min({v0.u, v1.u, v2.u}), 0, 255));
+        const std::uint32_t max_u = static_cast<std::uint32_t>(std::clamp(std::max({v0.u, v1.u, v2.u}), 0, 255));
+        const std::uint32_t min_v = static_cast<std::uint32_t>(std::clamp(std::min({v0.v, v1.v, v2.v}), 0, 255));
+        const std::uint32_t max_v = static_cast<std::uint32_t>(std::clamp(std::max({v0.v, v1.v, v2.v}), 0, 255));
+        const std::uint32_t uv_bounds = min_u | (min_v << 8u) | (max_u << 16u) | (max_v << 24u);
         auto make_hv = [&](const Vertex &v) {
             HwVertex hv{};
             hv.x = use_pgxp ? v.fx : static_cast<float>(v.x);
@@ -444,6 +449,7 @@ void Gpu::draw_triangle(const Vertex &v0, const Vertex &v1, const Vertex &v2,
             hv.tex_depth = static_cast<std::uint32_t>(tex_depth);
             hv.tex_window = tex_window;
             hv.flags = flags;
+            hv.uv_bounds = uv_bounds;
             return hv;
         };
         hw_->set_filter_mode((filter_3d > 0) ? filter_3d : (sharp_3d ? 2 : 0));
@@ -995,6 +1001,11 @@ void Gpu::draw_rectangle(const Vertex &v0, int w, int h, bool textured, bool sem
         const std::uint32_t flags = (textured ? 1u : 0u) |
                                     (raw_tex ? 2u : 0u) |
                                     (semi_trans ? 4u : 0u);
+        const std::uint32_t r_min_u = static_cast<std::uint32_t>(std::clamp(v0.u, 0, 255));
+        const std::uint32_t r_min_v = static_cast<std::uint32_t>(std::clamp(v0.v, 0, 255));
+        const std::uint32_t r_max_u = static_cast<std::uint32_t>(std::clamp(v0.u + w - 1, static_cast<int>(r_min_u), 255));
+        const std::uint32_t r_max_v = static_cast<std::uint32_t>(std::clamp(v0.v + h - 1, static_cast<int>(r_min_v), 255));
+        const std::uint32_t r_uv_bounds = r_min_u | (r_min_v << 8u) | (r_max_u << 16u) | (r_max_v << 24u);
         auto make_rv = [&](int px, int py, int pu, int pv) {
             HwVertex hv{};
             hv.x = static_cast<float>(px);
@@ -1012,6 +1023,7 @@ void Gpu::draw_rectangle(const Vertex &v0, int w, int h, bool textured, bool sem
             hv.tex_depth = static_cast<std::uint32_t>(tex_depth);
             hv.tex_window = tex_window;
             hv.flags = flags;
+            hv.uv_bounds = r_uv_bounds;
             return hv;
         };
         const HwVertex q00 = make_rv(v0.x,     v0.y,     v0.u,     v0.v);
