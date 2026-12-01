@@ -1121,54 +1121,31 @@ void LauncherApp::render_titlebar(ID2D1RenderTarget *rt, float w, const Palette 
     win_btn("tb_min", 34.0f, "-", false, [this]() {
         if (hwnd_) ShowWindow(hwnd_, SW_MINIMIZE);
     });
-    win_btn("tb_chime", 104.0f,
-            global_cfg_.chimes ? nocturne::i18n::tr("launcher.chimes_on", "Chimes: ON")
-                               : nocturne::i18n::tr("launcher.chimes_off", "Chimes: OFF"),
-            false, [this]() {
-        global_cfg_.chimes = !global_cfg_.chimes;
-        state_.settings.launcher_chimes = global_cfg_.chimes;
-        audio_.set_enabled(global_cfg_.chimes);
-        save_global_config(state_.paths.root_dir, global_cfg_);
-        if (page_ != Page::Trilogy) persist_settings();
-        show_toast(global_cfg_.chimes
-            ? nocturne::i18n::tr("launcher.chimes_enabled_toast", "Launcher chimes enabled")
-            : nocturne::i18n::tr("launcher.chimes_muted_toast", "Launcher chimes muted"));
-    });
-    // UI Language switcher (left-click cycles discovered assets/lang/*.json; adjacent folder button opens assets/lang/)
+    // Compact Country Flag Language Picker button (Left-Click / Right-Click / Gamepad Y opens dropdown)
     {
-        win_btn("tb_lang_dir", 32.0f, "...", false, []() {
-            const auto ldir = nocturne::i18n::lang_dir();
-            std::error_code ec;
-            std::filesystem::create_directories(ldir, ec);
-            ShellExecuteW(nullptr, L"open", ldir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-        });
-        const std::string lang_lbl = nocturne::i18n::tr_fmt(
-            "launcher.lang_prefix", "Lang: {0}", {nocturne::i18n::active_native_name()});
-        win_btn("tb_lang", 128.0f, lang_lbl, false, [this]() {
+        const float fw = 42.0f;
+        rx -= fw;
+        const D2D1_RECT_F fr{rx, 8.0f, rx + fw, kTitlebarH - 8.0f};
+        lang_flag_rect_ = fr;
+        const bool hov = (hovered_id_ == "tb_lang_flag" || lang_popup_open_);
+        if (ID2D1SolidColorBrush *b = solid_brush(rt, hov ? pal.card_hover : col_rgba(20, 20, 32, 0.72f))) {
+            rt->FillRoundedRectangle(D2D1::RoundedRect(fr, 6.0f, 6.0f), b);
+        }
+        if (ID2D1SolidColorBrush *b = solid_brush(rt, hov ? pal.border_hi : with_a(pal.border, 0.55f))) {
+            rt->DrawRoundedRectangle(D2D1::RoundedRect(fr, 6.0f, 6.0f), b, 1.0f);
+        }
+        const D2D1_RECT_F icon_r{fr.left + 8.0f, fr.top + 6.0f, fr.right - 8.0f, fr.bottom - 6.0f};
+        draw_flag_icon(rt, icon_r, nocturne::i18n::active_code());
+        hits_.push_back({"tb_lang_flag", fr, [this]() {
+            audio_.play(SoundCue::Click);
             nocturne::i18n::reload();
-            const auto langs = nocturne::i18n::available_languages();
-            if (!langs.empty()) {
-                const std::string cur = nocturne::i18n::active_code();
-                std::size_t idx = 0;
-                for (std::size_t i = 0; i < langs.size(); ++i) {
-                    if (langs[i].code == cur) { idx = (i + 1) % langs.size(); break; }
-                }
-                global_cfg_.ui_language = langs[idx].code;
-                nocturne::i18n::set_language(global_cfg_.ui_language);
-                save_global_config(state_.paths.root_dir, global_cfg_);
-                show_toast(nocturne::i18n::tr_fmt("launcher.lang_changed_toast", "Language: {0}",
-                                                  {nocturne::i18n::active_native_name()}));
-            }
-        });
-    }
-    if (page_ != Page::Trilogy) {
-        const std::string theme_lbl = nocturne::i18n::tr_fmt(
-            "launcher.theme_prefix", "Theme: {0}", {achievements::catalog_toast_theme_name(state_.settings.toast_theme)});
-        win_btn("tb_theme", 168.0f, theme_lbl, false, [this]() {
-            state_.settings.toast_theme = (state_.settings.toast_theme + 1) % static_cast<int>(achievements::ToastTheme::Count);
-            persist_settings(nocturne::i18n::tr_fmt(
-                "launcher.theme_prefix", "Theme: {0}", {achievements::catalog_toast_theme_name(state_.settings.toast_theme)}));
-        });
+            launcher_settings_open_ = false;
+            lang_popup_open_ = !lang_popup_open_;
+        }, nullptr, false});
+        register_tooltip(fr, nocturne::i18n::tr_fmt("launcher.tooltip.lang_flag",
+            "Language: {0} — Click / Right-Click (or press Y / △ on controller) to choose language.",
+            {nocturne::i18n::active_native_name()}));
+        rx -= 8.0f;
     }
 
     // Subtle startup "Update Available" pill when a newer GitHub commit exists on the active channel
@@ -3270,6 +3247,81 @@ void LauncherApp::render_hover_tooltip(ID2D1RenderTarget *rt, float w, float h, 
         rt->DrawTextLayout(D2D1::Point2F(tx + kPadX, ty + kPadY), layout, tb, D2D1_DRAW_TEXT_OPTIONS_CLIP);
     }
     layout->Release();
+}
+
+void LauncherApp::render_lang_popup(ID2D1RenderTarget *rt, float w, float h, const Palette &pal) {
+    if (!lang_popup_open_) return;
+
+    const auto langs = nocturne::i18n::available_languages();
+    const std::string active = nocturne::i18n::active_code();
+    const float pw = 236.0f;
+    const float row_h = 34.0f;
+    const float ph = static_cast<float>(langs.size()) * row_h + 48.0f;
+    float px = lang_flag_rect_.right - pw;
+    if (px < 12.0f) px = 12.0f;
+    if (px + pw > w - 12.0f) px = w - pw - 12.0f;
+    const float py = kTitlebarH + 4.0f;
+    const D2D1_RECT_F box{px, py, px + pw, std::min(h - 14.0f, py + ph)};
+
+    // Clicking outside closes the language dropdown
+    hits_.clear();
+    hits_.push_back({"lang_pop_backdrop", D2D1::RectF(0, 0, w, h), [this]() {
+        lang_popup_open_ = false;
+    }, nullptr, false});
+
+    if (ID2D1SolidColorBrush *sh = solid_brush(rt, col_rgba(2, 2, 6, 0.72f))) {
+        rt->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(box.left + 3, box.top + 4, box.right + 3, box.bottom + 4), 10, 10), sh);
+    }
+    if (ID2D1SolidColorBrush *bg = solid_brush(rt, col_rgba(15, 14, 24, 0.98f))) {
+        rt->FillRoundedRectangle(D2D1::RoundedRect(box, 10, 10), bg);
+    }
+    if (ID2D1SolidColorBrush *bd = solid_brush(rt, pal.border_hi)) {
+        rt->DrawRoundedRectangle(D2D1::RoundedRect(box, 10, 10), bd, 1.3f);
+    }
+    hits_.push_back({"lang_pop_guard", box, []() {}, nullptr, false});
+
+    float ry = box.top + 8.0f;
+    for (std::size_t i = 0; i < langs.size(); ++i) {
+        const auto &L = langs[i];
+        const bool is_cur = (L.code == active);
+        const std::string lid = "lang_item_" + std::to_string(i);
+        const bool hov = (hovered_id_ == lid || (gamepad_nav_active_ && focused_id_ == lid));
+        const D2D1_RECT_F rr{box.left + 8.0f, ry, box.right - 8.0f, ry + row_h - 2.0f};
+        if (is_cur || hov) {
+            if (ID2D1SolidColorBrush *rb = solid_brush(rt, is_cur ? with_a(pal.accent_crimson, 0.55f) : pal.card_hover)) {
+                rt->FillRoundedRectangle(D2D1::RoundedRect(rr, 6, 6), rb);
+            }
+        }
+        const D2D1_RECT_F fl{rr.left + 8.0f, rr.top + 7.0f, rr.left + 32.0f, rr.bottom - 7.0f};
+        draw_flag_icon(rt, fl, L.code);
+        draw_text(rt, L.native_name + (is_cur ? "  ✓" : ""), fmt_body_,
+                  D2D1::RectF(fl.right + 10.0f, rr.top, rr.right - 8.0f, rr.bottom),
+                  is_cur ? col_rgba(255, 250, 236) : pal.text,
+                  DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+        const std::string code = L.code;
+        const std::string nname = L.native_name;
+        hits_.push_back({lid, rr, [this, code, nname]() {
+            audio_.play(SoundCue::Click);
+            global_cfg_.ui_language = code;
+            nocturne::i18n::set_language(code);
+            save_global_config(state_.paths.root_dir, global_cfg_);
+            lang_popup_open_ = false;
+            show_toast(nocturne::i18n::tr_fmt("launcher.lang_changed_toast", "Language: {0}", {nname}));
+        }, nullptr, false});
+        ry += row_h;
+    }
+
+    // Open assets/lang/ folder footer button
+    const D2D1_RECT_F fdir{box.left + 8.0f, ry + 4.0f, box.right - 8.0f, box.bottom - 8.0f};
+    draw_button(rt, "lang_open_folder", fdir,
+                nocturne::i18n::tr("launcher.lang_open_folder", "Open Language Folder"),
+                pal.card_bg, pal.border, pal.text_dim, false, [this]() {
+                    lang_popup_open_ = false;
+                    const auto ldir = nocturne::i18n::lang_dir();
+                    std::error_code ec;
+                    std::filesystem::create_directories(ldir, ec);
+                    ShellExecuteW(nullptr, L"open", ldir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                });
 }
 
 void LauncherApp::render_lightbox(ID2D1RenderTarget *rt, float w, float h, const Palette &pal) {
@@ -7052,6 +7104,8 @@ void LauncherApp::render_frame(ID2D1RenderTarget *rt, float w, float h) {
 
     render_focus_ring(rt, pal);
     render_status_toast(rt, w, h, pal);
+    render_launcher_settings_modal(rt, w, h, pal);
+    render_lang_popup(rt, w, h, pal);
     render_hover_tooltip(rt, w, h, pal);
     render_lightbox(rt, w, h, pal);
     render_card_inspector(rt, w, h, pal);
@@ -8182,6 +8236,17 @@ void LauncherApp::gamepad_navigate(int dx, int dy) {
     }
     if (!cur) return;
 
+    // On the vertical Animus timeline rail, pressing Right jumps straight to the right-side PLAY button
+    if (page_ == Page::Trilogy && dx > 0 && dy == 0 && cur->id.rfind("trilogy_card_", 0) == 0) {
+        for (const auto &h : hits_) {
+            if (h.id == "animus_play_now") {
+                focused_id_ = h.id;
+                audio_.play(SoundCue::Hover);
+                return;
+            }
+        }
+    }
+
     // Horizontal input on a focused slider adjusts its value directly
     if (dx != 0 && dy == 0 && cur->is_slider && cur->on_drag) {
         const float step = (cur->id == "set_scale") ? (1.0f / 7.0f) : 0.05f;
@@ -8595,7 +8660,15 @@ void LauncherApp::poll_gamepad() {
                 dirty = true;
             }
         } else if (pressed & GP_B) {
-            gamepad_back();
+            if (lang_popup_open_) {
+                lang_popup_open_ = false;
+                audio_.play(SoundCue::Click);
+            } else if (launcher_settings_open_) {
+                launcher_settings_open_ = false;
+                audio_.play(SoundCue::Click);
+            } else {
+                gamepad_back();
+            }
             gp_action_cooldown_until_ = time_sec_ + 0.20f;
             dirty = true;
         } else if (pressed & GP_START) {
@@ -8613,7 +8686,14 @@ void LauncherApp::poll_gamepad() {
             }
         } else if (pressed & GP_Y) {
             gamepad_nav_active_ = true;
-            if (page_ == Page::SavesMedia) {
+            if (page_ == Page::Trilogy || lang_popup_open_) {
+                nocturne::i18n::reload();
+                launcher_settings_open_ = false;
+                lang_popup_open_ = !lang_popup_open_;
+                focused_id_.clear();
+                audio_.play(SoundCue::TabSwitch);
+                dirty = true;
+            } else if (page_ == Page::SavesMedia) {
                 saves_subtab_ = 1 - saves_subtab_;
                 media_scroll_ = 0.0f;
                 armed_delete_slot_ = -1;
@@ -9051,7 +9131,16 @@ LRESULT LauncherApp::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         return 0;
     }
-    case WM_RBUTTONDOWN:
+    case WM_RBUTTONDOWN: {
+        const D2D1_POINT_2F rpt = to_logical(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
+        if (pt_in(lang_flag_rect_, rpt.x, rpt.y)) {
+            nocturne::i18n::reload();
+            launcher_settings_open_ = false;
+            lang_popup_open_ = !lang_popup_open_;
+            audio_.play(SoundCue::Click);
+            InvalidateRect(hwnd, nullptr, FALSE);
+            return 0;
+        }
         if (page_ == Page::CardAlbum && card_view_mode_ == 2 && (card_duel_selected_hand_ >= 0 || card_duel_dragging_)) {
             card_duel_selected_hand_ = -1;
             if (card_duel_dragging_) {
@@ -9062,6 +9151,7 @@ LRESULT LauncherApp::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             InvalidateRect(hwnd, nullptr, FALSE);
         }
         return 0;
+    }
     case WM_LBUTTONUP:
         if (card_duel_dragging_) {
             const D2D1_POINT_2F up = to_logical(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));

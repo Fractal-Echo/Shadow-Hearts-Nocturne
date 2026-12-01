@@ -2296,6 +2296,7 @@ std::array<TrilogyCardSummary, static_cast<std::size_t>(GameId::Count)> load_tri
         s.ready_to_play = s.exe_present && s.disc1_ok;
         s.occupied_slots = tmp.occupied_slots;
         s.has_autosave = tmp.autosave_slot.exists;
+        s.latest_slot = tmp.latest_slot;
         s.trophies_unlocked = tmp.trophies_unlocked;
         s.trophies_total = static_cast<int>(tmp.trophies.size());
         s.playtime_seconds = tmp.playtime.effective_total_seconds;

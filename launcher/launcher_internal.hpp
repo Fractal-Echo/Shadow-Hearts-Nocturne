@@ -89,6 +89,91 @@ inline void fill_radial_glow(ID2D1RenderTarget *rt, float cx, float cy, float rx
         gsc->Release();
     }
 }
+
+// Crisp Direct2D vector country flag icons for all supported languages (zero external image assets)
+inline void draw_flag_icon(ID2D1RenderTarget *rt, D2D1_RECT_F r, const std::string &code) {
+    const float w = r.right - r.left;
+    const float h = r.bottom - r.top;
+    auto fill_r = [&](D2D1_RECT_F rr, D2D1_COLOR_F c) {
+        ID2D1SolidColorBrush *b = nullptr;
+        if (SUCCEEDED(rt->CreateSolidColorBrush(c, &b)) && b) {
+            rt->FillRectangle(rr, b);
+            b->Release();
+        }
+    };
+    rt->PushAxisAlignedClip(r, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    if (code == "es") {
+        fill_r(D2D1::RectF(r.left, r.top, r.right, r.top + h * 0.25f), col_rgba(198, 28, 36));
+        fill_r(D2D1::RectF(r.left, r.top + h * 0.25f, r.right, r.top + h * 0.75f), col_rgba(244, 196, 36));
+        fill_r(D2D1::RectF(r.left, r.top + h * 0.75f, r.right, r.bottom), col_rgba(198, 28, 36));
+    } else if (code == "it") {
+        fill_r(D2D1::RectF(r.left, r.top, r.left + w / 3.0f, r.bottom), col_rgba(0, 146, 70));
+        fill_r(D2D1::RectF(r.left + w / 3.0f, r.top, r.left + w * 2.0f / 3.0f, r.bottom), col_rgba(248, 248, 248));
+        fill_r(D2D1::RectF(r.left + w * 2.0f / 3.0f, r.top, r.right, r.bottom), col_rgba(206, 43, 55));
+    } else if (code == "fr") {
+        fill_r(D2D1::RectF(r.left, r.top, r.left + w / 3.0f, r.bottom), col_rgba(0, 85, 164));
+        fill_r(D2D1::RectF(r.left + w / 3.0f, r.top, r.left + w * 2.0f / 3.0f, r.bottom), col_rgba(248, 248, 248));
+        fill_r(D2D1::RectF(r.left + w * 2.0f / 3.0f, r.top, r.right, r.bottom), col_rgba(239, 65, 53));
+    } else if (code == "de") {
+        fill_r(D2D1::RectF(r.left, r.top, r.right, r.top + h / 3.0f), col_rgba(18, 18, 22));
+        fill_r(D2D1::RectF(r.left, r.top + h / 3.0f, r.right, r.top + h * 2.0f / 3.0f), col_rgba(221, 0, 0));
+        fill_r(D2D1::RectF(r.left, r.top + h * 2.0f / 3.0f, r.right, r.bottom), col_rgba(255, 206, 0));
+    } else if (code == "pt-BR" || code == "pt-br") {
+        fill_r(r, col_rgba(0, 155, 58));
+        fill_r(D2D1::RectF(r.left + w * 0.22f, r.top + h * 0.22f, r.right - w * 0.22f, r.bottom - h * 0.22f), col_rgba(254, 223, 0));
+        ID2D1SolidColorBrush *b = nullptr;
+        if (SUCCEEDED(rt->CreateSolidColorBrush(col_rgba(0, 39, 118), &b)) && b) {
+            rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(r.left + w * 0.5f, r.top + h * 0.5f), h * 0.22f, h * 0.22f), b);
+            b->Release();
+        }
+    } else if (code == "ja") {
+        fill_r(r, col_rgba(248, 248, 248));
+        ID2D1SolidColorBrush *b = nullptr;
+        if (SUCCEEDED(rt->CreateSolidColorBrush(col_rgba(188, 0, 45), &b)) && b) {
+            rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(r.left + w * 0.5f, r.top + h * 0.5f), h * 0.28f, h * 0.28f), b);
+            b->Release();
+        }
+    } else {
+        // Default: US/English stripes + blue canton
+        fill_r(r, col_rgba(245, 245, 248));
+        for (int s = 0; s < 7; s += 2) {
+            fill_r(D2D1::RectF(r.left, r.top + h * static_cast<float>(s) / 7.0f,
+                               r.right, r.top + h * static_cast<float>(s + 1) / 7.0f), col_rgba(186, 30, 46));
+        }
+        fill_r(D2D1::RectF(r.left, r.top, r.left + w * 0.44f, r.top + h * 0.54f), col_rgba(24, 52, 118));
+    }
+    rt->PopAxisAlignedClip();
+    ID2D1SolidColorBrush *bdr = nullptr;
+    if (SUCCEEDED(rt->CreateSolidColorBrush(col_rgba(230, 215, 180, 0.72f), &bdr)) && bdr) {
+        rt->DrawRectangle(r, bdr, 1.0f);
+        bdr->Release();
+    }
+}
+
+// Vector Bell icon; when muted (!enabled), draws a circle + diagonal slash cancel sign over it
+inline void draw_bell_icon(ID2D1RenderTarget *rt, D2D1_RECT_F r, bool enabled, D2D1_COLOR_F bell_col, D2D1_COLOR_F cancel_col) {
+    const float cx = (r.left + r.right) * 0.5f;
+    const float cy = (r.top + r.bottom) * 0.5f;
+    const float sz = std::min(r.right - r.left, r.bottom - r.top) * 0.42f;
+    ID2D1SolidColorBrush *b = nullptr;
+    if (SUCCEEDED(rt->CreateSolidColorBrush(bell_col, &b)) && b) {
+        // Bell dome + body + flared rim + clapper
+        rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy - sz * 0.22f), sz * 0.56f, sz * 0.56f), b);
+        rt->FillRectangle(D2D1::RectF(cx - sz * 0.56f, cy - sz * 0.22f, cx + sz * 0.56f, cy + sz * 0.36f), b);
+        rt->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cx - sz * 0.78f, cy + sz * 0.26f, cx + sz * 0.78f, cy + sz * 0.48f), 2.5f, 2.5f), b);
+        rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy + sz * 0.64f), sz * 0.20f, sz * 0.20f), b);
+        b->Release();
+    }
+    if (!enabled) {
+        if (SUCCEEDED(rt->CreateSolidColorBrush(cancel_col, &b)) && b) {
+            const float cr = sz * 0.96f;
+            rt->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), cr, cr), b, 2.1f);
+            const float d = cr * 0.68f;
+            rt->DrawLine(D2D1::Point2F(cx - d, cy - d), D2D1::Point2F(cx + d, cy + d), b, 2.2f);
+            b->Release();
+        }
+    }
+}
 #endif
 
 }  // namespace launcher

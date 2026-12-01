@@ -133,13 +133,11 @@ void LauncherApp::render_trilogy(ID2D1RenderTarget *rt, D2D1_RECT_F area, const 
     draw_text(rt, meta_line, fmt_small_, D2D1::RectF(hx, meta_y, hx + info_w, meta_y + 22.0f),
               sel_sum.ready_to_play ? sel_pal.good : sel_pal.warn);
 
-    // Big PLAY / CONTINUE + ENTER GAME HUB Buttons
-    const bool can_continue = sel_sum.ready_to_play && (sel_sum.has_autosave || sel_sum.occupied_slots > 0);
-    const std::string play_lbl = can_continue
-        ? nocturne::i18n::tr("launcher.animus.play_continue", "PLAY / CONTINUE")
-        : nocturne::i18n::tr("launcher.animus.play_now", "PLAY NOW");
-    const D2D1_RECT_F r_play{hx, btn_y, hx + 250.0f, btn_y + 50.0f};
-    draw_button(rt, "animus_play_now", r_play, play_lbl,
+    // Separate PLAY, CONTINUE (newest save slot), and ENTER GAME HUB buttons
+    const bool has_latest = sel_sum.ready_to_play && sel_sum.latest_slot >= 0;
+    const D2D1_RECT_F r_play{hx, btn_y, hx + 168.0f, btn_y + 50.0f};
+    draw_button(rt, "animus_play_now", r_play,
+                nocturne::i18n::tr("launcher.animus.play_btn", "PLAY"),
                 sel_sum.ready_to_play ? sel_pal.accent_crimson : col_rgba(44, 40, 52),
                 sel_pal.border_hi, col_rgba(255, 250, 238), true, [this, sel_id, sel_sum]() {
                     select_game(sel_id, true);
@@ -151,9 +149,38 @@ void LauncherApp::render_trilogy(ID2D1RenderTarget *rt, D2D1_RECT_F area, const 
                     }
                 });
     register_tooltip(r_play, nocturne::i18n::tr("launcher.tooltip.animus_play",
-        "Launch this title immediately with your saved graphics, audio, and mod configuration."));
+        "Launch this title normally from its boot screen with your saved graphics, audio, and mod configuration."));
 
-    const D2D1_RECT_F r_enter{r_play.right + 14.0f, btn_y, r_play.right + 210.0f, btn_y + 50.0f};
+    const D2D1_RECT_F r_cont{r_play.right + 12.0f, btn_y, r_play.right + 196.0f, btn_y + 50.0f};
+    draw_button(rt, "animus_continue_now", r_cont,
+                nocturne::i18n::tr("launcher.animus.continue_btn", "CONTINUE"),
+                has_latest ? with_a(sel_pal.accent, 0.34f) : col_rgba(32, 30, 42, 0.72f),
+                has_latest ? sel_pal.border_hi : with_a(pal.border, 0.45f),
+                has_latest ? col_rgba(255, 250, 238) : pal.text_dim, false, [this, sel_id, sel_sum, has_latest]() {
+                    if (!has_latest) {
+                        show_toast(nocturne::i18n::tr("launcher.animus.no_saves_toast",
+                            "No save states yet — press F5 in-game to create a save state."));
+                        return;
+                    }
+                    select_game(sel_id, true);
+                    launch_game(sel_sum.latest_slot);
+                });
+    {
+        std::string ctip;
+        if (has_latest) {
+            const std::string slot_lbl = (sel_sum.latest_slot == 10)
+                ? nocturne::i18n::tr("launcher.saves.autosave", "Area Autosave")
+                : (nocturne::i18n::tr("launcher.saves.slot", "Slot") + " " + std::to_string(sel_sum.latest_slot));
+            ctip = nocturne::i18n::tr_fmt("launcher.tooltip.animus_continue",
+                "Resume immediately from your newest save state ({0}).", {slot_lbl});
+        } else {
+            ctip = nocturne::i18n::tr("launcher.tooltip.animus_continue_none",
+                "No save states found yet. Press F5 in-game to create one.");
+        }
+        register_tooltip(r_cont, ctip);
+    }
+
+    const D2D1_RECT_F r_enter{r_cont.right + 12.0f, btn_y, r_cont.right + 198.0f, btn_y + 50.0f};
     draw_button(rt, "animus_enter_hub", r_enter,
                 nocturne::i18n::tr("launcher.animus.enter_hub", "ENTER GAME HUB"),
                 col_rgba(20, 18, 34, 0.92f), sel_pal.border_hi, sel_pal.accent, false, [this, sel_id]() {
@@ -162,7 +189,7 @@ void LauncherApp::render_trilogy(ID2D1RenderTarget *rt, D2D1_RECT_F area, const 
                     select_game(sel_id, true);
                 });
     register_tooltip(r_enter, nocturne::i18n::tr("launcher.tooltip.animus_enter",
-        "Open this game's full command hub for Saves, Mods & Packs, Co-op, Archives, and Settings."));
+        "Open this game's full command hub for Saves, Mods & Packs, Co-op, Archives, and Game Settings."));
 
     rt->PopAxisAlignedClip();
 
@@ -181,8 +208,8 @@ void LauncherApp::render_trilogy(ID2D1RenderTarget *rt, D2D1_RECT_F area, const 
               fmt_pill_, D2D1::RectF(rail_rect.left + 16.0f, rail_rect.top + 14.0f, rail_rect.right - 14.0f, rail_rect.top + 30.0f),
               pal.accent);
 
-    // Scrollable timeline list region (leaves bottom 112px pinned for Grimoire + Card Album)
-    const D2D1_RECT_F list_view{rail_rect.left, rail_rect.top + 38.0f, rail_rect.right - 4.0f, rail_rect.bottom - 114.0f};
+    // Scrollable timeline list region (leaves bottom 154px pinned for Grimoire, Card Album & Launcher Settings gear)
+    const D2D1_RECT_F list_view{rail_rect.left, rail_rect.top + 38.0f, rail_rect.right - 4.0f, rail_rect.bottom - 154.0f};
     const float list_h = std::max(1.0f, list_view.bottom - list_view.top);
     const float card_h = 114.0f;
     const float card_gap = 12.0f;
@@ -299,11 +326,14 @@ void LauncherApp::render_trilogy(ID2D1RenderTarget *rt, D2D1_RECT_F area, const 
     has_clip_rect_ = false;
     rt->PopAxisAlignedClip();
 
-    // Pinned bottom collection buttons on the left rail (Grimoire Library + Card Album)
+    // Pinned bottom collection buttons on the left rail (Grimoire Library, Card Album & Launcher Settings Gear)
     {
-        const float by = rail_rect.bottom - 104.0f;
-        const D2D1_RECT_F r_lib{rail_rect.left + 14.0f, by, rail_rect.right - 14.0f, by + 40.0f};
-        const D2D1_RECT_F r_cards{rail_rect.left + 14.0f, by + 48.0f, rail_rect.right - 14.0f, by + 88.0f};
+        const float by = rail_rect.bottom - 144.0f;
+        const D2D1_RECT_F r_lib{rail_rect.left + 14.0f, by, rail_rect.right - 14.0f, by + 38.0f};
+        const D2D1_RECT_F r_cards{rail_rect.left + 14.0f, by + 44.0f, rail_rect.right - 14.0f, by + 82.0f};
+        const float row3_y = by + 90.0f;
+        const D2D1_RECT_F r_gear{rail_rect.left + 14.0f, row3_y, rail_rect.left + 64.0f, row3_y + 40.0f};
+        const D2D1_RECT_F r_upd{r_gear.right + 8.0f, row3_y, rail_rect.right - 14.0f, row3_y + 40.0f};
 
         draw_button(rt, "quad_archives", r_lib,
                     nocturne::i18n::tr("launcher.hub.grimoire", "Grimoire Library"),
@@ -329,6 +359,38 @@ void LauncherApp::render_trilogy(ID2D1RenderTarget *rt, D2D1_RECT_F area, const 
                     });
         register_tooltip(r_cards, nocturne::i18n::tr("launcher.tooltip.cards",
             "Open your Collectible Card Binder, Deck Builder, and Judgment Ring Duel."));
+
+        draw_button(rt, "quad_launcher_settings", r_gear, "⚙",
+                    launcher_settings_open_ ? with_a(pal.accent_crimson, 0.72f) : col_rgba(20, 18, 32, 0.92f),
+                    launcher_settings_open_ ? pal.border_hi : pal.border,
+                    launcher_settings_open_ ? col_rgba(255, 250, 236) : pal.accent, false, [this]() {
+                        audio_.play(SoundCue::TabSwitch);
+                        lang_popup_open_ = false;
+                        launcher_settings_open_ = !launcher_settings_open_;
+                    });
+        register_tooltip(r_gear, nocturne::i18n::tr("launcher.tooltip.launcher_settings",
+            "Launcher Settings: Chimes, Startup behavior, Hide on Play, Hero Backdrop, Theme, and Updates."));
+
+        bool has_upd = false;
+        {
+            std::lock_guard<std::mutex> lk(update_mu_);
+            has_upd = update_info_.checked && update_info_.ok && update_info_.update_available;
+        }
+        draw_button(rt, "quad_updates", r_upd,
+                    has_upd ? nocturne::i18n::tr("launcher.updates.avail_short", "↻ Update Available")
+                            : nocturne::i18n::tr("launcher.updates.short", "↻ Updates & Setup"),
+                    has_upd ? with_a(pal.accent_crimson, 0.72f) : col_rgba(20, 18, 32, 0.92f),
+                    has_upd ? pal.border_hi : pal.border,
+                    has_upd ? col_rgba(255, 250, 236) : pal.text_dim, false, [this]() {
+                        audio_.play(SoundCue::TabSwitch);
+                        launcher_settings_open_ = false;
+                        select_game(active_game_, false);
+                        updates_page_active_ = true;
+                        page_ = Page::Tools;
+                    });
+        register_tooltip(r_upd, has_upd
+            ? nocturne::i18n::tr("launcher.tooltip.nav_updates_avail", "Updates Available! Click to view channel status and Quick Update.")
+            : nocturne::i18n::tr("launcher.tooltip.nav_updates", "Updates & Setup: switch Stable/Nightly channel, check GitHub, or run Setup Wizard."));
     }
 }
 

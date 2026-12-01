@@ -185,6 +185,8 @@ private:
     void render_status_toast(ID2D1RenderTarget *rt, float w, float h, const Palette &pal);
     void register_tooltip(D2D1_RECT_F rect, const std::string &text);
     void render_hover_tooltip(ID2D1RenderTarget *rt, float w, float h, const Palette &pal);
+    void render_launcher_settings_modal(ID2D1RenderTarget *rt, float w, float h, const Palette &pal);
+    void render_lang_popup(ID2D1RenderTarget *rt, float w, float h, const Palette &pal);
     void render_focus_ring(ID2D1RenderTarget *rt, const Palette &pal);
     void render_lightbox(ID2D1RenderTarget *rt, float w, float h, const Palette &pal);
     void draw_medallion_d2d(ID2D1RenderTarget *rt, float cx, float cy, float r, int tier_index,
@@ -291,6 +293,9 @@ private:
     int settings_subtab_ = 0;      // 0=Graphics, 1=Post-FX, 2=Gameplay, 3=Advanced & Maintenance
     int archives_subtab_ = 0;      // 0=Trophies, 1=Screenshots, 2=Ring Dojo, 3=Grimoire, 4=Card Album
     bool updates_page_active_ = false;
+    bool launcher_settings_open_ = false;
+    bool lang_popup_open_ = false;
+    D2D1_RECT_F lang_flag_rect_{};
     float settings_scroll_ = 0.0f;
     float settings_max_scroll_ = 0.0f;
     int trophy_tier_ = -1;       // -1 = All, 0..6 = Tier
