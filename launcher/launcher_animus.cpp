@@ -208,8 +208,15 @@ void LauncherApp::render_trilogy(ID2D1RenderTarget *rt, D2D1_RECT_F area, const 
               fmt_pill_, D2D1::RectF(rail_rect.left + 16.0f, rail_rect.top + 14.0f, rail_rect.right - 14.0f, rail_rect.top + 30.0f),
               pal.accent);
 
-    // Scrollable timeline list region (leaves bottom 154px pinned for Grimoire, Card Album & Launcher Settings gear)
-    const D2D1_RECT_F list_view{rail_rect.left, rail_rect.top + 38.0f, rail_rect.right - 4.0f, rail_rect.bottom - 154.0f};
+    bool has_upd = false;
+    {
+        std::lock_guard<std::mutex> lk(update_mu_);
+        has_upd = update_info_.checked && update_info_.ok && update_info_.update_available;
+    }
+
+    // Scrollable timeline list region (leaves bottom 66px for 3-icon bar, or 112px when Update Available banner is shown above them)
+    const float footer_reserve = has_upd ? 114.0f : 68.0f;
+    const D2D1_RECT_F list_view{rail_rect.left, rail_rect.top + 38.0f, rail_rect.right - 4.0f, rail_rect.bottom - footer_reserve};
     const float list_h = std::max(1.0f, list_view.bottom - list_view.top);
     const float card_h = 114.0f;
     const float card_gap = 12.0f;
@@ -326,71 +333,86 @@ void LauncherApp::render_trilogy(ID2D1RenderTarget *rt, D2D1_RECT_F area, const 
     has_clip_rect_ = false;
     rt->PopAxisAlignedClip();
 
-    // Pinned bottom collection buttons on the left rail (Grimoire Library, Card Album & Launcher Settings Gear)
+    // Pinned bottom utility bar on the left rail:
+    //   [Update Available banner — ONLY shown above the 3 icons when an update exists]
+    //   [Library Icon]  [Card Binder Icon]  [Settings Gear Icon]  (zero text — full tooltips on hover!)
     {
-        const float by = rail_rect.bottom - 144.0f;
-        const D2D1_RECT_F r_lib{rail_rect.left + 14.0f, by, rail_rect.right - 14.0f, by + 38.0f};
-        const D2D1_RECT_F r_cards{rail_rect.left + 14.0f, by + 44.0f, rail_rect.right - 14.0f, by + 82.0f};
-        const float row3_y = by + 90.0f;
-        const D2D1_RECT_F r_gear{rail_rect.left + 14.0f, row3_y, rail_rect.left + 64.0f, row3_y + 40.0f};
-        const D2D1_RECT_F r_upd{r_gear.right + 8.0f, row3_y, rail_rect.right - 14.0f, row3_y + 40.0f};
+        const float icon_h = 46.0f;
+        const float icon_y = rail_rect.bottom - icon_h - 14.0f;
+        const float bar_x0 = rail_rect.left + 14.0f;
+        const float bar_w = rail_rect.right - rail_rect.left - 28.0f;
+        const float gap3 = 10.0f;
+        const float iw = (bar_w - gap3 * 2.0f) / 3.0f;
 
-        draw_button(rt, "quad_archives", r_lib,
-                    nocturne::i18n::tr("launcher.hub.grimoire", "Grimoire Library"),
-                    col_rgba(22, 18, 36, 0.92f), with_a(pal.border_hi, 0.70f), pal.accent, false, [this]() {
-                        audio_.play(SoundCue::TabSwitch);
-                        card_album_from_trilogy_ = true;
-                        page_ = Page::Library;
-                    });
-        register_tooltip(r_lib, nocturne::i18n::tr("launcher.tooltip.grimoire",
-            "Open the Grimoire Archives: manuals, lore compendiums, and strategy guides."));
-
-        const std::string card_lbl = nocturne::i18n::tr("launcher.hub.cards", "Card Album") + " (" +
-            std::to_string(card_collection_.unique_cards_owned()) + "/" +
-            std::to_string(cards::catalog().size()) + ")";
-        draw_button(rt, "quad_cards", r_cards, card_lbl,
-                    col_rgba(28, 18, 34, 0.92f), with_a(pal.border_hi, 0.70f), pal.accent, false, [this]() {
-                        audio_.play(SoundCue::TabSwitch);
-                        card_collection_.reload_if_changed();
-                        card_album_from_trilogy_ = true;
-                        card_album_scroll_ = 0.0f;
-                        card_inspect_id_.clear();
-                        page_ = Page::CardAlbum;
-                    });
-        register_tooltip(r_cards, nocturne::i18n::tr("launcher.tooltip.cards",
-            "Open your Collectible Card Binder, Deck Builder, and Judgment Ring Duel."));
-
-        draw_button(rt, "quad_launcher_settings", r_gear, "⚙",
-                    launcher_settings_open_ ? with_a(pal.accent_crimson, 0.72f) : col_rgba(20, 18, 32, 0.92f),
-                    launcher_settings_open_ ? pal.border_hi : pal.border,
-                    launcher_settings_open_ ? col_rgba(255, 250, 236) : pal.accent, false, [this]() {
-                        audio_.play(SoundCue::TabSwitch);
-                        lang_popup_open_ = false;
-                        launcher_settings_open_ = !launcher_settings_open_;
-                    });
-        register_tooltip(r_gear, nocturne::i18n::tr("launcher.tooltip.launcher_settings",
-            "Launcher Settings: Chimes, Startup behavior, Hide on Play, Hero Backdrop, Theme, and Updates."));
-
-        bool has_upd = false;
-        {
-            std::lock_guard<std::mutex> lk(update_mu_);
-            has_upd = update_info_.checked && update_info_.ok && update_info_.update_available;
+        if (has_upd) {
+            const D2D1_RECT_F r_upd{bar_x0, icon_y - 44.0f, bar_x0 + bar_w, icon_y - 8.0f};
+            draw_button(rt, "quad_updates", r_upd,
+                        nocturne::i18n::tr("launcher.updates.avail_short", "↻ Update Available"),
+                        with_a(pal.accent_crimson, 0.78f), pal.border_hi, col_rgba(255, 250, 236), false, [this]() {
+                            audio_.play(SoundCue::TabSwitch);
+                            launcher_settings_open_ = false;
+                            select_game(active_game_, false);
+                            updates_page_active_ = true;
+                            page_ = Page::Tools;
+                        });
+            register_tooltip(r_upd, nocturne::i18n::tr("launcher.tooltip.nav_updates_avail",
+                "Updates Available! Click to view channel status and Quick Update."));
         }
-        draw_button(rt, "quad_updates", r_upd,
-                    has_upd ? nocturne::i18n::tr("launcher.updates.avail_short", "↻ Update Available")
-                            : nocturne::i18n::tr("launcher.updates.short", "↻ Updates & Setup"),
-                    has_upd ? with_a(pal.accent_crimson, 0.72f) : col_rgba(20, 18, 32, 0.92f),
-                    has_upd ? pal.border_hi : pal.border,
-                    has_upd ? col_rgba(255, 250, 236) : pal.text_dim, false, [this]() {
-                        audio_.play(SoundCue::TabSwitch);
-                        launcher_settings_open_ = false;
-                        select_game(active_game_, false);
-                        updates_page_active_ = true;
-                        page_ = Page::Tools;
-                    });
-        register_tooltip(r_upd, has_upd
-            ? nocturne::i18n::tr("launcher.tooltip.nav_updates_avail", "Updates Available! Click to view channel status and Quick Update.")
-            : nocturne::i18n::tr("launcher.tooltip.nav_updates", "Updates & Setup: switch Stable/Nightly channel, check GitHub, or run Setup Wizard."));
+
+        const D2D1_RECT_F r_lib{bar_x0, icon_y, bar_x0 + iw, icon_y + icon_h};
+        const D2D1_RECT_F r_cards{r_lib.right + gap3, icon_y, r_lib.right + gap3 + iw, icon_y + icon_h};
+        const D2D1_RECT_F r_gear{r_cards.right + gap3, icon_y, bar_x0 + bar_w, icon_y + icon_h};
+
+        auto draw_icon_tile = [&](const char *id, D2D1_RECT_F r, bool active, std::function<void()> on_click) {
+            const bool hov = (hovered_id_ == id || (gamepad_nav_active_ && focused_id_ == id));
+            const D2D1_ROUNDED_RECT rr = D2D1::RoundedRect(r, 9.0f, 9.0f);
+            if (ID2D1SolidColorBrush *bg = solid_brush(rt, active ? with_a(pal.accent_crimson, 0.72f)
+                                                                  : (hov ? pal.card_hover : col_rgba(20, 18, 32, 0.92f)))) {
+                rt->FillRoundedRectangle(rr, bg);
+            }
+            if (ID2D1SolidColorBrush *bd = solid_brush(rt, (active || hov) ? pal.border_hi : with_a(pal.border, 0.65f))) {
+                rt->DrawRoundedRectangle(rr, bd, (active || hov) ? 1.5f : 1.0f);
+            }
+            hits_.push_back({id, r, std::move(on_click), nullptr, false});
+            return hov || active;
+        };
+
+        // 1. Left: Library Icon (zero text)
+        const bool lib_hi = draw_icon_tile("quad_archives", r_lib, false, [this]() {
+            audio_.play(SoundCue::TabSwitch);
+            card_album_from_trilogy_ = true;
+            page_ = Page::Library;
+        });
+        draw_library_icon(rt, D2D1::RectF(r_lib.left + 12.0f, r_lib.top + 6.0f, r_lib.right - 12.0f, r_lib.bottom - 6.0f),
+                          lib_hi ? col_rgba(255, 250, 236) : pal.accent, pal.border_hi);
+        register_tooltip(r_lib, nocturne::i18n::tr("launcher.hub.grimoire", "Grimoire Library") + "\n" +
+            nocturne::i18n::tr("launcher.tooltip.grimoire", "Open the Grimoire Archives: manuals, lore compendiums, and strategy guides."));
+
+        // 2. Center: 3-Ring Card Binder Icon (zero text)
+        const bool card_hi = draw_icon_tile("quad_cards", r_cards, false, [this]() {
+            audio_.play(SoundCue::TabSwitch);
+            card_collection_.reload_if_changed();
+            card_album_from_trilogy_ = true;
+            card_album_scroll_ = 0.0f;
+            card_inspect_id_.clear();
+            page_ = Page::CardAlbum;
+        });
+        draw_card_binder_icon(rt, D2D1::RectF(r_cards.left + 12.0f, r_cards.top + 6.0f, r_cards.right - 12.0f, r_cards.bottom - 6.0f),
+                              card_hi ? col_rgba(255, 250, 236) : pal.accent, with_a(pal.accent_crimson, 0.85f));
+        register_tooltip(r_cards, nocturne::i18n::tr("launcher.hub.cards", "Card Album") + " (" +
+            std::to_string(card_collection_.unique_cards_owned()) + "/" + std::to_string(cards::catalog().size()) + ")\n" +
+            nocturne::i18n::tr("launcher.tooltip.cards", "Open your Collectible Card Binder, Deck Builder, and Judgment Ring Duel."));
+
+        // 3. Right: Launcher Settings Gear Icon (zero text)
+        const bool gear_hi = draw_icon_tile("quad_launcher_settings", r_gear, launcher_settings_open_, [this]() {
+            audio_.play(SoundCue::TabSwitch);
+            lang_popup_open_ = false;
+            launcher_settings_open_ = !launcher_settings_open_;
+        });
+        draw_text(rt, "⚙", fmt_h2_, r_gear, gear_hi ? col_rgba(255, 250, 236) : pal.accent,
+                  DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+        register_tooltip(r_gear, nocturne::i18n::tr("launcher.lset.title", "Launcher Settings") + "\n" +
+            nocturne::i18n::tr("launcher.tooltip.launcher_settings", "Launcher Settings: Chimes, Startup behavior, Hide on Play, Hero Backdrop, Theme, and Updates."));
     }
 }
 
@@ -459,7 +481,7 @@ void LauncherApp::render_sidebar(ID2D1RenderTarget *rt, float h, const Palette &
          nocturne::i18n::tr("launcher.nav.coop", "Co-op"),
          nocturne::i18n::tr("launcher.tooltip.nav_coop", "2-4P Online & LAN Turn-Authority Co-op Lobby and Public Room Browser.")},
         {"nav_archives", Page::Trophies, is_archives_page,
-         nocturne::i18n::tr("launcher.nav.archives", "Archives"),
+         nocturne::i18n::tr("launcher.nav.misc", "Misc"),
          nocturne::i18n::tr("launcher.tooltip.nav_archives", "Trophies, Screenshots Gallery, Judgment Ring Dojo, Grimoire Library, and Card Album.")},
     };
 

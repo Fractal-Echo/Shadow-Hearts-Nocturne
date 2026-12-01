@@ -1147,38 +1147,32 @@ void LauncherApp::render_titlebar(ID2D1RenderTarget *rt, float w, const Palette 
             {nocturne::i18n::active_native_name()}));
         rx -= 8.0f;
     }
-
-    // Subtle startup "Update Available" pill when a newer GitHub commit exists on the active channel
-    UpdateCheckResult uinfo;
+    // Compact GitHub Repository Icon Button (opens main or nightly branch matching active channel)
     {
-        std::lock_guard<std::mutex> lk(update_mu_);
-        uinfo = update_info_;
-    }
-    if (uinfo.checked && uinfo.ok && uinfo.update_available && !uinfo.remote_short.empty()) {
-        const std::string ulbl = "Update • " + uinfo.remote_short;
-        const float uw = 122.0f;
-        rx -= uw;
-        const D2D1_RECT_F ur{rx, 8.0f, rx + uw, kTitlebarH - 8.0f};
-        const bool hov = (hovered_id_ == "tb_update");
-        ID2D1SolidColorBrush *b = nullptr;
-        if (SUCCEEDED(rt->CreateSolidColorBrush(hov ? with_a(pal.accent_crimson, 0.92f) : with_a(pal.accent_crimson, 0.58f), &b)) && b) {
-            rt->FillRoundedRectangle(D2D1::RoundedRect(ur, 6.0f, 6.0f), b);
-            b->Release();
+        const float gw = 36.0f;
+        rx -= gw;
+        const D2D1_RECT_F gr{rx, 8.0f, rx + gw, kTitlebarH - 8.0f};
+        const bool hov = (hovered_id_ == "tb_github");
+        if (ID2D1SolidColorBrush *b = solid_brush(rt, hov ? pal.card_hover : col_rgba(20, 20, 32, 0.72f))) {
+            rt->FillRoundedRectangle(D2D1::RoundedRect(gr, 6.0f, 6.0f), b);
         }
-        if (SUCCEEDED(rt->CreateSolidColorBrush(hov ? col_rgba(255, 224, 150) : pal.accent, &b)) && b) {
-            rt->DrawRoundedRectangle(D2D1::RoundedRect(ur, 6.0f, 6.0f), b, 1.1f);
-            b->Release();
+        if (ID2D1SolidColorBrush *b = solid_brush(rt, hov ? pal.border_hi : with_a(pal.border, 0.55f))) {
+            rt->DrawRoundedRectangle(D2D1::RoundedRect(gr, 6.0f, 6.0f), b, 1.0f);
         }
-        draw_text(rt, ulbl, fmt_small_, ur, col_rgba(255, 245, 225),
-                  DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-        hits_.push_back({"tb_update", ur, [this]() {
-            if (page_ == Page::Trilogy) {
-                select_game(active_game_, false);
-            }
-            page_ = Page::Tools;
-            tools_subtab_ = 2;
-            audio_.play(SoundCue::TabSwitch);
+        draw_github_icon(rt, D2D1::RectF(gr.left + 6.0f, gr.top + 3.0f, gr.right - 6.0f, gr.bottom - 3.0f),
+                         hov ? col_rgba(255, 250, 236) : pal.accent);
+        const bool is_nightly = (global_cfg_.update_channel == "nightly");
+        hits_.push_back({"tb_github", gr, [this, is_nightly]() {
+            audio_.play(SoundCue::Click);
+            const wchar_t *url = is_nightly
+                ? L"https://github.com/NfgOdin/Shadow-Hearts-Nocturne/tree/nightly"
+                : L"https://github.com/NfgOdin/Shadow-Hearts-Nocturne";
+            ShellExecuteW(nullptr, L"open", url, nullptr, nullptr, SW_SHOWNORMAL);
         }, nullptr, false});
+        register_tooltip(gr, is_nightly
+            ? nocturne::i18n::tr("launcher.tooltip.github_nightly", "Open Shadow Hearts: Nocturne on GitHub (Nightly branch).")
+            : nocturne::i18n::tr("launcher.tooltip.github_main", "Open Shadow Hearts: Nocturne on GitHub (Main page)."));
+        rx -= 8.0f;
     }
 }
 
@@ -7369,10 +7363,12 @@ void LauncherApp::render_coop_lobby(ID2D1RenderTarget *rt, D2D1_RECT_F area, con
     };
 
     float y = area.top + 18.0f;
-    draw_text(rt, "NATIVE TURN-AUTHORITY CO-OP LOBBY", fmt_h1_, D2D1::RectF(x0, y, x1, y + 32.0f), pal.accent);
+    draw_text(rt, nocturne::i18n::tr("launcher.coop.title", "NATIVE TURN-AUTHORITY CO-OP LOBBY"),
+              fmt_h1_, D2D1::RectF(x0, y, x1, y + 32.0f), pal.accent);
     y += 32.0f;
-    draw_text(rt, std::string(prof.full_title) + "  •  Up to " + std::to_string(max_p) +
-                  " Players  •  0 ms Local Judgment Ring  •  Isolated Auto-Mirrored Co-op Saves",
+    draw_text(rt, nocturne::i18n::tr_fmt("launcher.coop.subtitle",
+                  "{0}  •  Up to {1} Players  •  0 ms Local Judgment Ring  •  Isolated Auto-Mirrored Co-op Saves",
+                  {std::string(prof.full_title), std::to_string(max_p)}),
               fmt_small_, D2D1::RectF(x0, y, x1, y + 20.0f), pal.text_dim);
     y += 28.0f;
 
@@ -7385,26 +7381,27 @@ void LauncherApp::render_coop_lobby(ID2D1RenderTarget *rt, D2D1_RECT_F area, con
     const D2D1_RECT_F conn_card{x0, y, x0 + left_w, y + 292.0f};
     draw_coop_card(conn_card);
     float ly = conn_card.top + 12.0f;
-    draw_text(rt, coop_in_lobby_ ? (coop_hosting_ ? "HOSTING CO-OP ROOM" : "CONNECTED TO CO-OP ROOM") : "HOST OR JOIN SESSION",
+    draw_text(rt, coop_in_lobby_
+                      ? (coop_hosting_ ? nocturne::i18n::tr("launcher.coop.hosting_hdr", "HOSTING CO-OP ROOM")
+                                       : nocturne::i18n::tr("launcher.coop.connected_hdr", "CONNECTED TO CO-OP ROOM"))
+                      : nocturne::i18n::tr("launcher.coop.host_or_join", "HOST OR JOIN SESSION"),
               fmt_card_title_, D2D1::RectF(x0 + 16, ly, conn_card.right - 16, ly + 22), pal.accent);
     ly += 26.0f;
 
-    auto draw_field = [&](const std::string &id, const char *lbl, const std::string &val, int field_idx, float fy) {
+    auto draw_field = [&](const std::string &id, const std::string &lbl, const std::string &val, int field_idx, float fy) {
         const bool editing = (coop_edit_field_ == field_idx);
         draw_text(rt, lbl, fmt_small_, D2D1::RectF(x0 + 16, fy, x0 + 132, fy + 24), pal.text_dim);
         const D2D1_RECT_F box{x0 + 134, fy, conn_card.right - 16, fy + 24};
-        ID2D1SolidColorBrush *br = nullptr;
-        if (SUCCEEDED(rt->CreateSolidColorBrush(editing ? col_rgba(32, 24, 48, 0.96f) : col_rgba(14, 13, 24, 0.88f), &br)) && br) {
+        if (ID2D1SolidColorBrush *br = solid_brush(rt, editing ? col_rgba(32, 24, 48, 0.96f) : col_rgba(14, 13, 24, 0.88f))) {
             rt->FillRoundedRectangle(D2D1::RoundedRect(box, 5, 5), br);
-            br->Release();
         }
-        if (SUCCEEDED(rt->CreateSolidColorBrush(editing ? pal.accent : pal.border, &br)) && br) {
+        if (ID2D1SolidColorBrush *br = solid_brush(rt, editing ? pal.accent : pal.border)) {
             rt->DrawRoundedRectangle(D2D1::RoundedRect(box, 5, 5), br, editing ? 1.5f : 1.0f);
-            br->Release();
         }
         std::string disp = val.empty()
-            ? (field_idx == 3 ? "(Optional: host:47191 for Room Codes)"
-               : (field_idx == 5 ? "(Optional 40-char note, e.g. Fresh SH2 run)" : "(click to type)"))
+            ? (field_idx == 3 ? nocturne::i18n::tr("launcher.coop.ph_relay", "(Optional: host:47191 for Room Codes)")
+               : (field_idx == 5 ? nocturne::i18n::tr("launcher.coop.ph_note", "(Optional 40-char note)")
+                                 : nocturne::i18n::tr("launcher.coop.ph_type", "(click to type)")))
             : val;
         if (editing) disp += "|";
         draw_text(rt, disp, fmt_small_, D2D1::RectF(box.left + 8, box.top + 3, box.right - 8, box.bottom - 2),
@@ -7415,17 +7412,19 @@ void LauncherApp::render_coop_lobby(ID2D1RenderTarget *rt, D2D1_RECT_F area, con
         }, nullptr, false});
     };
 
-    draw_field("coop_f_name", "Player Name", global_cfg_.coop_player_name, 2, ly); ly += 29.0f;
-    draw_field("coop_f_camp", "Campaign Save", global_cfg_.coop_campaign, 4, ly); ly += 29.0f;
-    draw_field("coop_f_relay", "Relay Server", global_cfg_.coop_relay_url, 3, ly); ly += 29.0f;
-    draw_field("coop_f_join", "Code or IP:Port", coop_join_input_, 1, ly); ly += 29.0f;
-    draw_field("coop_f_note", "Public Note", coop_room_note_, 5, ly); ly += 31.0f;
+    draw_field("coop_f_name", nocturne::i18n::tr("launcher.coop.f_name", "Player Name"), global_cfg_.coop_player_name, 2, ly); ly += 29.0f;
+    draw_field("coop_f_camp", nocturne::i18n::tr("launcher.coop.f_camp", "Campaign Save"), global_cfg_.coop_campaign, 4, ly); ly += 29.0f;
+    draw_field("coop_f_relay", nocturne::i18n::tr("launcher.coop.f_relay", "Relay Server"), global_cfg_.coop_relay_url, 3, ly); ly += 29.0f;
+    draw_field("coop_f_join", nocturne::i18n::tr("launcher.coop.f_join", "Code or IP:Port"), coop_join_input_, 1, ly); ly += 29.0f;
+    draw_field("coop_f_note", nocturne::i18n::tr("launcher.coop.f_note", "Public Note"), coop_room_note_, 5, ly); ly += 31.0f;
 
     // Public Room toggle (Default Private; auto-unlists on Launch Together)
     {
-        draw_text(rt, "List in Public Browser (waiting lobby only)", fmt_small_,
+        draw_text(rt, nocturne::i18n::tr("launcher.coop.list_public", "List in Public Browser (waiting lobby only)"), fmt_small_,
                   D2D1::RectF(x0 + 16, ly + 3, conn_card.right - 108, ly + 25), pal.text_dim);
-        coop_btn("coop_tog_public", coop_settings_.is_public ? "PUBLIC" : "PRIVATE",
+        coop_btn("coop_tog_public",
+                 coop_settings_.is_public ? nocturne::i18n::tr("launcher.coop.public", "PUBLIC")
+                                          : nocturne::i18n::tr("launcher.coop.private", "PRIVATE"),
                  D2D1::RectF(conn_card.right - 100, ly, conn_card.right - 16, ly + 24),
                  coop_settings_.is_public,
                  [this]() {
@@ -7441,7 +7440,8 @@ void LauncherApp::render_coop_lobby(ID2D1RenderTarget *rt, D2D1_RECT_F area, con
 
     const float btn_w = (left_w - 44.0f) * 0.5f;
     if (!coop_in_lobby_) {
-        coop_btn("coop_host_btn", "Host Co-op Room", D2D1::RectF(x0 + 16, ly, x0 + 16 + btn_w, ly + 34), true,
+        coop_btn("coop_host_btn", nocturne::i18n::tr("launcher.coop.host_btn", "Host Co-op Room"),
+                 D2D1::RectF(x0 + 16, ly, x0 + 16 + btn_w, ly + 34), true,
                  [this, bind_coop_callbacks]() {
                      save_global_config(state_.paths.root_dir, global_cfg_);
                      bind_coop_callbacks();
@@ -7456,7 +7456,8 @@ void LauncherApp::render_coop_lobby(ID2D1RenderTarget *rt, D2D1_RECT_F area, con
                          show_toast("Failed to bind Co-op UDP port.");
                      }
                  });
-        coop_btn("coop_join_btn", "Join Room / IP", D2D1::RectF(x0 + 28 + btn_w, ly, conn_card.right - 16, ly + 34), false,
+        coop_btn("coop_join_btn", nocturne::i18n::tr("launcher.coop.join_btn", "Join Room / IP"),
+                 D2D1::RectF(x0 + 28 + btn_w, ly, conn_card.right - 16, ly + 34), false,
                  [this, bind_coop_callbacks]() {
                      save_global_config(state_.paths.root_dir, global_cfg_);
                      bind_coop_callbacks();
@@ -7490,7 +7491,8 @@ void LauncherApp::render_coop_lobby(ID2D1RenderTarget *rt, D2D1_RECT_F area, con
                      }
                      show_toast("Copied Room Code: " + txt);
                  });
-        coop_btn("coop_leave_btn", "Leave Room", D2D1::RectF(x0 + 28 + btn_w, ly, conn_card.right - 16, ly + 34), false,
+        coop_btn("coop_leave_btn", nocturne::i18n::tr("launcher.coop.leave_btn", "Leave Room"),
+                 D2D1::RectF(x0 + 28 + btn_w, ly, conn_card.right - 16, ly + 34), false,
                  [this]() {
                      coop_net_.close();
                      coop_in_lobby_ = false;
@@ -7510,7 +7512,7 @@ void LauncherApp::render_coop_lobby(ID2D1RenderTarget *rt, D2D1_RECT_F area, con
     float dly = lan_card.top + 12.0f;
 
     if (coop_in_lobby_) {
-        draw_text(rt, "ROOM CHAT  (Type below or press F8 in-game)",
+        draw_text(rt, nocturne::i18n::tr("launcher.coop.chat_hdr", "ROOM CHAT  (Type below or press F8 in-game)"),
                   fmt_card_title_, D2D1::RectF(x0 + 16, dly, lan_card.right - 16, dly + 22), pal.accent);
         dly += 26.0f;
 
@@ -7519,7 +7521,7 @@ void LauncherApp::render_coop_lobby(ID2D1RenderTarget *rt, D2D1_RECT_F area, con
         const float line_h = 20.0f;
         const int max_vis = std::max(1, static_cast<int>((log_bottom - dly) / line_h));
         if (coop_lobby_chat_.empty()) {
-            draw_text(rt, "No messages yet. Coordinate party slots, disc/save, or ready-up here!",
+            draw_text(rt, nocturne::i18n::tr("launcher.coop.chat_empty", "No messages yet. Coordinate party slots, disc/save, or ready-up here!"),
                       fmt_small_, D2D1::RectF(x0 + 16, dly, lan_card.right - 16, dly + 36), pal.text_dim);
         } else {
             const std::size_t start_i = (coop_lobby_chat_.size() > static_cast<std::size_t>(max_vis))
@@ -7537,27 +7539,29 @@ void LauncherApp::render_coop_lobby(ID2D1RenderTarget *rt, D2D1_RECT_F area, con
         // Chat input box + Send button
         const bool chat_ed = (coop_edit_field_ == 6);
         const D2D1_RECT_F cbox{x0 + 16, input_y, lan_card.right - 88, input_y + 26};
-        ID2D1SolidColorBrush *br = nullptr;
-        if (SUCCEEDED(rt->CreateSolidColorBrush(chat_ed ? col_rgba(32, 24, 48, 0.96f) : col_rgba(14, 13, 24, 0.88f), &br)) && br) {
+        if (ID2D1SolidColorBrush *br = solid_brush(rt, chat_ed ? col_rgba(32, 24, 48, 0.96f) : col_rgba(14, 13, 24, 0.88f))) {
             rt->FillRoundedRectangle(D2D1::RoundedRect(cbox, 5, 5), br);
-            br->Release();
         }
-        if (SUCCEEDED(rt->CreateSolidColorBrush(chat_ed ? pal.accent : pal.border, &br)) && br) {
+        if (ID2D1SolidColorBrush *br = solid_brush(rt, chat_ed ? pal.accent : pal.border)) {
             rt->DrawRoundedRectangle(D2D1::RoundedRect(cbox, 5, 5), br, chat_ed ? 1.5f : 1.0f);
-            br->Release();
         }
-        std::string cdisp = coop_chat_input_.empty() && !chat_ed ? "Click to type message..." : (coop_chat_input_ + (chat_ed ? "|" : ""));
+        std::string cdisp = coop_chat_input_.empty() && !chat_ed
+            ? nocturne::i18n::tr("launcher.coop.chat_ph", "Click to type message...")
+            : (coop_chat_input_ + (chat_ed ? "|" : ""));
         draw_text(rt, cdisp, fmt_small_, D2D1::RectF(cbox.left + 8, cbox.top + 4, cbox.right - 8, cbox.bottom - 2),
                   coop_chat_input_.empty() && !chat_ed ? pal.text_dim : pal.text);
         hits_.push_back({"coop_f_chat", cbox, [this]() {
             coop_edit_field_ = (coop_edit_field_ == 6) ? 0 : 6;
         }, nullptr, false});
-        coop_btn("coop_chat_send", "Send", D2D1::RectF(lan_card.right - 80, input_y, lan_card.right - 16, input_y + 26), true,
+        coop_btn("coop_chat_send", nocturne::i18n::tr("launcher.coop.send_btn", "Send"),
+                 D2D1::RectF(lan_card.right - 80, input_y, lan_card.right - 16, input_y + 26), true,
                  [this]() { send_coop_lobby_chat(); });
     } else {
-        draw_text(rt, "PUBLIC ROOMS (" + std::to_string(coop_public_rooms_.size()) + ")  &  LAN (" + std::to_string(coop_lan_rooms_.size()) + ")",
+        draw_text(rt, nocturne::i18n::tr_fmt("launcher.coop.rooms_hdr", "PUBLIC ROOMS ({0})  &  LAN ({1})",
+                      {std::to_string(coop_public_rooms_.size()), std::to_string(coop_lan_rooms_.size())}),
                   fmt_card_title_, D2D1::RectF(x0 + 16, dly, lan_card.right - 96, dly + 22), pal.accent);
-        coop_btn("coop_pub_refresh", "Refresh", D2D1::RectF(lan_card.right - 88, dly - 2, lan_card.right - 16, dly + 22), false,
+        coop_btn("coop_pub_refresh", nocturne::i18n::tr("launcher.tools.refresh", "Refresh"),
+                 D2D1::RectF(lan_card.right - 88, dly - 2, lan_card.right - 16, dly + 22), false,
                  [this]() {
                      if (global_cfg_.coop_relay_url.empty()) {
                          show_toast("Enter a Relay Server URL above to browse public rooms.");
@@ -7659,23 +7663,24 @@ void LauncherApp::render_coop_lobby(ID2D1RenderTarget *rt, D2D1_RECT_F area, con
     const D2D1_RECT_F right_card{rx0, y, rx0 + right_w, area.bottom - 18.0f};
     draw_coop_card(right_card);
     float ry = right_card.top + 14.0f;
-    draw_text(rt, "PARTY ROSTER & TURN-AUTHORITY SPLIT",
+    draw_text(rt, nocturne::i18n::tr("launcher.coop.roster_hdr", "PARTY ROSTER & TURN-AUTHORITY SPLIT"),
               fmt_card_title_, D2D1::RectF(rx0 + 16, ry, right_card.right - 16, ry + 22), pal.accent);
     ry += 28.0f;
 
     const auto &peers = coop_net_.peers();
     for (int i = 0; i < max_p; ++i) {
         const bool conn = coop_in_lobby_ ? peers[i].connected : (i == 0);
-        const std::string pname = conn ? (coop_in_lobby_ ? peers[i].name : global_cfg_.coop_player_name) : "Open Slot";
+        const std::string pname = conn ? (coop_in_lobby_ ? peers[i].name : global_cfg_.coop_player_name)
+                                       : nocturne::i18n::tr("launcher.coop.open_slot", "Open Slot");
         const std::string meta = conn
-            ? ((i == 0 ? "HOST" : (peers[i].ready ? "READY" : "WAITING")) +
+            ? ((i == 0 ? nocturne::i18n::tr("launcher.coop.role_host", "HOST")
+                       : (peers[i].ready ? nocturne::i18n::tr("launcher.coop.role_ready", "READY")
+                                         : nocturne::i18n::tr("launcher.coop.role_waiting", "WAITING"))) +
                (peers[i].rtt_ms > 0 ? ("  •  " + std::to_string(peers[i].rtt_ms) + " ms") : std::string()))
-            : "Waiting for partner...";
+            : nocturne::i18n::tr("launcher.coop.waiting_partner", "Waiting for partner...");
         const D2D1_RECT_F pr{rx0 + 16, ry, right_card.right - 16, ry + 32.0f};
-        ID2D1SolidColorBrush *br = nullptr;
-        if (SUCCEEDED(rt->CreateSolidColorBrush(conn ? col_rgba(26, 22, 42, 0.90f) : col_rgba(14, 13, 22, 0.55f), &br)) && br) {
+        if (ID2D1SolidColorBrush *br = solid_brush(rt, conn ? col_rgba(26, 22, 42, 0.90f) : col_rgba(14, 13, 22, 0.55f))) {
             rt->FillRoundedRectangle(D2D1::RoundedRect(pr, 6, 6), br);
-            br->Release();
         }
         const bool show_kick = (coop_in_lobby_ && coop_hosting_ && i >= 1 && conn);
         const float meta_right = show_kick ? (pr.right - 68.0f) : (pr.right - 10.0f);
@@ -7684,7 +7689,7 @@ void LauncherApp::render_coop_lobby(ID2D1RenderTarget *rt, D2D1_RECT_F area, con
         draw_text(rt, meta, fmt_small_,
                   D2D1::RectF(meta_right - 130, pr.top + 8, meta_right, pr.bottom - 4), conn ? pal.accent : pal.text_dim);
         if (show_kick) {
-            coop_btn("coop_kick_" + std::to_string(i), "Kick",
+            coop_btn("coop_kick_" + std::to_string(i), nocturne::i18n::tr("launcher.coop.kick_btn", "Kick"),
                      D2D1::RectF(pr.right - 60, pr.top + 4, pr.right - 6, pr.bottom - 4), false,
                      [this, i, pname]() {
                          coop_net_.kick_peer(static_cast<std::uint8_t>(i));
@@ -7695,7 +7700,7 @@ void LauncherApp::render_coop_lobby(ID2D1RenderTarget *rt, D2D1_RECT_F area, con
     }
 
     ry += 6.0f;
-    draw_text(rt, "BATTLE PARTY SLOT OWNERSHIP (CLICK TO ASSIGN)", fmt_small_,
+    draw_text(rt, nocturne::i18n::tr("launcher.coop.slot_hdr", "BATTLE PARTY SLOT OWNERSHIP (CLICK TO ASSIGN)"), fmt_small_,
               D2D1::RectF(rx0 + 16, ry, right_card.right - 16, ry + 18), pal.text_dim);
     ry += 22.0f;
     const float sw = (right_w - 32.0f - (max_p - 1) * 8.0f) / static_cast<float>(max_p);
@@ -7704,7 +7709,7 @@ void LauncherApp::render_coop_lobby(ID2D1RenderTarget *rt, D2D1_RECT_F area, con
         const float sx = rx0 + 16.0f + s * (sw + 8.0f);
         const std::string slot_name = (coop_settings_.game == coop::GameKind::Koudelka && s < 3)
                                           ? std::string(kKoudelkaSlots[s])
-                                          : ("Slot " + std::to_string(s + 1));
+                                          : (nocturne::i18n::tr("launcher.saves.slot", "Slot") + " " + std::to_string(s + 1));
         const std::string slbl = slot_name + ": P" + std::to_string((coop_settings_.slot_owner[s] % max_p) + 1);
         coop_btn("coop_slot_" + std::to_string(s), slbl, D2D1::RectF(sx, ry, sx + sw, ry + 30.0f), false,
                  [this, s, max_p]() {
@@ -7715,26 +7720,28 @@ void LauncherApp::render_coop_lobby(ID2D1RenderTarget *rt, D2D1_RECT_F area, con
     ry += 40.0f;
 
     // Signature Co-op feature toggles
-    auto draw_coop_toggle = [&](const std::string &id, const char *lbl, bool &flag) {
+    auto draw_coop_toggle = [&](const std::string &id, const std::string &lbl, bool &flag) {
         const D2D1_RECT_F tr{rx0 + 16, ry, right_card.right - 16, ry + 26.0f};
         draw_text(rt, lbl, fmt_small_, D2D1::RectF(tr.left, tr.top + 3, tr.right - 70, tr.bottom), pal.text);
-        coop_btn(id, flag ? "ON" : "OFF", D2D1::RectF(tr.right - 64, tr.top, tr.right, tr.bottom), flag,
+        coop_btn(id, flag ? nocturne::i18n::tr("qm.common.on", "ON") : nocturne::i18n::tr("qm.common.off", "OFF"),
+                 D2D1::RectF(tr.right - 64, tr.top, tr.right, tr.bottom), flag,
                  [this, &flag]() {
                      flag = !flag;
                      if (coop_in_lobby_ && coop_hosting_) coop_net_.broadcast_lobby_config(coop_settings_);
                  });
         ry += 32.0f;
     };
-    draw_coop_toggle("coop_tog_auto", "Auto Battle-Turn Authority", coop_settings_.auto_battle_turn);
-    draw_coop_toggle("coop_tog_relay", "Relay Combos (Mid-Combo Ring Baton Pass)", coop_settings_.relay_combos);
-    draw_coop_toggle("coop_tog_hud", "Turn Spotlight HUD & Partner Callouts", coop_settings_.show_hud);
-    draw_coop_toggle("coop_tog_mc", "Auto-Mirror Isolated Co-op Memory Card", coop_settings_.mirror_memcard);
+    draw_coop_toggle("coop_tog_auto", nocturne::i18n::tr("launcher.coop.tog_auto", "Auto Battle-Turn Authority"), coop_settings_.auto_battle_turn);
+    draw_coop_toggle("coop_tog_relay", nocturne::i18n::tr("launcher.coop.tog_relay", "Relay Combos (Mid-Combo Ring Baton Pass)"), coop_settings_.relay_combos);
+    draw_coop_toggle("coop_tog_hud", nocturne::i18n::tr("launcher.coop.tog_hud", "Turn Spotlight HUD & Partner Callouts"), coop_settings_.show_hud);
+    draw_coop_toggle("coop_tog_mc", nocturne::i18n::tr("launcher.coop.tog_mc", "Auto-Mirror Isolated Co-op Memory Card"), coop_settings_.mirror_memcard);
 
     // Bottom primary action: Launch Together (Host) or Toggle Ready (Guest)
     const D2D1_RECT_F launch_r{rx0 + 16, right_card.bottom - 52.0f, right_card.right - 16, right_card.bottom - 14.0f};
     if (!coop_in_lobby_ || coop_hosting_) {
         coop_btn("coop_launch_btn",
-                 coop_in_lobby_ ? "LAUNCH CO-OP TOGETHER" : "START HOSTED CO-OP SESSION",
+                 coop_in_lobby_ ? nocturne::i18n::tr("launcher.coop.launch_together", "LAUNCH CO-OP TOGETHER")
+                                : nocturne::i18n::tr("launcher.coop.start_hosted", "START HOSTED CO-OP SESSION"),
                  launch_r, true,
                  [this]() {
                      if (game_running_ || coop_pending_relay_launch_) return;

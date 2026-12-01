@@ -10,12 +10,12 @@ void LauncherApp::render_saves_media(ID2D1RenderTarget *rt, D2D1_RECT_F area, co
     const float w = area.right - area.left - pad * 2.0f;
     const float y0 = area.top + 14.0f;
 
-    draw_text(rt, nocturne::i18n::tr("launcher.saves.dedicated_title", "Saves & Backups"),
-              fmt_h1_, D2D1::RectF(x, y0, x + 280, y0 + 30), pal.accent);
+    draw_text(rt, nocturne::i18n::tr("launcher.saves.dedicated_title", "Saves"),
+              fmt_h1_, D2D1::RectF(x, y0, x + 200, y0 + 30), pal.accent);
 
     const std::string slot_badge = nocturne::i18n::tr_fmt("launcher.saves.tab_states", "Save States ({0}/10)",
                                                           {std::to_string(state_.occupied_slots)});
-    draw_text(rt, slot_badge, fmt_body_, D2D1::RectF(x + 284, y0 + 6, x + 460, y0 + 30), pal.text_dim);
+    draw_text(rt, slot_badge, fmt_body_, D2D1::RectF(x + 208, y0 + 6, x + 420, y0 + 30), pal.text_dim);
 
     // Top-right dedicated Save Actions: Backup MemCard, Export .zip Bundle, Open Folder
     const D2D1_RECT_F r_open{x + w - 134, y0, x + w, y0 + 32};

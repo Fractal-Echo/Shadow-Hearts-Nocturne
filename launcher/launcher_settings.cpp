@@ -892,16 +892,16 @@ void LauncherApp::render_updates_view(ID2D1RenderTarget *rt, D2D1_RECT_F area, c
     std::string status_text = nocturne::i18n::tr("launcher.updates.click_check", "Click 'Check for Updates' to compare against GitHub.");
     D2D1_COLOR_F status_col = pal.text_dim;
     if (uinfo.checking) {
-        status_text = "Checking GitHub (" + uinfo.channel + ")...";
+        status_text = nocturne::i18n::tr_fmt("launcher.updates.checking_chan", "Checking GitHub ({0})...", {uinfo.channel});
         status_col = pal.accent;
     } else if (uinfo.checked && !uinfo.ok) {
-        status_text = uinfo.error.empty() ? "Could not check GitHub updates." : uinfo.error;
+        status_text = uinfo.error.empty() ? nocturne::i18n::tr("launcher.updates.err_generic", "Could not check GitHub updates.") : uinfo.error;
         status_col = pal.warn;
     } else if (uinfo.checked && uinfo.ok && uinfo.update_available) {
-        status_text = "UPDATE AVAILABLE on " + uinfo.channel + " (" + uinfo.remote_short + ")";
+        status_text = nocturne::i18n::tr_fmt("launcher.updates.avail_status", "UPDATE AVAILABLE on {0} ({1})", {uinfo.channel, uinfo.remote_short});
         status_col = pal.accent;
     } else if (uinfo.checked && uinfo.ok) {
-        status_text = "UP TO DATE on " + uinfo.channel + " (" + uinfo.local_short + ")";
+        status_text = nocturne::i18n::tr_fmt("launcher.updates.uptodate_status", "UP TO DATE on {0} ({1})", {uinfo.channel, uinfo.local_short});
         status_col = pal.good;
     }
     draw_text(rt, status_text, fmt_card_title_,
@@ -909,15 +909,17 @@ void LauncherApp::render_updates_view(ID2D1RenderTarget *rt, D2D1_RECT_F area, c
               DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_NEAR, false);
 
     const std::string loc_str = uinfo.local_short.empty()
-        ? "Installed Build: —"
-        : ("Installed Build:  " + uinfo.local_short + (uinfo.local_date.empty() ? "" : ("  (" + uinfo.local_date + ")")));
+        ? nocturne::i18n::tr("launcher.updates.installed_none", "Installed Build: —")
+        : nocturne::i18n::tr_fmt("launcher.updates.installed_val", "Installed Build:  {0}",
+            {uinfo.local_short + (uinfo.local_date.empty() ? "" : ("  (" + uinfo.local_date + ")"))});
     const std::string rem_str = uinfo.remote_short.empty()
-        ? "Latest on GitHub:  —"
-        : ("Latest on GitHub:  " + uinfo.remote_short + (uinfo.remote_date.empty() ? "" : ("  (" + uinfo.remote_date + ")")));
+        ? nocturne::i18n::tr("launcher.updates.remote_none", "Latest on GitHub:  —")
+        : nocturne::i18n::tr_fmt("launcher.updates.remote_val", "Latest on GitHub:  {0}",
+            {uinfo.remote_short + (uinfo.remote_date.empty() ? "" : ("  (" + uinfo.remote_date + ")"))});
     draw_text(rt, loc_str, fmt_body_, D2D1::RectF(sbox.left + 14, sbox.top + 54, sbox.right - 14, sbox.top + 76), pal.text);
     draw_text(rt, rem_str, fmt_body_, D2D1::RectF(sbox.left + 14, sbox.top + 80, sbox.right - 14, sbox.top + 102), pal.text);
     if (!uinfo.remote_subject.empty()) {
-        draw_text(rt, "Latest change: " + uinfo.remote_subject, fmt_small_,
+        draw_text(rt, nocturne::i18n::tr_fmt("launcher.updates.latest_change", "Latest change: {0}", {uinfo.remote_subject}), fmt_small_,
                   D2D1::RectF(sbox.left + 14, sbox.top + 110, sbox.right - 14, sbox.top + 144), pal.text_dim);
     }
 
@@ -938,13 +940,13 @@ void LauncherApp::render_updates_view(ID2D1RenderTarget *rt, D2D1_RECT_F area, c
                                : nocturne::i18n::tr("launcher.updates.check_btn", "Check for Updates Now"),
                 pal.card_hover, pal.border_hi, pal.text, false, [this]() {
                     start_update_check();
-                    show_toast("Checking GitHub (" + global_cfg_.update_channel + ")...");
+                    show_toast(nocturne::i18n::tr_fmt("launcher.updates.checking_chan", "Checking GitHub ({0})...", {global_cfg_.update_channel}));
                 });
     ay += 54.0f;
 
     const bool hi_upd = uinfo.checked && uinfo.ok && uinfo.update_available;
     const std::string upd_lbl = hi_upd
-        ? ("Quick Update (" + uinfo.remote_short + ") — Restarts Launcher")
+        ? nocturne::i18n::tr_fmt("launcher.updates.quick_btn", "Quick Update ({0}) — Restarts Launcher", {uinfo.remote_short})
         : nocturne::i18n::tr("launcher.updates.apply_btn", "Check & Apply Engine Update");
     draw_button(rt, "upd_install_now", D2D1::RectF(ac.left + 16, ay, ac.left + 16 + bw, ay + 44),
                 upd_lbl, hi_upd ? with_a(pal.accent_crimson, 0.80f) : with_a(pal.accent_crimson, 0.40f),

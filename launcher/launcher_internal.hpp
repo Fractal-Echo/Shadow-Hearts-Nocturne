@@ -174,6 +174,85 @@ inline void draw_bell_icon(ID2D1RenderTarget *rt, D2D1_RECT_F r, bool enabled, D
         }
     }
 }
+
+// Vector Library / Grimoire Bookshelf icon (3 books leaning on shelf)
+inline void draw_library_icon(ID2D1RenderTarget *rt, D2D1_RECT_F r, D2D1_COLOR_F col, D2D1_COLOR_F accent) {
+    const float cx = (r.left + r.right) * 0.5f;
+    const float cy = (r.top + r.bottom) * 0.5f;
+    const float s = std::min(r.right - r.left, r.bottom - r.top) * 0.42f;
+    ID2D1SolidColorBrush *b = nullptr;
+    if (SUCCEEDED(rt->CreateSolidColorBrush(col, &b)) && b) {
+        // Shelf base
+        rt->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cx - s * 1.05f, cy + s * 0.68f, cx + s * 1.05f, cy + s * 0.92f), 1.5f, 1.5f), b);
+        // Three vertical tomes
+        rt->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cx - s * 0.92f, cy - s * 0.78f, cx - s * 0.36f, cy + s * 0.64f), 1.5f, 1.5f), b, 1.6f);
+        rt->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cx - s * 0.24f, cy - s * 0.92f, cx + s * 0.32f, cy + s * 0.64f), 1.5f, 1.5f), b, 1.6f);
+        rt->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cx + s * 0.44f, cy - s * 0.62f, cx + s * 0.96f, cy + s * 0.64f), 1.5f, 1.5f), b, 1.6f);
+        b->Release();
+    }
+    if (SUCCEEDED(rt->CreateSolidColorBrush(accent, &b)) && b) {
+        // Spine bands
+        rt->DrawLine(D2D1::Point2F(cx - s * 0.84f, cy - s * 0.44f), D2D1::Point2F(cx - s * 0.44f, cy - s * 0.44f), b, 1.3f);
+        rt->DrawLine(D2D1::Point2F(cx - s * 0.16f, cy - s * 0.56f), D2D1::Point2F(cx + s * 0.24f, cy - s * 0.56f), b, 1.3f);
+        rt->DrawLine(D2D1::Point2F(cx + s * 0.52f, cy - s * 0.30f), D2D1::Point2F(cx + s * 0.88f, cy - s * 0.30f), b, 1.3f);
+        b->Release();
+    }
+}
+
+// Vector 3-Ring Collectible Card Binder icon (open binder cover + 3 rings + 2x2 card sleeves)
+inline void draw_card_binder_icon(ID2D1RenderTarget *rt, D2D1_RECT_F r, D2D1_COLOR_F col, D2D1_COLOR_F accent) {
+    const float cx = (r.left + r.right) * 0.5f;
+    const float cy = (r.top + r.bottom) * 0.5f;
+    const float s = std::min(r.right - r.left, r.bottom - r.top) * 0.44f;
+    const D2D1_RECT_F cover{cx - s * 0.86f, cy - s * 0.92f, cx + s * 0.94f, cy + s * 0.92f};
+    ID2D1SolidColorBrush *b = nullptr;
+    if (SUCCEEDED(rt->CreateSolidColorBrush(col, &b)) && b) {
+        rt->DrawRoundedRectangle(D2D1::RoundedRect(cover, 2.5f, 2.5f), b, 1.7f);
+        // Spine divider
+        const float spx = cx - s * 0.48f;
+        rt->DrawLine(D2D1::Point2F(spx, cover.top + 1.5f), D2D1::Point2F(spx, cover.bottom - 1.5f), b, 1.3f);
+        // 3 binder rings along spine
+        for (int k = -1; k <= 1; ++k) {
+            const float ry = cy + static_cast<float>(k) * s * 0.52f;
+            rt->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(spx, ry), s * 0.14f, s * 0.11f), b, 1.3f);
+        }
+        b->Release();
+    }
+    if (SUCCEEDED(rt->CreateSolidColorBrush(accent, &b)) && b) {
+        // 2x2 collectible card sleeves inside the binder page
+        const float px0 = cx - s * 0.28f;
+        const float py0 = cy - s * 0.68f;
+        const float cw = s * 0.46f;
+        const float ch = s * 0.58f;
+        const float gx = s * 0.14f;
+        const float gy = s * 0.18f;
+        for (int row = 0; row < 2; ++row) {
+            for (int col_i = 0; col_i < 2; ++col_i) {
+                const float x0 = px0 + static_cast<float>(col_i) * (cw + gx);
+                const float y0 = py0 + static_cast<float>(row) * (ch + gy);
+                rt->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x0, y0, x0 + cw, y0 + ch), 1.5f, 1.5f), b);
+            }
+        }
+        b->Release();
+    }
+}
+
+// Vector GitHub Octocat-inspired badge icon (clean circular silhouette with ears & shoulders)
+inline void draw_github_icon(ID2D1RenderTarget *rt, D2D1_RECT_F r, D2D1_COLOR_F col) {
+    const float cx = (r.left + r.right) * 0.5f;
+    const float cy = (r.top + r.bottom) * 0.5f;
+    const float rad = std::min(r.right - r.left, r.bottom - r.top) * 0.44f;
+    ID2D1SolidColorBrush *b = nullptr;
+    if (SUCCEEDED(rt->CreateSolidColorBrush(col, &b)) && b) {
+        rt->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), rad, rad), b, 1.5f);
+        // Cat head + ears + shoulders silhouette
+        rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy - rad * 0.08f), rad * 0.48f, rad * 0.40f), b);
+        rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx - rad * 0.34f, cy - rad * 0.44f), rad * 0.17f, rad * 0.20f), b);
+        rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx + rad * 0.34f, cy - rad * 0.44f), rad * 0.17f, rad * 0.20f), b);
+        rt->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cx - rad * 0.32f, cy + rad * 0.24f, cx + rad * 0.32f, cy + rad * 0.88f), 2.5f, 2.5f), b);
+        b->Release();
+    }
+}
 #endif
 
 }  // namespace launcher
