@@ -69,12 +69,12 @@ Compared to the current [`main`](https://github.com/NfgOdin/Shadow-Hearts-Noctur
 ---
 
 > [!NOTE]
-> **Artwork Disclosure — AI-Generated Launcher Placeholders & Call for Artists:**
-> The bundled cover art and card placeholder images shipped inside the **Launcher** (`assets/covers/` and `assets/cards/`) are currently **AI-generated**. None of these images appear inside the actual games.
+> **Artwork Disclosure — Gothic Crest Default, AI Placeholders & Call for Artists:**
+> The Launcher defaults to clean, procedural **Gothic Crest** emblems with **no bundled cover art** (players can drop in their own custom covers anytime via **Change Cover Art** on the Home Hub or `games\<slug>\cover.png`). The optional Collectible Card Album placeholder images (`assets/cards/`) currently use **AI-generated** placeholders; none of these images appear inside the actual games.
 >
-> We used AI placeholders strictly so the Launcher ships with **zero copyrighted retail box art or game assets**, while keeping this free, open-source passion project running with as little overhead and out-of-pocket cost as possible. If you prefer not to see them, you can switch any game to the built-in **Gothic Crest** view or drop in your own custom cover art directly from the Launcher's Home Hub (or `games\<slug>\cover.png`).
+> We used AI placeholders strictly so the Launcher ships with **zero copyrighted retail art or game assets**, while keeping this free, open-source passion project running with as little overhead and out-of-pocket cost as possible.
 >
-> **Artists welcome!** We would genuinely love to replace every AI placeholder with real human-made artwork. If you're an artist who wants to contribute original cover art, card illustrations, or icons for the Launcher, please open a [GitHub Issue](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/issues) or Pull Request—we are more than happy to include your work and give you full credit in the Launcher and README.
+> **Artists welcome!** We would genuinely love to replace every placeholder with real human-made artwork. If you're an artist who wants to contribute original cover art, card illustrations, or icons for the Launcher, please open a [GitHub Issue](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/issues) or Pull Request—we are more than happy to include your work and give you full credit in the Launcher and README.
 
 ---
 
