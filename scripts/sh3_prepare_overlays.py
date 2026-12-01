@@ -165,8 +165,11 @@ def decompress_cpx(data: bytes) -> bytes:
     return bytes(out)
 
 
-def find_main_elf_ctors(elf: bytes) -> list[int]:
-    """Read Metrowerks __init_start..__init_end static constructor table (0x003C2A70..0x003C2AF0) from SLUS_213.26."""
+SH3_KNOWN_SERIALS = {"SLUS_213.26", "SLES_547.11"}
+
+
+def find_main_elf_ctors(elf: bytes, boot_name: str = "SLUS_213.26") -> list[int]:
+    """Read Metrowerks __init_start..__init_end static constructor table from SH3 boot ELF."""
     phoff, = struct.unpack_from("<I", elf, 28)
     phentsize, phnum = struct.unpack_from("<HH", elf, 42)
     segs = []
@@ -181,12 +184,14 @@ def find_main_elf_ctors(elf: bytes) -> list[int]:
                 return struct.unpack_from("<I", elf, off + (addr - vaddr))[0]
         return None
 
-    out: list[int] = []
-    for a in range(0x003C2A70, 0x003C2AF0, 4):
-        fn = read_u32(a)
-        if fn and 0x00200000 <= fn < 0x003C8400 and (fn & 3) == 0:
-            out.append(fn)
-    return out
+    if boot_name.upper() == "SLUS_213.26":
+        out: list[int] = []
+        for a in range(0x003C2A70, 0x003C2AF0, 4):
+            fn = read_u32(a)
+            if fn and 0x00200000 <= fn < 0x003C8400 and (fn & 3) == 0:
+                out.append(fn)
+        return out
+    return []
 
 
 def prepare(game_dir: str, disc_path: str) -> None:
@@ -210,38 +215,43 @@ def prepare(game_dir: str, disc_path: str) -> None:
     if not m:
         raise RuntimeError("Could not parse BOOT2 executable from SYSTEM.CNF")
     boot_name = m.group(1).decode("ascii").upper()
-    if boot_name != "SLUS_213.26":
-        raise RuntimeError(
-            f"Unsupported disc region/title ({boot_name}). Expected Shadow Hearts: From the New World (USA, SLUS_213.26)."
-        )
+    if boot_name not in SH3_KNOWN_SERIALS:
+        print(f"[prepare] [warn] Non-standard SH3 serial ({boot_name}); proceeding in fan-translation/custom mode.")
     elf_bytes = read_file(boot_name)
     elf_path = os.path.join(disc_out, boot_name)
     with open(elf_path, "wb") as f:
         f.write(elf_bytes)
     print(f"[prepare] Extracted {boot_name} ({len(elf_bytes):,} bytes)")
 
-    # Remove old managed overlays at 0x00400000 so no stale captures remain
+    # Remove old managed overlays so no stale captures remain
+    managed_any_re = re.compile(r"^[0-9A-Fa-f]{8}_[0-9A-Fa-f]{8}\.bin$")
     for fn in os.listdir(overlays_dir):
-        if MANAGED_RE.match(fn):
+        if managed_any_re.match(fn):
             os.remove(os.path.join(overlays_dir, fn))
 
     overlay_entries: list[str] = []
     overlay_names: set[str] = set()
 
+    parsed_overlays: list[tuple[str, bytes, int, int, int, int]] = []
     for ov_name in OVERLAY_FILES:
         packed = read_file(ov_name)
         raw = decompress_cpx(packed)
         magic, ov_id, vaddr, text_sz, data_sz, bss_sz, init_s, init_e = struct.unpack_from("<8I", raw, 0)
         if magic != 0x336F574D:
             raise RuntimeError(f"{ov_name}: expected MWo3 header after CPX decompression, got 0x{magic:08X}")
-        if vaddr < WINDOW_BASE:
-            raise RuntimeError(f"{ov_name}: unexpected vaddr 0x{vaddr:08X} < 0x{WINDOW_BASE:08X}")
-        pad_head = vaddr - WINDOW_BASE
+        parsed_overlays.append((ov_name, raw, vaddr, text_sz, init_s, init_e))
+
+    window_base = min(item[2] for item in parsed_overlays) & ~(WINDOW_UNIT - 1)
+    if window_base != WINDOW_BASE:
+        print(f"[prepare] Dynamic overlay window base: 0x{window_base:08X} (NTSC-U default is 0x{WINDOW_BASE:08X})")
+
+    for ov_name, raw, vaddr, text_sz, init_s, init_e in parsed_overlays:
+        pad_head = vaddr - window_base
         total = ((pad_head + len(raw) + WINDOW_UNIT - 1) // WINDOW_UNIT) * WINDOW_UNIT
         blob = bytearray(total)
         blob[pad_head: pad_head + len(raw)] = raw
         crc = binascii.crc32(blob) & 0xFFFFFFFF
-        tag = f"{WINDOW_BASE:08X}_{crc:08X}"
+        tag = f"{window_base:08X}_{crc:08X}"
         overlay_names.add(tag)
         out_path = os.path.join(overlays_dir, f"{tag}.bin")
         with open(out_path, "wb") as f:
@@ -255,7 +265,7 @@ def prepare(game_dir: str, disc_path: str) -> None:
                 first_fn = vaddr + off
                 break
         if first_fn:
-            overlay_entries.append(f"{tag}:{first_fn - WINDOW_BASE:x}")
+            overlay_entries.append(f"{tag}:{first_fn - window_base:x}")
 
         ctors = []
         if init_e > init_s:
@@ -265,7 +275,7 @@ def prepare(game_dir: str, disc_path: str) -> None:
                     fn = struct.unpack_from("<I", raw, off)[0]
                     if vaddr <= fn < vaddr + len(raw):
                         ctors.append(fn)
-                        overlay_entries.append(f"{tag}:{fn - WINDOW_BASE:x}")
+                        overlay_entries.append(f"{tag}:{fn - window_base:x}")
 
         print(
             f"[prepare] {ov_name:11s} -> {tag}.bin "
@@ -273,7 +283,7 @@ def prepare(game_dir: str, disc_path: str) -> None:
         )
 
     # Seed main-ELF static ctors + preserve any previously discovered main-ELF or live overlay entry tokens
-    main_entries: set[int] = set(find_main_elf_ctors(elf_bytes))
+    main_entries: set[int] = set(find_main_elf_ctors(elf_bytes, boot_name=boot_name))
     other_lines: list[str] = []
     if os.path.isfile(entries_path):
         for tok in open(entries_path, "r", encoding="utf-8", errors="ignore").read().split():
@@ -281,7 +291,7 @@ def prepare(game_dir: str, disc_path: str) -> None:
                 mod, _ = tok.split(":", 1)
                 if mod in overlay_names:
                     overlay_entries.append(tok)
-                elif not MANAGED_RE.match(f"{mod}.bin"):
+                elif not managed_any_re.match(f"{mod}.bin"):
                     other_lines.append(tok)
             else:
                 try:
@@ -301,6 +311,7 @@ def prepare(game_dir: str, disc_path: str) -> None:
         for ln in lines:
             f.write(ln + "\n")
     print(f"[prepare] Updated {entries_path} ({len(main_entries)} main entries, {len(unique_ov)} overlay entries)")
+    return boot_name
 
 
 if __name__ == "__main__":

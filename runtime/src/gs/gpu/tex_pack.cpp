@@ -145,7 +145,16 @@ std::uint32_t compute_override_pool_order(std::uint64_t max_binding_bytes, std::
     // On <= 2 GB GPUs/iGPUs (PS2_LOW_VRAM=1), cap the override pool at 64 MiB (order 24) to avoid PCIe thrashing.
     const bool low_vram = (os::env("PS2_LOW_VRAM") == "1");
     const std::uint32_t max_order = low_vram ? 24u : 27u;
-    const std::uint64_t max_pool_words = 1ull << max_order;
+    std::uint64_t max_pool_words = 1ull << max_order;
+    // Honor optional user VRAM texture-pool budget (PS2_VRAM_BUDGET_MB), clamped to the shader's 512 MiB pool ceiling.
+    const std::string budget_env = os::env("PS2_VRAM_BUDGET_MB");
+    if (!budget_env.empty()) {
+        const long long mb = std::strtoll(budget_env.c_str(), nullptr, 10);
+        if (mb > 0) {
+            const std::uint64_t budget_words = static_cast<std::uint64_t>(mb) * (1024ull * 1024ull / 4ull);
+            max_pool_words = std::min<std::uint64_t>(max_pool_words, budget_words);
+        }
+    }
     const std::uint64_t avail = std::min<std::uint64_t>(capped_total - reserved_words, max_pool_words);
     std::uint32_t order = 20;
     while (order < max_order && (1ull << (order + 1u)) <= avail) ++order;
@@ -309,6 +318,7 @@ struct TexPackManager::Impl {
     std::filesystem::path mods_dir = "mods/textures";
     std::filesystem::path dumps_dir = "dumps/textures";
     std::vector<std::string> pack_order_spec;
+    std::vector<std::filesystem::path> extra_pack_dirs;
 
     std::string legacy_env_opt;
     bool legacy_override_all = false;
@@ -550,6 +560,11 @@ void TexPackManager::set_pack_order(const std::vector<std::string> &pack_order_s
     impl_->pack_order_spec = pack_order_spec;
 }
 
+void TexPackManager::set_extra_pack_dirs(const std::vector<std::filesystem::path> &extra_dirs) {
+    std::lock_guard<std::mutex> slk(impl_->state_mtx);
+    impl_->extra_pack_dirs = extra_dirs;
+}
+
 void TexPackManager::set_overrides_enabled(bool on) { impl_->overrides_enabled.store(on, std::memory_order_relaxed); }
 void TexPackManager::set_dump_enabled(bool on) { impl_->dump_enabled.store(on, std::memory_order_relaxed); }
 
@@ -572,8 +587,17 @@ void TexPackManager::reload_packs() {
     impl_->index.clear();
     impl_->active_pack_count = 0;
 
-    // 1. Discover pack folders under dedicated texture_packs/ (primary) and legacy mods/textures/ (fallback)
+    // 0. Layer 1b active mod textures/ override directories (highest priority, in mod load order)
     std::error_code ec;
+    for (const auto &extra_dir : impl_->extra_pack_dirs) {
+        if (!extra_dir.empty() && std::filesystem::is_directory(extra_dir, ec)) {
+            const std::size_t before = impl_->index.size();
+            impl_->index_folder_pack(extra_dir);
+            if (impl_->index.size() > before) ++impl_->active_pack_count;
+        }
+    }
+
+    // 1. Discover pack folders under dedicated texture_packs/ (primary) and legacy mods/textures/ (fallback)
     std::vector<std::filesystem::path> roots;
     if (!impl_->mods_dir.empty()) {
         // If caller passed .../mods/textures, also check sibling .../texture_packs first
@@ -789,8 +813,9 @@ std::size_t TexPackManager::drain_ready_uploads(std::uint64_t current_submit, co
 }
 
 void TexPackManager::poll_hot_reload() {
-    if (!impl_->hot_reload || !overrides_active()) return;
+    if (!overrides_active()) return;
     std::lock_guard<std::mutex> slk(impl_->state_mtx);
+    if (!impl_->hot_reload) return;
     for (auto &kv : impl_->index) {
         Impl::Entry &e = kv.second;
         if (e.state != Impl::State::Resident && !e.is_legacy) continue;
@@ -823,14 +848,19 @@ bool TexPackManager::enqueue_dump(TexPackKey key, std::uint32_t w, std::uint32_t
         out_path = sub / format_tex_filename(key, w, h);
     }
 
+    bool queue_full = false;
     {
         std::lock_guard<std::mutex> lk(impl_->dump_mtx);
         if (impl_->dump_queue.size() >= 64) {
-            std::lock_guard<std::mutex> slk(impl_->state_mtx);
-            impl_->dumped_seen.erase(key);
-            return false;
+            queue_full = true;
+        } else {
+            impl_->dump_queue.push_back({std::move(out_path), w, h, std::move(ps2_rgba)});
         }
-        impl_->dump_queue.push_back({std::move(out_path), w, h, std::move(ps2_rgba)});
+    }
+    if (queue_full) {
+        std::lock_guard<std::mutex> slk(impl_->state_mtx);
+        impl_->dumped_seen.erase(key);
+        return false;
     }
     impl_->dump_cv.notify_one();
     return true;

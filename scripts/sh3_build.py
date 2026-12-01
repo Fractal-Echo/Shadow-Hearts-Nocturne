@@ -34,6 +34,7 @@ sys.path.insert(0, SCRIPT_DIR)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import nocturne_ui as ui  # noqa: E402
 import sh3_prepare_overlays  # noqa: E402
+import xdelta_patch  # noqa: E402
 from ps2_disc_toolkit.cli import extract_disc, verify_disc  # noqa: E402
 
 
@@ -95,8 +96,8 @@ def ensure_chdunpack() -> str:
     return exe
 
 
-def unpack_and_verify(src: str, dst_dir: str) -> tuple[str, str | None]:
-    if is_unpacked_disc(src):
+def unpack_and_verify(src: str, dst_dir: str, patch_path: str | None = None) -> tuple[str, str | None]:
+    if is_unpacked_disc(src) and not patch_path:
         print(f"  Using existing unpacked Disc folder: {src}")
         return src, None
     if not os.path.isfile(src):
@@ -106,51 +107,55 @@ def unpack_and_verify(src: str, dst_dir: str) -> tuple[str, str | None]:
         raise RuntimeError(f"Unsupported disc format '{ext}': {src}")
     os.makedirs(os.path.dirname(dst_dir), exist_ok=True)
     temp_iso: str | None = None
+    patched_iso: str | None = None
     work_src = src
-    if ext == ".chd":
-        chdunpack = ensure_chdunpack()
-        temp_iso = os.path.join(GAME_DIR, ".tmp_sh3_chd.iso")
-        ui.run_spinner_cmd([chdunpack, src, temp_iso], "CHD", f"Decompressing {os.path.basename(src)}...")
-        if not os.path.isfile(temp_iso):
-            raise RuntimeError(f"chdunpack did not produce {temp_iso}")
-        work_src = temp_iso
     try:
+        if ext == ".chd":
+            chdunpack = ensure_chdunpack()
+            temp_iso = os.path.join(GAME_DIR, ".tmp_sh3_chd.iso")
+            ui.run_spinner_cmd([chdunpack, src, temp_iso], "CHD", f"Decompressing {os.path.basename(src)}...")
+            if not os.path.isfile(temp_iso):
+                raise RuntimeError(f"chdunpack did not produce {temp_iso}")
+            work_src = temp_iso
+        if patch_path:
+            patched_iso = os.path.join(GAME_DIR, ".tmp_sh3_patched.iso")
+            xdelta_patch.apply_xdelta_patch(work_src, patch_path, patched_iso, ROOT)
+            work_src = patched_iso
         with ui.Spinner("Unpack", f"Unpacking {os.path.basename(work_src)} -> disc_files/...") as sp:
-            extract_disc(work_src, dst_dir, skip_existing=True)
+            extract_disc(work_src, dst_dir, skip_existing=not bool(patch_path))
             if not is_unpacked_disc(dst_dir):
                 raise RuntimeError(f"Failed to unpack {work_src} into {dst_dir}")
             sp.set_detail(f"Verifying bit-for-bit integrity against {os.path.basename(work_src)}...")
-            ok = verify_disc(work_src, dst_dir)
-            if ok is False:
-                raise RuntimeError(f"Bit-for-bit verification failed for {work_src} vs {dst_dir}")
+            verify_disc(work_src, dst_dir, full=True)
     finally:
-        if temp_iso and os.path.exists(temp_iso):
-            try:
-                os.remove(temp_iso)
-            except OSError:
-                pass
+        for tmp in (patched_iso, temp_iso):
+            if tmp and os.path.exists(tmp):
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
     return dst_dir, os.path.abspath(src)
 
 
-def resolve_disc(disc_arg: str | None, interactive: bool) -> tuple[str, str | None]:
+def resolve_disc(disc_arg: str | None, interactive: bool, patch_path: str | None = None) -> tuple[str, str | None]:
     os.makedirs(GAME_DIR, exist_ok=True)
     if disc_arg:
-        return unpack_and_verify(disc_arg.strip().strip('"').strip("'"), DISC_DIR)
-    if is_unpacked_disc(DISC_DIR):
+        return unpack_and_verify(disc_arg.strip().strip('"').strip("'"), DISC_DIR, patch_path=patch_path)
+    if is_unpacked_disc(DISC_DIR) and not patch_path:
         print(f"  Using unpacked Disc folder: {DISC_DIR}")
         return DISC_DIR, None
     legacy_iso = os.path.join(GAME_DIR, "disc.iso")
     if os.path.isfile(legacy_iso):
-        return unpack_and_verify(legacy_iso, DISC_DIR)
+        return unpack_and_verify(legacy_iso, DISC_DIR, patch_path=patch_path)
     if interactive:
         print(f"  Unpacked From the New World disc not found in {DISC_DIR}.")
-        p = input("  Press [B] to browse, or paste/drag From the New World (USA) disc image (.iso/.chd/.cso/.cue/.bin): ").strip()
+        p = input("  Press [B] to browse, or paste/drag From the New World (USA or PAL) disc image (.iso/.chd/.cso/.cue/.bin): ").strip()
         if p.lower() == "b":
-            p = ui.pick_file_dialog("Select Shadow Hearts: From the New World (USA) Disc Image")
+            p = ui.pick_file_dialog("Select Shadow Hearts: From the New World Disc Image")
         if p:
-            return unpack_and_verify(p.strip('"').strip("'"), DISC_DIR)
+            return unpack_and_verify(p.strip('"').strip("'"), DISC_DIR, patch_path=patch_path)
     raise RuntimeError(
-        "Missing From the New World disc! Pass --disc \"path/to/Shadow Hearts - From the New World (USA).iso\" or place unpacked files in games/sh3-ftnw/disc_files/."
+        "Missing From the New World disc! Pass --disc \"path/to/Shadow Hearts - From the New World.iso\" or place unpacked files in games/sh3-ftnw/disc_files/."
     )
 
 
@@ -222,27 +227,11 @@ def clear_live_caches() -> int:
     return removed
 
 
-def stage_executables_and_dlls(install_dir: str) -> None:
-    src_exe = os.path.join(NATIVE_BUILD, "ps2run.exe")
-    if not os.path.isfile(src_exe):
-        raise RuntimeError(f"Expected built executable not found: {src_exe}")
-    os.makedirs(os.path.dirname(FINAL_EXE), exist_ok=True)
-    shutil.copy2(src_exe, FINAL_EXE)
-    print(f"  Staged game executable:     {FINAL_EXE}")
-
-    src_launcher = os.path.join(NATIVE_BUILD, "sh2launcher.exe")
-    if os.path.isfile(src_launcher):
-        os.makedirs(install_dir, exist_ok=True)
-        shutil.copy2(src_launcher, LAUNCHER_EXE)
-        print(f"  Staged launcher executable: {LAUNCHER_EXE}")
-
-    ui.stage_shared_runtime_dlls(install_dir, build_dir=NATIVE_BUILD)
-
-
 def main() -> int:
     rec_jobs, _ = ui.recommended_compile_jobs()
     ap = argparse.ArgumentParser(description="Build Shadow Hearts: From the New World (2005, SLUS-21326) Native PC Port")
-    ap.add_argument("--disc", help="Path to From the New World (USA) disc image (.iso/.chd/.cso/.cue/.bin) or unpacked folder")
+    ap.add_argument("--disc", help="Path to From the New World (USA or PAL) disc image (.iso/.chd/.cso/.cue/.bin) or unpacked folder")
+    ap.add_argument("--patch", default=None, help="Optional .xdelta/.xdelta3 fan-translation patch to apply non-destructively before unpacking")
     ap.add_argument("--install-dir", default=None, help="Target install folder (default: saved install_config or repo root)")
     ap.add_argument("--non-interactive", action="store_true", help="Do not prompt interactively")
     ap.add_argument("--jobs", type=int, default=rec_jobs, help=f"Parallel Ninja compile jobs (auto-recommended: {rec_jobs})")
@@ -264,16 +253,16 @@ def main() -> int:
 
     if not args.skip_app_check:
         if not ui.ensure_apps_closed(
-            ["Shadow Hearts Nocturne.exe", "sh2launcher.exe", "SH3.exe"],
+            ["Shadow Hearts Nocturne.exe", "sh2launcher.exe", "nocturne_ps2.exe", "SH3.exe"],
             interactive=interactive,
         ):
             return ui.EXIT_USER_CANCELLED
 
     # Step 1: Unpack & verify disc into <install_dir>/games/sh3-ftnw/disc_files/, then decompress OPENING/FIELD/BATTLE .CPX overlays
     ui.print_section("[1/5] Preparing ISO-free disc folder & decompressing OPENING/FIELD/BATTLE .CPX overlays...")
-    disc_dir, unpacked_src = resolve_disc(args.disc, interactive=interactive)
-    sh3_prepare_overlays.prepare(GAME_DIR, disc_dir)
-    elf_path = os.path.join(GAME_DIR, "disc", "SLUS_213.26")
+    disc_dir, unpacked_src = resolve_disc(args.disc, interactive=interactive, patch_path=args.patch)
+    boot_name = sh3_prepare_overlays.prepare(GAME_DIR, disc_dir)
+    elf_path = os.path.join(GAME_DIR, "disc", boot_name)
     if not os.path.isfile(elf_path):
         elf_path = find_boot_elf(disc_dir)
 
@@ -329,6 +318,11 @@ def main() -> int:
     os.makedirs(GAME_DIR, exist_ok=True)
     shutil.copy2(src_dll, dst_dll)
     print(f"  Staged game module: {dst_dll}")
+    try:
+        import nocturne_mods
+        nocturne_mods.ensure_mods_folders(install_dir, "sh3-ftnw")
+    except Exception:
+        pass
     if not args.game_dll_only:
         ui.build_and_stage_shared_engine(install_dir, args.jobs, targets=["sh2launcher", "nocturne_ps2"])
     # Clean up legacy per-game EXE after successful game.dll migration

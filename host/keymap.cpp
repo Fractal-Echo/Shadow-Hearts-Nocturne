@@ -162,8 +162,8 @@ std::string with_look(const std::string &file_text, int look) { return with_line
 std::string with_scale(const std::string &file_text, int scale) { return with_line(file_text, "scale", "scale = " + std::to_string(scale)); }
 
 const char *sharp_2d_word(int sharp) {
-    static const char *const kWords[] = {"soft", "sharp", "sharpest"};
-    return kWords[sharp >= 0 && sharp <= 2 ? sharp : 1];
+    static const char *const kWords[] = {"soft", "sharp", "sharpest", "hd_crisp"};
+    return kWords[sharp >= 0 && sharp <= 3 ? sharp : 1];
 }
 
 std::string with_sharp_2d(const std::string &file_text, int sharp) { return with_line(file_text, "sharp2d", std::string("sharp_2d = ") + sharp_2d_word(sharp)); }
@@ -179,9 +179,8 @@ std::string with_setting(const std::string &file_text, const std::string &key, c
 }
 
 bool is_reserved(int input) {
-    return input == SDL_SCANCODE_F1 || input == SDL_SCANCODE_F2 || input == SDL_SCANCODE_F3 || input == SDL_SCANCODE_F4 ||
-           input == SDL_SCANCODE_F5 || input == SDL_SCANCODE_F6 || input == SDL_SCANCODE_F7 || input == SDL_SCANCODE_F8 ||
-           input == SDL_SCANCODE_F9 || input == SDL_SCANCODE_F10 || input == SDL_SCANCODE_F11 || input == SDL_SCANCODE_F12;
+    return (input >= SDL_SCANCODE_F1 && input <= SDL_SCANCODE_F12) ||
+           (input >= SDL_SCANCODE_KP_1 && input <= SDL_SCANCODE_KP_0);
 }
 
 Config defaults() {
@@ -237,6 +236,12 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
     actions["jump"] = Cross, actions["x"] = Cross, actions["pause"] = Start, actions["keycard"] = Help;
     int number = 0;
     std::size_t pos = 0;
+    if (text.size() >= 3 &&
+        static_cast<unsigned char>(text[0]) == 0xEF &&
+        static_cast<unsigned char>(text[1]) == 0xBB &&
+        static_cast<unsigned char>(text[2]) == 0xBF) {
+        pos = 3;
+    }
     while (pos <= text.size()) {
         std::size_t end = text.find('\n', pos);
         if (end == std::string::npos) end = text.size();
@@ -300,9 +305,9 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
         if (name == "sharp2d") {
             const std::string v = squash(value);
             int found = -1;
-            for (int i = 0; i < 3; ++i)
+            for (int i = 0; i < 4; ++i)
                 if (v == squash(sharp_2d_word(i)) || v == std::to_string(i)) found = i;
-            if (found < 0) bad("sharp_2d is soft, sharp or sharpest, ignored");
+            if (found < 0) bad("sharp_2d is soft, sharp, sharpest or hd_crisp, ignored");
             else config.sharp_2d = found;
             continue;
         }
@@ -378,7 +383,7 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
             const std::string v = squash(value);
             if (v == "on" || v == "yes" || v == "true") config.cas_sharpen = 50;
             else if (v == "off" || v == "no" || v == "false") config.cas_sharpen = 0;
-            else config.cas_sharpen = std::clamp(std::atoi(v.c_str()), 0, 100);
+            else config.cas_sharpen = std::clamp(std::atoi(value.c_str()), 0, 100);
             continue;
         }
         if (name == "fsrupscale" || name == "fsr") {
@@ -468,13 +473,12 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
             continue;
         }
         if (name == "fpscap") {
-            const std::string v = squash(value);
-            if (v == "30" || v == "60" || v == "120" || v == "144" || v == "240" || v == "display" || v == "unlimited") config.fps_cap = v;
+            // Normal gameplay is locked to native 60 Hz (50 Hz PAL) so VBlank-tied timers & cutscenes never desync.
+            config.fps_cap = "60";
             continue;
         }
         if (name == "fpsspeedsync") {
-            const std::string v = squash(value);
-            config.fps_speed_sync = (v == "off" || v == "no" || v == "0" || v == "false") ? 0 : 1;
+            config.fps_speed_sync = 1;
             continue;
         }
         if (name == "toasttheme") {
@@ -644,11 +648,18 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
             }
             continue;
         }
-        if (name == "renderer" || name == "pgxp" || name == "filter3d") {
+        if (name == "turboringpause") {
+            const std::string v = squash(value);
+            config.turbo_ring_pause = (v == "on" || v == "yes" || v == "1" || v == "true") ? 1 : 0;
+            continue;
+        }
+        if (name == "renderer" || name == "pgxp" || name == "filter3d" || name == "vsync" ||
+            name == "psxbloom" || name == "psxfxaa" || name == "psxvignette" || name == "dedither" ||
+            name == "visualpreset") {
             continue;  // Koudelka PS1 keys.ini settings shared in common keys.ini
         }
-        if (name.rfind("launcher", 0) == 0) {
-            continue;  // standalone desktop launcher settings in shared keys.ini
+        if (name.rfind("launcher", 0) == 0 || name == "covermode" || name.rfind("hotkey", 0) == 0) {
+            continue;  // standalone desktop launcher & chord hotkey settings in shared keys.ini
         }
         if (name == "mousespeed") {
             char *tail = nullptr;
@@ -680,7 +691,7 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
             if (!lookup(token, input)) {
                 bad("'" + token + "' is not a key or mouse button, that one is ignored");
             } else if (is_reserved(input)) {
-                bad("'" + token + "' is one of the program's own keys (F1, F2, F5, F8, F9, F11), that one is ignored");
+                bad("'" + token + "' is one of the program's own keys (F1-F12), that one is ignored");
             } else if (std::find(inputs.begin(), inputs.end(), input) == inputs.end()) {
                 inputs.push_back(input);
             }

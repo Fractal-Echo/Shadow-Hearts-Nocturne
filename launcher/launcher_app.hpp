@@ -7,6 +7,8 @@
 #include "launcher_data.hpp"
 #include "library_reader.hpp"
 #include "ring_dojo.hpp"
+#include "card_album.hpp"
+#include "card_game.hpp"
 #include "coop_net.hpp"
 #include "coop_session.hpp"
 
@@ -44,7 +46,10 @@ enum class Page : int {
     Coop = 5,
     RingDojo = 6,
     Library = 7,
-    Count = 8
+    CardAlbum = 8,
+    Links = 9,
+    SetupWizard = 10,
+    Count = 11
 };
 
 class LauncherApp {
@@ -67,9 +72,23 @@ public:
     void set_reveal_secrets(bool show);
     void set_saves_subtab(int subtab);  // 0 = Save States, 1 = Screenshots
     void set_tools_subtab(int subtab);  // 0 = System Health, 1 = HD Packs & Mods, 2 = Updates
-    void set_packs_view_mode(int mode) { packs_view_mode_ = (mode >= 0 && mode <= 2) ? mode : 0; }
+    void set_packs_view_mode(int mode) { packs_view_mode_ = (mode >= 0 && mode <= 3) ? mode : 0; }
     void set_settings_scroll(float s) { settings_scroll_ = s; }
     void set_tools_mods_scroll(float s) { tools_mods_scroll_ = s; }
+    void set_card_view_mode(int mode) { card_view_mode_ = (mode >= 0 && mode <= 2) ? mode : 0; }
+    void set_card_rules_open(bool open) { card_rules_open_ = open; }
+    void configure_npc_duel(const std::string &npc_id, int difficulty, int custom_bet,
+                            const std::string &ante_card_id,
+                            const std::filesystem::path &result_file);
+    void start_card_duel_preview(int opp_idx = 0, bool trial = true) {
+        card_duel_opp_idx_ = opp_idx;
+        card_duel_use_trial_ = trial;
+        card_duel_.start(trial ? card_game::trial_deck_ids() : card_collection_.active_deck,
+                         opp_idx, trial, card_duel_live_ring_, 1337u);
+        card_duel_started_ = true;
+        card_duel_selected_hand_ = -1;
+        card_view_mode_ = 2;
+    }
     bool any_non_titlebar_hit_in_y_band(float y0, float y1) const;
     // Gamepad / keyboard spatial navigation (also directly unit-testable)
     void gamepad_navigate(int dx, int dy);
@@ -138,19 +157,43 @@ private:
     void render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Palette &pal);
     void render_trophies(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Palette &pal);
     void render_saves_media(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Palette &pal);
+    void render_screenshots_gallery(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Palette &pal);
+    void render_archives(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Palette &pal);
+    void render_updates_view(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Palette &pal);
+    void render_links(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Palette &pal);
+    void open_setup_wizard(int focus_game_idx = -1);
+    void start_setup_rom_scan(const std::filesystem::path &folder);
+    void start_setup_build();
+    void render_setup_wizard(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Palette &pal);
     void render_tools(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Palette &pal);
     void render_coop_lobby(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Palette &pal);
     void render_ring_dojo(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Palette &pal);
     void render_library(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Palette &pal);
+    void render_card_album(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Palette &pal);
+    void render_card_binder(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Palette &pal);
+    void render_card_deck_builder(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Palette &pal);
+    void render_card_duel(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Palette &pal);
+    void render_card_rules_modal(ID2D1RenderTarget *rt, float w, float h, const Palette &pal);
+    void render_card_inspector(ID2D1RenderTarget *rt, float w, float h, const Palette &pal);
+    void draw_collectible_card(ID2D1RenderTarget *rt, const cards::CardDef &def,
+                               const cards::OwnedCard *owned, int display_finish,
+                               D2D1_RECT_F rect, bool hovered, bool inspect_mode,
+                               float tilt_x, float tilt_y, bool flipped, const Palette &pal);
     void render_reader_overlay(ID2D1RenderTarget *rt, float w, float h, const Palette &pal);
     void open_library_reader(const std::string &item_id);
     void close_library_reader();
     void reader_turn_page(int delta);
     std::filesystem::path pick_book_file_dialog(const std::wstring &title);
     void poll_coop_lobby();
+    void bind_coop_transport_callbacks();
+    void send_coop_lobby_chat();
     void trigger_ring_dojo_press();
     void launch_game_with_args(int load_slot, const std::string &extra_args, bool is_coop);
     void render_status_toast(ID2D1RenderTarget *rt, float w, float h, const Palette &pal);
+    void register_tooltip(D2D1_RECT_F rect, const std::string &text);
+    void render_hover_tooltip(ID2D1RenderTarget *rt, float w, float h, const Palette &pal);
+    void render_launcher_settings_modal(ID2D1RenderTarget *rt, float w, float h, const Palette &pal);
+    void render_lang_popup(ID2D1RenderTarget *rt, float w, float h, const Palette &pal);
     void render_focus_ring(ID2D1RenderTarget *rt, const Palette &pal);
     void render_lightbox(ID2D1RenderTarget *rt, float w, float h, const Palette &pal);
     void draw_medallion_d2d(ID2D1RenderTarget *rt, float cx, float cy, float r, int tier_index,
@@ -174,15 +217,20 @@ private:
     void draw_segmented_row(ID2D1RenderTarget *rt, const std::string &id_prefix, float x, float y, float w,
                             const std::string &label, const std::vector<std::string> &opts, int active_idx,
                             const Palette &pal, std::function<void(int)> on_change);
+    void draw_spinner(ID2D1RenderTarget *rt, float cx, float cy, float radius, const Palette &pal, float thickness = 2.4f);
+    void draw_activity_bar(ID2D1RenderTarget *rt, D2D1_RECT_F rect, float progress, bool active, bool ok, const Palette &pal);
 
     // Actions & Win32 message handling
     void launch_game(int load_slot = -1);
     void poll_gamepad();
+    bool handle_card_duel_gamepad(std::uint32_t pressed, int dx, int dy);
     void ensure_valid_focus();
     void persist_settings(const std::string &toast_msg = {});
     void show_toast(const std::string &msg);
     void open_in_explorer(const std::filesystem::path &path);
     void start_update_check();
+    void start_mod_catalog_fetch();
+    void start_mod_catalog_install(const std::string &mod_id);
     void start_anim_timer();
     void stop_anim_timer();
 
@@ -200,6 +248,8 @@ private:
     IDWriteTextFormat *fmt_h1_ = nullptr;
     IDWriteTextFormat *fmt_h2_ = nullptr;
     IDWriteTextFormat *fmt_card_title_ = nullptr;
+    IDWriteTextFormat *fmt_card_name_ = nullptr;
+    IDWriteTextFormat *fmt_card_stat_ = nullptr;
     IDWriteTextFormat *fmt_body_ = nullptr;
     IDWriteTextFormat *fmt_small_ = nullptr;
     IDWriteTextFormat *fmt_pill_ = nullptr;
@@ -239,12 +289,22 @@ private:
     bool gamepad_nav_active_ = false;
     bool gamepad_connected_ = false;
     bool gamepad_is_sony_ = false;
+    bool gp_primed_ = false;
     std::uint32_t gp_prev_mask_ = 0;
+    std::uint32_t gp_raw_prev_mask_ = 0;
+    float gp_action_cooldown_until_ = 0.0f;
     int gp_repeat_dx_ = 0;
     int gp_repeat_dy_ = 0;
     float gp_repeat_next_ = 0.0f;
 
     // Per-page scroll & filter state
+    int animus_selected_idx_ = 2;  // 0=Koudelka (1898), 1=SH1 (1913), 2=Covenant (1915), 3=FTNW (1929)
+    int settings_subtab_ = 0;      // 0=Graphics, 1=Post-FX, 2=Gameplay, 3=Advanced & Maintenance
+    int archives_subtab_ = 0;      // 0=Trophies, 1=Screenshots, 2=Ring Dojo, 3=Grimoire, 4=Card Album
+    bool updates_page_active_ = false;
+    bool launcher_settings_open_ = false;
+    bool lang_popup_open_ = false;
+    D2D1_RECT_F lang_flag_rect_{};
     float settings_scroll_ = 0.0f;
     float settings_max_scroll_ = 0.0f;
     int trophy_tier_ = -1;       // -1 = All, 0..6 = Tier
@@ -295,14 +355,31 @@ private:
     std::thread update_thread_;
     UpdateCheckResult update_info_;
 
-    // Bottom status toast
+    // Background GitHub Mod Catalog browser & 1-click installer state
+    std::mutex catalog_mu_;
+    std::thread catalog_thread_;
+    ModCatalogResult catalog_info_;
+    std::string catalog_game_slug_;
+    std::string catalog_installing_id_;
+    std::string catalog_pending_toast_;
+    bool catalog_needs_refresh_ = false;
+
+    // Bottom status toast & universal hover tooltip
     std::string status_toast_;
     float status_toast_until_ = 0.0f;
+    std::string hover_tooltip_text_;
 
     // Wave E: Co-op Lobby state
     coop::CoopTransport coop_net_;
     coop::LobbySettings coop_settings_{};
     std::vector<coop::LanRoomInfo> coop_lan_rooms_;
+    std::vector<coop::PublicRoomInfo> coop_public_rooms_;
+    std::uint8_t coop_public_filter_ = 0xFF; // 0xFF=All, 0=KDL, 1=SH1, 2=SH2, 3=SH3
+    std::uint64_t coop_last_public_poll_ms_ = 0;
+    bool coop_callbacks_bound_ = false;
+    std::string coop_room_note_;
+    std::vector<coop::ChatLine> coop_lobby_chat_;
+    std::string coop_chat_input_;
     bool coop_in_lobby_ = false;
     bool coop_hosting_ = false;
     bool coop_ready_ = false;
@@ -315,11 +392,91 @@ private:
     std::uint64_t coop_pending_close_ms_ = 0;
     bool game_launched_coop_ = false;
     std::string coop_join_input_ = "127.0.0.1:47192";
-    int coop_edit_field_ = 0; // 0=none, 1=join code/IP, 2=player name, 3=relay URL, 4=campaign
+    int coop_edit_field_ = 0; // 0=none, 1=join code/IP, 2=player name, 3=relay URL, 4=campaign, 5=room note, 6=lobby chat
 
     // Wave F: Judgment Ring Dojo
     RingDojo ring_dojo_;
     std::uint64_t dojo_last_tick_ms_ = 0;
+
+    // Collectible Card Binder, Deck Builder & Judgment Ring Duel
+    cards::Collection card_collection_;
+    bool card_album_from_trilogy_ = true;
+    int card_view_mode_ = 0;         // 0 = 3-Ring Binder, 1 = Deck Builder, 2 = Judgment Ring Duel
+    int card_game_filter_ = -1;      // -1 = All, 0..3 = SeriesGame
+    int card_cat_filter_ = -1;       // -1 = All, 0 = Main Characters, 1 = NPCs, 2 = Beasts
+    int card_rarity_filter_ = -1;    // -1 = All, 0..4 = Fixed Rarity, 5 = Foil, 6 = Animated
+    int card_owned_filter_ = 0;      // 0 = All, 1 = Owned Only, 2 = Missing Only
+    int card_binder_spread_ = 0;     // 0-based open 2-page spread (18 sleeves per spread)
+    int card_binder_max_spread_ = 0;
+    float card_binder_flip_t_ = 0.0f;  // 1.0 -> 0.0 animated page-turn transition
+    int card_binder_flip_dir_ = 1;
+    bool card_rules_open_ = false;     // Illustrated "How to Play" Gothic Grimoire modal
+    std::string card_last_reward_msg_; // Celebratory banner text after Duel victory
+    std::string card_last_drop_id_;    // Card ID dropped on Duel victory for live reveal!
+    int card_last_drop_finish_ = 0;    // Finish of the dropped victory card
+    float card_album_scroll_ = 0.0f;
+    float card_deck_scroll_ = 0.0f;
+    float card_deck_max_scroll_ = 0.0f;
+    std::string card_inspect_id_;
+    int card_inspect_finish_ = 0;    // 0 = Standard, 1 = Foil, 2 = Animated
+    bool card_inspect_flipped_ = false;
+    card_game::DuelMatch card_duel_;
+    bool card_duel_started_ = false;
+    int card_duel_selected_hand_ = -1;
+    bool card_duel_dragging_ = false;
+    D2D1_RECT_F duel_node_rects_[5]{};
+    int card_duel_opp_idx_ = 0;
+    int card_duel_difficulty_ = 1;    // Strictly 3 difficulties: 0=Easy, 1=Normal, 2=Hard
+    bool npc_duel_mode_ = false;      // True when launched from inside Koudelka/SH1/SH2/SH3 via Square!
+    std::string npc_duel_id_;
+    int npc_duel_custom_bet_ = 0;     // Exact custom Cash wagered (0 on Easy / Friendly)
+    std::string npc_duel_ante_card_;
+    std::filesystem::path npc_duel_result_file_;
+    bool npc_card_pick_pending_ = false;
+    std::string npc_claimed_card_id_;
+    int duel_gp_zone_ = 0;            // 0 = Hand, 1 = Pillars 1..5
+    int duel_gp_hand_idx_ = 0;
+    int duel_gp_pillar_idx_ = 0;
+    int duel_gp_claim_idx_ = 0;
+    bool card_duel_use_trial_ = true;
+    bool card_duel_live_ring_ = false;
+    // 3D Altar Board live VFX (shockwaves, spark bursts, floating pop-ups, micro screen-shake)
+    struct DuelSpark { float x, y, vx, vy, life, max_life, size; std::uint32_t rgb; };
+    struct DuelShockwave { float x, y, life, max_life, max_r; std::uint32_t rgb; };
+    struct DuelFloatText { float x, y, life, max_life; std::string text; std::uint32_t rgb; };
+    std::vector<DuelSpark> duel_sparks_;
+    std::vector<DuelShockwave> duel_waves_;
+    std::vector<DuelFloatText> duel_floats_;
+    float duel_shake_ = 0.0f;
+    float duel_sweep_visual_angle_ = -1.5707963f;
+    float duel_slam_t_[5][2]{};  // Per-pillar card summon slam animation (1.0 -> 0.0)
+    std::vector<std::filesystem::path> card_music_tracks_;
+    int card_music_idx_ = 0;
+    bool card_music_scanned_ = false;
+    void sync_card_music(bool force_next = false);
+    D2D1_POINT_2F mouse_pt_{0.0f, 0.0f};
+
+    // Native In-Launcher Setup Walkthrough (launcher_setup_wizard.cpp)
+    int setup_step_ = 0;
+    bool setup_selected_[4] = {false, false, false, false};
+    std::string setup_disc1_[4];
+    std::string setup_disc2_[4];
+    std::string setup_dc_d1_;
+    std::string setup_dc_d2_;
+    bool setup_keep_sources_ = true;
+    bool setup_apply_dc_ = false;
+    bool setup_scanning_ = false;
+    bool setup_building_ = false;
+    bool setup_build_done_ = false;
+    bool setup_build_ok_ = false;
+    float setup_progress_ = 0.0f;
+    std::uint64_t setup_build_start_ms_ = 0;
+    std::string setup_status_line_;
+    std::string setup_active_detail_;
+    std::string setup_scan_summary_;
+    std::vector<std::string> setup_log_lines_;
+    std::mutex setup_mu_;
+    std::thread setup_thread_;
 };
 
 }  // namespace launcher

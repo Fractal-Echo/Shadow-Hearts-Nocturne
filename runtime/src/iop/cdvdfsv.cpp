@@ -55,6 +55,8 @@ std::uint8_t bcd(int v) { return static_cast<std::uint8_t>(((v / 10) << 4) | (v 
 
 bool g_streaming = false;
 std::uint32_t g_stream_pos = 0;
+std::uint32_t g_sh2_pvd_polls = 0;
+bool g_sh2_marker_found = false;
 // The stream buffer the game set up with sceCdStInit (ps2sdk cdvdstm.c, command 5: the buffer's size in sectors and its number of banks);
 // not part of a save state (0 after loading one: sceCdStStat then answers kStreamBufferDefault until the game sets the stream up again).
 std::uint32_t g_stream_buffer = 0;
@@ -90,6 +92,8 @@ void install_cdvdfsv() {
     g_stream_pos = 0;
     g_stream_buffer = 0;
     g_stream_banks = 0;
+    g_sh2_pvd_polls = 0;
+    g_sh2_marker_found = false;
     register_job(kJobFsvRead, [](const Job &j) {
         if (g_trace_hle) std::fprintf(stderr, "[cdvdfsv] stream write lsn %u count %u to 0x%08X\n", j.a, j.b, j.c);
         if (!disc::ready(j.a, j.b)) {
@@ -119,17 +123,22 @@ void install_cdvdfsv() {
         case 0x01: {
             // in Japan time (UTC+9) as the console's clock chip keeps it, the whole date shifted (cdvd.cpp write_clock)
             const std::time_t t = static_cast<std::time_t>(rtc_seconds() + 9 * 3600);
-            const std::tm *tm = std::gmtime(&t);
+            std::tm tm{};
+#ifdef _WIN32
+            if (gmtime_s(&tm, &t) != 0) tm = {};
+#else
+            if (!gmtime_r(&t, &tm)) tm = {};
+#endif
             set_ee32(ret, 1);
             const std::uint8_t clock_bytes[8] = {
                 0,
-                bcd(tm->tm_sec),
-                bcd(tm->tm_min),
-                bcd(tm->tm_hour),
+                bcd(tm.tm_sec),
+                bcd(tm.tm_min),
+                bcd(tm.tm_hour),
                 0,
-                bcd(tm->tm_mday),
-                bcd(tm->tm_mon + 1),
-                bcd(tm->tm_year % 100),
+                bcd(tm.tm_mday),
+                bcd(tm.tm_mon + 1),
+                bcd(tm.tm_year % 100),
             };
             for (std::uint32_t i = 0; i < 8u; ++i)
                 ps2::g_ram[(ret + 4u + i) & (ps2::kRamSize - 1u)] = clock_bytes[i];
@@ -161,16 +170,51 @@ void install_cdvdfsv() {
         switch (method) {
         case 0x01:
             if (ret_size >= 4) set_ee32(ret, 0);
-            // Shadow Hearts: Covenant (NTSC-U SLUS-21041 / SLUS-21044) seamless multi-disc auto-swap:
-            // SSHSys::DiskChange writes state=3 to gp-32136 (0x0043FC68) and desired disc index (0=Disc 1, 1=Disc 2)
-            // to gp-32128 (0x0043FC70), then reads ISO9660 PVD sector 16 to verify the inserted disc and reload PKFINFO.TBL.
-            if (sector == 16u && count == 1u && disc::disc_count() > 1 &&
-                std::memcmp(ps2::g_ram + 0x00435000u, "##SSHSys::DiskChange", 20) == 0) {
-                const std::uint32_t change_state = ee32(0x0043FC68u);
-                const std::uint32_t target_disc = ee32(0x0043FC70u);
-                if (change_state == 3u && target_disc < static_cast<std::uint32_t>(disc::disc_count()) &&
-                    static_cast<int>(target_disc) != disc::active_disc()) {
-                    disc::switch_disc(static_cast<int>(target_disc));
+            // Shadow Hearts: Covenant seamless multi-disc auto-swap:
+            // 1. NTSC-U (SLUS-21041 / SLUS-21044) exact fast path: SSHSys::DiskChange writes state=3 to
+            //    gp-32136 (0x0043FC68) and target disc index (0/1) to gp-32128 (0x0043FC70), then reads PVD sector 16.
+            // 2. PAL (SLES-82030 / SLES-82031) or relocated fan-translation ELFs: byte-aligned scan of EE RAM for
+            //    "##SSHSys::DiskChange"; if the game rejects the current disc's PVD and polls sector 16 again
+            //    consecutively, toggle to the next disc automatically.
+            {
+                if (sector == 16u && count == 1u && disc::disc_count() > 1) {
+                    if (std::memcmp(ps2::g_ram + 0x00435000u, "##SSHSys::DiskChange", 20) == 0) {
+                        const std::uint32_t change_state = ee32(0x0043FC68u);
+                        const std::uint32_t target_disc = ee32(0x0043FC70u);
+                        if (change_state == 3u && target_disc < static_cast<std::uint32_t>(disc::disc_count()) &&
+                            static_cast<int>(target_disc) != disc::active_disc()) {
+                            disc::switch_disc(static_cast<int>(target_disc));
+                        }
+                    } else {
+                        if (!g_sh2_marker_found) {
+                            constexpr const char kSig[] = "##SSHSys::DiskChange";
+                            constexpr std::size_t kSigLen = 20;
+                            constexpr std::size_t kScanStart = 0x00100000u;
+                            constexpr std::size_t kScanEnd = 0x00800000u;
+                            const std::uint8_t *cur = ps2::g_ram + kScanStart;
+                            const std::uint8_t *end = ps2::g_ram + kScanEnd;
+                            while (cur + kSigLen <= end) {
+                                const auto *hit = static_cast<const std::uint8_t *>(
+                                    std::memchr(cur, '#', static_cast<std::size_t>(end - cur)));
+                                if (!hit || hit + kSigLen > end) break;
+                                if (std::memcmp(hit, kSig, kSigLen) == 0) {
+                                    g_sh2_marker_found = true;
+                                    break;
+                                }
+                                cur = hit + 1;
+                            }
+                        }
+                        if (g_sh2_marker_found) {
+                            ++g_sh2_pvd_polls;
+                            if (g_sh2_pvd_polls >= 2u) {
+                                const int next_disc = (disc::active_disc() + 1) % disc::disc_count();
+                                disc::switch_disc(next_disc);
+                                g_sh2_pvd_polls = 0;
+                            }
+                        }
+                    }
+                } else if (sector != 16u) {
+                    g_sh2_pvd_polls = 0;
                 }
             }
             count = ee_sectors(dst, count);
@@ -253,6 +297,10 @@ void cdvdfsv_state(ps2::state::Stream &s) {
     s.tag("cdvdfsv");
     s.pod(g_streaming);
     s.pod(g_stream_pos);
+    if (s.loading()) {
+        g_sh2_pvd_polls = 0;
+        g_sh2_marker_found = false;
+    }
     if (s.version() >= 11) {
         std::int32_t active = disc::active_disc();
         s.pod(active);

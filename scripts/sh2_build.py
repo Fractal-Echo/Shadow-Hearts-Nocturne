@@ -20,6 +20,7 @@ import time
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(SCRIPT_DIR)
+INSTALL_DIR = ROOT
 GAME_DIR = os.path.join(ROOT, "games", "sh2-covenant")
 DISC1_DIR = os.path.join(GAME_DIR, "disc1_files")
 DISC2_DIR = os.path.join(GAME_DIR, "disc2_files")
@@ -34,12 +35,14 @@ sys.path.insert(0, SCRIPT_DIR)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import nocturne_ui as ui  # noqa: E402
 import sh2_prepare_overlays  # noqa: E402
+import xdelta_patch  # noqa: E402
 from ps2_disc_toolkit.cli import extract_disc, verify_disc  # noqa: E402
 
 
 def configure_install_dir(install_dir: str) -> None:
-    global GAME_DIR, DISC1_DIR, DISC2_DIR, FINAL_EXE, LAUNCHER_EXE
+    global INSTALL_DIR, GAME_DIR, DISC1_DIR, DISC2_DIR, FINAL_EXE, LAUNCHER_EXE
     install_dir = os.path.abspath(install_dir)
+    INSTALL_DIR = install_dir
     GAME_DIR = os.path.join(install_dir, "games", "sh2-covenant")
     DISC1_DIR = os.path.join(GAME_DIR, "disc1_files")
     DISC2_DIR = os.path.join(GAME_DIR, "disc2_files")
@@ -104,12 +107,12 @@ def ensure_chdunpack() -> str:
     return cand
 
 
-def unpack_and_verify(src_path: str, out_dir: str, label: str) -> tuple[str, bool]:
+def unpack_and_verify(src_path: str, out_dir: str, label: str, patch_path: str | None = None) -> tuple[str, bool]:
     """Unpack a disc image (.iso/.chd/.cso/.bin/.cue) into out_dir and verify bit-for-bit.
     Returns (resolved_dir, unpacked_from_image).
     """
     src = src_path.strip().strip('"').strip("'")
-    if is_unpacked_disc(src):
+    if is_unpacked_disc(src) and not patch_path:
         if os.path.abspath(src).lower() == os.path.abspath(out_dir).lower():
             return out_dir, False
         print(f"  Using existing unpacked {label} directory: {src}")
@@ -120,28 +123,33 @@ def unpack_and_verify(src_path: str, out_dir: str, label: str) -> tuple[str, boo
 
     # Native C++ chdunpack supports ZSTD, LZMA, zlib, and FLAC .chd images on all cores without Python zstandard.
     temp_iso: str | None = None
+    patched_iso: str | None = None
     work_src = src
-    if src.lower().endswith(".chd"):
-        chdunpack = ensure_chdunpack()
-        safe_tag = re.sub(r"[^a-z0-9]+", "_", label.lower()).strip("_") or "disc"
-        temp_iso = os.path.join(GAME_DIR, f".tmp_{safe_tag}_chd.iso")
-        print(f"  Decompressing {label} .chd via native chdunpack -> {os.path.basename(temp_iso)} ...")
-        proc = subprocess.run([chdunpack, src, temp_iso], cwd=ROOT)
-        if proc.returncode != 0 or not os.path.isfile(temp_iso):
-            raise RuntimeError(f"chdunpack failed for {src} (exit code {proc.returncode})")
-        work_src = temp_iso
-
+    safe_tag = re.sub(r"[^a-z0-9]+", "_", label.lower()).strip("_") or "disc"
     try:
+        if src.lower().endswith(".chd"):
+            chdunpack = ensure_chdunpack()
+            temp_iso = os.path.join(GAME_DIR, f".tmp_{safe_tag}_chd.iso")
+            print(f"  Decompressing {label} .chd via native chdunpack -> {os.path.basename(temp_iso)} ...")
+            proc = subprocess.run([chdunpack, src, temp_iso], cwd=ROOT)
+            if proc.returncode != 0 or not os.path.isfile(temp_iso):
+                raise RuntimeError(f"chdunpack failed for {src} (exit code {proc.returncode})")
+            work_src = temp_iso
+        if patch_path:
+            patched_iso = os.path.join(GAME_DIR, f".tmp_{safe_tag}_patched.iso")
+            xdelta_patch.apply_xdelta_patch(work_src, patch_path, patched_iso, ROOT)
+            work_src = patched_iso
         print(f"  Unpacking {label} from {work_src} -> {out_dir} ...")
-        extract_disc(work_src, out_dir, skip_existing=True)
+        extract_disc(work_src, out_dir, skip_existing=not bool(patch_path))
         print(f"  Verifying {label} bit-for-bit against source image...")
         verify_unpacked(work_src, out_dir)
     finally:
-        if temp_iso and os.path.exists(temp_iso):
-            try:
-                os.remove(temp_iso)
-            except OSError:
-                pass
+        for tmp in (patched_iso, temp_iso):
+            if tmp and os.path.exists(tmp):
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
     return out_dir, True
 
 
@@ -220,6 +228,8 @@ def ensure_unpacked_discs(
     disc1_arg: str | None,
     disc2_arg: str | None,
     interactive: bool,
+    patch1_arg: str | None = None,
+    patch2_arg: str | None = None,
 ) -> tuple[str, str | None, list[str]]:
     """Ensure Disc 1 (and optional Disc 2) exist as unpacked virtual disc folders.
     Never copies source ISOs into games/sh2-covenant/. Auto-upgrades & removes legacy
@@ -235,16 +245,16 @@ def ensure_unpacked_discs(
     legacy_d1_verified = False
     if disc1_arg:
         src1 = disc1_arg.strip().strip('"').strip("'")
-        disc1_dir, from_img = unpack_and_verify(src1, DISC1_DIR, "Disc 1")
+        disc1_dir, from_img = unpack_and_verify(src1, DISC1_DIR, "Disc 1", patch_path=patch1_arg)
         if from_img and os.path.abspath(src1).lower() == os.path.abspath(legacy_d1).lower():
             legacy_d1_verified = True
         if from_img and not is_inside_dir(src1, GAME_DIR):
             verified_external.append(os.path.abspath(src1))
-    elif is_unpacked_disc(DISC1_DIR):
+    elif is_unpacked_disc(DISC1_DIR) and not patch1_arg:
         print(f"  Using unpacked Disc 1 folder: {DISC1_DIR}")
     elif os.path.isfile(legacy_d1):
         print("  Upgrading legacy games\\sh2-covenant\\disc.iso to ISO-free disc1_files\\...")
-        disc1_dir, _ = unpack_and_verify(legacy_d1, DISC1_DIR, "Disc 1")
+        disc1_dir, _ = unpack_and_verify(legacy_d1, DISC1_DIR, "Disc 1", patch_path=patch1_arg)
         legacy_d1_verified = True
     else:
         if not interactive:
@@ -252,9 +262,9 @@ def ensure_unpacked_discs(
                 f"Missing unpacked Disc 1 in {DISC1_DIR}. Pass --disc1 <path-to-iso/chd/cso/cue/bin>."
             )
         print("  Unpacked Disc 1 not found in games\\sh2-covenant\\disc1_files\\.")
-        p1 = input("  Paste or drag-and-drop Shadow Hearts: Covenant (USA) Disc 1 (.iso/.chd/.cso/.cue/.bin): ").strip()
+        p1 = input("  Paste or drag-and-drop Shadow Hearts: Covenant (USA or PAL) Disc 1 (.iso/.chd/.cso/.cue/.bin): ").strip()
         src1 = p1.strip('"').strip("'")
-        disc1_dir, from_img = unpack_and_verify(src1, DISC1_DIR, "Disc 1")
+        disc1_dir, from_img = unpack_and_verify(src1, DISC1_DIR, "Disc 1", patch_path=patch1_arg)
         if from_img and not is_inside_dir(src1, GAME_DIR):
             verified_external.append(os.path.abspath(src1))
 
@@ -273,24 +283,24 @@ def ensure_unpacked_discs(
     legacy_d2_verified = False
     if disc2_arg:
         src2 = disc2_arg.strip().strip('"').strip("'")
-        disc2_dir, from_img = unpack_and_verify(src2, DISC2_DIR, "Disc 2")
+        disc2_dir, from_img = unpack_and_verify(src2, DISC2_DIR, "Disc 2", patch_path=patch2_arg)
         if from_img and os.path.abspath(src2).lower() == os.path.abspath(legacy_d2).lower():
             legacy_d2_verified = True
         if from_img and not is_inside_dir(src2, GAME_DIR):
             verified_external.append(os.path.abspath(src2))
-    elif is_unpacked_disc(DISC2_DIR):
+    elif is_unpacked_disc(DISC2_DIR) and not patch2_arg:
         disc2_dir = DISC2_DIR
         print(f"  Using unpacked Disc 2 folder: {DISC2_DIR}")
     elif os.path.isfile(legacy_d2):
         print("  Upgrading legacy games\\sh2-covenant\\disc2.iso to ISO-free disc2_files\\...")
-        disc2_dir, _ = unpack_and_verify(legacy_d2, DISC2_DIR, "Disc 2")
+        disc2_dir, _ = unpack_and_verify(legacy_d2, DISC2_DIR, "Disc 2", patch_path=patch2_arg)
         legacy_d2_verified = True
     elif interactive:
         print("  Unpacked Disc 2 not found in games\\sh2-covenant\\disc2_files\\.")
         p2 = input("  Paste or drag-and-drop Disc 2 (.iso/.chd/.cso/.cue/.bin, or press Enter to skip): ").strip()
         if p2:
             src2 = p2.strip('"').strip("'")
-            disc2_dir, from_img = unpack_and_verify(src2, DISC2_DIR, "Disc 2")
+            disc2_dir, from_img = unpack_and_verify(src2, DISC2_DIR, "Disc 2", patch_path=patch2_arg)
             if from_img and not is_inside_dir(src2, GAME_DIR):
                 verified_external.append(os.path.abspath(src2))
 
@@ -305,11 +315,11 @@ def ensure_unpacked_discs(
             print(f"  [warn] Kept legacy disc2.iso ({exc})")
 
     if disc2_dir and is_unpacked_disc(disc1_dir) and is_unpacked_disc(disc2_dir):
-        # Auto-swap if the user accidentally supplied Disc 2 first and Disc 1 second
+        # Auto-swap if the user accidentally supplied Disc 2 first and Disc 1 second (NTSC-U or PAL)
         try:
             b1 = sh2_prepare_overlays.detect_boot_name(disc1_dir)
             b2 = sh2_prepare_overlays.detect_boot_name(disc2_dir)
-            if b1 == "SLUS_210.44" and b2 == "SLUS_210.41":
+            if b1 in sh2_prepare_overlays.SH2_DISC2_SERIALS and b2 in sh2_prepare_overlays.SH2_DISC1_SERIALS:
                 print("  [note] Detected Disc 2 and Disc 1 in reversed order — swapping automatically!")
                 if (
                     os.path.abspath(disc1_dir).lower() == os.path.abspath(DISC1_DIR).lower()
@@ -439,8 +449,20 @@ def clear_live_caches() -> int:
     return removed
 
 
-def check_exes_not_locked() -> None:
-    for exe in (os.path.join(NATIVE_BUILD, "ps2run.exe"), os.path.join(NATIVE_BUILD, "sh2launcher.exe"), FINAL_EXE, LAUNCHER_EXE):
+def check_exes_not_locked(game_dll_only: bool = False) -> None:
+    targets = (
+        (os.path.join(NATIVE_BUILD, "game.dll"), os.path.join(GAME_DIR, "game.dll"))
+        if game_dll_only
+        else (
+            os.path.join(NATIVE_BUILD, "game.dll"),
+            os.path.join(GAME_DIR, "game.dll"),
+            os.path.join(ROOT, "build", "engine", "nocturne_ps2.exe"),
+            os.path.join(INSTALL_DIR, "engine", "nocturne_ps2.exe"),
+            FINAL_EXE,
+            LAUNCHER_EXE,
+        )
+    )
+    for exe in targets:
         if not os.path.isfile(exe):
             continue
         try:
@@ -452,71 +474,30 @@ def check_exes_not_locked() -> None:
             )
 
 
-def stage_executable_and_dlls(install_dir: str) -> None:
-    """Copy ps2run.exe -> '<install_dir>/games/sh2-covenant/SH2C.exe' and sh2launcher.exe -> '<install_dir>/Shadow Hearts Nocturne.exe' along with shared DLLs."""
-    src_exe = os.path.join(NATIVE_BUILD, "ps2run.exe")
-    if not os.path.isfile(src_exe):
-        raise RuntimeError(f"Expected built game executable not found: {src_exe}")
-    os.makedirs(os.path.dirname(FINAL_EXE), exist_ok=True)
-    shutil.copy2(src_exe, FINAL_EXE)
-    print(f"  Staged game executable:     {FINAL_EXE}")
-
-    src_launcher = os.path.join(NATIVE_BUILD, "sh2launcher.exe")
-    if not os.path.isfile(src_launcher):
-        raise RuntimeError(f"Expected built launcher executable not found: {src_launcher}")
-    os.makedirs(install_dir, exist_ok=True)
-    shutil.copy2(src_launcher, LAUNCHER_EXE)
-    print(f"  Staged launcher executable: {LAUNCHER_EXE}")
-
-    # Ensure DXC DLLs sit next to ps2run.exe and shared in install_dir
-    dxc_dir = os.path.join(ROOT, "third_party", "dxc")
-    for dll in ("dxcompiler.dll", "dxil.dll"):
-        src = os.path.join(dxc_dir, dll)
-        if os.path.isfile(src):
-            ui.copy_dll_if_needed(src, os.path.join(NATIVE_BUILD, dll))
-
-    ui.stage_shared_runtime_dlls(install_dir, build_dir=NATIVE_BUILD)
-
-    # Auto-migrate legacy pre-Trilogy root layout (old root EXE, mods/, dumps/, and screenshots)
-    legacy_exe = os.path.join(ROOT, "Shadow Hearts Covenant.exe")
-    if os.path.isfile(legacy_exe) and os.path.isfile(FINAL_EXE):
-        try:
-            os.remove(legacy_exe)
-            print("  Cleaned up legacy root Shadow Hearts Covenant.exe (now games/sh2-covenant/SH2C.exe)")
-        except OSError:
-            pass
-    for sub in ("mods", "dumps"):
-        old_dir = os.path.join(ROOT, sub)
-        new_dir = os.path.join(GAME_DIR, sub)
-        if os.path.isdir(old_dir) and not os.path.exists(new_dir):
-            try:
-                shutil.move(old_dir, new_dir)
-                print(f"  Migrated legacy {sub}/ -> games/sh2-covenant/{sub}/")
-            except OSError as exc:
-                print(f"  [warn] Could not migrate {sub}/ ({exc})")
-    if os.name == "nt":
-        prof = os.environ.get("USERPROFILE", "")
-        old_shots = os.path.join(prof, "Pictures", "Game Screenshots") if prof else ""
-        new_shots = os.path.join(prof, "Pictures", "Shadow Hearts Nocturne", "Covenant") if prof else ""
-        if old_shots and os.path.isdir(old_shots):
-            moved_shots = 0
-            for fn in os.listdir(old_shots):
-                if fn.startswith(("Achievement_", "ShadowHearts")) and fn.lower().endswith(".png"):
-                    os.makedirs(new_shots, exist_ok=True)
-                    try:
-                        shutil.move(os.path.join(old_shots, fn), os.path.join(new_shots, fn))
-                        moved_shots += 1
-                    except OSError:
-                        pass
-            if moved_shots:
-                print(f"  Migrated {moved_shots} Covenant screenshot(s) -> Pictures/Shadow Hearts Nocturne/Covenant/")
+def ensure_portable_toolchain_on_path() -> None:
+    portable = os.path.join(ROOT, "tools", "portable")
+    extra = [
+        os.path.join(portable, "llvm-mingw", "bin"),
+        os.path.join(portable, "cmake", "bin"),
+        os.path.join(portable, "ninja"),
+        os.path.join(portable, "python"),
+        os.path.join(portable, "mingit", "cmd"),
+        os.path.join(portable, "mingit", "usr", "bin"),
+    ]
+    existing = [p for p in extra if os.path.isdir(p)]
+    if existing:
+        cur = os.environ.get("PATH", "")
+        os.environ["PATH"] = os.pathsep.join(existing) + os.pathsep + cur
 
 
 def main() -> int:
+    ensure_portable_toolchain_on_path()
     rec_jobs, _ = ui.recommended_compile_jobs()
     ap = argparse.ArgumentParser(description="Build Shadow Hearts: Nocturne (Shadow Hearts: Covenant PC Port)")
     ap.add_argument("--disc1", help="Path to Disc 1 image (.iso/.chd/.cso/.cue/.bin) or unpacked disc1_files folder")
     ap.add_argument("--disc2", help="Path to Disc 2 image (.iso/.chd/.cso/.cue/.bin) or unpacked disc2_files folder")
+    ap.add_argument("--patch1", default=None, help="Optional .xdelta/.xdelta3 fan-translation patch for Disc 1")
+    ap.add_argument("--patch2", default=None, help="Optional .xdelta/.xdelta3 fan-translation patch for Disc 2")
     ap.add_argument("--install-dir", default=None, help="Target install folder (default: saved install_config or repo root)")
     ap.add_argument("--jobs", type=int, default=rec_jobs, help=f"Parallel Ninja compile jobs (auto-recommended: {rec_jobs})")
     ap.add_argument("--non-interactive", action="store_true", help="Fail instead of prompting for missing discs")
@@ -538,19 +519,19 @@ def main() -> int:
 
     if not args.skip_app_check:
         if not ui.ensure_apps_closed(
-            ["Shadow Hearts Nocturne.exe", "sh2launcher.exe", "SH2C.exe"],
+            ["Shadow Hearts Nocturne.exe", "sh2launcher.exe", "nocturne_ps2.exe", "SH2C.exe"],
             interactive=interactive,
         ):
             return ui.EXIT_USER_CANCELLED
 
-    check_exes_not_locked()
+    check_exes_not_locked(game_dll_only=args.game_dll_only)
 
-    # Step 1: Unpack & verify virtual disc folders, then extract SLUS_210.41 + overlays
+    # Step 1: Unpack & verify virtual disc folders, then extract boot ELF + overlays
     ui.print_section("[1/5] Preparing unpacked virtual disc folders and extracting overlays...")
     disc1_dir, disc2_dir, verified_external = ensure_unpacked_discs(
-        args.disc1, args.disc2, interactive=interactive
+        args.disc1, args.disc2, interactive=interactive, patch1_arg=args.patch1, patch2_arg=args.patch2
     )
-    sh2_prepare_overlays.prepare(GAME_DIR, disc1_dir, disc2_dir)
+    boot_name = sh2_prepare_overlays.prepare(GAME_DIR, disc1_dir, disc2_dir)
 
     # Step 2: Build tools & shared runtime
     ui.print_section("[2/5] Building recompiler tools and PS2 runtime...")
@@ -568,7 +549,7 @@ def main() -> int:
     # Step 3: Translate EE code (main ELF + 100% of OPENING.BIN, FIELD.BIN, BATTLE.BIN) & VU1/VU0 programs
     ui.print_section("[3/5] Translating main executable, all 3 overlays, and vector programs...")
     os.makedirs(GEN_DIR, exist_ok=True)
-    elf_path = os.path.join(GAME_DIR, "disc", "SLUS_210.41")
+    elf_path = os.path.join(GAME_DIR, "disc", boot_name)
     eerecomp = os.path.join(TOOLS_BUILD, "eerecomp.exe")
     vurecomp = os.path.join(TOOLS_BUILD, "vurecomp.exe")
 
@@ -580,7 +561,7 @@ def main() -> int:
             "--out", GEN_DIR,
         ],
         "EE Recomp",
-        "Translating SLUS_210.41 + OPENING/FIELD/BATTLE overlays -> C++20...",
+        f"Translating {boot_name} + OPENING/FIELD/BATTLE overlays -> C++20...",
         echo_stdout=True,
     )
 
@@ -616,6 +597,11 @@ def main() -> int:
     os.makedirs(GAME_DIR, exist_ok=True)
     shutil.copy2(src_dll, dst_dll)
     print(f"  Staged game module: {dst_dll}")
+    try:
+        import nocturne_mods
+        nocturne_mods.ensure_mods_folders(install_dir, "sh2-covenant")
+    except Exception:
+        pass
     if not args.game_dll_only:
         ui.build_and_stage_shared_engine(install_dir, args.jobs, targets=["sh2launcher", "nocturne_ps2"])
     # Clean up legacy per-game EXE after successful game.dll migration

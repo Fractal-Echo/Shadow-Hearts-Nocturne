@@ -29,6 +29,20 @@
 
 namespace launcher {
 
+inline std::string path_to_utf8(const std::filesystem::path &p) {
+#ifdef _WIN32
+    const std::wstring w = p.wstring();
+    if (w.empty()) return {};
+    const int n = WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), nullptr, 0, nullptr, nullptr);
+    if (n <= 0) return p.string();
+    std::string out(static_cast<std::size_t>(n), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), out.data(), n, nullptr, nullptr);
+    return out;
+#else
+    return p.string();
+#endif
+}
+
 inline bool natural_less(const std::string &a, const std::string &b) {
     std::size_t ia = 0, ib = 0;
     while (ia < a.size() && ib < b.size()) {
@@ -63,6 +77,27 @@ inline bool natural_less(const std::string &a, const std::string &b) {
     return a.size() < b.size();
 }
 
+inline bool is_supported_image_ext(const std::filesystem::path &p) {
+    std::string ext = p.extension().string();
+    for (char &c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".jfif" ||
+           ext == ".webp" || ext == ".bmp" || ext == ".gif" || ext == ".tif" || ext == ".tiff";
+}
+
+// Ignore macOS archive junk (__MACOSX/ directories, AppleDouble ._resource files, .DS_Store, etc.)
+// Must be called on a path relative to the archive/cache root (so parent dirs like ".cache" are not checked).
+inline bool is_ignored_archive_path(const std::filesystem::path &rel_path) {
+    for (const auto &part : rel_path) {
+        std::string s = part.string();
+        if (s.empty() || s == "." || s == "..") continue;
+        if (s[0] == '.') return true;
+        std::string low = s;
+        for (char &c : low) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        if (low == "__macosx") return true;
+    }
+    return false;
+}
+
 inline std::filesystem::path find_cached_cover_page(const std::filesystem::path &library_dir, const std::string &item_id) {
     if (item_id.empty()) return {};
     const std::filesystem::path cdir = library_dir / ".cache" / item_id;
@@ -73,15 +108,15 @@ inline std::filesystem::path find_cached_cover_page(const std::filesystem::path 
     std::vector<std::filesystem::path> imgs;
     for (const auto &ent : std::filesystem::recursive_directory_iterator(cdir, ec)) {
         if (!ent.is_regular_file(ec)) continue;
-        std::string ext = ent.path().extension().string();
-        for (char &c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".webp" || ext == ".bmp") {
+        const std::filesystem::path rel = ent.path().lexically_relative(cdir);
+        if (is_ignored_archive_path(rel)) continue;
+        if (is_supported_image_ext(ent.path())) {
             imgs.push_back(ent.path());
         }
     }
     if (imgs.empty()) return {};
-    std::sort(imgs.begin(), imgs.end(), [](const std::filesystem::path &a, const std::filesystem::path &b) {
-        return natural_less(a.generic_string(), b.generic_string());
+    std::sort(imgs.begin(), imgs.end(), [&cdir](const std::filesystem::path &a, const std::filesystem::path &b) {
+        return natural_less(a.lexically_relative(cdir).generic_string(), b.lexically_relative(cdir).generic_string());
     });
     return imgs.front();
 }
@@ -246,9 +281,7 @@ private:
     }
 
     static bool is_image_ext(const std::filesystem::path &p) {
-        std::string ext = p.extension().string();
-        for (char &c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        return ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".webp" || ext == ".bmp";
+        return is_supported_image_ext(p);
     }
 
     static bool run_hidden_powershell(const std::filesystem::path &script_path) {
@@ -266,9 +299,14 @@ private:
                             CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
             return false;
         }
-        WaitForSingleObject(pi.hProcess, 60000);
+        const DWORD wait_rc = WaitForSingleObject(pi.hProcess, 60000);
         DWORD exit_code = 1;
-        GetExitCodeProcess(pi.hProcess, &exit_code);
+        if (wait_rc == WAIT_TIMEOUT) {
+            TerminateProcess(pi.hProcess, 1);
+            WaitForSingleObject(pi.hProcess, 2000);
+        } else {
+            GetExitCodeProcess(pi.hProcess, &exit_code);
+        }
         CloseHandle(pi.hThread);
         CloseHandle(pi.hProcess);
         return exit_code == 0;
@@ -292,8 +330,9 @@ private:
                            const std::filesystem::path &cdir, int start_page, int count) {
         const std::filesystem::path ps1 = cdir / "_render_pdf.ps1";
         {
-            std::ofstream ofs(ps1, std::ios::trunc);
-            ofs << "$ErrorActionPreference = 'Stop'\n"
+            std::ofstream ofs(ps1, std::ios::binary | std::ios::trunc);
+            ofs << "\xEF\xBB\xBF"
+                << "$ErrorActionPreference = 'Stop'\n"
                 << "Add-Type -AssemblyName System.Runtime.WindowsRuntime\n"
                 << "$asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]\n"
                 << "function Await($WinRtTask, $ResultType) {\n"
@@ -311,10 +350,10 @@ private:
                 << "[void][Windows.Storage.StorageFolder,Windows.Storage,ContentType=WindowsRuntime]\n"
                 << "[void][Windows.Data.Pdf.PdfDocument,Windows.Data.Pdf,ContentType=WindowsRuntime]\n"
                 << "[void][Windows.Data.Pdf.PdfPageRenderOptions,Windows.Data.Pdf,ContentType=WindowsRuntime]\n"
-                << "$pdfFile = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync('" << ps_escape_sq(pdf_path.string()) << "')) ([Windows.Storage.StorageFile])\n"
+                << "$pdfFile = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync('" << ps_escape_sq(path_to_utf8(pdf_path)) << "')) ([Windows.Storage.StorageFile])\n"
                 << "$doc = Await ([Windows.Data.Pdf.PdfDocument]::LoadFromFileAsync($pdfFile)) ([Windows.Data.Pdf.PdfDocument])\n"
                 << "$total = [int]$doc.PageCount\n"
-                << "$outDir = '" << ps_escape_sq(cdir.string()) << "'\n"
+                << "$outDir = '" << ps_escape_sq(path_to_utf8(cdir)) << "'\n"
                 << "Set-Content -Path (Join-Path $outDir 'count.txt') -Value $total -Encoding ASCII\n"
                 << "$folder = Await ([Windows.Storage.StorageFolder]::GetFolderFromPathAsync($outDir)) ([Windows.Storage.StorageFolder])\n"
                 << "$start = " << std::max(0, start_page) << "\n"
@@ -358,18 +397,26 @@ private:
             std::vector<std::filesystem::path> imgs;
             std::error_code ec;
             for (const auto &ent : std::filesystem::recursive_directory_iterator(cdir, ec)) {
-                if (ent.is_regular_file(ec) && is_image_ext(ent.path())) {
+                if (!ent.is_regular_file(ec)) continue;
+                const std::filesystem::path rel = ent.path().lexically_relative(cdir);
+                if (is_ignored_archive_path(rel)) continue;
+                if (is_image_ext(ent.path())) {
                     imgs.push_back(ent.path());
                 }
             }
-            std::sort(imgs.begin(), imgs.end(), [](const std::filesystem::path &a, const std::filesystem::path &b) {
-                return natural_less(a.generic_string(), b.generic_string());
+            std::sort(imgs.begin(), imgs.end(), [&cdir](const std::filesystem::path &a, const std::filesystem::path &b) {
+                return natural_less(a.lexically_relative(cdir).generic_string(), b.lexically_relative(cdir).generic_string());
             });
             return imgs;
         };
 
-        std::vector<std::filesystem::path> imgs = collect_images();
         std::error_code ec;
+        // Clean up any stale __MACOSX resource-fork directory left by earlier extractions
+        if (std::filesystem::exists(cdir / "__MACOSX", ec)) {
+            std::filesystem::remove_all(cdir / "__MACOSX", ec);
+        }
+
+        std::vector<std::filesystem::path> imgs = collect_images();
         const std::filesystem::path done_marker = cdir / "_cbz_ready.txt";
         if (imgs.empty() || !std::filesystem::is_regular_file(done_marker, ec)) {
             const std::filesystem::path ps1 = cdir / "_extract_cbz.ps1";
@@ -379,12 +426,17 @@ private:
                 ofs.write("\xEF\xBB\xBF", 3);
                 ofs << "$ErrorActionPreference = 'Stop'\n"
                     << "Add-Type -AssemblyName System.IO.Compression.FileSystem\n"
-                    << "$zip = [System.IO.Compression.ZipFile]::OpenRead('" << ps_escape_sq(cbz_path.string()) << "')\n"
-                    << "$outDir = [System.IO.Path]::GetFullPath('" << ps_escape_sq(cdir.string()) << "')\n"
+                    << "$zip = [System.IO.Compression.ZipFile]::OpenRead('" << ps_escape_sq(path_to_utf8(cbz_path)) << "')\n"
+                    << "$outDir = [System.IO.Path]::GetFullPath('" << ps_escape_sq(path_to_utf8(cdir)) << "')\n"
                     << "if (!$outDir.EndsWith('\\')) { $outDir = $outDir + '\\' }\n"
                     << "foreach ($e in $zip.Entries) {\n"
                     << "  if ([string]::IsNullOrEmpty($e.Name)) { continue }\n"
                     << "  $rel = $e.FullName -replace '/', '\\'\n"
+                    << "  $skip = $false\n"
+                    << "  foreach ($seg in ($rel -split '\\\\')) {\n"
+                    << "    if ($seg -ieq '__MACOSX' -or $seg.StartsWith('.')) { $skip = $true; break }\n"
+                    << "  }\n"
+                    << "  if ($skip) { continue }\n"
                     << "  $dest = [System.IO.Path]::GetFullPath((Join-Path $outDir $rel))\n"
                     << "  if (!$dest.StartsWith($outDir, [System.StringComparison]::OrdinalIgnoreCase)) { continue }\n"
                     << "  $parent = Split-Path -Parent $dest\n"

@@ -1,4 +1,5 @@
 #include "game_profile.hpp"
+#include "i18n.hpp"
 #include "quickmenu.hpp"
 #include "screenshot.hpp"
 #include "ui_draw.hpp"
@@ -21,19 +22,30 @@ constexpr int kMainEntries = 10;
 constexpr Command kMainCmds[kMainEntries] = {
     Command::resume, Command::save, Command::load, Command::open_save_states, Command::photo_mode, Command::screenshot, Command::open_achievements, Command::open_mods, Command::open_settings, Command::quit
 };
-constexpr const char *kMainKeys[kMainEntries] = {"F1", "F5", "F8", "F6 / F7", "F4", "F12", "", "", "", ""};
+constexpr const char *kMainKeys[kMainEntries] = {"F1", "Ctrl+Num", "Shift+Num", "", "F4", "F12", "", "", "", ""};
 
-// Settings > Graphics Tab (48 items + Back = 49)
-constexpr int kGfxEntries = 49;
+// Settings > Graphics Tab (Display, Resolution, Widescreen, GPU Backend, HUD + Back = 19)
+constexpr int kGfxEntries = 19;
 constexpr Command kGfxCmds[kGfxEntries] = {
-    Command::gfx_preset, Command::scale_pow2, Command::scale_custom_begin, Command::adaptive_scale, Command::fps_cap, Command::fps_speed_sync, Command::present_mode,
-    Command::look, Command::sharp_2d, Command::sharp_3d, Command::anisotropy, Command::fsr_upscale, Command::cas_sharpen, Command::aa_mode, Command::lod_bias,
-    Command::aspect, Command::true_widescreen, Command::hud_anchor, Command::brightness, Command::contrast,
-    Command::saturation, Command::color_temp, Command::gamma, Command::scanlines, Command::crt_mask, Command::film_grain, Command::deinterlace,
-    Command::ssao, Command::bloom, Command::ssgi, Command::filmic, Command::vignette,
-    Command::toast_theme, Command::gpu_adapter, Command::gpu_api, Command::gpu_submit, Command::gpu_binning,
-    Command::hd_textures, Command::hd_fmv, Command::tex_dump, Command::fmv_dump, Command::reload_packs,
-    Command::fullscreen, Command::perf_hud, Command::ring_hud, Command::strict_ring, Command::title_perf, Command::reset_graphics, Command::none
+    Command::gfx_preset, Command::scale_pow2, Command::scale_custom_begin, Command::adaptive_scale, Command::present_mode,
+    Command::aspect, Command::true_widescreen, Command::hud_anchor, Command::fullscreen,
+    Command::gpu_adapter, Command::gpu_api, Command::gpu_submit, Command::gpu_binning,
+    Command::perf_hud, Command::ring_hud, Command::strict_ring, Command::title_perf, Command::reset_graphics, Command::none
+};
+
+// Settings > Post-FX Tab (Upscaling, AA, Filtering, Color Grading, Lighting, CRT + Back = 23)
+constexpr int kPostFxEntries = 23;
+constexpr Command kPostFxCmds[kPostFxEntries] = {
+    Command::look, Command::sharp_2d, Command::sharp_3d, Command::fsr_upscale, Command::cas_sharpen, Command::aa_mode, Command::lod_bias,
+    Command::brightness, Command::contrast, Command::saturation, Command::color_temp, Command::gamma,
+    Command::scanlines, Command::crt_mask, Command::film_grain, Command::deinterlace,
+    Command::ssao, Command::bloom, Command::ssgi, Command::filmic, Command::vignette, Command::toast_theme, Command::none
+};
+
+// Settings > HD Packs Tab (Texture & FMV Packs + Dumping + Reload + Back = 6)
+constexpr int kPacksEntries = 6;
+constexpr Command kPacksCmds[kPacksEntries] = {
+    Command::hd_textures, Command::hd_fmv, Command::tex_dump, Command::fmv_dump, Command::reload_packs, Command::none
 };
 
 // Settings > Audio Tab (7 items + Back = 8)
@@ -43,16 +55,40 @@ constexpr Command kAudCmds[kAudEntries] = {
     Command::bgm_volume, Command::sfx_volume, Command::none
 };
 
-// Settings > Controls & Co-op Tab (7 core + 10 Wave E Co-op + Back = 18)
-constexpr int kCtlEntries = 18;
+// Settings > Controls & Co-op Tab (7 core + 11 Wave E Co-op + Back = 19; Numpad 0-9 / Shift+Numpad 0-9 handle save/load directly)
+constexpr int kCtlEntries = 19;
 constexpr Command kCtlCmds[kCtlEntries] = {
-    Command::fast_disc, Command::switch_disc, Command::slot_picker_toggle, Command::autosave,
-    Command::turbo_speed, Command::keys, Command::change_keys,
+    Command::fast_disc, Command::switch_disc, Command::autosave,
+    Command::turbo_speed, Command::turbo_ring_pause, Command::keys, Command::change_keys,
     Command::coop_pass_control, Command::coop_resync,
     Command::coop_slot_1, Command::coop_slot_2, Command::coop_slot_3, Command::coop_slot_4,
     Command::coop_auto_turn, Command::coop_relay_combos, Command::coop_hud_toggle, Command::coop_ping_toggle,
+    Command::coop_chat_toggle,
     Command::none
 };
+
+int tab_entry_count(SettingsTab t) {
+    switch (t) {
+    case SettingsTab::graphics: return kGfxEntries;
+    case SettingsTab::postfx: return kPostFxEntries;
+    case SettingsTab::packs: return kPacksEntries;
+    case SettingsTab::audio: return kAudEntries;
+    case SettingsTab::controls: return kCtlEntries;
+    default: return kGfxEntries;
+    }
+}
+
+Command tab_cmd_at(SettingsTab t, int idx) {
+    if (idx < 0 || idx >= tab_entry_count(t)) return Command::none;
+    switch (t) {
+    case SettingsTab::graphics: return kGfxCmds[idx];
+    case SettingsTab::postfx: return kPostFxCmds[idx];
+    case SettingsTab::packs: return kPacksCmds[idx];
+    case SettingsTab::audio: return kAudCmds[idx];
+    case SettingsTab::controls: return kCtlCmds[idx];
+    default: return Command::none;
+    }
+}
 
 constexpr int kSettingsVisible = 11;
 constexpr int kKeysVisible = 10;
@@ -138,7 +174,7 @@ void draw_toggle_widget(ui_draw::Surface &surf, int right_x, int cy, int h, bool
     surf.fill_circle(kx, ky, knob_r, on ? pal::kOnText : ui_draw::rgba(176, 184, 206, 240));
 
     const int lbl_px = std::max(9, static_cast<int>(10.5f * sc + 0.5f));
-    const std::string lbl = on ? "ON" : "OFF";
+    const std::string lbl = on ? nocturne::i18n::tr("qm.common.on", "ON") : nocturne::i18n::tr("qm.common.off", "OFF");
     const auto tm = ui_draw::measure_text(ui_draw::FontStyle::Sans, lbl_px, true, lbl);
     const int lx = on ? (sx + std::max(6, static_cast<int>(7.0f * sc))) : (sx + sw_w - tm.width - std::max(6, static_cast<int>(7.0f * sc)));
     ui_draw::draw_text(surf, lx, cy - tm.height / 2, ui_draw::FontStyle::Sans, lbl_px, true, lbl,
@@ -219,7 +255,7 @@ void draw_gothic_scrollbar(ui_draw::Surface &surf, int sb_x, int track_y, int sb
 
 bool is_side_command(Command c) {
     switch (c) {
-    case Command::gfx_preset: case Command::scale_pow2: case Command::adaptive_scale: case Command::fps_cap: case Command::fps_speed_sync: case Command::present_mode:
+    case Command::gfx_preset: case Command::scale_pow2: case Command::adaptive_scale: case Command::present_mode:
     case Command::look: case Command::sharp_2d: case Command::sharp_3d: case Command::anisotropy:
     case Command::fsr_upscale: case Command::cas_sharpen: case Command::aa_mode: case Command::lod_bias:
     case Command::aspect: case Command::true_widescreen: case Command::hud_anchor: case Command::brightness:
@@ -232,7 +268,10 @@ bool is_side_command(Command c) {
     case Command::fullscreen: case Command::perf_hud: case Command::ring_hud: case Command::strict_ring: case Command::title_perf:
     case Command::master_volume: case Command::mute: case Command::audio_device: case Command::audio_stretch:
     case Command::chime_volume: case Command::bgm_volume: case Command::sfx_volume:
-    case Command::fast_disc: case Command::switch_disc: case Command::slot_picker_toggle: case Command::autosave: case Command::turbo_speed:
+    case Command::fast_disc: case Command::switch_disc: case Command::slot_picker_toggle: case Command::autosave: case Command::turbo_speed: case Command::turbo_ring_pause:
+    case Command::coop_slot_1: case Command::coop_slot_2: case Command::coop_slot_3: case Command::coop_slot_4:
+    case Command::coop_auto_turn: case Command::coop_relay_combos: case Command::coop_hud_toggle:
+    case Command::coop_ping_toggle: case Command::coop_chat_toggle:
         return true;
     default:
         return false;
@@ -255,14 +294,14 @@ struct SettingRowInfo {
 
 SettingRowInfo describe_setting_row(SettingsTab tab, int i, const Values &v, bool typing_scale, const std::string &scale_input) {
     SettingRowInfo r;
-    if (tab == SettingsTab::graphics) {
-        if (i == kGfxEntries - 1) {
-            r.label = "Back to Pause Menu";
+    if (tab == SettingsTab::graphics || tab == SettingsTab::postfx || tab == SettingsTab::packs) {
+        if (i == tab_entry_count(tab) - 1) {
+            r.label = nocturne::i18n::tr("qm.common.back_main", "Back to Main Menu");
             r.value = "Esc";
             r.help = "Return to the main pause menu.";
             return r;
         }
-        switch (kGfxCmds[i]) {
+        switch (tab_cmd_at(tab, i)) {
         case Command::gfx_preset: {
             static const char *const kPresets[] = {"Nocturne Turbo (Vulkan)", "Balanced 1080p", "Authentic PS2", "4K Ultra"};
             r.label = "1-Click Performance Preset";
@@ -308,18 +347,6 @@ SettingRowInfo describe_setting_row(SettingsTab tab, int i, const Values &v, boo
             r.badge = v.adaptive_scale ? "auto 4x->3x" : "";
             r.help = "Temporarily trims 4x scale to 3x during heavy multi-spell battles to keep 60 FPS locked.";
             return r;
-        case Command::fps_cap:
-            r.label = "Frame Rate Limit";
-            r.kind = WidgetKind::selector;
-            r.value = v.fps_cap_label;
-            r.help = "Target display frame pacing cap (60 FPS recommended for locked NTSC cadence).";
-            return r;
-        case Command::fps_speed_sync:
-            r.label = "High-FPS Speed Sync";
-            r.kind = WidgetKind::toggle;
-            r.toggle_on = v.fps_speed_sync;
-            r.help = "Keeps game speed locked to real-time 60 Hz when using higher monitor refresh caps.";
-            return r;
         case Command::present_mode:
             r.label = "VSync / Present Mode";
             r.kind = WidgetKind::selector;
@@ -333,8 +360,8 @@ SettingRowInfo describe_setting_row(SettingsTab tab, int i, const Values &v, boo
             r.help = "Controls presentation filtering and edge sharpening applied to the final frame.";
             return r;
         case Command::sharp_2d: {
-            static const char *const kNames[] = {"Soft", "Sharp", "Sharpest"};
-            const auto name = [](int n) { return kNames[n >= 0 && n <= 2 ? n : 1]; };
+            static const char *const kNames[] = {"Soft", "Sharp", "Sharpest", "HD Crisp-AA"};
+            const auto name = [](int n) { return kNames[n >= 0 && n <= 3 ? n : 1]; };
             r.label = "2D Text & UI Sharpness";
             r.kind = WidgetKind::selector;
             r.locked = v.sharp_locked;
@@ -382,7 +409,7 @@ SettingRowInfo describe_setting_row(SettingsTab tab, int i, const Values &v, boo
             r.kind = WidgetKind::slider;
             r.slider_ratio = static_cast<float>(v.lod_bias + 20) / 40.0f;
             r.value = lbuf;
-            r.help = "Negative values (-0.5 default) select crisper higher-resolution mipmap levels on angled surfaces.";
+            r.help = "Negative values (0.0 default) select crisper higher-resolution mipmap levels on angled surfaces.";
             return r;
         }
         case Command::color_temp:
@@ -420,7 +447,7 @@ SettingRowInfo describe_setting_row(SettingsTab tab, int i, const Values &v, boo
             r.label = "True Hor+ Widescreen Camera";
             r.kind = WidgetKind::toggle;
             r.toggle_on = v.true_widescreen;
-            r.badge = (v.aspect_mode != 0 && v.true_widescreen) ? "active" : "";
+            r.badge = (v.aspect_mode != 0) ? (v.true_widescreen ? "active" : "stretched") : "";
             r.help = "Dynamically expands 3D camera FOV & clip frustum to match 16:10, 16:9, 21:9, 32:9, or Auto window aspect.";
             return r;
         case Command::hud_anchor: {
@@ -717,6 +744,12 @@ SettingRowInfo describe_setting_row(SettingsTab tab, int i, const Values &v, boo
         r.value = v.turbo_speed <= 0 ? "Max (Uncapped)" : (v.turbo_speed == 15 ? "1.5x Speed" : (std::to_string(v.turbo_speed) + "x Speed"));
         r.help = "Fast-forward multiplier with selective non-displayed frame-skipping (1.5x, 2x, 3x, 4x, or Max).";
         return r;
+    case Command::turbo_ring_pause:
+        r.label = "Auto-Pause Turbo on Judgment Ring";
+        r.kind = WidgetKind::toggle;
+        r.toggle_on = v.turbo_ring_pause;
+        r.help = "Temporarily suspends F3/L3 fast-forward while a Judgment Ring is on screen, restoring it afterward if it was on.";
+        return r;
     case Command::keys:
         r.label = "Show Current Keybindings";
         r.value = "Enter";
@@ -774,7 +807,14 @@ SettingRowInfo describe_setting_row(SettingsTab tab, int i, const Values &v, boo
         r.kind = WidgetKind::toggle;
         r.toggle_on = v.coop_allow_pings;
         r.value = v.coop_allow_pings ? "On" : "Off";
-        r.help = "Allows spectating teammates to send quick non-blocking pings (Nice!, Heal!, Combo!, Pass Stick!).";
+        r.help = "Allows teammates to open the F7 emote picker (Nice!, Heal!, Combo!, Pass Stick!).";
+        return r;
+    case Command::coop_chat_toggle:
+        r.label = "Co-op: Show In-Game Chat (F8)";
+        r.kind = WidgetKind::toggle;
+        r.toggle_on = v.coop_show_chat;
+        r.value = v.coop_show_chat ? "On" : "Off";
+        r.help = "Shows auto-fading room chat in the bottom-left corner during Co-op. Press F8 to type.";
         return r;
     default:
         return r;
@@ -795,7 +835,7 @@ int Menu::count(const Values *) const {
     switch (page_) {
     case Page::main: return kMainEntries;
     case Page::settings:
-        return tab_ == SettingsTab::graphics ? kGfxEntries : (tab_ == SettingsTab::audio ? kAudEntries : kCtlEntries);
+        return tab_entry_count(tab_);
     case Page::keys: return key_rows_ + 2;
     case Page::achievements: return static_cast<int>(ach_filtered_.size()) + 1;  // +1 for Back
     case Page::mods: return (mod_settings_idx_ >= 0) ? (mod_settings_rows_ + 2) : (mod_rows_ + 1);  // +Reset/+Back or +Back
@@ -1081,8 +1121,7 @@ Command Menu::choose() {
             back();
             return Command::none;
         }
-        const Command c = tab_ == SettingsTab::graphics ? kGfxCmds[selected_]
-                        : (tab_ == SettingsTab::audio ? kAudCmds[selected_] : kCtlCmds[selected_]);
+        const Command c = tab_cmd_at(tab_, selected_);
         if (c == Command::change_keys) {
             settings_selected_ = selected_;
             page_ = Page::keys;
@@ -1149,8 +1188,7 @@ Command Menu::side() const {
     if (page_ != Page::settings) return Command::none;
     const int n = count();
     if (selected_ >= n - 1) return Command::none;
-    const Command c = tab_ == SettingsTab::graphics ? kGfxCmds[selected_]
-                    : (tab_ == SettingsTab::audio ? kAudCmds[selected_] : kCtlCmds[selected_]);
+    const Command c = tab_cmd_at(tab_, selected_);
     return is_side_command(c) ? c : Command::none;
 }
 
@@ -1241,7 +1279,7 @@ bool Menu::select_at(int x, int y) {
 bool Menu::click_at(int x, int y, Command &out_cmd) {
     out_cmd = Command::none;
     if (page_ == Page::settings && y >= tabs_y_ && y < tabs_y_ + tabs_h_) {
-        for (int t = 0; t < 3; ++t) {
+        for (int t = 0; t < static_cast<int>(SettingsTab::count); ++t) {
             if (x >= tab_x0_[t] && x < tab_x1_[t]) {
                 set_tab(static_cast<SettingsTab>(t));
                 return true;
@@ -1399,25 +1437,25 @@ void Menu::draw_main(int window_width, int window_height, const Values &values, 
         std::string sub_tag;
         bool is_trophy_pill = false;
         switch (c) {
-        case Command::resume:            label = "Resume Game"; break;
-        case Command::save:              label = "Quick Save"; sub_tag = "Slot " + std::to_string(values.active_slot); break;
-        case Command::load:              label = "Quick Load"; sub_tag = "Slot " + std::to_string(values.active_slot); break;
-        case Command::open_save_states:  label = "Save States (0-9)"; break;
-        case Command::photo_mode:        label = "Photo Mode (Free-Cam)"; sub_tag = "HUD Toggle & Tilt"; break;
-        case Command::screenshot:        label = "Take Screenshot"; break;
+        case Command::resume:            label = nocturne::i18n::tr("qm.main.resume", "Resume Game"); break;
+        case Command::save:              label = nocturne::i18n::tr("qm.main.save", "Quick Save"); sub_tag = "Slot " + std::to_string(values.active_slot); break;
+        case Command::load:              label = nocturne::i18n::tr("qm.main.load", "Quick Load"); sub_tag = "Slot " + std::to_string(values.active_slot); break;
+        case Command::open_save_states:  label = nocturne::i18n::tr("qm.main.save_states", "Save States (0-9)"); break;
+        case Command::photo_mode:        label = nocturne::i18n::tr("qm.main.photo_mode", "Photo Mode (Free-Cam)"); sub_tag = "HUD Toggle & Tilt"; break;
+        case Command::screenshot:        label = nocturne::i18n::tr("qm.main.screenshot", "Take Screenshot"); break;
         case Command::open_achievements:
-            label = "Trophy Gallery";
+            label = nocturne::i18n::tr("qm.main.achievements", "Trophy Gallery");
             is_trophy_pill = true;
             break;
         case Command::open_mods:
-            label = "Gameplay Mods";
+            label = nocturne::i18n::tr("qm.main.mods", "Gameplay Mods");
             sub_tag = values.active_mod_count > 0
                 ? (std::to_string(values.active_mod_count) + " active (live toggle)")
                 : "Layer 1-3 Mod Manager";
             right_badge = ">";
             break;
-        case Command::open_settings:     label = "Settings"; right_badge = ">"; break;
-        case Command::quit:              label = quit_armed_ ? "Confirm Quit?  Press Enter / Cross" : "Quit to Desktop"; break;
+        case Command::open_settings:     label = nocturne::i18n::tr("qm.main.settings", "Settings"); right_badge = ">"; break;
+        case Command::quit:              label = quit_armed_ ? nocturne::i18n::tr("qm.main.confirm_quit", "Confirm Quit?  Press Enter / Cross") : nocturne::i18n::tr("qm.main.quit", "Quit to Desktop"); break;
         default: break;
         }
 
@@ -1490,7 +1528,7 @@ void Menu::draw_settings(int window_width, int window_height, const Values &valu
     // 1. Header
     const int title_px = spx(22.0f, 15);
     ui_draw::draw_text(surf, ix, y, ui_draw::FontStyle::Serif, title_px, true,
-                       std::string(game_display_title()) + "  —  Settings", pal::kTitle, true);
+                       nocturne::i18n::tr_fmt("qm.settings.header", "{0}  —  Settings", {game_display_title()}), pal::kTitle, true);
     if (n > shown) {
         const std::string rng = std::to_string(top_ + 1) + "–" + std::to_string(top_ + shown) + " of " + std::to_string(n);
         const int rpx = spx(12.0f, 9);
@@ -1499,15 +1537,22 @@ void Menu::draw_settings(int window_width, int window_height, const Values &valu
     }
     y += spx(34.0f, 24);
 
-    // 2. Gothic Pill Tab Bar: [ Graphics ] [ Audio ] [ Controls ]
+    // 2. Gothic Pill Tab Bar: [ Graphics ] [ Post-FX ] [ HD Packs ] [ Audio ] [ Controls ]
+    const int n_tabs = static_cast<int>(SettingsTab::count);
     const int tab_h = spx(34.0f, 24);
-    const int tab_gap = spx(10.0f, 6);
-    const int tab_w = (iw - 2 * tab_gap) / 3;
+    const int tab_gap = spx(8.0f, 5);
+    const int tab_w = (iw - (n_tabs - 1) * tab_gap) / n_tabs;
     tabs_y_ = out.y + y;
     tabs_h_ = tab_h;
-    static const char *const kTabNames[3] = {"Graphics & HD Packs", "Audio & Mixing", "Controls & Disc"};
-    const int tab_px = spx(13.5f, 10);
-    for (int t = 0; t < 3; ++t) {
+    const std::string tab_names[5] = {
+        nocturne::i18n::tr("qm.tab.graphics_short", "Graphics"),
+        nocturne::i18n::tr("qm.tab.postfx", "Post-FX"),
+        nocturne::i18n::tr("qm.tab.packs", "HD Packs"),
+        nocturne::i18n::tr("qm.tab.audio_short", "Audio"),
+        nocturne::i18n::tr("qm.tab.controls_short", "Controls"),
+    };
+    const int tab_px = spx(12.5f, 9);
+    for (int t = 0; t < n_tabs; ++t) {
         const int tx = ix + t * (tab_w + tab_gap);
         const bool active = static_cast<int>(tab_) == t;
         const float trad = static_cast<float>(spx(8.0f, 5));
@@ -1518,7 +1563,7 @@ void Menu::draw_settings(int window_width, int window_height, const Values &valu
             surf.fill_rounded_rect(tx, y, tab_w, tab_h, trad, ui_draw::rgba(22, 24, 40, 225));
             surf.stroke_rounded_rect(tx, y, tab_w, tab_h, trad, 1.0f, pal::kRowIdleBdr);
         }
-        const std::string lbl = ui_draw::fit_text_px(ui_draw::FontStyle::Sans, tab_px, active, kTabNames[t], tab_w - spx(16.0f, 10));
+        const std::string lbl = ui_draw::fit_text_px(ui_draw::FontStyle::Sans, tab_px, active, tab_names[t], tab_w - spx(16.0f, 10));
         const auto tm = ui_draw::measure_text(ui_draw::FontStyle::Sans, tab_px, active, lbl);
         ui_draw::draw_text(surf, tx + (tab_w - tm.width) / 2, y + (tab_h - tm.height) / 2,
                            ui_draw::FontStyle::Sans, tab_px, active, lbl,
@@ -1787,7 +1832,7 @@ void Menu::draw_keys(int window_width, int window_height, const Values &values, 
     ui_draw::draw_text(surf, ix, ny + spx(19.0f, 14), ui_draw::FontStyle::Sans, spx(11.0f, 8), false,
                        "Enter / Click: Rebind Action   •   Esc / Circle: Back", pal::kTextSoft, false);
     ui_draw::draw_text(surf, ix, ny + spx(35.0f, 26), ui_draw::FontStyle::Sans, spx(10.5f, 8), false,
-                       "Reserved hotkeys: F1 (Menu), F2, F5/F8 (Save/Load), F6/F7 (Slot), F11 (Fullscreen), F12 (Screenshot)", pal::kDim, false);
+                       "Reserved hotkeys: F1 (Menu), F2, F3 (Turbo), F4 (Photo), F6/F7 (Co-op), F10 (HUD), F11 (Fullscreen), F12 (Shot), Ctrl/Shift+Num 0-9 (Save/Load)", pal::kDim, false);
 }
 
 namespace {
@@ -1886,8 +1931,12 @@ void Menu::draw_achievements(int window_width, int window_height, const Values &
                        std::string(game_display_title()) + "  —  Trophy Gallery", ui_draw::rgba(246, 212, 126, 255), true);
 
     const int pct = values.ach_total > 0 ? (values.ach_unlocked * 100 / values.ach_total) : 0;
-    const std::string pct_str = std::to_string(values.ach_unlocked) + " / " + std::to_string(values.ach_total) +
-                                " Unlocked  (" + std::to_string(pct) + "%)";
+    std::string pct_str = std::to_string(values.ach_unlocked) + " / " + std::to_string(values.ach_total) +
+                          " Unlocked  (" + std::to_string(pct) + "%)";
+    if (values.ach_paused) {
+        pct_str += "   •   PAUSED BY MOD";
+        if (!values.ach_paused_by.empty()) pct_str += " (" + values.ach_paused_by + ")";
+    }
     const int bar_y = pad + spx(34.0f, 22);
     const int bar_w = std::min(spx(340.0f, 180), inner_w * 42 / 100);
     const int bar_h = spx(12.0f, 8);
@@ -1925,9 +1974,13 @@ void Menu::draw_achievements(int window_width, int window_height, const Values &
         ach_secret_rect_ = {out.x + rx, out.y + ctrl_y, sw, pill_h};
         rx -= spx(12.0f, 6);
     }
-    static const char *const kStatusLbl[3] = {"All", "Unlocked", "Locked"};
+    const std::string status_lbl[3] = {
+        nocturne::i18n::tr("qm.common.all", "All"),
+        nocturne::i18n::tr("qm.common.unlocked", "Unlocked"),
+        nocturne::i18n::tr("qm.common.locked", "Locked"),
+    };
     for (int st = 2; st >= 0; --st) {
-        const std::string lbl = kStatusLbl[st];
+        const std::string &lbl = status_lbl[st];
         const int sw = ui_draw::measure_text(ui_draw::FontStyle::Sans, pill_px, true, lbl).width + spx(18.0f, 10);
         rx -= sw;
         const bool active = (ach_status_filter_ == st);
@@ -2080,13 +2133,17 @@ void Menu::draw_achievements(int window_width, int window_height, const Values &
             }
 
             // Card Title
-            const std::string raw_title = masked ? "Secret Achievement" : e.title;
+            const std::string raw_title = masked
+                ? nocturne::i18n::tr("qm.ach.secret_title", "Secret Achievement")
+                : nocturne::i18n::tr_ach_title(e.id, e.title);
             const std::string fit_title = ui_draw::fit_text_px(ui_draw::FontStyle::Serif, card_title_px, true, raw_title, std::max(40, right_edge - tx - 4));
             const std::uint32_t title_col = lit ? ui_draw::rgba(255, 250, 236, 255) : (e.unlocked ? acc : ui_draw::rgba(226, 230, 242, 245));
             ui_draw::draw_text(surf, tx, top_y - 1, ui_draw::FontStyle::Serif, card_title_px, true, fit_title, title_col, true);
 
             // Card Description line
-            const std::string raw_desc = masked ? "Hidden Curiosity — press Tab to reveal unlock hint." : e.description;
+            const std::string raw_desc = masked
+                ? nocturne::i18n::tr("qm.ach.secret_desc", "Hidden Curiosity — press Tab to reveal unlock hint.")
+                : nocturne::i18n::tr_ach_desc(e.id, e.description);
             const std::string fit_desc = ui_draw::fit_text_px(ui_draw::FontStyle::Sans, card_desc_px, false, raw_desc, avail_w);
             const int desc_y = top_y + spx(21.0f, 14);
             ui_draw::draw_text(surf, tx, desc_y, ui_draw::FontStyle::Sans, card_desc_px, false, fit_desc,
@@ -2506,7 +2563,7 @@ void Menu::draw_save_states(int window_width, int window_height, const Values &v
         if (slot_delete_armed_ || slot_save_armed_) {
             const std::string warn = slot_delete_armed_
                 ? "Press Del / Triangle again to DELETE this slot!"
-                : "Press X / F5 again to OVERWRITE this slot!";
+                : "Press X again to OVERWRITE this slot!";
             const int wh = spx(32.0f, 24);
             surf.fill_gradient_rounded_rect(cx0, cy_pos, cw, wh, static_cast<float>(spx(6.0f, 4)),
                                             pal::kDangerLeft, pal::kDangerRight, 0.15f, true);
@@ -2518,7 +2575,7 @@ void Menu::draw_save_states(int window_width, int window_height, const Values &v
         }
     } else {
         ui_draw::draw_wrapped_text(surf, cx0, cy_pos, cw, 3, spx(4.0f, 2), ui_draw::FontStyle::Sans, spx(13.0f, 10), false,
-                                   "No save state stored in this slot yet. Press X or F5 to capture your exact position and screenshot.",
+                                   "No save state stored in this slot yet. Press X (or Ctrl+Numpad 0-9 in-game) to capture your position and screenshot.",
                                    pal::kDim, false);
     }
 
@@ -2529,7 +2586,7 @@ void Menu::draw_save_states(int window_width, int window_height, const Values &v
         ? "Enter / 0–9 / Cross: Save to Slot   •   Esc / Circle: Cancel"
         : (save_mode_ == SavePickerMode::load_pick
             ? "Enter / 0–9 / Cross: Load Slot   •   Esc / Circle: Cancel"
-            : "Enter / L: Load   •   X / F5: Save   •   Del / Y: Delete   •   0–9: Jump   •   Esc: Back");
+            : "Enter / L: Load   •   X: Save   •   Del / Y: Delete   •   0–9: Jump   •   Esc: Back");
     ui_draw::draw_text(surf, ix, fy, ui_draw::FontStyle::Sans, spx(11.5f, 9), false,
                        ui_draw::fit_text_px(ui_draw::FontStyle::Sans, spx(11.5f, 9), false, hint, iw), pal::kDim, false);
 }
@@ -2720,9 +2777,10 @@ void Menu::draw_mods(int window_width, int window_height, const Values &values, 
     footer_y_ = out.y + y;
     const bool back_lit = (selected_ == mod_rows_);
     draw_nocturne_row(surf, ix, y, iw, footer_h, sc, back_lit, false, true);
-    const auto bm = ui_draw::measure_text(ui_draw::FontStyle::Sans, spx(13.0f, 10), back_lit, "Back to Main Menu");
+    const std::string back_main_lbl = nocturne::i18n::tr("qm.common.back_main", "Back to Main Menu");
+    const auto bm = ui_draw::measure_text(ui_draw::FontStyle::Sans, spx(13.0f, 10), back_lit, back_main_lbl);
     ui_draw::draw_text(surf, ix + spx(12.0f, 8), y + (footer_h - bm.height) / 2, ui_draw::FontStyle::Sans, spx(13.0f, 10), back_lit,
-                       "Back to Main Menu", back_lit ? ui_draw::rgba(255, 244, 206, 255) : pal::kTextSoft, back_lit);
+                       back_main_lbl, back_lit ? ui_draw::rgba(255, 244, 206, 255) : pal::kTextSoft, back_lit);
 
     const int fy = ph - pad - spx(14.0f, 10);
     surf.fill_rect(ix, fy - spx(6.0f, 3), iw, 1, pal::kDivider);

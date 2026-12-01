@@ -187,7 +187,7 @@ const GameProfile &game_profile(GameId id) {
             "Shadow Hearts",
             "Shadow Hearts",
             "1913 China & Europe",
-            "1913 China & Europe  •  60+ FPS Native Port  •  True 16:9 Hor+  •  75 Trophies",
+            "1913 China & Europe  •  Native 60 FPS PC Port  •  True 16:9 Hor+  •  75 Trophies",
             "SLUS-20347",
             "Disc (SLUS-20347)",
             "",
@@ -211,7 +211,7 @@ const GameProfile &game_profile(GameId id) {
             "Shadow Hearts: Covenant",
             "Covenant",
             "1915 Europe & Japan",
-            "1915 Europe & Japan  •  60+ FPS Native Port  •  Seamless 2-Disc Auto-Swap  •  110 Trophies",
+            "1915 Europe & Japan  •  Native 60 FPS PC Port  •  2-Disc Auto-Swap  •  110 Trophies",
             "SLUS-21041 / 21044",
             "Disc 1 (SLUS-21041)",
             "Disc 2 (SLUS-21044)",
@@ -235,7 +235,7 @@ const GameProfile &game_profile(GameId id) {
             "Shadow Hearts: From the New World",
             "From the New World",
             "1929 Americas",
-            "1929 New York & The Americas  •  60+ FPS Native Port  •  True 16:9 Hor+  •  75 Trophies",
+            "1929 New York & The Americas  •  Native 60 FPS PC Port  •  True 16:9 Hor+  •  75 Trophies",
             "SLUS-21326",
             "Disc (SLUS-21326)",
             "",
@@ -269,7 +269,7 @@ const GameProfile &game_profile(GameId id) {
             "Koudelka",
             "PLAY KOUDELKA",
             "KOUDELKA PROGRESS",
-            "Koudelka 4-disc virtual library is staged — click Build / Setup to compile Koudelka.exe.",
+            "Koudelka 4-disc virtual library is staged — click Build / Setup to compile Koudelka (game.dll).",
             4,
             true,
             false,
@@ -329,11 +329,10 @@ LauncherPaths resolve_paths(const std::filesystem::path &root_dir, GameId game) 
     p.root_dir = std::filesystem::absolute(root_dir, ec).lexically_normal();
     if (p.root_dir.empty()) p.root_dir = root_dir;
 
-    // Resolve scripts/Setup.cmd root: prefer root_dir, else fall back to source_repo in launcher.ini
-    // so standalone custom installs (e.g. D:\Games\Shadow Hearts Nocturne\) still run Tools & Updates seamlessly.
+    // Resolve scripts/Setup.cmd root: prefer root_dir if it has Setup.cmd, else fall back to source_repo
+    // in launcher.ini so standalone custom installs still locate full tools & Setup.cmd seamlessly.
     p.scripts_root = p.root_dir;
-    if (!std::filesystem::is_regular_file(p.root_dir / "Shadow Hearts Nocturne Setup.cmd", ec) &&
-        !std::filesystem::is_regular_file(p.root_dir / "scripts" / "nocturne_update.py", ec)) {
+    if (!std::filesystem::is_regular_file(p.root_dir / "Shadow Hearts Nocturne Setup.cmd", ec)) {
         const GlobalLauncherConfig gcfg = load_global_config(p.root_dir);
         if (!gcfg.source_repo.empty()) {
             const std::filesystem::path sr = std::filesystem::path(gcfg.source_repo).lexically_normal();
@@ -366,7 +365,8 @@ LauncherPaths resolve_paths(const std::filesystem::path &root_dir, GameId game) 
         p.uses_shared_engine = false;
         p.game_exe = p.game_dir / prof.exe_name;
         if (!std::filesystem::is_regular_file(p.game_exe, ec)) {
-            const std::filesystem::path fallback = p.scripts_root / "build" / prof.build_dir_name / "ps2run.exe";
+            const char *fallback_bin = (game == GameId::Koudelka) ? "psxrun.exe" : "ps2run.exe";
+            const std::filesystem::path fallback = p.scripts_root / "build" / prof.build_dir_name / fallback_bin;
             if (std::filesystem::is_regular_file(fallback, ec)) p.game_exe = fallback;
         }
     }
@@ -378,7 +378,7 @@ LauncherPaths resolve_paths(const std::filesystem::path &root_dir, GameId game) 
     p.states_dir = p.game_dir / "states";
     p.logs_dir = p.game_dir / "logs";
     p.backups_dir = p.game_dir / "backups";
-    p.screenshots_dir = default_screenshots_folder(game);
+    p.screenshots_dir = p.game_dir / "screenshots";
     p.texture_packs_dir = p.game_dir / "texture_packs";
     p.video_packs_dir = p.game_dir / "video_packs";
     p.mods_dir = p.game_dir / "mods";
@@ -390,10 +390,21 @@ LauncherPaths resolve_paths(const std::filesystem::path &root_dir, GameId game) 
     p.upscale_script = p.scripts_root / "scripts" / "upscale_textures.py";
     p.upscale_fmv_script = p.scripts_root / "scripts" / "upscale_fmvs.py";
     p.update_script = p.scripts_root / "scripts" / "nocturne_update.py";
+    if (!std::filesystem::is_regular_file(p.update_script, ec) &&
+        std::filesystem::is_regular_file(p.root_dir / "scripts" / "nocturne_update.py", ec)) {
+        p.update_script = p.root_dir / "scripts" / "nocturne_update.py";
+    }
+    p.mods_script = p.scripts_root / "scripts" / "nocturne_mods.py";
+    if (!std::filesystem::is_regular_file(p.mods_script, ec) &&
+        std::filesystem::is_regular_file(p.root_dir / "scripts" / "nocturne_mods.py", ec)) {
+        p.mods_script = p.root_dir / "scripts" / "nocturne_mods.py";
+    }
+    p.shared_mods_dir = p.root_dir / "games" / "shared" / "mods";
     p.build_cmd = p.scripts_root / "Shadow Hearts Nocturne Setup.cmd";
     if (game == GameId::Covenant) {
         p.extract_pkb_script = p.scripts_root / "scripts" / "sh2_extract_pkb.py";
         p.precompile_vu1_script = p.scripts_root / "scripts" / "sh2_precompile_vu1.py";
+        p.dc_upgrade_script = p.scripts_root / "scripts" / "sh2_dc_upgrade.py";
     } else if (game == GameId::ShadowHearts1) {
         p.extract_pkb_script = p.scripts_root / "scripts" / "sh1_extract_pkb.py";
         p.precompile_vu1_script = p.scripts_root / "scripts" / "sh1_precompile_vu1.py";
@@ -416,6 +427,30 @@ LauncherPaths resolve_paths(const std::filesystem::path &root_dir, GameId game) 
             break;
         }
     }
+    if (p.cover_image.empty()) {
+        const char *short_slug = (game == GameId::Koudelka) ? "koudelka"
+                               : (game == GameId::ShadowHearts1) ? "sh1"
+                               : (game == GameId::Covenant) ? "sh2"
+                               : "sh3";
+        const std::string slugs[2] = {std::string(short_slug), std::string(prof.slug)};
+        const std::filesystem::path cover_dirs[2] = {
+            p.root_dir / "assets" / "covers",
+            p.scripts_root / "assets" / "covers"
+        };
+        for (const auto &cdir : cover_dirs) {
+            if (!p.cover_image.empty()) break;
+            for (const auto &slug : slugs) {
+                if (!p.cover_image.empty()) break;
+                for (const char *ext : {".png", ".jpg", ".jpeg", ".webp"}) {
+                    const std::filesystem::path cand = cdir / (slug + ext);
+                    if (std::filesystem::is_regular_file(cand, ec)) {
+                        p.cover_image = cand;
+                        break;
+                    }
+                }
+            }
+        }
+    }
     return p;
 }
 
@@ -427,12 +462,12 @@ GlobalLauncherConfig load_global_config(const std::filesystem::path &root_dir) {
         std::istringstream ss(text);
         std::string line;
         while (std::getline(ss, line)) {
-            const std::size_t hash = line.find('#');
-            if (hash != std::string::npos) line.resize(hash);
-            const std::size_t eq = line.find('=');
+            const std::string tline = trim(line);
+            if (tline.empty() || tline[0] == '#' || tline[0] == ';') continue;
+            const std::size_t eq = tline.find('=');
             if (eq == std::string::npos) continue;
-            const std::string k = to_lower(trim(line.substr(0, eq)));
-            const std::string v = trim(line.substr(eq + 1));
+            const std::string k = to_lower(trim(tline.substr(0, eq)));
+            const std::string v = trim(tline.substr(eq + 1));
             if (k == "chimes" || k == "launcher_chimes") cfg.chimes = parse_bool(v, cfg.chimes);
             else if (k == "auto_enter_last_game") cfg.auto_enter_last_game = parse_bool(v, cfg.auto_enter_last_game);
             else if (k == "library_animations") cfg.library_animations = parse_bool(v, cfg.library_animations);
@@ -462,6 +497,8 @@ GlobalLauncherConfig load_global_config(const std::filesystem::path &root_dir) {
                 cfg.dojo_best_streak = std::max(0, std::atoi(v.c_str()));
             } else if (k == "dojo_best_perfect") {
                 cfg.dojo_best_perfect = std::max(0, std::atoi(v.c_str()));
+            } else if (k == "ui_language" && !v.empty()) {
+                cfg.ui_language = to_lower(v);
             }
         }
     }
@@ -504,13 +541,77 @@ bool save_global_config(const std::filesystem::path &root_dir, const GlobalLaunc
     if (!cfg.coop_player_name.empty()) {
         text = upsert_ini_setting(text, "coop_player_name", cfg.coop_player_name);
     }
-    text = upsert_ini_setting(text, "coop_relay_url", cfg.coop_relay_url);
+    text = upsert_ini_setting(text, "coop_relay_url", cfg.coop_relay_url.empty() ? "off" : cfg.coop_relay_url);
     if (!cfg.coop_campaign.empty()) {
         text = upsert_ini_setting(text, "coop_campaign", cfg.coop_campaign);
     }
     text = upsert_ini_setting(text, "dojo_best_streak", std::to_string(std::max(0, cfg.dojo_best_streak)));
     text = upsert_ini_setting(text, "dojo_best_perfect", std::to_string(std::max(0, cfg.dojo_best_perfect)));
+    text = upsert_ini_setting(text, "ui_language", cfg.ui_language.empty() ? "en" : cfg.ui_language);
     return write_text_atomic(path, text);
+}
+
+ModCatalogResult parse_mod_catalog_json(const std::string &json_text) {
+    ModCatalogResult r;
+    r.loaded = true;
+    r.loading = false;
+    const std::size_t lb_root = json_text.find('{');
+    if (lb_root == std::string::npos) {
+        r.ok = false;
+        r.error = "Invalid catalog JSON response.";
+        return r;
+    }
+    const std::string body = json_text.substr(lb_root);
+    auto jstr = [](const std::string &src, const char *key, const std::string &def) -> std::string {
+        const std::string v = mod_engine::Engine::json_field(src, key);
+        return v.empty() ? def : v;
+    };
+    r.ok = (mod_engine::Engine::json_num_field(body, "ok", 0.0) >= 0.5);
+    r.source = jstr(body, "source", "local");
+    r.error = jstr(body, "error", "");
+
+    const std::size_t mp = body.find("\"mods\"");
+    if (mp == std::string::npos) return r;
+    const std::size_t arr = body.find('[', mp);
+    if (arr == std::string::npos) return r;
+
+    int depth = 0;
+    bool in_str = false;
+    std::size_t obj_start = std::string::npos;
+    for (std::size_t i = arr + 1; i < body.size(); ++i) {
+        const char c = body[i];
+        if (c == '"' && (i == 0 || body[i - 1] != '\\')) {
+            in_str = !in_str;
+            continue;
+        }
+        if (in_str) continue;
+        if (c == ']' && depth == 0) break;
+        if (c == '{') {
+            if (depth == 0) obj_start = i;
+            ++depth;
+        } else if (c == '}') {
+            --depth;
+            if (depth == 0 && obj_start != std::string::npos) {
+                const std::string obj = body.substr(obj_start, i - obj_start + 1);
+                CatalogModInfo m{};
+                m.id = jstr(obj, "id", "");
+                m.folder = jstr(obj, "folder", m.id);
+                m.name = jstr(obj, "name", m.folder);
+                m.version = jstr(obj, "version", "1.0.0");
+                m.installed_version = jstr(obj, "installed_version", "");
+                m.author = jstr(obj, "author", "Community");
+                m.game = jstr(obj, "game", "all");
+                m.install_scope = jstr(obj, "install_scope", "game");
+                m.category = jstr(obj, "category", "Gameplay");
+                m.description = jstr(obj, "description", "");
+                m.status = jstr(obj, "status", "not_installed");
+                m.coop_safe = (mod_engine::Engine::json_num_field(obj, "coop_safe", 0.0) >= 0.5);
+                if (!m.id.empty()) r.mods.push_back(std::move(m));
+                obj_start = std::string::npos;
+            }
+        }
+    }
+    return r;
 }
 
 UpdateCheckResult parse_update_check_json(const std::string &json) {
@@ -634,8 +735,8 @@ Settings load_settings(const std::filesystem::path &keys_ini_path) {
             else if (vl == "16:10" || vl == "4") s.aspect = 4;
             else if (vl == "21:9" || vl == "5") s.aspect = 5;
             else if (vl == "32:9" || vl == "6") s.aspect = 6;
-        } else if (k == "fps_cap") s.fps_cap = v.empty() ? "60" : v;
-        else if (k == "fps_speed_sync") s.fps_speed_sync = parse_bool(v, true);
+        } else if (k == "fps_cap") s.fps_cap = "60";
+        else if (k == "fps_speed_sync") s.fps_speed_sync = true;
         else if (k == "gpu_api") s.gpu_api = (vl == "dx12" || vl == "d3d12") ? "dx12" : (vl == "vulkan" || vl == "vk" ? "vulkan" : "auto");
         else if (k == "present_mode") {
             if (vl == "fifo") s.present_mode = "Fifo";
@@ -645,6 +746,7 @@ Settings load_settings(const std::filesystem::path &keys_ini_path) {
         else if (k == "sharp_2d") {
             if (vl == "soft" || vl == "0") s.sharp_2d = "soft";
             else if (vl == "sharp" || vl == "1") s.sharp_2d = "sharp";
+            else if (vl == "hd_crisp" || vl == "hdcrisp" || vl == "3") s.sharp_2d = "hd_crisp";
             else s.sharp_2d = "sharpest";
         } else if (k == "sharp_3d") s.sharp_3d = parse_bool(v, false);
         else if (k == "deinterlace") s.deinterlace = parse_bool(v, true);
@@ -726,6 +828,7 @@ Settings load_settings(const std::filesystem::path &keys_ini_path) {
                 if (n == 2 || n == 3 || n == 4) s.turbo_speed = n;
             }
         }
+        else if (k == "turbo_ring_pause") s.turbo_ring_pause = parse_bool(v, false);
         else if (k == "toast_theme") s.toast_theme = achievements::catalog_parse_toast_theme(v);
         else if (k == "hd_textures") s.hd_textures = parse_bool(v, true);
         else if (k == "hd_fmv") s.hd_fmv = parse_bool(v, true);
@@ -739,6 +842,7 @@ Settings load_settings(const std::filesystem::path &keys_ini_path) {
         else if (k == "launcher_chimes") s.launcher_chimes = parse_bool(v, true);
         else if (k == "launcher_hero_screenshot") s.launcher_hero_screenshot = parse_bool(v, true);
         else if (k == "launcher_fullscreen") s.launcher_fullscreen = parse_bool(v, false);
+        else if (k == "cover_mode") s.cover_mode = (vl == "auto") ? "auto" : "crest";
         else if (k == "settings_schema") schema = std::atoi(v.c_str());
     }
     if (schema < 2) {
@@ -813,8 +917,8 @@ bool save_settings(const std::filesystem::path &keys_ini_path, const Settings &s
     set("hw_rasterizer", s.hw_rasterizer ? "on" : "off");
     set("dual_source_blend", s.dual_source_blend ? "on" : "off");
     set("tex_hot_reload", s.tex_hot_reload ? "on" : "off");
-    set("fps_cap", s.fps_cap);
-    set("fps_speed_sync", s.fps_speed_sync ? "on" : "off");
+    set("fps_cap", "60");
+    set("fps_speed_sync", "on");
     set("gpu_api", s.gpu_api);
     set("present_mode", s.present_mode);
     set("look", s.look);
@@ -843,6 +947,7 @@ bool save_settings(const std::filesystem::path &keys_ini_path, const Settings &s
     set("fast_disc", s.fast_disc ? "on" : "off");
     set("autosave", s.autosave ? "on" : "off");
     set("turbo_speed", s.turbo_speed <= 0 ? "max" : (s.turbo_speed == 15 ? "1.5x" : (std::to_string(s.turbo_speed) + "x")));
+    set("turbo_ring_pause", s.turbo_ring_pause ? "on" : "off");
     set("toast_theme", achievements::catalog_toast_theme_word(s.toast_theme));
     set("hd_textures", s.hd_textures ? "on" : "off");
     set("hd_fmv", s.hd_fmv ? "on" : "off");
@@ -850,12 +955,13 @@ bool save_settings(const std::filesystem::path &keys_ini_path, const Settings &s
     set("tex_dump", s.tex_dump ? "on" : "off");
     set("fmv_dump", s.fmv_dump ? "on" : "off");
     set("texture_packs", s.texture_packs);
-    if (!s.video_packs.empty()) set("video_packs", s.video_packs);
-    if (!s.active_mods.empty()) set("active_mods", s.active_mods);
+    set("video_packs", s.video_packs);
+    set("active_mods", s.active_mods);
     set("launcher_hide_on_play", s.launcher_hide_on_play ? "on" : "off");
     set("launcher_chimes", s.launcher_chimes ? "on" : "off");
     set("launcher_hero_screenshot", s.launcher_hero_screenshot ? "on" : "off");
     set("launcher_fullscreen", s.launcher_fullscreen ? "on" : "off");
+    set("cover_mode", (s.cover_mode == "auto") ? "auto" : "crest");
     return write_text_atomic(keys_ini_path, text);
 }
 
@@ -1121,10 +1227,35 @@ void load_screenshots(LauncherState &state) {
     }
 }
 
+void load_dc_upgrade_status(const std::filesystem::path &game_dir, bool &upgraded, std::string &edition) {
+    upgraded = false;
+    edition.clear();
+    const std::string text = read_text_file(game_dir / "dc_upgrade.json");
+    if (text.empty()) return;
+    if (text.find("\"installed\"") == std::string::npos || text.find("true") == std::string::npos) return;
+    upgraded = true;
+    const std::size_t ek = text.find("\"edition\"");
+    if (ek != std::string::npos) {
+        const std::size_t col = text.find(':', ek + 9);
+        const std::size_t q1 = (col != std::string::npos) ? text.find('"', col + 1) : std::string::npos;
+        const std::size_t q2 = (q1 != std::string::npos) ? text.find('"', q1 + 1) : std::string::npos;
+        if (q1 != std::string::npos && q2 != std::string::npos && q2 > q1 + 1) {
+            edition = to_lower(text.substr(q1 + 1, q2 - q1 - 1));
+        }
+    }
+    if (edition.empty()) edition = "regular";
+}
+
 void evaluate_health(LauncherState &state) {
     state.health.clear();
     std::error_code ec;
     const GameProfile &prof = game_profile(state.game_id);
+    if (state.game_id == GameId::Covenant) {
+        load_dc_upgrade_status(state.paths.game_dir, state.dc_upgraded, state.dc_edition);
+    } else {
+        state.dc_upgraded = false;
+        state.dc_edition.clear();
+    }
     const auto add = [&](const char *lbl, bool ok, const std::string &det) {
         state.health.push_back({lbl, det, ok});
     };
@@ -1153,6 +1284,13 @@ void evaluate_health(LauncherState &state) {
                   : "Optional until Disc 2 transition");
     }
 
+    if (state.game_id == GameId::Covenant && state.dc_upgraded) {
+        add("Director's Cut Upgrade", true,
+            state.dc_edition == "undub"
+                ? "Active — Director's Cut (UnDub: JP Voices / EN Subtitles)"
+                : "Active — Director's Cut (English Dub + Bonus Content)");
+    }
+
     const bool sdl_ok = std::filesystem::is_regular_file(state.paths.root_dir / "SDL2.dll", ec);
     add("SDL2 Runtime", sdl_ok, sdl_ok ? "SDL2.dll present (shared in root)" : "Missing SDL2.dll");
 
@@ -1169,75 +1307,81 @@ void evaluate_health(LauncherState &state) {
     const bool ini_ok = std::filesystem::is_regular_file(state.paths.keys_ini, ec);
     add("Configuration (keys.ini)", ini_ok, ini_ok ? "Active & synced with launcher" : "Defaults active (saved on first edit)");
 
-    // Scan baked VU1 table vs captured vu1/*.bin recordings and vu1-live DLL cache
+    // Scan baked VU1 table vs captured vu1/*.bin recordings and vu1-live DLL cache (PS2 only)
     state.vu1_cache = Vu1CacheSummary{};
-    std::unordered_set<std::string> baked_hashes;
-    const std::filesystem::path vu_table = state.paths.root_dir / "generated" / prof.slug / "vu1_table.cpp";
-    if (std::filesystem::is_regular_file(vu_table, ec)) {
-        std::ifstream f(vu_table);
-        std::string line;
-        while (std::getline(f, line)) {
-            std::size_t pos = line.find("0x");
-            while (pos != std::string::npos && pos + 21 <= line.size()) {
-                bool hex_ok = true;
-                std::string h;
-                h.reserve(16);
-                for (std::size_t k = 0; k < 16; ++k) {
-                    const unsigned char ch = static_cast<unsigned char>(line[pos + 2 + k]);
-                    if (!std::isxdigit(ch)) { hex_ok = false; break; }
-                    h.push_back(static_cast<char>(std::toupper(ch)));
+    if (!is_ps1) {
+        std::unordered_set<std::string> baked_hashes;
+        const std::filesystem::path sr = state.paths.scripts_root.empty() ? state.paths.root_dir : state.paths.scripts_root;
+        std::filesystem::path vu_table = sr / "generated" / prof.slug / "vu1_table.cpp";
+        if (!std::filesystem::is_regular_file(vu_table, ec)) {
+            vu_table = state.paths.root_dir / "generated" / prof.slug / "vu1_table.cpp";
+        }
+        if (std::filesystem::is_regular_file(vu_table, ec)) {
+            std::ifstream f(vu_table);
+            std::string line;
+            while (std::getline(f, line)) {
+                std::size_t pos = line.find("0x");
+                while (pos != std::string::npos && pos + 21 <= line.size()) {
+                    bool hex_ok = true;
+                    std::string h;
+                    h.reserve(16);
+                    for (std::size_t k = 0; k < 16; ++k) {
+                        const unsigned char ch = static_cast<unsigned char>(line[pos + 2 + k]);
+                        if (!std::isxdigit(ch)) { hex_ok = false; break; }
+                        h.push_back(static_cast<char>(std::toupper(ch)));
+                    }
+                    if (hex_ok && line.compare(pos + 18, 3, "ull") == 0) baked_hashes.insert(std::move(h));
+                    pos = line.find("0x", pos + 2);
                 }
-                if (hex_ok && line.compare(pos + 18, 3, "ull") == 0) baked_hashes.insert(std::move(h));
-                pos = line.find("0x", pos + 2);
             }
         }
-    }
-    state.vu1_cache.baked_programs = static_cast<int>(baked_hashes.size());
-    std::unordered_set<std::string> captured_hashes;
-    for (const char *sub : {"vu1", "vu0"}) {
-        const std::filesystem::path dir = state.paths.game_dir / sub;
-        if (!std::filesystem::is_directory(dir, ec)) continue;
-        for (const auto &ent : std::filesystem::directory_iterator(dir, ec)) {
-            if (!ent.is_regular_file(ec) || to_lower(ent.path().extension().string()) != ".bin") continue;
-            const std::string stem = ent.path().stem().string();
-            if (stem.size() >= 18 && stem[16] == '_') {
-                bool hex_ok = true;
-                std::string h;
-                h.reserve(16);
-                for (std::size_t k = 0; k < 16; ++k) {
-                    const unsigned char ch = static_cast<unsigned char>(stem[k]);
-                    if (!std::isxdigit(ch)) { hex_ok = false; break; }
-                    h.push_back(static_cast<char>(std::toupper(ch)));
+        state.vu1_cache.baked_programs = static_cast<int>(baked_hashes.size());
+        std::unordered_set<std::string> captured_hashes;
+        for (const char *sub : {"vu1", "vu0"}) {
+            const std::filesystem::path dir = state.paths.game_dir / sub;
+            if (!std::filesystem::is_directory(dir, ec)) continue;
+            for (const auto &ent : std::filesystem::directory_iterator(dir, ec)) {
+                if (!ent.is_regular_file(ec) || to_lower(ent.path().extension().string()) != ".bin") continue;
+                const std::string stem = ent.path().stem().string();
+                if (stem.size() >= 18 && stem[16] == '_') {
+                    bool hex_ok = true;
+                    std::string h;
+                    h.reserve(16);
+                    for (std::size_t k = 0; k < 16; ++k) {
+                        const unsigned char ch = static_cast<unsigned char>(stem[k]);
+                        if (!std::isxdigit(ch)) { hex_ok = false; break; }
+                        h.push_back(static_cast<char>(std::toupper(ch)));
+                    }
+                    if (hex_ok) captured_hashes.insert(std::move(h));
                 }
-                if (hex_ok) captured_hashes.insert(std::move(h));
             }
         }
-    }
-    state.vu1_cache.captured_unique = static_cast<int>(captured_hashes.size());
-    int unbaked = 0;
-    for (const auto &h : captured_hashes) {
-        if (baked_hashes.find(h) == baked_hashes.end()) ++unbaked;
-    }
-    state.vu1_cache.unbaked_count = unbaked;
-    const std::filesystem::path live_dir = state.paths.game_dir / "vu1-live";
-    if (std::filesystem::is_directory(live_dir, ec)) {
-        for (const auto &ent : std::filesystem::directory_iterator(live_dir, ec)) {
-            if (!ent.is_regular_file(ec)) continue;
-            const std::string ext = to_lower(ent.path().extension().string());
-            if (ext == ".dll" || ext == ".so" || ext == ".dylib") ++state.vu1_cache.live_dll_count;
+        state.vu1_cache.captured_unique = static_cast<int>(captured_hashes.size());
+        int unbaked = 0;
+        for (const auto &h : captured_hashes) {
+            if (baked_hashes.find(h) == baked_hashes.end()) ++unbaked;
         }
+        state.vu1_cache.unbaked_count = unbaked;
+        const std::filesystem::path live_dir = state.paths.game_dir / "vu1-live";
+        if (std::filesystem::is_directory(live_dir, ec)) {
+            for (const auto &ent : std::filesystem::directory_iterator(live_dir, ec)) {
+                if (!ent.is_regular_file(ec)) continue;
+                const std::string ext = to_lower(ent.path().extension().string());
+                if (ext == ".dll" || ext == ".so" || ext == ".dylib") ++state.vu1_cache.live_dll_count;
+            }
+        }
+        const bool vu_ok = (unbaked == 0);
+        std::string vu_det;
+        if (state.vu1_cache.baked_programs == 0 && state.vu1_cache.captured_unique == 0) {
+            vu_det = "No VU1 captures yet (recorded automatically during play)";
+        } else if (unbaked == 0) {
+            vu_det = std::to_string(state.vu1_cache.baked_programs) + " baked into game.dll";
+        } else {
+            vu_det = std::to_string(state.vu1_cache.baked_programs) + " baked, " + std::to_string(unbaked) +
+                     " new captured — click Bake VU1 to fold into game.dll";
+        }
+        add("VU1 Microprogram Cache", vu_ok, vu_det);
     }
-    const bool vu_ok = (unbaked == 0);
-    std::string vu_det;
-    if (state.vu1_cache.baked_programs == 0 && state.vu1_cache.captured_unique == 0) {
-        vu_det = "No VU1 captures yet (recorded automatically during play)";
-    } else if (unbaked == 0) {
-        vu_det = std::to_string(state.vu1_cache.baked_programs) + " baked into EXE — zero first-spell JIT stutter";
-    } else {
-        vu_det = std::to_string(state.vu1_cache.baked_programs) + " baked, " + std::to_string(unbaked) +
-                 " new captured — click Bake VU1 to fold into EXE";
-    }
-    add("VU1 Microprogram Cache", vu_ok, vu_det);
 
     state.ready_to_play = exe_ok && d1_ok;
 }
@@ -1479,87 +1623,112 @@ void load_video_packs(LauncherState &state) {
 void load_mods(LauncherState &state) {
     state.mods.clear();
     std::error_code ec;
-    if (!std::filesystem::is_directory(state.paths.mods_dir, ec)) return;
+    const bool has_game_mods = std::filesystem::is_directory(state.paths.mods_dir, ec);
+    const bool has_shared_mods = !state.paths.shared_mods_dir.empty() &&
+                                 std::filesystem::is_directory(state.paths.shared_mods_dir, ec);
+    if (!has_game_mods && !has_shared_mods) return;
 
     const auto spec = parse_order_spec(state.settings.active_mods);
+    const std::string active_slug = state.paths.game_dir.filename().string();
     std::unordered_map<std::string, ModInfo> found;
+    std::unordered_map<std::string, bool> seen_lower;
 
-    for (const auto &ent : std::filesystem::directory_iterator(state.paths.mods_dir, ec)) {
-        if (!ent.is_directory(ec)) continue;
-        const std::string folder_name = ent.path().filename().string();
-        const std::string low_name = to_lower(folder_name);
-        // Skip legacy texture/FMV sub-directories inside mods/
-        if (low_name == "textures" || low_name == "fmv") continue;
+    auto scan_root = [&](const std::filesystem::path &root_dir, bool is_shared_root) {
+        if (!std::filesystem::is_directory(root_dir, ec)) return;
+        for (const auto &ent : std::filesystem::directory_iterator(root_dir, ec)) {
+            if (!ent.is_directory(ec)) continue;
+            const std::string folder_name = ent.path().filename().string();
+            const std::string low_name = to_lower(folder_name);
+            // Skip legacy texture/FMV sub-directories inside mods/
+            if (low_name == "textures" || low_name == "fmv") continue;
+            if (seen_lower[low_name]) continue; // game-specific copy overrides shared copy
 
-        ModInfo m;
-        m.id = folder_name;
-        m.name = folder_name;
-        m.author = "Community";
-        m.version = "1.0";
-        m.path = ent.path();
-        m.enabled = true;
+            ModInfo m;
+            m.id = folder_name;
+            m.name = folder_name;
+            m.author = "Community";
+            m.version = "1.0";
+            m.path = ent.path();
+            m.is_shared = is_shared_root;
+            m.config_path = is_shared_root
+                ? (state.paths.game_dir / "mods_config" / (folder_name + ".ini"))
+                : (ent.path() / "mod_config.ini");
+            m.enabled = true;
 
-        const std::string manifest = read_text_file(ent.path() / "mod.json");
-        if (!manifest.empty()) {
-            m.id = json_extract_string(manifest, "id", folder_name);
-            m.name = json_extract_string(manifest, "name", folder_name);
-            m.author = json_extract_string(manifest, "author", "Community");
-            m.version = json_extract_string(manifest, "version", "1.0");
-            m.description = json_extract_string(manifest, "description", "");
-            m.priority = static_cast<int>(json_extract_number(manifest, "priority", 100.0));
-            m.settings = mod_engine::Engine::parse_mod_settings(manifest, ent.path());
-        }
-
-        // Layer 1: Virtual disc file overrides under files/
-        const std::filesystem::path files_dir = ent.path() / "files";
-        if (std::filesystem::is_directory(files_dir, ec)) {
-            for (const auto &fit : std::filesystem::recursive_directory_iterator(files_dir, std::filesystem::directory_options::skip_permission_denied, ec)) {
-                if (!fit.is_regular_file(ec)) continue;
-                ++m.file_override_count;
-                std::string rel = std::filesystem::relative(fit.path(), files_dir, ec).generic_string();
-                m.override_rel_paths.push_back(to_lower(rel));
+            bool declared_coop_safe = false;
+            const std::string manifest = read_text_file(ent.path() / "mod.json");
+            if (!manifest.empty()) {
+                m.id = json_extract_string(manifest, "id", folder_name);
+                m.name = json_extract_string(manifest, "name", folder_name);
+                m.author = json_extract_string(manifest, "author", "Community");
+                m.version = json_extract_string(manifest, "version", "1.0");
+                m.description = json_extract_string(manifest, "description", "");
+                m.category = json_extract_string(manifest, "category", "");
+                m.target_game = json_extract_string(manifest, "game", "");
+                m.priority = static_cast<int>(json_extract_number(manifest, "priority", 100.0));
+                declared_coop_safe = (mod_engine::Engine::json_num_field(manifest, "coop_safe", 0.0) >= 0.5);
+                if (is_shared_root && !mod_engine::Engine::mod_matches_game(m.target_game, active_slug)) {
+                    continue;
+                }
+                m.settings = mod_engine::Engine::parse_mod_settings(manifest, ent.path(), m.config_path);
             }
-        }
 
-        // Layer 2/3/4: .pnach patches, .lua scripts, .dll native plugins
-        for (const auto &it : std::filesystem::recursive_directory_iterator(ent.path(), std::filesystem::directory_options::skip_permission_denied, ec)) {
-            if (!it.is_regular_file(ec)) continue;
-            const std::string ext = to_lower(it.path().extension().string());
-            if (ext == ".pnach") {
-                const std::string ptxt = read_text_file(it.path());
-                std::istringstream pss(ptxt);
-                std::string pline;
-                while (std::getline(pss, pline)) {
-                    const std::string tl = trim(pline);
-                    if (tl.rfind("patch=", 0) == 0 || tl.rfind("patch =", 0) == 0) {
-                        ++m.pnach_patch_count;
-                        // Extract 3rd CSV field (address)
-                        const std::size_t c1 = tl.find(',');
-                        const std::size_t c2 = (c1 != std::string::npos) ? tl.find(',', c1 + 1) : std::string::npos;
-                        if (c2 != std::string::npos) {
-                            const std::uint32_t addr = static_cast<std::uint32_t>(std::strtoul(tl.c_str() + c2 + 1, nullptr, 16));
-                            if (addr != 0) m.patched_addresses.push_back(addr);
+            // Layer 1: Virtual disc file overrides under files/
+            const std::filesystem::path files_dir = ent.path() / "files";
+            if (std::filesystem::is_directory(files_dir, ec)) {
+                for (const auto &fit : std::filesystem::recursive_directory_iterator(files_dir, std::filesystem::directory_options::skip_permission_denied, ec)) {
+                    if (!fit.is_regular_file(ec)) continue;
+                    ++m.file_override_count;
+                    std::string rel = std::filesystem::relative(fit.path(), files_dir, ec).generic_string();
+                    m.override_rel_paths.push_back(to_lower(rel));
+                }
+            }
+
+            // Layer 2/3/4: .pnach patches, .lua scripts, .dll native plugins
+            for (const auto &it : std::filesystem::recursive_directory_iterator(ent.path(), std::filesystem::directory_options::skip_permission_denied, ec)) {
+                if (!it.is_regular_file(ec)) continue;
+                const std::string ext = to_lower(it.path().extension().string());
+                if (ext == ".pnach") {
+                    const std::string ptxt = read_text_file(it.path());
+                    std::istringstream pss(ptxt);
+                    std::string pline;
+                    while (std::getline(pss, pline)) {
+                        const std::string tl = trim(pline);
+                        if (tl.rfind("patch=", 0) == 0 || tl.rfind("patch =", 0) == 0) {
+                            ++m.pnach_patch_count;
+                            // Extract 3rd CSV field (address)
+                            const std::size_t c1 = tl.find(',');
+                            const std::size_t c2 = (c1 != std::string::npos) ? tl.find(',', c1 + 1) : std::string::npos;
+                            if (c2 != std::string::npos) {
+                                const std::uint32_t addr = static_cast<std::uint32_t>(std::strtoul(tl.c_str() + c2 + 1, nullptr, 16));
+                                if (addr != 0) m.patched_addresses.push_back(addr);
+                            }
                         }
                     }
+                } else if (ext == ".lua") {
+                    ++m.lua_hook_count;
+                } else if (ext == ".dll") {
+                    ++m.dll_plugin_count;
                 }
-            } else if (ext == ".lua") {
-                ++m.lua_hook_count;
-            } else if (ext == ".dll") {
-                ++m.dll_plugin_count;
             }
-        }
 
-        if (m.description.empty()) {
-            std::string auto_desc;
-            if (m.file_override_count > 0) auto_desc += std::to_string(m.file_override_count) + " file override(s)  ";
-            if (m.pnach_patch_count > 0) auto_desc += std::to_string(m.pnach_patch_count) + " memory patch(es)  ";
-            if (m.lua_hook_count > 0) auto_desc += std::to_string(m.lua_hook_count) + " Lua script(s)  ";
-            if (m.dll_plugin_count > 0) auto_desc += std::to_string(m.dll_plugin_count) + " C++ plugin(s)";
-            m.description = auto_desc.empty() ? "Nocturne gameplay modification" : trim(auto_desc);
-        }
+            m.coop_safe = declared_coop_safe && m.file_override_count == 0 && m.pnach_patch_count == 0 && m.dll_plugin_count == 0;
 
-        found.emplace(folder_name, std::move(m));
-    }
+            if (m.description.empty()) {
+                std::string auto_desc;
+                if (m.file_override_count > 0) auto_desc += std::to_string(m.file_override_count) + " file override(s)  ";
+                if (m.pnach_patch_count > 0) auto_desc += std::to_string(m.pnach_patch_count) + " memory patch(es)  ";
+                if (m.lua_hook_count > 0) auto_desc += std::to_string(m.lua_hook_count) + " Lua script(s)  ";
+                if (m.dll_plugin_count > 0) auto_desc += std::to_string(m.dll_plugin_count) + " C++ plugin(s)";
+                m.description = auto_desc.empty() ? "Nocturne gameplay modification" : trim(auto_desc);
+            }
+
+            seen_lower[low_name] = true;
+            found.emplace(folder_name, std::move(m));
+        }
+    };
+    scan_root(state.paths.mods_dir, false);
+    scan_root(state.paths.shared_mods_dir, true);
 
     std::unordered_map<std::string, bool> placed;
     for (const auto &sp : spec) {
@@ -1804,8 +1973,11 @@ bool delete_mod(LauncherState &state, std::size_t index, std::string *out_msg) {
     std::error_code ec;
     const std::filesystem::path target = state.mods[index].path;
     const std::string label = state.mods[index].name;
-    // Safety: only ever delete direct children of games/<slug>/mods/
-    if (target.empty() || target.parent_path() != state.paths.mods_dir) {
+    // Safety: only ever delete direct children of games/<slug>/mods/ or games/shared/mods/
+    const std::filesystem::path parent = target.parent_path();
+    const bool in_game_mods = !state.paths.mods_dir.empty() && parent == state.paths.mods_dir;
+    const bool in_shared_mods = !state.paths.shared_mods_dir.empty() && parent == state.paths.shared_mods_dir;
+    if (target.empty() || (!in_game_mods && !in_shared_mods)) {
         if (out_msg) *out_msg = "Refused to delete path outside mods/ directory.";
         return false;
     }
@@ -1826,9 +1998,12 @@ bool install_flagship_sh1_mod(LauncherState &state, std::string *out_msg) {
     const std::filesystem::path dst = state.paths.mods_dir / "ChronicleUnleashed";
     std::filesystem::create_directories(dst / "scripts", ec);
 
-    // Prefer copying from repo assets/mods/sh1/ChronicleUnleashed if present
+    // Prefer copying from repo assets/mods (or _staging) if present
     const std::filesystem::path sr = state.paths.scripts_root.empty() ? state.paths.root_dir : state.paths.scripts_root;
-    const std::filesystem::path repo_src = sr / "assets" / "mods" / "sh1" / "ChronicleUnleashed";
+    std::filesystem::path repo_src = sr / "assets" / "mods" / "sh1" / "ChronicleUnleashed";
+    if (!std::filesystem::is_directory(repo_src, ec)) {
+        repo_src = sr / "assets" / "mods" / "_staging" / "sh1" / "ChronicleUnleashed";
+    }
     if (std::filesystem::is_directory(repo_src, ec)) {
         std::filesystem::copy(repo_src, dst,
                               std::filesystem::copy_options::recursive | std::filesystem::copy_options::overwrite_existing, ec);
@@ -1949,11 +2124,15 @@ bool install_flagship_sh1_mod(LauncherState &state, std::string *out_msg) {
 
 bool install_crimson_flow_mod(LauncherState &state, std::string *out_msg) {
     std::error_code ec;
-    const std::filesystem::path dst = state.paths.mods_dir / "CrimsonFlow";
+    const std::filesystem::path base_dir = state.paths.shared_mods_dir.empty() ? state.paths.mods_dir : state.paths.shared_mods_dir;
+    const std::filesystem::path dst = base_dir / "CrimsonFlow";
     std::filesystem::create_directories(dst / "scripts", ec);
 
     const std::filesystem::path sr = state.paths.scripts_root.empty() ? state.paths.root_dir : state.paths.scripts_root;
-    const std::filesystem::path repo_src = sr / "assets" / "mods" / "shared" / "CrimsonFlow";
+    std::filesystem::path repo_src = sr / "assets" / "mods" / "shared" / "CrimsonFlow";
+    if (!std::filesystem::is_directory(repo_src, ec)) {
+        repo_src = sr / "assets" / "mods" / "_staging" / "shared" / "CrimsonFlow";
+    }
     if (std::filesystem::is_directory(repo_src, ec)) {
         std::filesystem::copy(repo_src, dst,
                               std::filesystem::copy_options::recursive | std::filesystem::copy_options::overwrite_existing, ec);
@@ -2117,6 +2296,7 @@ std::array<TrilogyCardSummary, static_cast<std::size_t>(GameId::Count)> load_tri
         s.ready_to_play = s.exe_present && s.disc1_ok;
         s.occupied_slots = tmp.occupied_slots;
         s.has_autosave = tmp.autosave_slot.exists;
+        s.latest_slot = tmp.latest_slot;
         s.trophies_unlocked = tmp.trophies_unlocked;
         s.trophies_total = static_cast<int>(tmp.trophies.size());
         s.playtime_seconds = tmp.playtime.effective_total_seconds;
@@ -2129,10 +2309,62 @@ std::array<TrilogyCardSummary, static_cast<std::size_t>(GameId::Count)> load_tri
         } else if (tmp.latest_slot >= 0 && tmp.latest_slot < 10 && tmp.slots[static_cast<std::size_t>(tmp.latest_slot)].exists) {
             s.latest_area = tmp.slots[static_cast<std::size_t>(tmp.latest_slot)].area;
         }
-        s.cover_image = tmp.paths.cover_image;
+        if (gid == GameId::Covenant) {
+            load_dc_upgrade_status(tmp.paths.game_dir, s.dc_upgraded, s.dc_edition);
+        }
+        s.cover_image = (tmp.settings.cover_mode == "crest") ? std::filesystem::path{} : tmp.paths.cover_image;
         s.hero_screenshot = tmp.hero_screenshot;
     }
     return out;
+}
+
+bool install_custom_cover(const LauncherPaths &paths, const std::filesystem::path &src_image, std::string *msg) {
+    std::error_code ec;
+    if (src_image.empty() || !std::filesystem::is_regular_file(src_image, ec)) {
+        if (msg) *msg = "Selected cover image file was not found.";
+        return false;
+    }
+    const std::string ext = to_lower(src_image.extension().string());
+    if (ext != ".png" && ext != ".jpg" && ext != ".jpeg" && ext != ".webp") {
+        if (msg) *msg = "Unsupported image format (use .png, .jpg, or .webp).";
+        return false;
+    }
+    std::filesystem::create_directories(paths.game_dir, ec);
+    const std::filesystem::path dst = paths.game_dir / ("cover" + ext);
+    const bool same_as_dst = std::filesystem::exists(dst, ec) && std::filesystem::equivalent(src_image, dst, ec);
+    // Back up any existing custom cover into games/<slug>/backups/ before replacing (assets/covers/ default is never touched)
+    for (const char *old_name : {"cover.png", "cover.jpg", "cover.jpeg", "cover.webp"}) {
+        const std::filesystem::path existing = paths.game_dir / old_name;
+        if (std::filesystem::is_regular_file(existing, ec)) {
+            if (std::filesystem::equivalent(existing, src_image, ec)) continue;
+            std::filesystem::create_directories(paths.backups_dir, ec);
+            const std::filesystem::path bak = paths.backups_dir / (std::string("prev_") + old_name);
+            std::filesystem::copy_file(existing, bak, std::filesystem::copy_options::overwrite_existing, ec);
+            std::filesystem::remove(existing, ec);
+        }
+    }
+    if (!same_as_dst && !std::filesystem::copy_file(src_image, dst, std::filesystem::copy_options::overwrite_existing, ec)) {
+        if (msg) *msg = "Failed to copy custom cover image.";
+        return false;
+    }
+    if (msg) *msg = "Custom cover art updated! (Previous cover backed up in backups/)";
+    return true;
+}
+
+bool restore_default_cover(const LauncherPaths &paths, std::string *msg) {
+    std::error_code ec;
+    bool removed = false;
+    for (const char *old_name : {"cover.png", "cover.jpg", "cover.jpeg", "cover.webp"}) {
+        const std::filesystem::path existing = paths.game_dir / old_name;
+        if (std::filesystem::is_regular_file(existing, ec)) {
+            std::filesystem::create_directories(paths.backups_dir, ec);
+            std::filesystem::copy_file(existing, paths.backups_dir / (std::string("prev_") + old_name),
+                                       std::filesystem::copy_options::overwrite_existing, ec);
+            if (std::filesystem::remove(existing, ec)) removed = true;
+        }
+    }
+    if (msg) *msg = removed ? "Restored default cover art (custom cover backed up)" : "Already using default cover art";
+    return true;
 }
 
 bool delete_save_slot(const LauncherPaths &paths, int slot) {
@@ -2315,8 +2547,8 @@ bool import_save_bundle(const LauncherPaths &paths, const std::filesystem::path 
             return false;
         }
         std::string rel(reinterpret_cast<const char *>(raw.data() + pos + 30), name_len);
-        // Sanitize against path traversal
-        if (rel.find("..") == std::string::npos && !rel.empty() && rel[0] != '/' && rel[0] != '\\') {
+        // Sanitize against path traversal (including Windows drive letters)
+        if (rel.find("..") == std::string::npos && rel.find(':') == std::string::npos && !rel.empty() && rel[0] != '/' && rel[0] != '\\') {
             const std::uint32_t actual_crc = crc32_bytes(raw.data() + data_off, comp_size);
             if (actual_crc != expected_crc) {
                 if (out_msg) *out_msg = "CRC mismatch in save bundle entry: " + rel;
@@ -2438,7 +2670,32 @@ bool import_mod_or_pack_archive(const LauncherPaths &paths, const std::filesyste
     std::string stem = archive_path.stem().string();
     if (stem.ends_with(".nocturne-mod")) stem = stem.substr(0, stem.size() - 13);
     if (stem.empty()) stem = "ImportedPack";
-    const std::filesystem::path dest_dir = target_root / stem;
+
+    // Avoid double-nesting exported `.nocturne-mod` archives whose entries already sit inside a single
+    // `<ModFolder>/mod.json` top-level directory (as produced by export_mod_package / Mod Studio).
+    bool has_single_mod_root = false;
+    std::string single_root_name;
+    if (kind == ArchivePackKind::GameplayMod && !entries.empty()) {
+        bool all_same_root = true;
+        bool root_has_mod_json = false;
+        for (const auto &e : entries) {
+            const std::size_t sl = e.rel.find('/');
+            if (sl == std::string::npos || sl == 0) {
+                all_same_root = false;
+                break;
+            }
+            const std::string top = e.rel.substr(0, sl);
+            if (single_root_name.empty()) single_root_name = top;
+            else if (single_root_name != top) {
+                all_same_root = false;
+                break;
+            }
+            if (to_lower(e.rel.substr(sl + 1)) == "mod.json") root_has_mod_json = true;
+        }
+        has_single_mod_root = all_same_root && root_has_mod_json && !single_root_name.empty();
+    }
+    const std::filesystem::path dest_dir = has_single_mod_root ? target_root : (target_root / stem);
+    if (has_single_mod_root) stem = single_root_name;
     std::error_code ec;
     std::filesystem::create_directories(dest_dir, ec);
 
@@ -2488,8 +2745,21 @@ bool import_mod_or_pack_archive(const LauncherPaths &paths, const std::filesyste
             }
             return out;
         };
-        const std::wstring script = L"Expand-Archive -LiteralPath '" + escape_ps_sq(archive_path.wstring()) +
-                                    L"' -DestinationPath '" + escape_ps_sq(dest_dir.wstring()) + L"' -Force";
+        const std::wstring script =
+            L"Add-Type -AssemblyName System.IO.Compression.FileSystem; "
+            L"$z = [System.IO.Compression.ZipFile]::OpenRead('" + escape_ps_sq(archive_path.wstring()) + L"'); "
+            L"$dest = [System.IO.Path]::GetFullPath('" + escape_ps_sq(dest_dir.wstring()) + L"'); "
+            L"if (-not $dest.EndsWith([System.IO.Path]::DirectorySeparatorChar)) { $dest += [System.IO.Path]::DirectorySeparatorChar }; "
+            L"try { "
+            L"  foreach ($e in $z.Entries) { "
+            L"    $out = [System.IO.Path]::GetFullPath((Join-Path $dest $e.FullName)); "
+            L"    if (-not $out.StartsWith($dest, [System.StringComparison]::OrdinalIgnoreCase)) { continue } "
+            L"    if ($e.FullName.EndsWith('/') -or $e.FullName.EndsWith('\\')) { [System.IO.Directory]::CreateDirectory($out) | Out-Null; continue } "
+            L"    $dir = [System.IO.Path]::GetDirectoryName($out); "
+            L"    if ($dir) { [System.IO.Directory]::CreateDirectory($dir) | Out-Null } "
+            L"    [System.IO.Compression.ZipFileExtensions]::ExtractToFile($e, $out, $true) "
+            L"  } "
+            L"} finally { $z.Dispose() }";
         const std::wstring cmd = L"powershell -NoProfile -NonInteractive -EncodedCommand " + to_base64_utf16le(script);
         STARTUPINFOW si{};
         si.cb = sizeof(si);
@@ -2691,7 +2961,16 @@ std::wstring build_launch_command(const LauncherPaths &paths, bool fullscreen, i
     else if (load_slot >= 0 && load_slot <= 9) cmd += L" --load-slot " + std::to_wstring(load_slot);
     if (!extra_args.empty()) {
         cmd += L" ";
+#ifdef _WIN32
+        const int n = MultiByteToWideChar(CP_UTF8, 0, extra_args.c_str(), -1, nullptr, 0);
+        if (n > 1) {
+            std::wstring w(static_cast<std::size_t>(n - 1), L'\0');
+            MultiByteToWideChar(CP_UTF8, 0, extra_args.c_str(), -1, w.data(), n);
+            cmd += w;
+        }
+#else
         cmd += std::wstring(extra_args.begin(), extra_args.end());
+#endif
     }
     return cmd;
 }

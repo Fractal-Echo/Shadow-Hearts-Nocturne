@@ -127,7 +127,10 @@ Links snr2_imports(const Image &image) {
             const std::uint32_t rel = u32(segment.bytes, o + 0x04), nrel = u32(segment.bytes, o + 0x08);
             if (!nrel || nrel > 0x100000u || !image.word(rel) || !image.word(rel + nrel * 12u - 4u)) continue;
             for (std::uint32_t k = 0; k < nrel; ++k) {
-                const std::uint32_t at = *image.word(rel + k * 12u), info = *image.word(rel + k * 12u + 4u);
+                const auto at_w = image.word(rel + k * 12u);
+                const auto info_w = image.word(rel + k * 12u + 4u);
+                if (!at_w || !info_w) break;
+                const std::uint32_t at = *at_w, info = *info_w;
                 const auto fix = fix_of(info & 0xFFu);
                 if (fix && *fix != Fix::Word && image.executable(at)) links[at] = {*fix, true, 0};
             }

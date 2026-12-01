@@ -2,6 +2,7 @@
 #include "launcher_data.hpp"
 #include "mod_engine.hpp"
 #include "psx_achievements.hpp"
+#include "ring_detect.hpp"
 
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
@@ -84,7 +85,8 @@ void test_catalog_and_settings_roundtrip() {
     std::error_code ec;
     std::filesystem::remove(tmp_ini, ec);
 
-    // First-run keys.ini creation preserves default keybindings & high scale (12x) + 240 FPS cap
+    // First-run keys.ini creation preserves default keybindings & high scale (12x),
+    // and normalizes any legacy high FPS cap back to locked native 60 FPS.
     const std::filesystem::path fresh_ini = std::filesystem::temp_directory_path() / "sh2_launcher_fresh_keys.ini";
     std::filesystem::remove(fresh_ini, ec);
     launcher::Settings fs_set;
@@ -98,8 +100,8 @@ void test_catalog_and_settings_roundtrip() {
               "first-run save_settings seeds default keybindings & comments");
     }
     const auto fs_reloaded = launcher::load_settings(fresh_ini);
-    check(fs_reloaded.scale == 12 && fs_reloaded.fps_cap == "240",
-          "scale=12 and fps_cap=240 round-trip cleanly without clobbering");
+    check(fs_reloaded.scale == 12 && fs_reloaded.fps_cap == "60",
+          "scale=12 round-trips cleanly and legacy fps_cap normalizes to locked 60");
     std::filesystem::remove(fresh_ini, ec);
 }
 
@@ -227,8 +229,15 @@ void test_slots_backup_and_launch_cmd() {
     check(launcher::save_settings(st.paths.keys_ini, st.settings), "save_settings writes HD mod & Wave 3 settings");
     const auto reloaded = launcher::load_settings(st.paths.keys_ini);
     check(reloaded.tex_dump && reloaded.fmv_dump && reloaded.texture_packs == "HD_World,!HD_UI" &&
-          !reloaded.true_widescreen && !reloaded.autosave,
-          "HD texture pack order, true_widescreen, and autosave flags round-trip through keys.ini");
+          !reloaded.true_widescreen && !reloaded.autosave && reloaded.cover_mode == "crest",
+          "HD texture pack order, true_widescreen, autosave, and default cover_mode=crest round-trip through keys.ini");
+    {
+        auto auto_cov = reloaded;
+        auto_cov.cover_mode = "auto";
+        check(launcher::save_settings(st.paths.keys_ini, auto_cov) &&
+              launcher::load_settings(st.paths.keys_ini).cover_mode == "auto",
+              "cover_mode=auto round-trips through keys.ini");
+    }
 
     // Verify clear_live_caches removes both files and work subdirectories (ee-live/work-*, vu1-live/*)
     std::filesystem::create_directories(gdir / "ee-live" / "work-001", ec);
@@ -379,6 +388,25 @@ void test_wave_c_packs_mods_playtime_and_save_bundle() {
           "mod_engine::Engine loads active mod layers and skips !disabled mods");
     check(!eng.resolve_file_override("DATA/BTL_PARAM.BIN").empty(),
           "mod_engine::Engine resolves Layer 1 virtual disc file override");
+    check(!eng.achievements_paused(), "Normal mods do not pause achievements by default");
+
+    // 2b. Verify pauses_achievements manifest flag (Issue #14 Judgment Ring Assist)
+    std::filesystem::create_directories(gdir / "mods" / "ring_assist_test", ec);
+    std::ofstream(gdir / "mods" / "ring_assist_test" / "mod.json")
+        << R"({"id":"ring_assist_test","name":"Judgment Ring Assist","version":"1.0.0","coop_safe":false,"pauses_achievements":true,"default_enabled":false})";
+    {
+        mod_engine::Engine eng_ach;
+        eng_ach.load_from_game_dir(gdir, "ring_assist_test,!hardcore_ring,!alt_rebalance", true);
+        check(eng_ach.achievements_paused() && eng_ach.achievements_paused_by().find("Judgment Ring Assist") != std::string::npos,
+              "Enabling a pauses_achievements mod pauses achievements and records mod name");
+        eng_ach.set_coop_gameplay_paused(true);
+        check(!eng_ach.achievements_paused(),
+              "Suspending gameplay mods in Co-op also releases achievement pause");
+        eng_ach.load_from_game_dir(gdir, "!ring_assist_test,!hardcore_ring,!alt_rebalance", true);
+        check(!eng_ach.achievements_paused(),
+              "Disabling pauses_achievements mod resumes achievements");
+    }
+    std::filesystem::remove_all(gdir / "mods" / "ring_assist_test", ec);
 
     std::vector<std::uint8_t> fake_ram(0x200000u, 0u);
     eng.on_boot(fake_ram.data(), fake_ram.size());
@@ -584,14 +612,14 @@ void test_headless_d2d_renders(const std::string &dump_dir) {
         app.set_gamepad_nav_preview(true, "trilogy_card_1", true);
         const std::filesystem::path p = out_dir / "launcher_trilogy_gamepad.png";
         check(app.render_to_png(p, 1220, 740), "Direct2D Trilogy Triptych with gamepad focus ring succeeded");
-        app.gamepad_navigate(-1, 0);
-        check(app.focused_id() == "trilogy_card_0", "Gamepad Left on Quadrilogy moves focus from Covenant -> Shadow Hearts 1");
-        app.gamepad_navigate(-1, 0);
-        check(app.focused_id() == "trilogy_card_3", "Gamepad Left from Shadow Hearts 1 focuses Koudelka (Card #1)");
-        app.gamepad_navigate(1, 0);
-        check(app.focused_id() == "trilogy_card_0", "Gamepad Right from Koudelka returns to Shadow Hearts 1");
+        app.gamepad_navigate(0, -1);
+        check(app.focused_id() == "trilogy_card_0", "Gamepad Up on vertical Animus timeline moves focus from Covenant -> Shadow Hearts 1");
+        app.gamepad_navigate(0, -1);
+        check(app.focused_id() == "trilogy_card_3", "Gamepad Up from Shadow Hearts 1 focuses Koudelka (1898)");
         app.gamepad_navigate(0, 1);
-        check(app.focused_id() == "quad_archives", "Gamepad Down from Quadrilogy cards focuses centered Archives & Lore banner");
+        check(app.focused_id() == "trilogy_card_0", "Gamepad Down from Koudelka returns to Shadow Hearts 1");
+        app.gamepad_navigate(1, 0);
+        check(app.focused_id() == "animus_play_now", "Gamepad Right from vertical timeline jumps to Play/Continue CTA");
         app.set_gamepad_nav_preview(false, "", false);
         if (dump_dir.empty()) std::filesystem::remove(p, ec);
     }
@@ -938,7 +966,18 @@ void test_layer3_lua_and_mod_manager() {
     launcher::LauncherState st;
     st.game_id = launcher::GameId::ShadowHearts1;
     st.paths = launcher::resolve_paths(tmp, launcher::GameId::ShadowHearts1);
-    st.paths.scripts_root = std::filesystem::current_path();
+    {
+        std::filesystem::path probe = std::filesystem::current_path();
+        st.paths.scripts_root = probe;
+        for (int depth = 0; depth < 5; ++depth) {
+            if (std::filesystem::is_directory(probe / "assets" / "mods", ec)) {
+                st.paths.scripts_root = probe;
+                break;
+            }
+            if (!probe.has_parent_path() || probe.parent_path() == probe) break;
+            probe = probe.parent_path();
+        }
+    }
 
     // 1. Install flagship SH1 Layer 3 mod: Chronicle Unleashed
     std::string msg;
@@ -1087,7 +1126,7 @@ void test_layer3_lua_and_mod_manager() {
         }
         mod_engine::Engine sem_eng;
         sem_eng.set_game_slug("sh2");
-        sem_eng.load_from_game_dir(tmp / "games" / "sh2", "SemanticStudioMod", true);
+        sem_eng.load_from_game_dir(tmp / "games" / "sh2", "SemanticStudioMod,!CrimsonFlow", true);
         check(sem_eng.active_mod_count() == 1u && sem_eng.script_op_count() == 4u,
               "Semantic Studio Mod loaded 4 auto-event hooks");
 
@@ -1327,6 +1366,35 @@ void test_layer3_lua_and_mod_manager() {
         check(launcher::natural_less("page_2.jpg", "page_10.jpg") && !launcher::natural_less("page_10.jpg", "page_2.jpg"),
               "natural_less orders manga pages numerically (page_2 < page_10)");
 
+        // Ignore macOS __MACOSX/ and AppleDouble ._* metadata entries in CBZ caches
+        check(launcher::is_ignored_archive_path("__MACOSX/._a000.jpg.jpg"),
+              "is_ignored_archive_path rejects __MACOSX AppleDouble entries");
+        check(launcher::is_ignored_archive_path("._cover.jpg") && launcher::is_ignored_archive_path(".DS_Store"),
+              "is_ignored_archive_path rejects dot-prefixed metadata files");
+        check(!launcher::is_ignored_archive_path("a000.jpg.jpg") && !launcher::is_ignored_archive_path("ch01/page_001.png"),
+              "is_ignored_archive_path accepts normal manga page paths");
+        {
+            const std::filesystem::path mock_cache = lst.paths.library_dir / ".cache" / "koudelka_manga_v1";
+            std::error_code ec;
+            std::filesystem::create_directories(mock_cache / "__MACOSX", ec);
+            std::ofstream(mock_cache / "__MACOSX" / "._a000.jpg.jpg", std::ios::binary) << "\x00\x05\x16\x07Mac";
+            std::ofstream(mock_cache / "a000.jpg.jpg", std::ios::binary) << "\xFF\xD8\xFF\xE0";
+            std::ofstream(mock_cache / "a001.jpg.jpg", std::ios::binary) << "\xFF\xD8\xFF\xE0";
+            std::ofstream(mock_cache / "_cbz_ready.txt", std::ios::binary) << "ok";
+            const auto cover = launcher::find_cached_cover_page(lst.paths.library_dir, "koudelka_manga_v1");
+            check(cover.filename() == "a000.jpg.jpg",
+                  "find_cached_cover_page skips __MACOSX/._* and picks real cover page");
+            launcher::LibraryReader rdr;
+            rdr.open("koudelka_manga_v1", src_cbz, lst.paths.library_dir / ".cache", 0);
+            for (int w = 0; w < 200 && rdr.is_busy(); ++w) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
+            check(rdr.page_count() == 2 && rdr.page_image_path(0).filename() == "a000.jpg.jpg" &&
+                      rdr.page_image_path(1).filename() == "a001.jpg.jpg",
+                  "LibraryReader filters __MACOSX/._* and indexes only real manga pages");
+            rdr.close();
+        }
+
         // Remove imported manual cleanly
         check(launcher::remove_library_file(lst, "manual_koudelka", &msg) &&
               launcher::find_game_manual(lst, launcher::GameId::Koudelka)->file_path.empty(),
@@ -1408,9 +1476,309 @@ void test_layer3_lua_and_mod_manager() {
               std::filesystem::is_regular_file(pkg_out, ec) &&
               std::filesystem::file_size(pkg_out, ec) > 100u,
               "export_mod_package creates valid shareable .nocturne-mod archive");
+
+        // Verify Director's Cut upgrade marker parsing (games/sh2-covenant/dc_upgrade.json)
+        const std::filesystem::path dc_gdir = tmp / "games" / "sh2-covenant";
+        std::filesystem::create_directories(dc_gdir, ec);
+        bool dc_up = true;
+        std::string dc_ed = "bad";
+        launcher::load_dc_upgrade_status(dc_gdir, dc_up, dc_ed);
+        check(!dc_up && dc_ed.empty(), "load_dc_upgrade_status returns false when dc_upgrade.json absent");
+        std::ofstream(dc_gdir / "dc_upgrade.json") << "{\n  \"installed\": true,\n  \"edition\": \"undub\"\n}\n";
+        launcher::load_dc_upgrade_status(dc_gdir, dc_up, dc_ed);
+        check(dc_up && dc_ed == "undub", "load_dc_upgrade_status reads installed=true and edition=undub");
     }
 
     std::filesystem::remove_all(tmp, ec);
+}
+
+void test_card_binder_and_judgment_ring_duel() {
+    std::error_code ec;
+    const std::filesystem::path tmp = std::filesystem::temp_directory_path() / "sh2_card_duel_test";
+    std::filesystem::remove_all(tmp, ec);
+    std::filesystem::create_directories(tmp, ec);
+
+    // 1. Verify full 4-game catalog with fixed per-card rarities + 12 Crest Spells
+    const auto &cat = cards::catalog();
+    check(cat.size() >= 110u, "Card catalog has full 4-game anthology roster + 12 Crest Spells (>=110 cards)");
+    int per_game[4] = {0, 0, 0, 0};
+    int spell_count = 0;
+    bool all_have_hints_and_stats = true;
+    for (const auto &c : cat) {
+        const int gi = static_cast<int>(c.game);
+        if (gi >= 0 && gi < 4) ++per_game[gi];
+        if (c.is_spell()) {
+            ++spell_count;
+            if (c.obtain_hint.empty() || c.cost < 1 || c.cost > 6) all_have_hints_and_stats = false;
+        } else if (c.obtain_hint.empty() || c.cost < 1 || c.cost > 6 || c.power < 1 || c.power > 10) {
+            all_have_hints_and_stats = false;
+        }
+    }
+    check(spell_count == 12, "Catalog includes all 12 Shadow Hearts Crest Spells");
+    check(per_game[0] >= 20 && per_game[1] >= 20 && per_game[2] >= 20 && per_game[3] >= 20,
+          "All 4 Shadow Hearts chronicles have >=20 cards each");
+    check(all_have_hints_and_stats, "Every card has obtain hint and valid Judgment Ring Duel stats");
+
+    // 2. Verify fixed rarity invariant + legacy v1 JSON migration
+    const std::filesystem::path col_path = tmp / "cards_collection.json";
+    {
+        std::ofstream ofs(col_path, std::ios::binary);
+        ofs << R"({"version":1,"essence":250,"owned":[{"id":"kdl_elaine_final","counts":[1,2,0,0,0,0,0,0,0,0,1],"first_acquired":"2026-11-20","last_source":"Boss"}]})";
+    }
+    cards::Collection col;
+    check(col.load(col_path), "Collection loads legacy v1 JSON cleanly");
+    const auto *oc = col.find_owned("kdl_elaine_final");
+    check(oc && oc->counts[0] == 1 && oc->counts[1] == 2 && oc->counts[2] == 1,
+          "Legacy 11-variant counts migrate losslessly into [Standard, Foil, Animated]");
+
+    // Rolling a card always preserves its fixed rarity
+    const auto drop = col.roll_single_card(cards::SeriesGame::Koudelka, 0, "Test Drop", "kdl_elaine_final");
+    check(drop.rarity == cards::Rarity::Legendary,
+          "Fixed rarity invariant: Elaine Final Form is always Legendary even on luck_tier=0");
+
+    // 3. Verify 20-card Deck Validation & Rarity Caps
+    const auto trial = card_game::trial_deck_ids();
+    const auto tv = card_game::validate_deck(trial, nullptr);
+    check(tv.valid && tv.count == 20, "Built-in Trial Deck passes 20-card validation");
+
+    std::vector<std::string> too_many_leg = trial;
+    too_many_leg[0] = "kdl_elaine_final";
+    too_many_leg[1] = "sh1_meta_god";
+    too_many_leg[2] = "sh2_astaroth";
+    const auto lv = card_game::validate_deck(too_many_leg, nullptr);
+    check(!lv.valid, "Deck validator enforces max 2 Legendary cap");
+
+    // 4. Verify Judgment Ring Duel v2 Mechanics:
+    //    Elemental Advantage, Ring Harmony, Channel Card, Alternating Initiative, Combo Chain, Berserk
+    check(card_game::element_beats(cards::Element::Fire, cards::Element::Wind) &&
+          card_game::element_beats(cards::Element::Wind, cards::Element::Earth) &&
+          card_game::element_beats(cards::Element::Earth, cards::Element::Water) &&
+          card_game::element_beats(cards::Element::Water, cards::Element::Fire) &&
+          card_game::element_volatile(cards::Element::Light, cards::Element::Dark),
+          "Elemental counter cycle & Light/Dark volatile clash rules work accurately");
+
+    card_game::DuelMatch match;
+    match.start(trial, 0, true, false, 424242u);
+    check(match.phase == card_game::DuelPhase::Mulligan &&
+          match.players[0].hand.size() == static_cast<std::size_t>(card_game::kStartingHandSize),
+          "Judgment Ring Duel opens in Opening Mulligan phase with full starting hand");
+    match.toggle_mulligan_mark(0);
+    match.toggle_mulligan_mark(1);
+    check(match.mulligan_mark_count() == 2, "Mulligan marks 2 cards for swap");
+    match.confirm_mulligan();
+    check(match.phase == card_game::DuelPhase::PlayerDeploy &&
+          match.players[0].hand.size() == static_cast<std::size_t>(card_game::kStartingHandSize) &&
+          match.players[0].sanity == 20 && match.players[0].soul_energy == 1 && match.ai_deployed_first,
+          "Confirming Mulligan keeps starting hand size and begins Round 1 AI-first counter-deploy initiative");
+
+    // Verify Channel Card (+1 Soul Energy, once per round)
+    check(match.channel_card(0, 0) && match.players[0].soul_energy == 2 && !match.can_channel_card(0, 0),
+          "Channel Card grants +1 Soul Energy once per round to prevent bricked hands");
+
+    // Play a card if available, then resolve sweep
+    for (int h = 0; h < static_cast<int>(match.players[0].hand.size()); ++h) {
+        if (match.can_play_card(0, h, 0)) {
+            check(match.play_card(0, h, 0), "Player deploys opening card onto Altar Node 1");
+            break;
+        }
+    }
+    match.resolve_full_sweep();
+    check(match.round_num == 2 || match.phase == card_game::DuelPhase::Finished,
+          "Clockwise Judgment Hand sweep resolves all 5 Nodes and advances round");
+    if (match.round_num == 2) {
+        check(!match.ai_deployed_first, "Round 2 alternates initiative so Player leads first");
+    }
+
+    // Verify Berserk Surge (+1 Power at <= 6 Sanity)
+    match.players[0].sanity = 5;
+    check(match.players[0].is_berserk(), "Berserk Surge activates at <= 6 Sanity");
+
+    // Simulate up to 16 rounds to guarantee match terminates cleanly
+    for (int r = 0; r < 16 && match.phase != card_game::DuelPhase::Finished; ++r) {
+        for (int h = 0; h < static_cast<int>(match.players[0].hand.size()); ++h) {
+            for (int n = 0; n < card_game::kNodeCount; ++n) {
+                if (match.can_play_card(0, h, n)) {
+                    match.play_card(0, h, n);
+                    break;
+                }
+            }
+        }
+        match.resolve_full_sweep();
+    }
+    check(match.phase == card_game::DuelPhase::Finished && match.winner >= 0,
+          "Full Judgment Ring Duel match finishes cleanly with a winner");
+
+    // Verify Crest Spell casting (Soul Surge, Counter-Clockwise Ring Reversal, Graveyard Resurrection)
+    {
+        card_game::DuelMatch sm;
+        sm.start(trial, 0, true, false, 999u, true);
+        sm.players[0].soul_energy = 6;
+        sm.players[0].hand = {"sh2_spell_cure_plus", "sh1_spell_gale", "kdl_spell_emigre"};
+        sm.players[0].graveyard = {"kdl_elaine_final"};
+        check(sm.play_card(0, 0, 0) && sm.players[0].soul_energy == 7,
+              "Crest Spell Harmonixer Surge grants +2 Soul Energy");
+        check(sm.play_card(0, 0, 0) && sm.reverse_sweep_this_round && sm.sweep_node_for_step(0) == 4,
+              "Crest Spell Judgment Reversal flips sweep Counter-Clockwise (5->1)");
+        check(sm.play_card(0, 0, 0) && sm.nodes[0].slots[0].occupied &&
+              sm.nodes[0].slots[0].card_id == "kdl_elaine_final",
+              "Crest Spell Emigre Resurrection revives strongest Graveyard unit onto Pillar");
+    }
+
+    // Verify Smart AI Seal Defense & Crest Spell Casting (Hard AI contests Player's 3-Seal threat!)
+    {
+        card_game::DuelMatch aim;
+        aim.start(trial, 4, true, false, 12345u, true);  // Hard AI (Albert Simon)
+        aim.nodes[0].seal_owner = 0;
+        aim.nodes[1].seal_owner = 0;
+        aim.nodes[2].seal_owner = 0;
+        aim.nodes[2].slots[0].occupied = true;
+        aim.nodes[2].slots[0].card_id = "kdl_edward";
+        aim.nodes[2].slots[0].base_power = 4;
+        aim.nodes[2].slots[0].ward_active = true;
+        aim.players[1].soul_energy = 6;
+        aim.players[1].hand = {"sh1_spell_holy", "sh1_alice"};
+        aim.run_ai_deploy();
+        check(!aim.nodes[2].slots[0].ward_active && aim.nodes[2].slots[1].occupied,
+              "Hard AI casts Holy to strip Ward and contests Player's 3-Seal threat Pillar");
+    }
+
+    // Verify In-Game NPC Challengers, 3-Difficulty Wager Scaling & True Triple Triad Card Removal
+    {
+        const auto *roger_npc = card_game::find_npc_for_room(cards::SeriesGame::Koudelka, 0x18u);
+        check(roger_npc != nullptr && roger_npc->wager_type == card_game::WagerType::Card &&
+              roger_npc->wager_card_id == "kdl_roger",
+              "Koudelka room 0x18 maps to Roger Bacon Card Wager NPC Challenger");
+        check(card_game::money_bet_win_profit(400, card_game::AiDifficulty::Easy) == 0 &&
+              card_game::money_bet_win_profit(400, card_game::AiDifficulty::Normal) == 400 &&
+              card_game::money_bet_win_profit(400, card_game::AiDifficulty::Hard) == 700,
+              "Money bet payout rules: Easy=0 (no bet), Normal=+0% (1x), Hard=+75% (1.75x)");
+        col.grant_card("kdl_alias", cards::CardFinish::Standard, "Test Ante");
+        check(col.remove_card_copy("kdl_alias"),
+              "Collection::remove_card_copy removes forfeited ante card on Card Wager loss");
+    }
+
+    // 5. Verify 6-Duelist Anthology Ladder, Boss Arena Modifiers & Headless Direct2D renders
+    check(card_game::opponents().size() == 6u, "6-Duelist Anthology Ladder is populated");
+    {
+        card_game::DuelMatch simon_match;
+        simon_match.start(trial, 4, true, false, 777u);  // Albert Simon: Neameto Cataclysm (2 starting Soul Energy)
+        check(simon_match.active_arena_mod() == card_game::ArenaMod::NeametoSurge &&
+              simon_match.players[0].max_soul_energy == 2,
+              "Boss Arena Modifier (Neameto Cataclysm) grants 2 starting Soul Energy on Round 1");
+    }
+    col.duel_rules_seen = true;
+    col.duel_wins = 9;
+    col.duel_win_streak = 4;
+    check(col.save() && col.load(col_path) && col.duel_rules_seen && col.duel_wins == 9 &&
+          col.duel_win_streak == 4 && std::string(cards::duelist_rank_name(col.duel_wins)) == "Gold Inquisitor",
+          "Duel rules_seen, W/L, win streak & Duelist Rank persist cleanly");
+
+    launcher::LauncherApp app(tmp);
+    app.set_page(launcher::Page::CardAlbum);
+    app.set_card_view_mode(0);
+    check(app.render_to_png(tmp / "binder_preview.png", 1220, 740),
+          "Headless Direct2D renders 3-Ring Card Binder cleanly");
+    app.start_card_duel_preview(0, true);
+    check(app.render_to_png(tmp / "duel_preview.png", 1220, 740),
+          "Headless Direct2D renders Judgment Ring Duel arena cleanly");
+    app.set_card_rules_open(true);
+    check(app.render_to_png(tmp / "rules_preview.png", 1220, 740),
+          "Headless Direct2D renders Judgment Ring Duel Rules Grimoire modal cleanly");
+
+    std::filesystem::remove_all(tmp, ec);
+}
+
+void test_turbo_ring_pause() {
+    // 1. Detector state machine: 0-frame entry, kReleaseGraceFrames combo-ring hold, clean exit & reset
+    nocturne::ring::Detector det;
+    check(!det.active(), "RingDetector starts inactive");
+    check(det.update(true), "RingDetector activates on frame 0 when ring appears");
+    for (int i = 1; i < nocturne::ring::kReleaseGraceFrames; ++i) {
+        check(det.update(false), "RingDetector holds active during post-ring combo grace window");
+    }
+    check(!det.update(false), "RingDetector releases after grace window expires");
+
+    // Re-trigger during grace window resets timer cleanly
+    check(det.update(true), "RingDetector re-activates on next ring");
+    check(det.update(false), "RingDetector holds on grace frame 1");
+    check(det.update(true), "RingDetector refreshes grace window on chained combo ring");
+    check(det.hold_frames() == nocturne::ring::kReleaseGraceFrames, "Grace window refreshed to full duration");
+    det.reset();
+    check(!det.active() && det.hold_frames() == 0, "RingDetector::reset clears active & hold state");
+
+    // 2. Effective turbo & non-destructive F3 restore logic
+    // F3 ON + pause_on_ring ON + ring ON -> suspended (not turned off)
+    check(!nocturne::ring::effective_turbo(true, false, true, true, false, false),
+          "F3 fast-forward suspends while Judgment Ring is active");
+    check(nocturne::ring::turbo_paused_for_ring(true, false, true, true, false, false),
+          "HUD reports TURBO PAUSED (RING) when F3 is armed and suspended");
+    // Ring finishes -> F3 restores automatically
+    check(nocturne::ring::effective_turbo(true, false, true, false, false, false),
+          "F3 fast-forward resumes automatically after Judgment Ring closes");
+    // F3 OFF -> stays OFF before, during, and after ring
+    check(!nocturne::ring::effective_turbo(false, false, true, true, false, false),
+          "Fast-forward stays OFF during ring when F3 was off");
+    check(!nocturne::ring::effective_turbo(false, false, true, false, false, false),
+          "Fast-forward stays OFF after ring when F3 was off");
+    check(!nocturne::ring::turbo_paused_for_ring(false, false, true, true, false, false),
+          "HUD does not show paused banner when F3 was off");
+    // Option OFF -> F3 stays ON during ring
+    check(nocturne::ring::effective_turbo(true, false, false, true, false, false),
+          "With auto-pause OFF, F3 stays active during ring");
+    // Explicit Tab/R3 hold overrides ring pause
+    check(nocturne::ring::effective_turbo(true, true, true, true, false, false),
+          "Explicit Tab/R3 hold overrides ring auto-pause");
+    // FMV / Co-op still always block turbo
+    check(!nocturne::ring::effective_turbo(true, true, false, false, true, false),
+          "FMV always blocks fast-forward");
+    check(!nocturne::ring::effective_turbo(true, true, false, false, false, true),
+          "Co-op always blocks fast-forward");
+
+    // 3. Launcher keys.ini round-trip for turbo_ring_pause
+    std::error_code ec;
+    const std::filesystem::path tmp = std::filesystem::temp_directory_path(ec) / "nocturne_ring_pause_test";
+    std::filesystem::remove_all(tmp, ec);
+    std::filesystem::create_directories(tmp, ec);
+    const std::filesystem::path ini = tmp / "keys.ini";
+    launcher::Settings s;
+    check(!s.turbo_ring_pause, "turbo_ring_pause defaults to OFF");
+    s.turbo_ring_pause = true;
+    check(launcher::save_settings(ini, s), "save_settings writes turbo_ring_pause");
+    const launcher::Settings loaded = launcher::load_settings(ini);
+    check(loaded.turbo_ring_pause, "load_settings round-trips turbo_ring_pause = on");
+    s.turbo_ring_pause = false;
+    check(launcher::save_settings(ini, s), "save_settings writes turbo_ring_pause = off");
+    check(!launcher::load_settings(ini).turbo_ring_pause, "load_settings round-trips turbo_ring_pause = off");
+    std::filesystem::remove_all(tmp, ec);
+
+    // 4. Per-game EE RAM probe verification (SH1 / SH2: Covenant / SH3: FTNW)
+    std::vector<std::uint8_t> ram(0x00600000u, 0u);
+    auto wr32 = [&](std::uint32_t addr, std::uint32_t v) { std::memcpy(ram.data() + addr, &v, 4u); };
+    auto wrf = [&](std::uint32_t addr, float v) { std::memcpy(ram.data() + addr, &v, 4u); };
+
+    // SH1: "Changchun" @ 0x004CAE40 + f32 spin timer @ 0x004D6BC8
+    ram[0x004CAE40u] = 'C'; ram[0x004CAE41u] = 'h';
+    check(!nocturne::ring::probe_ram(nocturne::Ps2GameProfile::Sh1, ram.data(), ram.size()), "SH1 ring OFF at 0.0f");
+    wrf(0x004D6BC8u, 1.835f);
+    check(nocturne::ring::probe_ram(nocturne::Ps2GameProfile::Sh1, ram.data(), ram.size()), "SH1 ring ON when spin timer > 0");
+    wrf(0x004D6BC8u, 0.0f);
+    check(!nocturne::ring::probe_ram(nocturne::Ps2GameProfile::Sh1, ram.data(), ram.size()), "SH1 ring returns OFF at 0.0f");
+
+    // SH2: "BTL0" @ 0x00100120 + CRing* pair @ 0x0043FD38 / 0x0043FD3C
+    wr32(0x00100120u, 0x304C5442u);
+    check(!nocturne::ring::probe_ram(nocturne::Ps2GameProfile::Sh2, ram.data(), ram.size()), "SH2 ring OFF when NULL");
+    wr32(0x0043FD38u, 0x01124350u); wr32(0x0043FD3Cu, 0x01124350u);
+    check(nocturne::ring::probe_ram(nocturne::Ps2GameProfile::Sh2, ram.data(), ram.size()), "SH2 ring ON when CRing* pair valid");
+    wr32(0x0043FD38u, 0u); wr32(0x0043FD3Cu, 0u);
+    check(!nocturne::ring::probe_ram(nocturne::Ps2GameProfile::Sh2, ram.data(), ram.size()), "SH2 ring returns OFF when NULL");
+
+    // SH3: "BTL " @ 0x00100D40 + CRing* pair @ 0x003C868C / 0x003C8690
+    wr32(0x00100D40u, 0x204C5442u);
+    check(!nocturne::ring::probe_ram(nocturne::Ps2GameProfile::Sh3, ram.data(), ram.size()), "SH3 ring OFF when NULL");
+    wr32(0x003C868Cu, 0x00A442D0u); wr32(0x003C8690u, 0x00A442D0u);
+    check(nocturne::ring::probe_ram(nocturne::Ps2GameProfile::Sh3, ram.data(), ram.size()), "SH3 ring ON when CRing* pair valid");
+    wr32(0x003C868Cu, 0u); wr32(0x003C8690u, 0u);
+    check(!nocturne::ring::probe_ram(nocturne::Ps2GameProfile::Sh3, ram.data(), ram.size()), "SH3 ring returns OFF when NULL");
 }
 
 }  // namespace
@@ -1428,6 +1796,8 @@ int main(int argc, char **argv) {
     test_wave_f_dojo_and_archive_installer();
     test_layer3_lua_and_mod_manager();
     test_koudelka_trophies_and_ram_tracker();
+    test_card_binder_and_judgment_ring_duel();
+    test_turbo_ring_pause();
     test_headless_d2d_renders(dump_dir);
 
     if (SUCCEEDED(hr)) CoUninitialize();

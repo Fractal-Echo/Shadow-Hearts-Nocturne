@@ -1,5 +1,6 @@
 #include "psx/system.hpp"
 
+#include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
@@ -52,35 +53,45 @@ struct AotFastCache {
 
 std::mutex g_aot_cache_mu;
 std::unordered_map<const System *, std::unique_ptr<AotFastCache>> g_aot_caches;
+std::atomic<std::uint64_t> g_aot_cache_gen{1};
 thread_local const System *tl_last_sys = nullptr;
 thread_local AotFastCache *tl_last_cache = nullptr;
+thread_local std::uint64_t tl_last_gen = 0;
 
 AotFastCache *find_aot_cache(const System *sys) noexcept {
-    if (tl_last_sys == sys) return tl_last_cache;
+    const std::uint64_t gen = g_aot_cache_gen.load(std::memory_order_acquire);
+    if (tl_last_sys == sys && tl_last_gen == gen) return tl_last_cache;
     std::lock_guard<std::mutex> lk(g_aot_cache_mu);
+    const std::uint64_t cur_gen = g_aot_cache_gen.load(std::memory_order_relaxed);
     auto it = g_aot_caches.find(sys);
     AotFastCache *ptr = (it != g_aot_caches.end()) ? it->second.get() : nullptr;
     tl_last_sys = sys;
     tl_last_cache = ptr;
+    tl_last_gen = cur_gen;
     return ptr;
 }
 
 AotFastCache *get_or_create_aot_cache(const System *sys) {
-    if (tl_last_sys == sys && tl_last_cache) return tl_last_cache;
+    const std::uint64_t gen = g_aot_cache_gen.load(std::memory_order_acquire);
+    if (tl_last_sys == sys && tl_last_gen == gen && tl_last_cache) return tl_last_cache;
     std::lock_guard<std::mutex> lk(g_aot_cache_mu);
+    const std::uint64_t cur_gen = g_aot_cache_gen.load(std::memory_order_relaxed);
     auto &slot = g_aot_caches[sys];
     if (!slot) slot = std::make_unique<AotFastCache>();
     tl_last_sys = sys;
     tl_last_cache = slot.get();
+    tl_last_gen = cur_gen;
     return slot.get();
 }
 
 void destroy_aot_cache(const System *sys) {
     std::lock_guard<std::mutex> lk(g_aot_cache_mu);
     g_aot_caches.erase(sys);
+    g_aot_cache_gen.fetch_add(1, std::memory_order_release);
     if (tl_last_sys == sys) {
         tl_last_sys = nullptr;
         tl_last_cache = nullptr;
+        tl_last_gen = 0;
     }
 }
 
@@ -141,6 +152,7 @@ System::System() {
 }
 
 System::~System() {
+    bios.clear_pending_card_event();
     destroy_aot_cache(this);
     delete default_gpu_;
     delete default_mdec_;
@@ -210,21 +222,24 @@ bool System::load_psx_exe_bytes(const std::uint8_t *data, std::size_t size, std:
     const std::uint32_t sp_base = u32(0x30);
     const std::uint32_t sp_off = u32(0x34);
 
-    if (0x800u + text_size > size) {
+    if (static_cast<std::uint64_t>(0x800u) + static_cast<std::uint64_t>(text_size) > static_cast<std::uint64_t>(size)) {
         if (err_out) *err_out = "PS-X EXE text_size exceeds file size";
         return false;
     }
 
     const std::uint32_t phys_load = virt_to_phys(load_addr);
-    if (phys_load >= kRamSize || phys_load + text_size > kRamSize) {
+    if (phys_load >= kRamSize ||
+        static_cast<std::uint64_t>(phys_load) + static_cast<std::uint64_t>(text_size) > kRamSize) {
         if (err_out) *err_out = "PS-X EXE load range exceeds 2 MiB PS1 RAM";
         return false;
     }
 
     mem.write_ram_bytes(phys_load, data + 0x800, text_size);
 
-    if (bss_size > 0 && virt_to_phys(bss_addr) + bss_size <= kRamSize) {
-        std::memset(mem.ram + (virt_to_phys(bss_addr) & kRamMask), 0, bss_size);
+    const std::uint32_t phys_bss = virt_to_phys(bss_addr);
+    if (bss_size > 0 && phys_bss < kRamSize &&
+        static_cast<std::uint64_t>(phys_bss) + static_cast<std::uint64_t>(bss_size) <= kRamSize) {
+        std::memset(mem.ram + (phys_bss & kRamMask), 0, bss_size);
     }
 
     cpu.pc = init_pc;

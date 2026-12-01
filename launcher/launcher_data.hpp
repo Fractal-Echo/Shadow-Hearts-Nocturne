@@ -63,8 +63,9 @@ struct GlobalLauncherConfig {
     // Library & Tome Reader preferences
     bool library_animations = true;
     bool library_hide_unshelved = false;
-    // Window state
+    // Window state & UI localization
     bool launcher_maximized = false;
+    std::string ui_language = "en";
 };
 
 struct UpdateCheckResult {
@@ -115,8 +116,8 @@ struct Settings {
     bool hw_rasterizer = true;      // PS2_GPU_HW
     bool dual_source_blend = true;  // PS2_GPU_HW_DUAL
     bool tex_hot_reload = false;    // PS2_TEX_HOT_RELOAD
-    std::string fps_cap = "60";     // "30", "60", "120", "144", "240", "display", "unlimited"
-    bool fps_speed_sync = true;
+    std::string fps_cap = "60";     // Locked native 60 FPS (50 Hz PAL); legacy keys.ini values normalized
+    bool fps_speed_sync = true;     // Always enabled (native 60/50 Hz FMV lock)
     std::string gpu_api = "auto";   // "auto" (Vulkan -> DX12 DXC -> DX12 FXC), "vulkan", "dx12"
     std::string present_mode = "Mailbox";  // "Mailbox", "Fifo", "Immediate"
     std::string look = "crisp";            // "crisp" (1-tap stock), "sharp_edges", "sharp", "crisp_edges", "soft", "soft_edges"
@@ -151,6 +152,7 @@ struct Settings {
     bool fast_disc = true;
     bool autosave = true;           // rolling area-transition autosave (autosave.state)
     int turbo_speed = 3;            // 2, 3, 4, or 0 = Max (Hold Tab / F3 / Select+R2)
+    bool turbo_ring_pause = false;  // Issue #13: auto-suspend F3/L3 fast-forward during Judgment Rings
     int toast_theme = 0;            // 0..3 (achievements::ToastTheme)
 
     // HD Texture Packs, Video Packs, Gameplay Mods & Runtime Dumpers
@@ -168,6 +170,7 @@ struct Settings {
     bool launcher_chimes = true;
     bool launcher_hero_screenshot = true;
     bool launcher_fullscreen = false;
+    std::string cover_mode = "crest"; // "crest" (procedural Gothic crest, default) or "auto" (custom or bundled cover art)
 };
 
 struct TrophyEntry {
@@ -235,9 +238,14 @@ struct ModInfo {
     std::string author;
     std::string version;
     std::string description;
+    std::string category;
+    std::string target_game;
     std::filesystem::path path;
+    std::filesystem::path config_path;
     int priority = 100;
     bool enabled = true;
+    bool is_shared = false;
+    bool coop_safe = false;
     std::size_t file_override_count = 0;
     std::size_t pnach_patch_count = 0;
     std::size_t lua_hook_count = 0;
@@ -247,6 +255,32 @@ struct ModInfo {
     std::vector<std::string> conflicts_with;
     std::vector<mod_engine::ModSettingDef> settings;
 };
+
+struct CatalogModInfo {
+    std::string id;
+    std::string folder;
+    std::string name;
+    std::string version;
+    std::string installed_version;
+    std::string author;
+    std::string game;
+    std::string install_scope; // "shared" or "game"
+    std::string category;
+    std::string description;
+    std::string status;        // "not_installed", "installed", "update_available"
+    bool coop_safe = false;
+};
+
+struct ModCatalogResult {
+    bool loaded = false;
+    bool loading = false;
+    bool ok = false;
+    std::string source;
+    std::string error;
+    std::vector<CatalogModInfo> mods;
+};
+
+ModCatalogResult parse_mod_catalog_json(const std::string &json_text);
 
 struct PlaytimeStats {
     double solo_seconds = 0.0;
@@ -296,7 +330,10 @@ struct LauncherPaths {
     std::filesystem::path upscale_fmv_script;
     std::filesystem::path extract_pkb_script;
     std::filesystem::path precompile_vu1_script;
+    std::filesystem::path dc_upgrade_script;
     std::filesystem::path update_script;
+    std::filesystem::path mods_script;
+    std::filesystem::path shared_mods_dir;   // Dedicated: games/shared/mods (cross-game mods)
     std::filesystem::path build_cmd;
     std::filesystem::path disc1_path;
     std::filesystem::path disc2_path;
@@ -339,12 +376,15 @@ struct TrilogyCardSummary {
     bool ready_to_play = false;
     int occupied_slots = 0;
     bool has_autosave = false;
+    int latest_slot = -1;  // 0..9 or 10 (Autosave), -1 if none
     int trophies_unlocked = 0;
     int trophies_total = 0;
     double playtime_seconds = 0.0;
     int screenshot_count = 0;
     int active_mod_count = 0;
     std::string latest_area;
+    bool dc_upgraded = false;
+    std::string dc_edition;
     std::filesystem::path cover_image;
     std::filesystem::path hero_screenshot;
 };
@@ -378,6 +418,8 @@ struct LauncherState {
     std::vector<HealthCheck> health;
     bool exe_present = false;
     bool ready_to_play = false;
+    bool dc_upgraded = false;
+    std::string dc_edition;
 };
 
 // Resolve per-game paths given the directory containing Shadow Hearts Nocturne.exe
@@ -392,6 +434,8 @@ UpdateCheckResult parse_update_check_json(const std::string &json);
 
 // Lightweight summaries for all 3 Trilogy Triptych cards + Koudelka prequel pill
 std::array<TrilogyCardSummary, static_cast<std::size_t>(GameId::Count)> load_trilogy_summaries(const std::filesystem::path &root_dir);
+bool install_custom_cover(const LauncherPaths &paths, const std::filesystem::path &src_image, std::string *msg = nullptr);
+bool restore_default_cover(const LauncherPaths &paths, std::string *msg = nullptr);
 
 // Load / save keys.ini preserving existing comments and keybindings
 Settings load_settings(const std::filesystem::path &keys_ini_path);
@@ -409,6 +453,7 @@ void load_texture_packs(LauncherState &state);
 void load_video_packs(LauncherState &state);
 void load_mods(LauncherState &state);
 void load_playtime(LauncherState &state);
+void load_dc_upgrade_status(const std::filesystem::path &game_dir, bool &upgraded, std::string &edition);
 void evaluate_health(LauncherState &state);
 
 // Playtime session recording

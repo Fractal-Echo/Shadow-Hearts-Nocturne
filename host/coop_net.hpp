@@ -35,6 +35,7 @@ enum class PacketType : std::uint8_t {
     ReadyToggle = 0x06,
     LaunchTogether = 0x07,
     Leave = 0x08,
+    KickPeer = 0x09,
 
     InputFrame = 0x10,
     AuthorityGrant = 0x11,
@@ -54,6 +55,9 @@ enum class PacketType : std::uint8_t {
     RingCallout = 0x40,
     TrophyShare = 0x41,
     EmotePing = 0x42,
+    ModManifest = 0x43,
+    PeerTelemetry = 0x44, // coop-tuning branch only: Guest -> Host live diagnostics
+    ChatMessage = 0x45,
 
     LanBeacon = 0x50,
 
@@ -67,6 +71,10 @@ enum class PacketType : std::uint8_t {
     RelayForward = 0x86,
     RelayKeepalive = 0x87,
     RelayLeave = 0x88,
+    RelayListRooms = 0x89,
+    RelayRoomList = 0x8A,
+    RelaySetPublic = 0x8B,
+    RelayKickPeer = 0x8C,
 };
 
 enum class AuthorityReason : std::uint8_t {
@@ -137,8 +145,28 @@ struct LobbySettings {
     bool pass_the_stick = true;
     bool show_hud = true;
     bool allow_pings = true;
+    bool show_chat = true;
     bool share_trophies = true;
     bool mirror_memcard = true;
+    bool is_public = false;
+    std::string room_note;
+};
+
+struct PublicRoomInfo {
+    std::string room_code;
+    std::string host_name;
+    std::string note;
+    GameKind game = GameKind::SH2;
+    std::uint8_t player_count = 1;
+    std::uint8_t max_players = 4;
+    std::uint64_t last_seen_ms = 0;
+};
+
+struct ChatLine {
+    std::uint8_t sender_slot = 0;
+    std::string sender_name;
+    std::string text;
+    std::uint64_t received_ms = 0;
 };
 
 struct LanRoomInfo {
@@ -186,6 +214,10 @@ public:
     // or false if `target_frame` has not arrived yet (caller should hold emulation for 1 tick).
     bool pop_exact(std::uint32_t target_frame, PadSample &out);
     std::size_t buffered_count() const { return frames_.size(); }
+    std::size_t unplayed_after(std::uint32_t frame) const {
+        if (frames_.empty() || latest_frame_ <= frame) return 0u;
+        return static_cast<std::size_t>(latest_frame_ - frame);
+    }
     std::uint32_t latest_frame() const { return latest_frame_; }
     std::uint32_t stall_count() const { return stalls_; }
     std::uint32_t catchup_count() const { return catchups_; }
@@ -202,6 +234,7 @@ private:
 
 // --- Reliable Fragmented Blob Transfer (for Delta States & Mirrored Memcards) ---
 struct BlobTransferIn {
+    std::uint8_t sender = 0xFF;
     std::uint32_t blob_id = 0;
     std::uint32_t total_bytes = 0;
     std::uint32_t total_chunks = 0;
@@ -260,6 +293,11 @@ struct TransportCallbacks {
     std::function<void(std::uint8_t sender, RingOutcome outcome, std::uint8_t combo_count, const std::string &char_name)> on_ring_callout;
     std::function<void(std::uint8_t sender, const std::string &trophy_id, const std::string &trophy_name)> on_trophy_share;
     std::function<void(std::uint8_t sender, EmoteKind emote)> on_emote_ping;
+    std::function<void(std::uint8_t sender, std::uint64_t gameplay_hash, const std::string &summary)> on_mod_manifest;
+    std::function<void(std::uint8_t sender, const std::string &snapshot)> on_peer_telemetry;
+    std::function<void(std::uint8_t sender, const std::string &sender_name, const std::string &text)> on_chat_message;
+    std::function<void(const std::vector<PublicRoomInfo> &rooms)> on_public_rooms_listed;
+    std::function<void(const std::string &reason)> on_kicked;
     std::function<void(const LanRoomInfo &room)> on_lan_room_found;
 };
 
@@ -304,6 +342,12 @@ public:
     void send_ring_callout(RingOutcome outcome, std::uint8_t combo_count, const std::string &char_name);
     void send_trophy_share(const std::string &trophy_id, const std::string &trophy_name);
     void send_emote_ping(EmoteKind emote);
+    void send_mod_manifest(std::uint64_t gameplay_hash, const std::string &summary);
+    void send_peer_telemetry(const std::string &snapshot);
+    void send_chat_message(const std::string &text);
+    void set_room_public(bool is_public, const std::string &note = "");
+    void request_public_rooms(const std::string &relay_host_port, std::uint8_t game_filter = 0xFF);
+    void kick_peer(std::uint8_t target_slot, const std::string &reason = "Removed by host");
 
     // Pump incoming packets, heartbeats, hole-punching, LAN beacons, and chunked blob retransmits
     void poll();
@@ -350,7 +394,7 @@ private:
                                           std::uint8_t flags = 0);
     void send_raw(const std::vector<std::uint8_t> &pkt, const Endpoint &ep);
     void send_to_peer(std::uint8_t slot, const std::vector<std::uint8_t> &pkt);
-    void broadcast_to_peers(const std::vector<std::uint8_t> &pkt);
+    void broadcast_to_peers(const std::vector<std::uint8_t> &pkt, bool force_relay = false);
     void handle_packet(const std::uint8_t *data, std::size_t len, const Endpoint &from);
     void pump_blob_transfers(std::uint64_t now_ms);
     void send_lan_beacon();
@@ -370,7 +414,11 @@ private:
     LobbySettings lobby_cfg_{};
 
     std::array<PeerInfo, kMaxPlayers> peers_{};
-    std::array<PadSample, 3> recent_inputs_{};
+    std::vector<std::uint32_t> kicked_ipv4s_{}; // per-room-instance only; cleared on close/host_room
+    std::array<std::array<std::uint32_t, 8>, kMaxPlayers> recent_chat_seq_{};
+    std::array<std::uint8_t, kMaxPlayers> recent_chat_seq_idx_{};
+    static constexpr int kInputRedundancy = 8;
+    std::array<PadSample, kInputRedundancy> recent_inputs_{};
     int recent_input_count_ = 0;
 
     // Reliable blob channels (state + memcard) — track completed blob IDs per sender so 3-4P
@@ -393,6 +441,7 @@ private:
     enum class PendingConnect : std::uint8_t { None = 0, RelayHost, RelayJoin, DirectJoin };
     PendingConnect pending_connect_ = PendingConnect::None;
     bool got_welcome_ = false;
+    bool notified_joined_ = false;
     std::uint64_t last_connect_retry_ms_ = 0;
     std::uint64_t last_heartbeat_ms_ = 0;
     std::uint64_t last_keepalive_ms_ = 0;

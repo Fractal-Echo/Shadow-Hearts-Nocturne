@@ -700,10 +700,25 @@ std::string fit_text_px(FontStyle style, int px_size, bool bold, const std::stri
     if (ell_w >= max_width) return "";
     std::size_t lo = 0, hi = text.size();
     while (lo < hi) {
-        const std::size_t mid = (lo + hi + 1) / 2;
-        if (measure_text(style, px_size, bold, text.substr(0, mid)).width + ell_w <= max_width) lo = mid;
-        else hi = mid - 1;
+        std::size_t mid = (lo + hi + 1) / 2;
+        std::size_t probe = mid;
+        while (probe > lo && probe < text.size() && (static_cast<unsigned char>(text[probe]) & 0xC0u) == 0x80u) {
+            --probe;
+        }
+        if (probe == lo) {
+            // Advance mid past this multi-byte codepoint so binary search always makes progress
+            probe = mid;
+            while (probe < hi && (static_cast<unsigned char>(text[probe]) & 0xC0u) == 0x80u) {
+                ++probe;
+            }
+            if (measure_text(style, px_size, bold, text.substr(0, probe)).width + ell_w <= max_width) lo = probe;
+            else hi = lo;
+            continue;
+        }
+        if (measure_text(style, px_size, bold, text.substr(0, probe)).width + ell_w <= max_width) lo = probe;
+        else hi = probe - 1;
     }
+    while (lo > 0 && lo < text.size() && (static_cast<unsigned char>(text[lo]) & 0xC0u) == 0x80u) --lo;
     while (lo > 0 && text[lo - 1] == ' ') --lo;
     return text.substr(0, lo) + ell;
 }

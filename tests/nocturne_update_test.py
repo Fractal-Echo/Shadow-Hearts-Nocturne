@@ -23,37 +23,77 @@ def test_sync_bundled_mods_uses_slugs() -> None:
         assert slug_map["sh2"] == "sh2-covenant", f"unexpected sh2 slug: {slug_map['sh2']}"
         assert slug_map["sh3"] == "sh3-ftnw", f"unexpected sh3 slug: {slug_map['sh3']}"
 
-        # Find any real bundled mod in assets/mods/sh2 or assets/mods/koudelka to test upgrade
-        tested = 0
+        # Test public catalog mods across per-game dirs + shared dir (including legacy per-game sh2-covenant copy)
+        tested: list[str] = []
         for gid in ("koudelka", "sh1", "sh2", "sh3"):
-            src_root = ROOT / "assets" / "mods" / gid
-            if not src_root.is_dir():
-                continue
-            for src_mod in sorted(src_root.iterdir()):
-                src_json = src_mod / "mod.json"
-                if not src_json.is_file():
+            slug = slug_map[gid]
+            src_candidates = [ROOT / "assets" / "mods" / slug]
+            if slug != gid:
+                src_candidates.append(ROOT / "assets" / "mods" / gid)
+            # Legacy per-game copies of public shared mods (e.g. JudgmentRingAssist under games/sh2-covenant/mods/)
+            # are also upgraded via slug mapping.
+            src_candidates.append(ROOT / "assets" / "mods" / "shared")
+            found_for_game = False
+            for src_root in src_candidates:
+                if not src_root.is_dir():
                     continue
-                slug = slug_map[gid]
-                dst_mod = install_dir / "games" / slug / "mods" / src_mod.name
-                dst_mod.mkdir(parents=True, exist_ok=True)
-                # Write an older version (0.0.1) + user settings.json that MUST be preserved
-                (dst_mod / "mod.json").write_text(json.dumps({"name": src_mod.name, "version": "0.0.1"}), encoding="utf-8")
-                (dst_mod / "settings.json").write_text(json.dumps({"user_pref": 42}), encoding="utf-8")
+                for src_mod in sorted(src_root.iterdir()):
+                    src_json = src_mod / "mod.json"
+                    if not src_json.is_file():
+                        continue
+                    dst_mod = install_dir / "games" / slug / "mods" / src_mod.name
+                    dst_mod.mkdir(parents=True, exist_ok=True)
+                    # Write an older version (0.0.1) + user settings.json that MUST be preserved
+                    (dst_mod / "mod.json").write_text(json.dumps({"name": src_mod.name, "version": "0.0.1"}), encoding="utf-8")
+                    (dst_mod / "settings.json").write_text(json.dumps({"user_pref": 42}), encoding="utf-8")
 
-                upd.sync_bundled_mods(install_dir, [gid])
+                    upd.sync_bundled_mods(install_dir, [gid])
 
-                upgraded_meta = json.loads((dst_mod / "mod.json").read_text(encoding="utf-8"))
-                src_meta = json.loads(src_json.read_text(encoding="utf-8"))
-                assert upgraded_meta.get("version") == src_meta.get("version"), (
-                    f"{gid}/{src_mod.name} was not upgraded under games/{slug}/mods/"
-                )
-                preserved = json.loads((dst_mod / "settings.json").read_text(encoding="utf-8"))
-                assert preserved == {"user_pref": 42}, "user settings.json was clobbered!"
-                tested += 1
-                break
+                    upgraded_meta = json.loads((dst_mod / "mod.json").read_text(encoding="utf-8"))
+                    src_meta = json.loads(src_json.read_text(encoding="utf-8"))
+                    assert upgraded_meta.get("version") == src_meta.get("version"), (
+                        f"{gid}/{src_mod.name} was not upgraded under games/{slug}/mods/"
+                    )
+                    preserved = json.loads((dst_mod / "settings.json").read_text(encoding="utf-8"))
+                    assert preserved == {"user_pref": 42}, "user settings.json was clobbered!"
+                    tested.append(f"{slug}/{src_mod.name}")
+                    found_for_game = True
+                    break
+                if found_for_game:
+                    break
 
-        assert tested > 0, "expected at least one bundled mod under assets/mods/"
-        print(f"PASS: sync_bundled_mods upgraded {tested} game(s) using exact game slugs and preserved settings.json")
+        assert any(t.startswith("sh2-covenant/") for t in tested), (
+            f"expected sh2-covenant bundled mod to be tested, got: {tested}"
+        )
+        print(f"PASS: sync_bundled_mods upgraded {len(tested)} game(s) ({', '.join(tested)}) and preserved settings.json")
+
+
+def test_sync_bundled_mods_prunes_staged_only() -> None:
+    with tempfile.TemporaryDirectory(prefix="nocturne_prune_test_") as td:
+        install_dir = Path(td)
+        sh1_mods = install_dir / "games" / "sh1" / "mods"
+        shared_mods = install_dir / "games" / "shared" / "mods"
+        # Official staged mods -> must be pruned
+        (sh1_mods / "ChronicleUnleashed").mkdir(parents=True)
+        (sh1_mods / "ChronicleUnleashed" / "mod.json").write_text(
+            json.dumps({"id": "sh1_chronicle_unleashed", "version": "2.0.0"}), encoding="utf-8"
+        )
+        (shared_mods / "CrimsonFlow").mkdir(parents=True)
+        (shared_mods / "CrimsonFlow" / "mod.json").write_text(
+            json.dumps({"id": "trilogy_crimson_flow", "version": "2.0.0"}), encoding="utf-8"
+        )
+        # Third-party mod sharing a folder name but with a custom ID -> must NOT be pruned
+        (sh1_mods / "CrimsonFlow").mkdir(parents=True)
+        (sh1_mods / "CrimsonFlow" / "mod.json").write_text(
+            json.dumps({"id": "custom_third_party_mod", "version": "1.0.0"}), encoding="utf-8"
+        )
+
+        upd.sync_bundled_mods(install_dir, ["sh1"])
+
+        assert not (sh1_mods / "ChronicleUnleashed").exists(), "staged ChronicleUnleashed was not pruned"
+        assert not (shared_mods / "CrimsonFlow").exists(), "staged CrimsonFlow was not pruned"
+        assert (sh1_mods / "CrimsonFlow").exists(), "custom third-party mod was wrongly pruned"
+        print("PASS: sync_bundled_mods pruned staged official mods and preserved custom mods")
 
 
 def test_parse_semver() -> None:
@@ -66,4 +106,5 @@ def test_parse_semver() -> None:
 if __name__ == "__main__":
     test_parse_semver()
     test_sync_bundled_mods_uses_slugs()
+    test_sync_bundled_mods_prunes_staged_only()
     print("ALL NOCTURNE UPDATER TESTS PASSED!")

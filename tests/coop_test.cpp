@@ -475,6 +475,175 @@ void test_koudelka_auto_turn_and_levelup() {
     check(host.has_authority() && !guest.has_authority(),
           "Live Koudelka battle turn (b4=1->0) switches control back to P1 (Koudelka)");
 
+    // 7e. Verified Level-Up gating: only Edward (lv 3->4) leveled up; stale b4=0 on LevelUpBonusScreen
+    //     MUST NOT falsely switch control to P1 (Koudelka), and exiting battle after Edward's turn
+    //     MUST automatically return control to P1 (Koudelka) on Field!
+    {
+        // Populate canonical party root at 0x800B4100 -> actors at root-0x54 (Koudelka), -0x50 (Edward), -0x4C (James)
+        const std::uint32_t party_root = 0x801E0100u;
+        const std::uint32_t act_kdl = 0x801E1000u;
+        const std::uint32_t act_edw = 0x801E2000u;
+        const std::uint32_t act_jam = 0x801E3000u;
+        for (auto *ram : {&host_ram, &guest_ram}) {
+            wr32(*ram, 0x0B4100u, party_root);
+            wr32(*ram, (party_root - 0x80000000u) - 0x54u, act_kdl);
+            wr32(*ram, (party_root - 0x80000000u) - 0x50u, act_edw);
+            wr32(*ram, (party_root - 0x80000000u) - 0x4Cu, act_jam);
+            wr32(*ram, (act_kdl - 0x80000000u) + 0x4BCu, 0u);
+            wr32(*ram, (act_edw - 0x80000000u) + 0x4BCu, 1u);
+            wr32(*ram, (act_jam - 0x80000000u) + 0x4BCu, 2u);
+            wr32(*ram, (act_kdl - 0x80000000u) + 0x2D8u, 3u); // Koudelka Lv 3
+            wr32(*ram, (act_edw - 0x80000000u) + 0x2D8u, 3u); // Edward Lv 3
+            wr32(*ram, (act_jam - 0x80000000u) + 0x2D8u, 3u); // James Lv 3
+        }
+        pump(10); // prime party levels on both Host and Guest
+
+        // Switch to Edward's battle turn (P2)
+        for (auto *ram : {&host_ram, &guest_ram}) {
+            wr32(*ram, 0x0B6DF0u, 5u);
+            wr32(*ram, 0x0D5DACu, 10u);
+            wr32(*ram, 0x1F1590u + 0x36Cu, 0u);
+            wr32(*ram, 0x0B4D5Cu, 1u); // Edward (P2)
+        }
+        pump(50);
+        check(!host.has_authority() && guest.has_authority(),
+              "Edward (P2) receives BattleTurn authority before level-up test");
+
+        // Edward levels up (3 -> 4), Koudelka stays Lv 3; LevelUpBonusScreen opens with stale b4=0 (Koudelka)
+        for (auto *ram : {&host_ram, &guest_ram}) {
+            wr32(*ram, (act_edw - 0x80000000u) + 0x2D8u, 4u); // Edward Lv 4
+            wr32(*ram, 0x0B6DF0u, 4u);
+            wr32(*ram, 0x1F1590u + 0x358u, 0x80090000u);      // LevelUpBonusScreen* open
+            wr32(*ram, 0x0B4D5Cu, 0u);                        // stale 0 (Koudelka!)
+        }
+        pump(50);
+        check(!host.has_authority() && guest.has_authority(),
+              "Stale b4=0 on LevelUpBonusScreen does NOT falsely switch to P1 (Koudelka didn't level up)");
+
+        // Now game finishes battle via ov=4 (Other) and returns to Field (ov=5/10, bf=0) with lingering b4=1 (Edward)
+        for (auto *ram : {&host_ram, &guest_ram}) {
+            wr32(*ram, 0x1F1590u + 0x358u, 0u); // LevelUp closed
+            wr32(*ram, 0x0B6DF0u, 4u);          // ov=4 victory/fade
+            wr32(*ram, 0x0B4D5Cu, 1u);          // lingering Edward index
+        }
+        pump(15);
+        for (auto *ram : {&host_ram, &guest_ram}) {
+            wr32(*ram, 0x0B6DF0u, 5u);          // back on Field
+            wr32(*ram, 0x0D5DACu, 10u);
+            wr32(*ram, 0x1F1590u + 0x36Cu, 0u);
+            wr32(*ram, 0x0B4D5Cu, 1u);          // 0x800B4D5C still lingering on 1 (Edward)
+        }
+        pump(60);
+        check(host.has_authority() && !guest.has_authority(),
+              "Returning to Field after Edward's battle turn automatically restores control to P1 (Koudelka)");
+
+        // 7f. Battle ends with NO level-up at all on Edward's turn (ov=5/10 bf=0 -> ov=4 -> ov=5/10 bf=0)
+        for (auto *ram : {&host_ram, &guest_ram}) {
+            wr32(*ram, 0x0B6DF0u, 5u);
+            wr32(*ram, 0x0D5DACu, 9u);
+            wr32(*ram, 0x1F1590u + 0x36Cu, 1u);
+            wr32(*ram, 0x0B4D5Cu, 1u); // Edward (P2)
+        }
+        pump(50);
+        check(!host.has_authority() && guest.has_authority(),
+              "Edward (P2) receives BattleTurn authority for no-level-up battle");
+        // Mid-battle menu flip (ov=5/10 bf=0 while Edward is still acting) MUST stay on P2
+        for (auto *ram : {&host_ram, &guest_ram}) {
+            wr32(*ram, 0x0D5DACu, 10u);
+            wr32(*ram, 0x1F1590u + 0x36Cu, 0u);
+        }
+        pump(45);
+        check(!host.has_authority() && guest.has_authority(),
+              "Mid-battle ov=5/10 bf=0 flip during Edward's turn keeps control on P2");
+        // Battle ends -> ov=4 victory -> Field ov=5/10 bf=0 (b4 still 1) -> MUST return to P1!
+        for (auto *ram : {&host_ram, &guest_ram}) {
+            wr32(*ram, 0x0B6DF0u, 4u);
+        }
+        pump(15);
+        for (auto *ram : {&host_ram, &guest_ram}) {
+            wr32(*ram, 0x0B6DF0u, 5u);
+            wr32(*ram, 0x0D5DACu, 10u);
+            wr32(*ram, 0x1F1590u + 0x36Cu, 0u);
+            wr32(*ram, 0x0B4D5Cu, 1u);
+        }
+        pump(60);
+        check(host.has_authority() && !guest.has_authority(),
+              "No-level-up battle ending on Edward's turn automatically restores control to P1 (Koudelka) on Field");
+
+        // 7g. Live bug case: Edward (P2) takes last turn, KOUDELKA levels up (3->4) while b4 stays stuck at 1!
+        //     LevelUpBonusScreen MUST hand control to P1 (Koudelka) even with b4=1!
+        for (auto *ram : {&host_ram, &guest_ram}) {
+            wr32(*ram, 0x0B6DF0u, 5u);
+            wr32(*ram, 0x0D5DACu, 9u);
+            wr32(*ram, 0x1F1590u + 0x36Cu, 1u);
+            wr32(*ram, 0x0B4D5Cu, 1u); // Edward (P2)
+        }
+        pump(50);
+        check(!host.has_authority() && guest.has_authority(),
+              "Edward (P2) holds BattleTurn before Koudelka-only level-up");
+        for (auto *ram : {&host_ram, &guest_ram}) {
+            wr32(*ram, (act_kdl - 0x80000000u) + 0x2D8u, 4u); // Koudelka Lv 3 -> 4 (Edward stays 4)
+            wr32(*ram, 0x0B6DF0u, 4u);
+            wr32(*ram, 0x1F1590u + 0x36Cu, 0u);
+            wr32(*ram, 0x1F1590u + 0x358u, 0x80090000u);      // LevelUpBonusScreen* open
+            wr32(*ram, 0x0B4D5Cu, 1u);                        // b4 STILL stuck on 1 (Edward)!
+        }
+        pump(60);
+        check(host.has_authority() && !guest.has_authority() && host.active_party_slot() == 0u,
+              "Koudelka level-up with stale b4=1 automatically hands control to P1 (Koudelka)!");
+
+        // 7h. Live boss bug case: Edward (P2) levels up (4->5), confirms LevelUpBonusScreen (lvlup_ptr->0),
+        //     and game STAYS on ov=4 (post-boss cutscene/field) with bf=0, b4=1 -> MUST return to P1!
+        for (auto *ram : {&host_ram, &guest_ram}) {
+            wr32(*ram, 0x1F1590u + 0x358u, 0u);
+            wr32(*ram, 0x0B6DF0u, 5u);
+            wr32(*ram, 0x0D5DACu, 10u);
+            wr32(*ram, 0x1F1590u + 0x36Cu, 0u);
+            wr32(*ram, 0x0B4D5Cu, 0u);
+        }
+        pump(40);
+        for (auto *ram : {&host_ram, &guest_ram}) {
+            wr32(*ram, 0x0B6DF0u, 5u);
+            wr32(*ram, 0x0D5DACu, 9u);
+            wr32(*ram, 0x1F1590u + 0x36Cu, 1u);
+            wr32(*ram, 0x0B4D5Cu, 1u); // Edward's turn -> P2
+        }
+        pump(50);
+        check(!host.has_authority() && guest.has_authority(),
+              "Edward (P2) holds BattleTurn before boss level-up test");
+        for (auto *ram : {&host_ram, &guest_ram}) {
+            wr32(*ram, (act_edw - 0x80000000u) + 0x2D8u, 5u); // Edward Lv 4 -> 5
+            wr32(*ram, 0x0B6DF0u, 4u);
+            wr32(*ram, 0x1F1590u + 0x36Cu, 0u);
+            wr32(*ram, 0x1F1590u + 0x358u, 0x80090000u);      // Edward's LevelUp open
+            wr32(*ram, 0x0B4D5Cu, 1u);
+        }
+        pump(20);
+        check(!host.has_authority() && guest.has_authority(),
+              "Edward (P2) keeps control while allocating his Level-Up points");
+        // Edward confirms -> lvlup_ptr closes to 0 while staying on ov=4 (bf=0, b4=1)
+        for (auto *ram : {&host_ram, &guest_ram}) {
+            wr32(*ram, (act_edw - 0x80000000u) + 0x424u, 0x04000000u); // +4 base stat points
+            wr32(*ram, 0x1F1590u + 0x358u, 0u);                        // LevelUp closed!
+            wr32(*ram, 0x0B6DF0u, 4u);                                 // STILL on ov=4!
+        }
+        pump(60);
+        check(host.has_authority() && !guest.has_authority(),
+              "Closing Edward's last Level-Up on ov=4 automatically restores control to P1 (Koudelka)");
+
+        // 7i. Save-state load (is_quickload=true) mid-battle on Edward's turn -> auto-hands off to P2!
+        for (auto *ram : {&host_ram, &guest_ram}) {
+            wr32(*ram, 0x0B6DF0u, 5u);
+            wr32(*ram, 0x0D5DACu, 9u);
+            wr32(*ram, 0x1F1590u + 0x36Cu, 1u);
+            wr32(*ram, 0x0B4D5Cu, 1u); // Edward's turn in loaded state
+        }
+        host.broadcast_checkpoint(/*is_quickload=*/true);
+        pump(60);
+        check(!host.has_authority() && guest.has_authority() && guest.active_party_slot() == 1u,
+              "Quick-loading a mid-battle save on Edward's turn automatically hands control to P2 (Edward)");
+    }
+
     // 7c. Monotonic InputJitterBuffer::pop_next() plays frames 1-by-1 without repeating or skipping
     {
         coop::InputJitterBuffer jb;
@@ -537,6 +706,249 @@ void test_koudelka_auto_turn_and_levelup() {
     fs::remove_all(tmp, ec);
 }
 
+void test_koudelka_frame_matched_sync_hash_auto_heal() {
+    namespace fs = std::filesystem;
+    const fs::path tmp = fs::temp_directory_path() / "nocturne_coop_synchash_test";
+    std::error_code ec;
+    fs::remove_all(tmp, ec);
+    fs::create_directories(tmp, ec);
+
+    std::vector<std::uint8_t> host_ram(65536, 0x11u);
+    std::vector<std::uint8_t> guest_ram(65536, 0x22u);
+    int guest_loads = 0;
+
+    auto make_hooks = [](std::vector<std::uint8_t> &ram, int *load_counter) {
+        coop::SessionHooks h;
+        h.save_state_mem = [&ram](std::vector<std::uint8_t> &out) {
+            out = ram;
+            return true;
+        };
+        h.load_state_mem = [&ram, load_counter](const std::uint8_t *d, std::size_t n) {
+            ram.assign(d, d + n);
+            if (load_counter) ++(*load_counter);
+            return true;
+        };
+        h.compute_ram_hash = [&ram]() {
+            return coop::fnv1a_64(ram.data(), ram.size());
+        };
+        h.read_ram_u32 = [](std::uint32_t) { return 0u; };
+        return h;
+    };
+
+    const std::uint16_t port = 47299;
+    coop::CoopSession host, guest;
+    coop::LaunchConfig hcfg;
+    hcfg.enabled = true;
+    hcfg.is_host = true;
+    hcfg.local_port = port;
+    hcfg.player_name = "Host";
+    hcfg.settings.game = coop::GameKind::Koudelka;
+    hcfg.settings.auto_battle_turn = false;
+    check(host.start(hcfg, (tmp / "host").string(), make_hooks(host_ram, nullptr)),
+          "SyncHash test: Koudelka Host starts");
+
+    coop::LaunchConfig gcfg;
+    gcfg.enabled = true;
+    gcfg.is_host = false;
+    gcfg.direct_addr = "127.0.0.1:" + std::to_string(port);
+    gcfg.local_port = 0;
+    gcfg.player_name = "Guest";
+    gcfg.settings.game = coop::GameKind::Koudelka;
+    gcfg.settings.auto_battle_turn = false;
+    check(guest.start(gcfg, (tmp / "guest").string(), make_hooks(guest_ram, &guest_loads)),
+          "SyncHash test: Koudelka Guest connects");
+
+    coop::PadSample z{};
+    z.buttons = 0xFFFFu;
+    coop::PadSample he{}, ge{};
+
+    // Wait for initial join keyframe sync
+    for (int i = 0; i < 120 && guest_loads == 0; ++i) {
+        host.tick_frame(1, z, he);
+        guest.tick_frame(1, z, ge);
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    check(guest_loads == 1 && guest_ram == host_ram,
+          "SyncHash test: initial keyframe synced Guest RAM bit-for-bit");
+
+    // Simulate realistic 3-frame spectator lag: Host runs frames 2..35 while Guest lags 3 frames behind.
+    // Both execute identical deterministic state transitions on each frame -> 0 false-positive resyncs!
+    const int loads_before = guest_loads;
+    std::uint32_t hf = 2, gf = 2;
+    for (int step = 0; step < 36; ++step) {
+        if (hf <= 35) {
+            host_ram[0x100] = static_cast<std::uint8_t>(hf & 0xFFu);
+            host.tick_frame(hf, z, he);
+            ++hf;
+        }
+        if (step >= 3 && gf <= 35) {
+            guest_ram[0x100] = static_cast<std::uint8_t>(gf & 0xFFu);
+            guest.tick_frame(gf, z, ge);
+            if (!guest.hold_emulation_frame()) ++gf;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    // Pump briefly to ensure no spurious resync arrives
+    for (int i = 0; i < 20; ++i) {
+        host.tick_frame(hf, z, he);
+        guest.tick_frame(gf, z, ge);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    check(guest_loads == loads_before,
+          "SyncHash test: frame-matched SyncHash(30) with 3-frame spectator lag has ZERO false-positive resyncs");
+
+    // Now inject a 1-byte silent desync into Guest RAM and advance through frames 60 & 90 (2 consecutive
+    // mismatched SyncHashes = 1.0s) -> MUST auto-heal via delta checkpoint without manual F7!
+    guest_ram[0x400] ^= 0xFFu;
+    while (hf <= 92 || gf <= 92) {
+        if (hf <= 92) {
+            host_ram[0x100] = static_cast<std::uint8_t>(hf & 0xFFu);
+            host.tick_frame(hf, z, he);
+            ++hf;
+        }
+        if (gf <= 92) {
+            guest_ram[0x100] = static_cast<std::uint8_t>(gf & 0xFFu);
+            guest.tick_frame(gf, z, ge);
+            if (!guest.hold_emulation_frame()) ++gf;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    for (int i = 0; i < 120 && guest_loads == loads_before; ++i) {
+        host.tick_frame(hf, z, he);
+        guest.tick_frame(gf, z, ge);
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    check(guest_loads == loads_before + 1 && guest_ram == host_ram,
+          "SyncHash test: 1-byte silent desync detected across 2 beacons (f=60,90) and auto-healed via delta");
+
+    // Verify coop-tuning PeerTelemetry arrives on Host from Guest (P2 = slot 1)
+    guest.set_engine_telemetry("fps=60.0 scale=2x vsync=0 audio=48ms");
+    for (int i = 0; i < 80 && host.remote_telemetry(1).find("[ENGINE] fps=60.0") == std::string::npos; ++i) {
+        host.tick_frame(hf, z, he);
+        guest.tick_frame(gf, z, ge);
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    check(host.remote_telemetry(1).find("[COOP] role=guest") != std::string::npos &&
+          host.remote_telemetry(1).find("[ENGINE] fps=60.0") != std::string::npos,
+          "coop-tuning: Guest PeerTelemetry snapshot arrives live on Host");
+
+    // Verify non-destructive pop_exact history: playing frames 1..60 then rewinding to F_ckpt=20
+    // (simulating an in-flight checkpoint arriving 40 frames later) hits EVERY frame with ZERO stalls!
+    {
+        coop::InputJitterBuffer jb;
+        jb.reset(0);
+        for (std::uint32_t fn = 1; fn <= 60; ++fn) {
+            coop::PadSample ps{};
+            ps.frame = fn;
+            ps.buttons = static_cast<std::uint32_t>(0xFFFFu ^ (fn & 0xFFu));
+            jb.push(ps);
+        }
+        coop::PadSample out{};
+        bool first_pass_ok = true;
+        for (std::uint32_t fn = 1; fn <= 60; ++fn) {
+            if (!jb.pop_exact(fn, out) || out.frame != fn) first_pass_ok = false;
+        }
+        bool rewind_ok = true;
+        for (std::uint32_t fn = 20; fn <= 60; ++fn) {
+            if (!jb.pop_exact(fn, out) || out.frame != fn ||
+                out.buttons != static_cast<std::uint32_t>(0xFFFFu ^ (fn & 0xFFu))) {
+                rewind_ok = false;
+            }
+        }
+        check(first_pass_ok && rewind_ok && jb.stall_count() == 0u,
+              "InputJitterBuffer::pop_exact preserves history across checkpoint rewinds with ZERO stalls");
+    }
+
+    host.stop();
+    guest.stop();
+    fs::remove_all(tmp, ec);
+}
+
+void test_chat_and_kick_semantics() {
+    coop::CoopTransport host, guest;
+    check(host.open(0, false), "Chat/Kick test: host opens ephemeral UDP port");
+    check(guest.open(0, false), "Chat/Kick test: guest opens ephemeral UDP port");
+
+    std::string host_got_chat;
+    std::string guest_got_chat;
+    std::string kicked_reason;
+    bool guest_joined = false;
+
+    coop::TransportCallbacks hcb;
+    hcb.on_chat_message = [&](std::uint8_t, const std::string &who, const std::string &msg) {
+        host_got_chat = who + ":" + msg;
+    };
+    host.set_callbacks(std::move(hcb));
+
+    coop::TransportCallbacks gcb;
+    gcb.on_joined_room = [&](std::uint8_t, std::uint32_t) { guest_joined = true; };
+    gcb.on_chat_message = [&](std::uint8_t, const std::string &who, const std::string &msg) {
+        guest_got_chat = who + ":" + msg;
+    };
+    gcb.on_kicked = [&](const std::string &why) { kicked_reason = why; };
+    guest.set_callbacks(std::move(gcb));
+
+    coop::LobbySettings cfg;
+    cfg.game = coop::GameKind::SH2;
+    cfg.max_players = 4;
+    check(host.host_room("Yuri", cfg), "Chat/Kick test: host creates room");
+    const std::string addr = "127.0.0.1:" + std::to_string(host.local_port());
+    check(guest.join_direct("Alice", addr), "Chat/Kick test: guest joins direct");
+
+    for (int i = 0; i < 60 && (!guest_joined || host.connected_peer_count() < 2); ++i) {
+        host.poll();
+        guest.poll();
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    check(guest_joined && host.connected_peer_count() == 2, "Chat/Kick test: peer handshake succeeded");
+
+    host.send_chat_message("Ready for boss?");
+    guest.send_chat_message("Yep, let's go!");
+    for (int i = 0; i < 60 && (host_got_chat.empty() || guest_got_chat.empty()); ++i) {
+        host.poll();
+        guest.poll();
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    check(guest_got_chat == "Yuri:Ready for boss?", "Chat/Kick test: Guest received Host chat message");
+    check(host_got_chat == "Alice:Yep, let's go!", "Chat/Kick test: Host received Guest chat message");
+
+    // Kick guest (slot 1) -> Guest receives KickPeer and cannot rejoin the same room instance
+    host.kick_peer(1, "AFK test");
+    for (int i = 0; i < 60 && kicked_reason.empty(); ++i) {
+        host.poll();
+        guest.poll();
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    check(kicked_reason == "AFK test" && host.connected_peer_count() == 1,
+          "Chat/Kick test: KickPeer delivered and slot evicted");
+
+    // Attempt rejoin to the SAME room -> blocked and re-kicked
+    guest_joined = false;
+    kicked_reason.clear();
+    guest.join_direct("Alice", addr);
+    for (int i = 0; i < 30 && kicked_reason.empty(); ++i) {
+        host.poll();
+        guest.poll();
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    check(!guest_joined && !kicked_reason.empty(), "Chat/Kick test: kicked peer blocked from same room instance");
+
+    // Host starts a BRAND NEW room -> previously kicked player CAN join again
+    guest_joined = false;
+    kicked_reason.clear();
+    check(host.host_room("Yuri", cfg), "Chat/Kick test: host opens fresh room");
+    guest.join_direct("Alice", addr);
+    for (int i = 0; i < 60 && !guest_joined; ++i) {
+        host.poll();
+        guest.poll();
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    check(guest_joined && kicked_reason.empty(), "Chat/Kick test: previously kicked player can join a new room");
+
+    host.close();
+    guest.close();
+}
+
 } // namespace
 
 int main() {
@@ -544,6 +956,8 @@ int main() {
     test_room_codes_and_cli();
     test_loopback_turn_authority_session();
     test_koudelka_auto_turn_and_levelup();
+    test_koudelka_frame_matched_sync_hash_auto_heal();
+    test_chat_and_kick_semantics();
     if (g_fails == 0) {
         std::printf("ALL WAVE E CO-OP TESTS PASSED!\n");
     } else {

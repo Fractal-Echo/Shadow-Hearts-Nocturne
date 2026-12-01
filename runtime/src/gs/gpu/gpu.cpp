@@ -1660,6 +1660,7 @@ struct TexPackInitConfig {
     std::string mods_dir = "mods/textures";
     std::string dumps_dir = "dumps/textures";
     std::vector<std::string> pack_order;
+    std::vector<std::filesystem::path> extra_tex_dirs;
     bool overrides_enabled = true;
     bool dump_enabled = false;
     bool configured = false;
@@ -1988,10 +1989,12 @@ void init_tex_overrides() {
     if (g_tex_pack_cfg.configured) {
         g_tex_pack.set_directories(os::path(g_tex_pack_cfg.mods_dir), os::path(g_tex_pack_cfg.dumps_dir));
         g_tex_pack.set_pack_order(g_tex_pack_cfg.pack_order);
+        g_tex_pack.set_extra_pack_dirs(g_tex_pack_cfg.extra_tex_dirs);
         g_tex_pack.set_overrides_enabled(g_tex_pack_cfg.overrides_enabled);
         g_tex_pack.set_dump_enabled(g_tex_pack_cfg.dump_enabled);
     } else {
         g_tex_pack.set_directories(os::path("mods/textures"), os::path("dumps/textures"));
+        g_tex_pack.set_extra_pack_dirs(g_tex_pack_cfg.extra_tex_dirs);
         g_tex_pack.set_overrides_enabled(legacy_opt != "0");
     }
     if (os::env("PS2_TEX_DUMP") == "1") g_tex_pack.set_dump_enabled(true);
@@ -4546,8 +4549,8 @@ bool init(Mode m) {
                          asked, static_cast<unsigned long long>(g_max_binding_bytes >> 20), max_sc, g_scale);
     }
     // PS2_SHARP_2D: how upscaled 2D art (text, icons, menus) is filtered, see SHARP in gs.wgsl: 0 plain bilinear, 1 sharp (the
-    // default), 2 sharpest. PS2_SHARP_3D: 1 tightens 3D bilinear texture filtering for crisper oblique floors/walls.
-    if (const char *sharp = std::getenv("PS2_SHARP_2D")) g_sharp_2d = std::clamp<std::uint32_t>(static_cast<std::uint32_t>(std::atoi(sharp)), 0u, 2u);
+    // default), 2 sharpest, 3 HD Crisp-AA (diagonal-aware anti-aliased 2D UI/font upscaler). PS2_SHARP_3D: 1 tightens 3D bilinear texture filtering for crisper oblique floors/walls.
+    if (const char *sharp = std::getenv("PS2_SHARP_2D")) g_sharp_2d = std::clamp<std::uint32_t>(static_cast<std::uint32_t>(std::atoi(sharp)), 0u, 3u);
     if (const char *s3 = std::getenv("PS2_SHARP_3D")) g_sharp_3d = std::atoi(s3) != 0;
     g_allocated_scale = g_scale;
     g_copy_words = (1u << 20) * g_scale * g_scale;
@@ -4991,7 +4994,26 @@ void draw(const State &st, const Vertex *v, int count) {
     }
     int sroute = 0;
     if (g_live) {  // a batch is wholly card or wholly painter, cut at a switch; lines and points are the painter's, a shape the chip draws nothing for goes with the batch it is in
-        sroute = (rec[1] & kKindMask) > 1 ? 0 : cache.route;
+        const std::uint32_t kind = rec[1] & kKindMask;
+        sroute = kind > 1 ? 0 : cache.route;
+        if (sroute == 1 && g_scale > 1u && (flags & 2u) && !cache.mip_top) {
+            // 1. Upscaled bilinear 2D sprites (kind == 1, e.g. SH1 pre-rendered background & combat backdrop tiles)
+            //    must run in gs.wgsl's compute painter where lines 1664-1669 clamp UV sampling strictly inside the
+            //    sprite's native texel rect — preventing black VRAM padding seam lines at 4K/6x/8K internal scale.
+            // 2. HD Crisp-AA (PS2_SHARP_2D=3) also routes eligible flat/FST 2D UI quads to gs.wgsl.
+            bool route_to_painter = (kind == 1u) && ((flags & 16384u) != 0u || g_sharp_2d == 3u);
+            if (!route_to_painter && g_sharp_2d == 3u) {
+                bool crisp_2d = fst;
+                if (!crisp_2d && kind == 0u && count >= 3) {
+                    const bool flat = v[0].y == v[1].y || v[1].y == v[2].y || v[2].y == v[0].y;
+                    const bool upright = v[0].x == v[1].x || v[1].x == v[2].x || v[2].x == v[0].x;
+                    const bool level = v[0].z == v[1].z && v[1].z == v[2].z;
+                    crisp_2d = flat && upright && level;
+                }
+                route_to_painter = crisp_2d;
+            }
+            if (route_to_painter) sroute = 0;
+        }
         if (sroute == 2) sroute = b.prims.empty() ? 0 : b.route;
         if (!b.prims.empty() && sroute != b.route) {
             g_why = kWhyRoute;
@@ -6066,7 +6088,10 @@ bool present(const DisplaySource &src) {
     }
     const std::uint32_t current = field_base(g_field), previous = field_base(g_field + 1);
     static const bool weave_env_off = std::getenv("PS2_NO_DEINTERLACE") != nullptr;
-    const bool blend = src.halved && g_have_previous && g_last_width == src.width && g_last_height == src.height && vp.deinterlace && !weave_env_off;
+    // At upscaled HD/4K/8K resolutions (g_scale > 1), gs.cpp strips the odd-field +0.5px XYOFFSET interlace
+    // jitter directly when vp.deinterlace is enabled, avoiding the blurry 50/50 temporal field blend.
+    // Keep 50/50 field weave only at native 1x resolution where interlaced fields look like a CRT.
+    const bool blend = src.halved && g_scale == 1u && g_have_previous && g_last_width == src.width && g_last_height == src.height && vp.deinterlace && !weave_env_off;
     const std::uint32_t param = display_params(src, current);
     push_display(src, current, param);
     // Resolve active PS2 GS Z-buffer on GPU into half-res g_depth only when SSAO or SSGI is active
@@ -6599,10 +6624,17 @@ void configure_tex_packs(const std::string &mods_textures_dir, const std::string
     if (g_device) {
         g_tex_pack.set_directories(os::path(g_tex_pack_cfg.mods_dir), os::path(g_tex_pack_cfg.dumps_dir));
         g_tex_pack.set_pack_order(g_tex_pack_cfg.pack_order);
+        g_tex_pack.set_extra_pack_dirs(g_tex_pack_cfg.extra_tex_dirs);
         g_tex_pack.set_overrides_enabled(overrides_enabled);
         g_tex_pack.set_dump_enabled(dump_enabled);
         g_tex_pack_reload_requested.store(true, std::memory_order_relaxed);
     }
+}
+
+void set_mod_tex_dirs(const std::vector<std::filesystem::path> &extra_dirs) {
+    g_tex_pack_cfg.extra_tex_dirs = extra_dirs;
+    g_tex_pack.set_extra_pack_dirs(extra_dirs);
+    if (g_device) g_tex_pack_reload_requested.store(true, std::memory_order_relaxed);
 }
 
 void set_tex_overrides_enabled(bool on) {

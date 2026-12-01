@@ -13,7 +13,7 @@
 
 namespace quickmenu {
 
-enum class SettingsTab : int { graphics = 0, audio = 1, controls = 2, count = 3 };
+enum class SettingsTab : int { graphics = 0, postfx = 1, packs = 2, audio = 3, controls = 4, count = 5 };
 enum class SavePickerMode : int { browse = 0, save_pick = 1, load_pick = 2 };
 
 enum class Command {
@@ -25,7 +25,7 @@ enum class Command {
     // Save States Page
     slot_save, slot_load, slot_delete,
     // Graphics Tab
-    gfx_preset, scale_pow2, scale_custom_begin, adaptive_scale, fps_cap, fps_speed_sync, present_mode,
+    gfx_preset, scale_pow2, scale_custom_begin, adaptive_scale, present_mode,
     look, sharp_2d, sharp_3d, anisotropy, fsr_upscale, cas_sharpen, aa_mode, lod_bias, aspect, true_widescreen, hud_anchor, brightness, contrast, saturation, color_temp, gamma,
     scanlines, crt_mask, film_grain, deinterlace, ssao, bloom, ssgi, filmic, vignette,
     toast_theme, gpu_adapter, gpu_api, gpu_submit, gpu_binning,
@@ -34,10 +34,10 @@ enum class Command {
     // Audio Tab
     master_volume, mute, audio_device, audio_stretch, chime_volume, bgm_volume, sfx_volume,
     // Controls Tab & Keys Page
-    fast_disc, switch_disc, slot_picker_toggle, autosave, turbo_speed, keys, change_keys, key_edit, key_defaults,
+    fast_disc, switch_disc, slot_picker_toggle, autosave, turbo_speed, turbo_ring_pause, keys, change_keys, key_edit, key_defaults,
     // Wave E: Live Co-op Controls
     coop_pass_control, coop_resync, coop_slot_1, coop_slot_2, coop_slot_3, coop_slot_4,
-    coop_auto_turn, coop_relay_combos, coop_hud_toggle, coop_ping_toggle
+    coop_auto_turn, coop_relay_combos, coop_hud_toggle, coop_ping_toggle, coop_chat_toggle
 };
 
 struct Values {
@@ -54,8 +54,6 @@ struct Values {
     int sharp_now = 1, sharp_next = 1;
     bool sharp_locked = false;
     bool sharp_3d_now = false, sharp_3d_next = false;
-    std::string fps_cap_label;     // e.g., "60 FPS", "Match Display (144 Hz)", "Unlimited"
-    bool fps_speed_sync = true;
     std::string present_mode;      // e.g., "Mailbox", "Fifo", "Immediate"
     int aspect_mode = 0;           // 0 = 4:3, 1 = 16:9, 2 = Stretch, 3 = Auto, 4 = 16:10, 5 = 21:9, 6 = 32:9
     bool true_widescreen = true;   // Hor+ 3D camera projection & frustum expansion for widescreen/ultrawide
@@ -110,6 +108,7 @@ struct Values {
     bool slot_picker_on_quickkey = false;
     bool autosave = true;
     int turbo_speed = 3;           // 2, 3, 4, or 0 = Max
+    bool turbo_ring_pause = false; // Auto-suspend toggled Fast-Forward (F3/L3) during Judgment Rings
     std::array<ps2::SaveSlotInfo, 10> slots{};
     ps2::SaveSlotInfo autosave_slot{};
     const std::vector<std::uint32_t> *slot_thumb_rgba = nullptr;
@@ -135,6 +134,8 @@ struct Values {
     const std::vector<achievements::Entry> *ach_entries = nullptr;
     int ach_unlocked = 0;
     int ach_total = 0;
+    bool ach_paused = false;
+    std::string ach_paused_by;
 
     // Mods page (Layer 1-3 live viewer & hot-toggle + per-mod settings)
     struct ModSettingRow {
@@ -167,6 +168,7 @@ struct Values {
     bool coop_relay_combos = true;
     bool coop_show_hud = true;
     bool coop_allow_pings = true;
+    bool coop_show_chat = true;
     int coop_peer_count = 1;
 };
 
@@ -332,7 +334,7 @@ private:
     int entry_x_ = 0, entry_y_ = 0, entry_w_ = 0, entry_h_ = 0;
     int rows_y_ = 0, footer_y_ = 0, visible_count_ = 0;
     int tabs_y_ = 0, tabs_h_ = 0;
-    int tab_x0_[3] = {}, tab_x1_[3] = {};
+    int tab_x0_[5] = {}, tab_x1_[5] = {};
     Rect settings_scroll_rect_{};
     Rect keys_scroll_rect_{};
 };

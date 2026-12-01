@@ -962,6 +962,11 @@ void state(ps2::state::Stream &s) {
     s.size(g_bit);
     s.vec(g_out);
     s.size(g_out_pos);
+    if (s.loading()) {
+        if (g_out_pos > g_out.size()) g_out_pos = g_out.size();
+        g_dump_pos = 0;
+        g_skip_dump = g_after_bclr = false;
+    }
     s.pod(g_ctrl);
     s.pod(g_result);
     s.pod(g_command);

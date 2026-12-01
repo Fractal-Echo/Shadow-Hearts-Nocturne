@@ -1049,7 +1049,9 @@ void install_iop_side() {
         const std::uint32_t destination = iop::read32(client + 20);
         const std::uint32_t ee_destination = destination & (kRamSize - 1u);
         if (send_size) {
-            if (!destination || ee_destination >= kRamSize || send_size > kRamSize - ee_destination) {
+            const std::uint32_t iop_send_off = send_ptr & (iop::kRamSize - 1u);
+            if (!destination || ee_destination >= kRamSize || send_size > kRamSize - ee_destination ||
+                send_size > iop::kRamSize - iop_send_off) {
                 std::fprintf(stderr,
                              "[sif:iop-rpc] reject fn %u client 0x%08X EE buffer 0x%08X send 0x%08X from IOP 0x%08X\n",
                              fn, client, destination, send_size, send_ptr);

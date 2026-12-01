@@ -106,14 +106,23 @@ bool CoopSession::start(const LaunchConfig &cfg, const std::string &game_root_di
         return false;
     }
 
-    active_ = true;
+    active_.store(true, std::memory_order_release);
+    mod_mismatch_.store(false, std::memory_order_release);
+    peer_mod_mismatch_.fill(false);
+    mod_mismatch_detail_.clear();
+    for (auto &s : remote_telemetry_) s.clear();
+    remote_telemetry_ms_.fill(0);
     host_disconnected_.store(false, std::memory_order_release);
     authority_epoch_ = 1;
     active_party_slot_ = 0;
     observer_primed_ = false;
     sync_mismatch_streak_ = 0;
+    hash_desync_count_ = 0;
+    last_hash_resync_ms_ = 0;
+    reset_sync_hashes();
     last_auto_checkpoint_ms_ = 0;
     last_init_resync_ms_ = 0;
+    last_lockstep_resync_ms_ = 0;
     prev_authority_buttons_ = 0;
     prev_authority_buttons_valid_ = false;
     kdl_observer_primed_ = false;
@@ -133,16 +142,34 @@ bool CoopSession::start(const LaunchConfig &cfg, const std::string &game_root_di
     push_banner(cfg.is_host ? "CO-OP ROOM HOSTED" : "CONNECTING TO CO-OP...",
                 cfg.is_host ? ("Campaign: " + settings_.campaign_name) : "Syncing with host...",
                 0xD8B458FFu, 3200);
+
+    // When launched by the Launcher in Relay mode (--coop-code-file), immediately pump the
+    // transport for up to 3s so RelayRoomCreated arrives and writes the live room code BEFORE
+    // heavy GPU/wgpu/disc initialization begins (prevents PS2 Launcher handoff timeouts).
+    if (cfg.is_host && !cfg.code_out_file.empty() && !cfg.relay_addr.empty() && transport_.room_code().empty()) {
+        const std::uint64_t deadline = steady_now_ms() + 3000;
+        while (transport_.room_code().empty() && steady_now_ms() < deadline) {
+            transport_.poll();
+            if (!transport_.room_code().empty()) break;
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+    }
     return true;
 }
 
 void CoopSession::stop() {
     wait_compress_idle();
-    if (!active_) return;
+    if (!active_.load(std::memory_order_acquire)) return;
     transport_.close();
     state_baseline_.clear();
     host_disconnected_.store(false, std::memory_order_release);
-    active_ = false;
+    active_.store(false, std::memory_order_release);
+    mod_mismatch_.store(false, std::memory_order_release);
+    peer_mod_mismatch_.fill(false);
+    {
+        std::lock_guard<std::mutex> lk(chat_mtx_);
+        chat_log_.clear();
+    }
 }
 
 void CoopSession::wait_compress_idle() {
@@ -161,7 +188,7 @@ void CoopSession::pump_compressed_blob() {
     }
     compress_ready_.store(false, std::memory_order_release);
     compress_busy_.store(false, std::memory_order_release);
-    if (active_ && !ready.payload.empty()) {
+    if (active_.load(std::memory_order_acquire) && !ready.payload.empty()) {
         log_debug_event("CKPT_TX comp=" + std::to_string(ready.payload.size() / 1024u) +
                         "KB target=" + (ready.target_slot == 0xFF ? "ALL" : ("P" + std::to_string(unsigned(ready.target_slot) + 1u))));
         transport_.send_state_blob(ready.payload, ready.flags, ready.target_slot);
@@ -208,6 +235,7 @@ void CoopSession::setup_callbacks() {
         char sub[64];
         std::snprintf(sub, sizeof(sub), "Joined as P%u  |  Waiting for host checkpoint", unsigned(slot) + 1u);
         push_banner("CONNECTED TO CO-OP", sub, 0x70D898FFu, 3200);
+        transport_.send_mod_manifest(local_mod_hash_, local_mod_summary_);
         transport_.send_resync_request(true);
     };
 
@@ -217,6 +245,7 @@ void CoopSession::setup_callbacks() {
 
     cb.on_peer_joined = [this](std::uint8_t slot, const PeerInfo &peer) {
         push_banner("PARTNER JOINED", peer.name + " (P" + std::to_string(unsigned(slot) + 1u) + ")", 0x70D898FFu, 3000);
+        transport_.send_mod_manifest(local_mod_hash_, local_mod_summary_);
         // Send initial full keyframe so the new peer immediately matches our frame.
         // In 2P sessions, broadcast (0xFF) so Host & Guest lock onto the exact same delta baseline.
         // In 3-4P sessions, invalidate the shared baseline so the next broadcast re-locks ALL peers together.
@@ -231,6 +260,17 @@ void CoopSession::setup_callbacks() {
     };
 
     cb.on_peer_left = [this](std::uint8_t slot) {
+        if (slot < kMaxPlayers) {
+            remote_telemetry_[slot].clear();
+            remote_telemetry_ms_[slot] = 0;
+            peer_mod_mismatch_[slot] = false;
+            bool any_mismatch = false;
+            for (int i = 0; i < kMaxPlayers; ++i) {
+                if (peer_mod_mismatch_[i]) { any_mismatch = true; break; }
+            }
+            mod_mismatch_.store(any_mismatch, std::memory_order_release);
+            if (!any_mismatch) mod_mismatch_detail_.clear();
+        }
         if (!is_host() && slot == 0) {
             // The Host ended the co-op session (Leave packet or heartbeat timeout)
             host_disconnected_.store(true, std::memory_order_release);
@@ -238,6 +278,9 @@ void CoopSession::setup_callbacks() {
             return;
         }
         push_banner("PARTNER DISCONNECTED", "P" + std::to_string(unsigned(slot) + 1u) + " left the session", 0xE07050FFu, 3000);
+        if (pending_grant_active_ && pending_grant_target_ == slot) {
+            pending_grant_active_ = false;
+        }
         // If the disconnected peer held authority, reclaim to host (P1) immediately
         if (authority_owner_ == slot && is_host()) {
             grant_authority_to(0, active_party_slot_, AuthorityReason::PassStick);
@@ -245,7 +288,9 @@ void CoopSession::setup_callbacks() {
     };
 
     cb.on_lobby_config = [this](const LobbySettings &cfg) {
+        const bool local_hud = settings_.show_hud;
         settings_ = cfg;
+        settings_.show_hud = local_hud;
     };
 
     cb.on_input_frame = [this](std::uint8_t sender, const PadSample &sample, std::uint16_t epoch) {
@@ -257,10 +302,14 @@ void CoopSession::setup_callbacks() {
     cb.on_authority_grant = [this](std::uint8_t new_owner, std::uint8_t party_slot,
                                    AuthorityReason reason, std::uint16_t epoch) {
         if (epoch < authority_epoch_) return;
+        pending_grant_active_ = false;
         authority_epoch_ = epoch;
         authority_owner_ = new_owner;
         active_party_slot_ = party_slot;
         last_remote_input_ms_ = steady_now_ms();
+        lockstep_wait_start_ms_ = 0;
+        last_lockstep_resync_ms_ = last_remote_input_ms_;
+        reset_sync_hashes();
         jitter_.reset(0);
         auto_switch_cooldown_ = 30;
         kdl_pending_frames_ = 0;
@@ -268,9 +317,9 @@ void CoopSession::setup_callbacks() {
         if (settings_.game == GameKind::Koudelka) {
             if (reason == AuthorityReason::BattleTurn) {
                 kdl_observer_primed_ = true;
-                kdl_phase_ = KdlPhase::Unknown;
+                kdl_phase_ = KdlPhase::Battle;
                 kdl_char_ = party_slot;
-                kdl_return_host_on_field_ = false;
+                kdl_return_host_on_field_ = true;
                 kdl_post_battle_levelup_ = false;
                 kdl_synced_this_battle_ = true;
             } else if (reason == AuthorityReason::LevelUp) {
@@ -284,6 +333,16 @@ void CoopSession::setup_callbacks() {
                 kdl_observer_primed_ = true;
                 kdl_phase_ = KdlPhase::Field;
                 // Adopt live 0x800B4D5C (may still hold last battle actor until next battle starts)
+                const std::uint32_t live_c = hooks_.read_ram_u32 ? hooks_.read_ram_u32(0x0B4D5Cu) : 0u;
+                kdl_char_ = (live_c < 3u) ? static_cast<std::uint8_t>(live_c) : party_slot;
+                kdl_return_host_on_field_ = false;
+                kdl_post_battle_levelup_ = false;
+                kdl_synced_this_battle_ = false;
+                kdl_leveled_mask_ = 0u;
+            } else if (reason == AuthorityReason::ManualF6 || reason == AuthorityReason::PassStick) {
+                // Adopt live 0x800B4D5C and clear stale battle-sync flags so manual F6 / Pass-the-Stick
+                // on the overworld is never immediately bounced back to the previous battle actor.
+                kdl_observer_primed_ = true;
                 const std::uint32_t live_c = hooks_.read_ram_u32 ? hooks_.read_ram_u32(0x0B4D5Cu) : 0u;
                 kdl_char_ = (live_c < 3u) ? static_cast<std::uint8_t>(live_c) : party_slot;
                 kdl_return_host_on_field_ = false;
@@ -360,7 +419,16 @@ void CoopSession::setup_callbacks() {
                             " load=" + std::to_string(load_ms) + "ms delta=" +
                             (is_delta ? "1" : "0"));
             sync_mismatch_streak_ = 0;
-            jitter_.reset(0);
+            reset_sync_hashes();
+            last_ckpt_rx_frame_ = last_frame_;
+            last_auto_checkpoint_ms_ = steady_now_ms();
+            just_loaded_checkpoint_ = true;
+            // On Koudelka (exact frame-locked pop_exact), preserve buffered InputFrames that arrived
+            // while this checkpoint was in flight so the spectator can replay F_ckpt..live bit-exact!
+            // Only wipe jitter_ on PS2 (monotonic pop_next) or quick-loads jumping to a different timeline.
+            if (is_quickload || settings_.game != GameKind::Koudelka) {
+                jitter_.reset(0);
+            }
             if (is_quickload) {
                 push_banner("SYNCED QUICK-LOAD", "Loaded partner quick-state", 0x80C8F0FFu, 2200);
             } else if ((flags & 0x04u) == 0) {
@@ -369,21 +437,23 @@ void CoopSession::setup_callbacks() {
         }
     };
 
-    cb.on_sync_hash = [](std::uint8_t /*sender*/, std::uint32_t /*frame*/, std::uint64_t /*remote_hash*/) {
-        // NOTE: Do NOT trigger automatic state reloads on frame-skewed live RAM hashes.
-        // Because spectators intentionally trail the authority by 2-4 frames in InputJitterBuffer,
-        // live RAM hashes naturally differ on animated frames; forcing reloads every 2s causes
-        // snap-back / doubled actions and starves battle turn detection. Sync is maintained cleanly
-        // via initial join keyframe, ordered authority handoff, room transitions, and F8 quick-load.
+    cb.on_sync_hash = [this](std::uint8_t sender, std::uint32_t frame, std::uint64_t remote_hash) {
+        // Exact frame-matched desync detection (Koudelka PS1 exact frame-N lockstep):
+        // compares remote_hash(frame) ONLY against the spectator's own hash captured at that
+        // EXACT same frame N (never against a frame-skewed live RAM snapshot) -> 0 false positives.
+        if (settings_.game != GameKind::Koudelka) return;
+        if (has_authority() || sender != authority_owner_) return;
+        if (state_baseline_.empty() || transport_.state_transfer_active()) return;
+        record_remote_sync_hash(frame, remote_hash);
     };
 
     cb.on_resync_request = [this](std::uint8_t sender, bool force_full) {
         if (!has_authority() || compress_busy_.load(std::memory_order_acquire) || transport_.state_transfer_active()) return;
         // In 2-player sessions, broadcast (0xFF) so Host and Guest update state_baseline_ identically
-        // and all future battle handoffs stay tiny ~80 KB deltas instead of 2 MB full blasts.
+        // and all future battle handoffs / resyncs stay tiny ~100-180 KB deltas instead of 1.7 MB full blasts.
         // In 3-4P sessions, send a targeted keyframe (flag 0x08) so other peers' shared baseline is preserved.
         const std::uint8_t dest = (connected_peers() <= 2) ? 0xFFu : sender;
-        broadcast_checkpoint(false, dest, true, !force_full);
+        broadcast_checkpoint(false, dest, force_full, !force_full);
     };
 
     cb.on_memcard_mirror = [this](std::uint8_t sender, const std::vector<std::uint8_t> &compressed_mc) {
@@ -450,6 +520,50 @@ void CoopSession::setup_callbacks() {
         push_banner(who + ": " + emote_label(emote), "Partner Ping", 0x98C8FFFFu, 2000);
     };
 
+    cb.on_chat_message = [this](std::uint8_t sender, const std::string &sender_name, const std::string &text) {
+        if (text.empty()) return;
+        ChatLine line;
+        line.sender_slot = sender;
+        line.sender_name = sender_name.empty() ? ("P" + std::to_string(unsigned(sender) + 1u)) : sender_name;
+        line.text = text;
+        line.received_ms = steady_now_ms();
+        std::lock_guard<std::mutex> lk(chat_mtx_);
+        chat_log_.push_back(std::move(line));
+        while (chat_log_.size() > 32u) chat_log_.pop_front();
+    };
+
+    cb.on_mod_manifest = [this](std::uint8_t sender, std::uint64_t remote_hash, const std::string &remote_summary) {
+        const bool mismatch = (remote_hash != local_mod_hash_);
+        if (sender < kMaxPlayers) peer_mod_mismatch_[sender] = mismatch;
+        bool any_mismatch = mismatch;
+        for (int i = 0; i < kMaxPlayers; ++i) {
+            if (peer_mod_mismatch_[i]) { any_mismatch = true; break; }
+        }
+        const bool was_mismatch = mod_mismatch_.load(std::memory_order_acquire);
+        if (mismatch) {
+            mod_mismatch_.store(true, std::memory_order_release);
+            const std::string who = (sender < kMaxPlayers && !transport_.peers()[sender].name.empty())
+                                        ? transport_.peers()[sender].name
+                                        : ("P" + std::to_string(unsigned(sender) + 1u));
+            mod_mismatch_detail_ = "Local: " + local_mod_summary_ + " | " + who + ": " +
+                                   (remote_summary.empty() ? "none" : remote_summary);
+            push_banner("MOD MISMATCH — GAMEPLAY MODS PAUSED",
+                        "Co-op Safe visual/HUD mods stay active (" + mod_mismatch_detail_ + ")",
+                        0xE8A848FFu, 5200);
+            log_debug_event("MOD_MISMATCH " + mod_mismatch_detail_);
+        } else if (!any_mismatch && was_mismatch) {
+            mod_mismatch_.store(false, std::memory_order_release);
+            mod_mismatch_detail_.clear();
+            push_banner("MODS MATCHED", "Gameplay mods resumed in sync", 0x70D898FFu, 2600);
+        }
+    };
+
+    cb.on_peer_telemetry = [this](std::uint8_t sender, const std::string &snapshot) {
+        if (!is_host() || sender >= kMaxPlayers || sender == local_slot()) return;
+        remote_telemetry_[sender] = snapshot;
+        remote_telemetry_ms_[sender] = steady_now_ms();
+    };
+
     transport_.set_callbacks(std::move(cb));
 }
 
@@ -476,6 +590,19 @@ bool CoopSession::tick_frame(std::uint32_t frame, const PadSample &local_pad, Pa
     pump_compressed_blob();
     transport_.poll();
 
+    // If transport_.poll() just loaded a checkpoint, sys.frame_count was rewound to F_ckpt while
+    // our parameter `frame` still holds the pre-load frame number. Hold this tick so the caller
+    // re-enters tick_frame() on the next iteration with the exact restored sys.frame_count!
+    if (just_loaded_checkpoint_) {
+        just_loaded_checkpoint_ = false;
+        hold_frame_ = true;
+        const bool active_low = (settings_.game == GameKind::Koudelka);
+        effective_pad = PadSample{};
+        effective_pad.buttons = active_low ? 0xFFFFu : 0x0000u;
+        effective_pad.frame = frame;
+        return true;
+    }
+
     // Complete an ordered authority handoff the instant all peers have ACKed the pre-handoff checkpoint
     if (pending_grant_active_) {
         const std::uint64_t elapsed = steady_now_ms() - pending_grant_started_ms_;
@@ -497,11 +624,23 @@ bool CoopSession::tick_frame(std::uint32_t frame, const PadSample &local_pad, Pa
         }
     }
 
+    if (settings_.game == GameKind::Koudelka) {
+        observe_koudelka_levels();
+    }
+
     if (has_authority()) {
         // Zero-lag local authority: execute immediately on local machine and stream to peers
         effective_pad = local_pad;
         effective_pad.frame = frame;
         transport_.send_input_frame(effective_pad, authority_epoch_);
+
+        // Koudelka exact-frame SyncHash beacon (every 30 frames = 0.5s, 12 bytes)
+        if (settings_.game == GameKind::Koudelka && hooks_.compute_ram_hash &&
+            connected_peers() > 1 && !transport_.state_transfer_active() &&
+            (frame % kSyncHashInterval) == 0u && frame != last_sent_hash_frame_) {
+            last_sent_hash_frame_ = frame;
+            transport_.send_sync_hash(frame, hooks_.compute_ram_hash());
+        }
 
         // Observe SH2/SH3 Judgment Ring & Combo RAM or Koudelka Battle/Level-Up RAM
         observe_battle_ram();
@@ -548,18 +687,28 @@ bool CoopSession::tick_frame(std::uint32_t frame, const PadSample &local_pad, Pa
     if (settings_.game == GameKind::Koudelka && !state_baseline_.empty() && connected_peers() > 1) {
         if (jitter_.pop_exact(frame, effective_pad)) {
             lockstep_wait_start_ms_ = 0;
+            if (hooks_.compute_ram_hash && (frame % kSyncHashInterval) == 0u) {
+                record_local_sync_hash(frame, hooks_.compute_ram_hash());
+            }
             return true;
         }
         const std::uint64_t now = steady_now_ms();
         if (lockstep_wait_start_ms_ == 0) lockstep_wait_start_ms_ = now;
-        if (now - lockstep_wait_start_ms_ < 400u) {
+        if (now - lockstep_wait_start_ms_ < 1200u) {
             hold_frame_ = true;
             effective_pad = PadSample{};
             effective_pad.buttons = 0xFFFFu;
             effective_pad.frame = frame;
             return true;
         }
-        // Safety fallback after 400ms wait: fall back to monotonic pop_next so UI/audio never freezes
+        // Safety fallback after 400ms wait: we just broke exact lockstep (likely UDP burst loss),
+        // so request a fast delta resync from authority (rate-limited to every 3s) and fall back
+        // to monotonic pop_next so UI/audio never freezes.
+        if (now - last_lockstep_resync_ms_ >= 3000u && !transport_.state_transfer_active()) {
+            last_lockstep_resync_ms_ = now;
+            log_debug_event("LOCKSTEP_MISS f=" + std::to_string(frame) + " -> auto_resync");
+            request_resync(false);
+        }
         if (jitter_.pop_next(effective_pad, true, false, 1)) {
             lockstep_wait_start_ms_ = 0;
             return true;
@@ -624,22 +773,21 @@ void CoopSession::observe_battle_ram() {
         return cur > prev && (cur - prev) <= 8u;
     };
 
-    if (delta_ok(perf, prev_ring_perfects_)) {
+    const bool is_relay_combo = settings_.relay_combos && delta_ok(combo, prev_combo_hits_) && combo >= 2;
+    if (is_relay_combo && (delta_ok(perf, prev_ring_perfects_) || delta_ok(hit, prev_ring_hits_))) {
+        transport_.send_ring_callout(RingOutcome::RelayCombo, static_cast<std::uint8_t>(std::min<std::uint32_t>(combo, 99u)), "");
+        // Relay Combo baton pass to the next party slot owner!
+        const std::uint8_t next_party = static_cast<std::uint8_t>((active_party_slot_ + 1u) % 4u);
+        const std::uint8_t next_owner = settings_.slot_owner[next_party];
+        if (next_owner < kMaxPlayers && next_owner != authority_owner_ && transport_.peers()[next_owner].connected) {
+            grant_authority_to(next_owner, next_party, AuthorityReason::RelayCombo);
+        }
+    } else if (delta_ok(perf, prev_ring_perfects_)) {
         transport_.send_ring_callout(RingOutcome::Perfect, static_cast<std::uint8_t>(std::min<std::uint32_t>(combo, 99u)), "");
     } else if (delta_ok(miss, prev_ring_misses_)) {
         transport_.send_ring_callout(RingOutcome::Miss, 0, "");
-    } else if (delta_ok(hit, prev_ring_hits_)) {
-        if (settings_.relay_combos && delta_ok(combo, prev_combo_hits_) && combo >= 2) {
-            transport_.send_ring_callout(RingOutcome::RelayCombo, static_cast<std::uint8_t>(std::min<std::uint32_t>(combo, 99u)), "");
-            // Relay Combo baton pass to the next party slot owner!
-            const std::uint8_t next_party = static_cast<std::uint8_t>((active_party_slot_ + 1u) % 4u);
-            const std::uint8_t next_owner = settings_.slot_owner[next_party];
-            if (next_owner < kMaxPlayers && next_owner != authority_owner_ && transport_.peers()[next_owner].connected) {
-                grant_authority_to(next_owner, next_party, AuthorityReason::RelayCombo);
-            }
-        } else if (delta_ok(att, prev_ring_attempts_)) {
-            transport_.send_ring_callout(RingOutcome::Strike, 1, "");
-        }
+    } else if (delta_ok(hit, prev_ring_hits_) && delta_ok(att, prev_ring_attempts_)) {
+        transport_.send_ring_callout(RingOutcome::Strike, 1, "");
     }
 
     prev_ring_attempts_ = att;
@@ -647,6 +795,97 @@ void CoopSession::observe_battle_ram() {
     prev_ring_perfects_ = perf;
     prev_ring_misses_ = miss;
     prev_combo_hits_ = combo;
+}
+
+void CoopSession::observe_koudelka_levels() {
+    if (!hooks_.read_ram_u32) return;
+    if (hooks_.read_ram_u32(0x01705Cu) != 0x64756F4Bu) {
+        kdl_levels_primed_ = false;
+        kdl_char_level_ = {0u, 0u, 0u};
+        kdl_char_stat_sum_ = {0u, 0u, 0u};
+        kdl_leveled_mask_ = 0u;
+        kdl_active_lvlup_char_ = 0xFFu;
+        kdl_lvlup_screen_open_ = false;
+        return;
+    }
+
+    // Fixed global party root pointer at 0x800B4100 -> actor structs at [root-0x54, -0x50, -0x4C]
+    // Each party actor stores canonical char_id (0..2) at +0x4BC, level (1..99) at +0x2D8,
+    // and 8 base attributes (STR..LUC) at +0x424..+0x42B.
+    const std::uint32_t root = hooks_.read_ram_u32(0x0B4100u);
+    if (root < 0x80010100u || root >= 0x801FF000u) return;
+    const std::uint32_t root_off = root - 0x80000000u;
+
+    const auto read_stat_sum = [&](std::uint32_t aoff) -> std::uint32_t {
+        const std::uint32_t w0 = hooks_.read_ram_u32(aoff + 0x424u);
+        const std::uint32_t w1 = hooks_.read_ram_u32(aoff + 0x428u);
+        return (w0 & 0xFFu) + ((w0 >> 8) & 0xFFu) + ((w0 >> 16) & 0xFFu) + ((w0 >> 24) & 0xFFu) +
+               (w1 & 0xFFu) + ((w1 >> 8) & 0xFFu) + ((w1 >> 16) & 0xFFu) + ((w1 >> 24) & 0xFFu);
+    };
+
+    static constexpr std::uint32_t kPtrOffsets[3] = {0x54u, 0x50u, 0x4Cu};
+    bool any_valid = false;
+    std::array<std::uint32_t, 3> cur_stat_sum{0u, 0u, 0u};
+    for (int i = 0; i < 3; ++i) {
+        const std::uint32_t actor = hooks_.read_ram_u32(root_off - kPtrOffsets[i]);
+        if (actor < 0x80010000u || actor >= 0x801FE000u) continue;
+        const std::uint32_t aoff = actor - 0x80000000u;
+        const std::uint32_t cid = hooks_.read_ram_u32(aoff + 0x4BCu) & 0xFFu;
+        if (cid != static_cast<std::uint32_t>(i)) continue;
+        const std::uint32_t lv = hooks_.read_ram_u32(aoff + 0x2D8u);
+        if (lv == 0u || lv > 99u) continue;
+
+        any_valid = true;
+        cur_stat_sum[i] = read_stat_sum(aoff);
+        if (!kdl_levels_primed_ || kdl_char_level_[i] == 0u) {
+            kdl_char_level_[i] = lv;
+            kdl_char_stat_sum_[i] = cur_stat_sum[i];
+        } else if (lv > kdl_char_level_[i]) {
+            if (lv - kdl_char_level_[i] <= 10u) {
+                kdl_leveled_mask_ |= static_cast<std::uint8_t>(1u << i);
+                kdl_char_stat_sum_[i] = cur_stat_sum[i];
+            }
+            kdl_char_level_[i] = lv;
+        } else if (lv < kdl_char_level_[i]) {
+            // Save-state load / rollback: reset baseline cleanly
+            kdl_char_level_[i] = lv;
+            kdl_char_stat_sum_[i] = cur_stat_sum[i];
+            kdl_leveled_mask_ = 0u;
+            kdl_active_lvlup_char_ = 0xFFu;
+            kdl_lvlup_screen_open_ = false;
+        }
+    }
+    if (any_valid && kdl_char_level_[0] >= 1u) {
+        kdl_levels_primed_ = true;
+    }
+
+    // Track LevelUpBonusScreen open->close transitions on BOTH Host and Guest so that in
+    // multi-character level-ups (e.g. Koudelka then Edward), confirming char 0 clears its bit
+    // and immediately advances control to the next character in kdl_leveled_mask_.
+    const std::uint32_t gm = hooks_.read_ram_u32(0x0AF470u);
+    if (gm >= 0x80010000u && gm < 0x801FF000u) {
+        const std::uint32_t lvlup_ptr = hooks_.read_ram_u32((gm - 0x80000000u) + 0x358u);
+        const bool screen_open = (lvlup_ptr >= 0x80010000u && lvlup_ptr < 0x801FF000u);
+        if (screen_open) {
+            if (!kdl_lvlup_screen_open_ && kdl_leveled_mask_ != 0u) {
+                for (std::uint8_t c = 0; c < 3u; ++c) {
+                    if (kdl_leveled_mask_ & (1u << c)) {
+                        kdl_active_lvlup_char_ = c;
+                        break;
+                    }
+                }
+            }
+            kdl_lvlup_screen_open_ = true;
+        } else if (kdl_lvlup_screen_open_) {
+            kdl_lvlup_screen_open_ = false;
+            if (kdl_active_lvlup_char_ < 3u) {
+                const std::uint8_t c = kdl_active_lvlup_char_;
+                kdl_leveled_mask_ &= static_cast<std::uint8_t>(~(1u << c));
+                kdl_char_stat_sum_[c] = cur_stat_sum[c];
+                kdl_active_lvlup_char_ = 0xFFu;
+            }
+        }
+    }
 }
 
 void CoopSession::observe_koudelka_ram() {
@@ -692,17 +931,39 @@ void CoopSession::observe_koudelka_ram() {
     const std::uint32_t scene_mode = hooks_.read_ram_u32(gm_off + 0x378u);
     const std::uint32_t active_char_u32 = hooks_.read_ram_u32(0x0B4D5Cu);
 
+    std::uint8_t verified_lvlup_char = 0xFFu;
+    if (kdl_levels_primed_ && kdl_leveled_mask_ != 0u) {
+        if (kdl_active_lvlup_char_ < 3u && (kdl_leveled_mask_ & (1u << kdl_active_lvlup_char_)) != 0u) {
+            verified_lvlup_char = kdl_active_lvlup_char_;
+        } else {
+            for (std::uint8_t c = 0; c < 3u; ++c) {
+                if (kdl_leveled_mask_ & (1u << c)) {
+                    verified_lvlup_char = c;
+                    break;
+                }
+            }
+        }
+    }
+
     KdlPhase phase = KdlPhase::Other;
     const bool was_post_battle_levelup = kdl_post_battle_levelup_;
     if (is_ps1_ptr(lvlup_ptr)) {
-        phase = KdlPhase::LevelUp;
-        kdl_post_battle_levelup_ = true;
+        // Use verified party level-ups (0x800B4100 -> s[i]+0x2D8) instead of 0x800B4D5C:
+        // live telemetry proved 0x800B4D5C often stays stuck on the last battle actor (e.g. Edward=1
+        // while Koudelka is allocating points, or Koudelka=0 while Edward is allocating points).
+        if (!kdl_levels_primed_ || verified_lvlup_char < 3u) {
+            phase = KdlPhase::LevelUp;
+            kdl_post_battle_levelup_ = true;
+        } else {
+            phase = KdlPhase::Other;
+        }
     } else if (battle_flag == 1u || (ovl_id == 5u && sub_ovl == 9u)) {
         // Once post-battle Level-Up has started, Koudelka never returns to the same Battle;
         // ignore lingering battle_flag==1 frames during the post-level-up fade so we NEVER
         // falsely hand control to whoever took the last turn before the enemy died.
         phase = kdl_post_battle_levelup_ ? KdlPhase::Other : KdlPhase::Battle;
-    } else if (battle_flag == 0u && ovl_id == 5u && (sub_ovl == 10u || scene_mode == 2u)) {
+    } else if (battle_flag == 0u && ((ovl_id == 5u && (sub_ovl == 10u || scene_mode == 2u)) ||
+                                     (ovl_id == 4u && scene_mode == 2u))) {
         phase = KdlPhase::Field;
     }
 
@@ -728,6 +989,9 @@ void CoopSession::observe_koudelka_ram() {
     }
 
     std::uint8_t active_char = (active_char_u32 < 3u) ? static_cast<std::uint8_t>(active_char_u32) : 0xFFu;
+    if (phase == KdlPhase::LevelUp && kdl_levels_primed_ && verified_lvlup_char < 3u) {
+        active_char = verified_lvlup_char;
+    }
     std::uint32_t diag_cid = 0xFFu;
     if (phase == KdlPhase::Battle && is_ps1_ptr(scene_ptr)) {
         const std::uint32_t actor_ptr = hooks_.read_ram_u32((scene_ptr - 0x80000000u) + 0xA0u);
@@ -761,12 +1025,13 @@ void CoopSession::observe_koudelka_ram() {
             }
             char hud_buf[192];
             std::snprintf(hud_buf, sizeof(hud_buf),
-                          "CO-OP P%u (%ums %s) | ph=%d bf=%u ov=%u/%u b4=%u act=%u jb=%zu sl=%u,%u,%u",
+                          "CO-OP P%u (%ums %s) | ph=%d bf=%u sm=%u ov=%u/%u b4=%u act=%u lm=%u rf=%u jb=%zu sl=%u,%u,%u",
                           unsigned(authority_owner_) + 1u,
                           static_cast<unsigned>(max_peer_rtt_ms()),
                           any_direct ? "DIR" : (transport_.using_relay() ? "REL" : "LAN"),
-                          static_cast<int>(phase), battle_flag, ovl_id, sub_ovl,
+                          static_cast<int>(phase), battle_flag, scene_mode, ovl_id, sub_ovl,
                           active_char_u32, unsigned(active_char),
+                          unsigned(kdl_leveled_mask_), kdl_return_host_on_field_ ? 1u : 0u,
                           jitter_.buffered_count(),
                           unsigned(settings_.slot_owner[0]) + 1u, unsigned(settings_.slot_owner[1]) + 1u, unsigned(settings_.slot_owner[2]) + 1u);
             kdl_diag_line_ = hud_buf;
@@ -813,18 +1078,32 @@ void CoopSession::observe_koudelka_ram() {
 
     // Verified on live Koudelka (SLUS_010.51..54): during real battles, ovl=5/sub=10 and gm+0x36C
     // can both stay 0/10 while 0x800B4D5C actively tracks the current turn character (0=Koudelka,
-    // 1=Edward, 2=James). Trigger turn handoff whenever active_char changes on ovl 4/5, OR when
-    // entering Battle/LevelUp (but NOT when returning from LevelUp -> Field).
-    const bool returning_from_levelup = (kdl_phase_ == KdlPhase::LevelUp && phase == KdlPhase::Field);
-    const bool char_changed_in_play = (!returning_from_levelup && active_char < 3u && active_char != kdl_char_ &&
-                                       (ovl_id == 4u || ovl_id == 5u) && !kdl_post_battle_levelup_);
-    if (((phase == KdlPhase::Battle || phase == KdlPhase::LevelUp) && active_char < 3u) || char_changed_in_play) {
-        if (phase == KdlPhase::Battle || phase == KdlPhase::LevelUp) {
+    // 1=Edward, 2=James). Trigger turn handoff whenever active_char changes on ovl=5, OR when
+    // entering Battle/LevelUp (but NEVER when returning from LevelUp/Other -> Field).
+    const bool returning_from_transition =
+        (kdl_phase_ == KdlPhase::LevelUp || kdl_phase_ == KdlPhase::Other || was_post_battle_levelup) &&
+        (phase == KdlPhase::Field);
+    // Only trigger live actor-index turn handoffs on ovl=5 (Battle/Field) — NEVER on ovl=4
+    // (overworld Pause/Equip/Status Menu where highlighting Edward sets 0x800B4D5C = 1!).
+    const bool char_changed_in_play = (!returning_from_transition && active_char < 3u && active_char != kdl_char_ &&
+                                       ovl_id == 5u && !kdl_post_battle_levelup_);
+    const bool battle_owner_mismatch = (!returning_from_transition && kdl_synced_this_battle_ && ovl_id == 5u &&
+                                        active_char < 3u && !kdl_post_battle_levelup_ &&
+                                        settings_.slot_owner[active_char] < kMaxPlayers &&
+                                        transport_.peers()[settings_.slot_owner[active_char]].connected &&
+                                        settings_.slot_owner[active_char] != authority_owner_);
+    if (((phase == KdlPhase::Battle || phase == KdlPhase::LevelUp) && active_char < 3u) ||
+        char_changed_in_play || battle_owner_mismatch) {
+        if (phase == KdlPhase::Battle || phase == KdlPhase::LevelUp || char_changed_in_play || battle_owner_mismatch) {
             kdl_return_host_on_field_ = true;
+            if (char_changed_in_play) kdl_synced_this_battle_ = true;
         }
-        if (phase != kdl_phase_ || active_char != kdl_char_) {
+        if (phase != kdl_phase_ || active_char != kdl_char_ || battle_owner_mismatch) {
             const bool first_battle_frame = (phase == KdlPhase::Battle && !kdl_synced_this_battle_);
-            if (phase == KdlPhase::Battle) kdl_synced_this_battle_ = true;
+            if (phase == KdlPhase::Battle) {
+                kdl_synced_this_battle_ = true;
+                if (first_battle_frame) kdl_leveled_mask_ = 0u;
+            }
             kdl_phase_ = phase;
             kdl_char_ = active_char;
 
@@ -867,20 +1146,59 @@ void CoopSession::observe_koudelka_ram() {
         if (kdl_return_host_on_field_ && (was_lvlup_or_transition || active_char == 0u)) {
             kdl_return_host_on_field_ = false;
             kdl_synced_this_battle_ = false;
-            if (authority_owner_ != 0 && transport_.peers()[0].connected) {
-                grant_authority_to(0, 0, AuthorityReason::FieldReturn);
+            kdl_leveled_mask_ = 0u;
+            std::uint8_t field_owner = settings_.slot_owner[0];
+            if (field_owner >= kMaxPlayers || !transport_.peers()[field_owner].connected) {
+                field_owner = 0;
+            }
+            if (authority_owner_ != field_owner && transport_.peers()[field_owner].connected) {
+                grant_authority_to(field_owner, 0, AuthorityReason::FieldReturn);
             } else if (was_lvlup_or_transition || was_explicit_battle_or_lvlup) {
                 maybe_auto_checkpoint();
             }
         } else if (!kdl_return_host_on_field_) {
             kdl_synced_this_battle_ = false;
+            kdl_leveled_mask_ = 0u;
         }
         return;
     }
 
-    // Other (loading / menus / FMV): keep kdl_return_host_on_field_ intact across overlay loads
+    // Other (loading / menus / FMV / post-battle Got Items screen): keep kdl_return_host_on_field_
+    // intact across overlay loads, and push a fast delta checkpoint when exiting Battle into
+    // post-battle aftermath (ov=4) so spectators immediately see the victory / Got Items screen.
+    if (kdl_phase_ == KdlPhase::Battle && phase == KdlPhase::Other) {
+        maybe_auto_checkpoint();
+    }
+    // If the LAST post-battle LevelUpBonusScreen just closed (lvlup_ptr==0, kdl_leveled_mask_==0,
+    // battle_flag==0), all bonus points have been allocated and the battle is 100% over — return
+    // control to Koudelka's owner (P1) right away even if the game stays on ov=4 (post-boss
+    // cutscene or ov=4 field room) instead of waiting for ov=5.
+    if (was_post_battle_levelup && kdl_return_host_on_field_ && battle_flag == 0u &&
+        !is_ps1_ptr(lvlup_ptr) && kdl_leveled_mask_ == 0u) {
+        kdl_return_host_on_field_ = false;
+        kdl_synced_this_battle_ = false;
+        kdl_post_battle_levelup_ = false;
+        kdl_phase_ = phase;
+        kdl_char_ = active_char;
+        std::uint8_t field_owner = settings_.slot_owner[0];
+        if (field_owner >= kMaxPlayers || !transport_.peers()[field_owner].connected) {
+            field_owner = 0;
+        }
+        if (authority_owner_ != field_owner && transport_.peers()[field_owner].connected) {
+            grant_authority_to(field_owner, 0, AuthorityReason::FieldReturn);
+        }
+        return;
+    }
     kdl_phase_ = phase;
     kdl_char_ = active_char;
+}
+
+void CoopSession::set_local_mod_manifest(std::uint64_t gameplay_hash, const std::string &summary) {
+    local_mod_hash_ = gameplay_hash;
+    local_mod_summary_ = summary.empty() ? std::string("none") : summary;
+    if (active_) {
+        transport_.send_mod_manifest(local_mod_hash_, local_mod_summary_);
+    }
 }
 
 void CoopSession::set_debug_telemetry(bool enabled) {
@@ -895,26 +1213,58 @@ void CoopSession::set_debug_telemetry(bool enabled) {
 }
 
 void CoopSession::log_debug_event(const std::string &ev) {
-    if (!debug_telemetry_) return;
     debug_events_.push_back("f=" + std::to_string(last_frame_) + " " + ev);
     while (debug_events_.size() > 40) debug_events_.pop_front();
 }
 
+std::string CoopSession::format_peer_telemetry_snapshot(double tx_kbs, double rx_kbs, double retx_pct, int direct_cnt) const {
+    const auto &ns = transport_.net_stats();
+    std::string out;
+    out.reserve(768);
+    char buf[256];
+    std::snprintf(buf, sizeof(buf),
+                  "[COOP] role=%s slot=P%u owner=P%u epoch=%u frame=%u rtt_ms=%u path=%s\n",
+                  is_host() ? "host" : "guest",
+                  unsigned(local_slot()) + 1u, unsigned(authority_owner_) + 1u,
+                  unsigned(authority_epoch_), last_frame_, max_peer_rtt_ms(),
+                  (direct_cnt > 0 ? "DIRECT" : (transport_.using_relay() ? "RELAY" : "LAN")));
+    out += buf;
+    std::snprintf(buf, sizeof(buf),
+                  "[NET] tx=%.1fKB/s rx=%.1fKB/s retx=%llu(%.1f%%) dir_fb=%llu jb=%zu stalls=%u catchups=%u\n",
+                  tx_kbs, rx_kbs,
+                  static_cast<unsigned long long>(ns.chunks_retransmitted), retx_pct,
+                  static_cast<unsigned long long>(ns.direct_fallbacks),
+                  jitter_.unplayed_after(last_frame_), jitter_.stall_count(), jitter_.catchup_count());
+    out += buf;
+    std::snprintf(buf, sizeof(buf),
+                  "[SYNC] ckpt_rx=%u desyncs=%u xfer=%d%% last_load=%ums hitches=%u max_ms=%u\n",
+                  checkpoints_recv_, hash_desync_count_,
+                  transport_.state_transfer_active() ? transport_.state_transfer_percent() : 0,
+                  last_ckpt_load_ms_, hitch_count_, max_frame_ms_);
+    out += buf;
+    if (!engine_diag_line_.empty()) {
+        out += "[ENGINE] " + engine_diag_line_ + "\n";
+    }
+    if (!kdl_diag_line_.empty()) {
+        out += "[KDL] " + kdl_diag_line_ + "\n";
+    }
+    if (!debug_events_.empty()) {
+        const std::size_t start = (debug_events_.size() > 8u) ? (debug_events_.size() - 8u) : 0u;
+        out += "--- events ---\n";
+        for (std::size_t i = start; i < debug_events_.size(); ++i) {
+            if (out.size() + debug_events_[i].size() + 2u > 1140u) break;
+            out += debug_events_[i] + "\n";
+        }
+    }
+    return out;
+}
+
 void CoopSession::write_live_telemetry_if_due(bool force) {
-    static const bool env_force = [] {
-        const char *v = std::getenv("NOCTURNE_COOP_DEBUG");
-        return v && (v[0] == '1' || v[0] == 't' || v[0] == 'T');
-    }();
-    if (!debug_telemetry_ && !env_force) return;
+    // coop-tuning branch: always stream Guest -> Host live telemetry every 1s (no F10 toggle needed)
     const std::uint64_t now = steady_now_ms();
     const std::uint64_t dt_ms = (last_telemetry_ms_ != 0 && now > last_telemetry_ms_) ? (now - last_telemetry_ms_) : 1000u;
     if (!force && last_telemetry_ms_ != 0 && dt_ms < 1000) return;
     last_telemetry_ms_ = now;
-    std::error_code ec;
-    const auto path = std::filesystem::temp_directory_path(ec) / "nocturne_coop_live.txt";
-    if (ec) return;
-    std::ofstream ofs(path, std::ios::trunc);
-    if (!ofs.is_open()) return;
     const auto &ps = transport_.peers();
     const auto &ns = transport_.net_stats();
     const double sec = std::max(0.1, static_cast<double>(dt_ms) / 1000.0);
@@ -927,6 +1277,14 @@ void CoopSession::write_live_telemetry_if_due(bool force) {
     for (int i = 0; i < kMaxPlayers; ++i) {
         if (i != transport_.local_slot() && ps[i].connected && ps[i].direct_ok) ++direct_cnt;
     }
+    if (!is_host() && connected_peers() > 1) {
+        transport_.send_peer_telemetry(format_peer_telemetry_snapshot(tx_kbs, rx_kbs, retx_pct, direct_cnt));
+    }
+    std::error_code ec;
+    const auto path = std::filesystem::temp_directory_path(ec) / "nocturne_coop_live.txt";
+    if (ec) return;
+    std::ofstream ofs(path, std::ios::trunc);
+    if (!ofs.is_open()) return;
     ofs << "[COOP] role=" << (is_host() ? "host" : "guest")
         << " slot=P" << (unsigned(local_slot()) + 1u)
         << " owner=P" << (unsigned(authority_owner_) + 1u)
@@ -946,10 +1304,18 @@ void CoopSession::write_live_telemetry_if_due(bool force) {
                   static_cast<unsigned long long>(ns.direct_fallbacks),
                   jitter_.buffered_count(), jitter_.stall_count());
     ofs << net_buf;
+    std::uint32_t ckpt_raw_kb = 0, ckpt_comp_kb = 0, ckpt_ms = 0;
+    {
+        std::lock_guard<std::mutex> lk(compress_mtx_);
+        ckpt_raw_kb = last_ckpt_raw_kb_;
+        ckpt_comp_kb = last_ckpt_comp_kb_;
+        ckpt_ms = last_ckpt_compress_ms_;
+    }
     ofs << "[SYNC] ckpt_tx=" << checkpoints_sent_
         << " ckpt_rx=" << checkpoints_recv_
+        << " desyncs=" << hash_desync_count_
         << " xfer=" << (transport_.state_transfer_active() ? transport_.state_transfer_percent() : 0) << "%"
-        << " last_tx=" << last_ckpt_raw_kb_ << "KB->" << last_ckpt_comp_kb_ << "KB (" << last_ckpt_compress_ms_ << "ms)"
+        << " last_tx=" << ckpt_raw_kb << "KB->" << ckpt_comp_kb << "KB (" << ckpt_ms << "ms)"
         << " last_load=" << last_ckpt_load_ms_ << "ms"
         << " hitches=" << hitch_count_
         << " max_ms=" << max_frame_ms_ << "\n";
@@ -969,13 +1335,22 @@ void CoopSession::write_live_telemetry_if_due(bool force) {
         ofs << "--- recent events (" << debug_events_.size() << ") ---\n";
         for (const auto &e : debug_events_) ofs << e << "\n";
     }
+    if (is_host()) {
+        for (int i = 0; i < kMaxPlayers; ++i) {
+            if (i == local_slot() || remote_telemetry_[i].empty()) continue;
+            const std::uint64_t age_ms = (now >= remote_telemetry_ms_[i]) ? (now - remote_telemetry_ms_[i]) : 0u;
+            const std::string &pname = !ps[i].name.empty() ? ps[i].name : ("P" + std::to_string(i + 1));
+            ofs << "\n=== REMOTE P" << (i + 1) << " (" << pname << ", age=" << age_ms << "ms) ===\n"
+                << remote_telemetry_[i];
+        }
+    }
 }
 
 void CoopSession::maybe_auto_checkpoint() {
     if (!active_ || !has_authority() || !hooks_.save_state_mem) return;
     if (connected_peers() <= 1 || transport_.state_transfer_active()) return;
     const std::uint64_t now = steady_now_ms();
-    if (last_auto_checkpoint_ms_ != 0 && now - last_auto_checkpoint_ms_ < 2000) return;
+    if (last_auto_checkpoint_ms_ != 0 && now - last_auto_checkpoint_ms_ < 3000) return;
     last_auto_checkpoint_ms_ = now;
     broadcast_checkpoint(false, 0xFF, false, true);
 }
@@ -1084,6 +1459,76 @@ void CoopSession::commit_authority_grant(std::uint8_t target_player, std::uint8_
     }
 }
 
+void CoopSession::reset_sync_hashes() {
+    for (auto &e : local_hashes_) e = FrameHashEntry{};
+    for (auto &e : remote_hashes_) e = FrameHashEntry{};
+    last_sent_hash_frame_ = 0xFFFFFFFFu;
+}
+
+void CoopSession::record_local_sync_hash(std::uint32_t frame, std::uint64_t hash) {
+    const std::size_t idx = (frame / kSyncHashInterval) % kSyncHashRingSize;
+    local_hashes_[idx] = FrameHashEntry{frame, hash, false};
+    const auto &rem = remote_hashes_[idx];
+    if (rem.frame == frame && !rem.compared) {
+        local_hashes_[idx].compared = true;
+        remote_hashes_[idx].compared = true;
+        check_sync_hash_match(frame, hash, rem.hash);
+    }
+}
+
+void CoopSession::record_remote_sync_hash(std::uint32_t frame, std::uint64_t hash) {
+    const std::size_t idx = (frame / kSyncHashInterval) % kSyncHashRingSize;
+    remote_hashes_[idx] = FrameHashEntry{frame, hash, false};
+    const auto &loc = local_hashes_[idx];
+    if (loc.frame == frame && !loc.compared) {
+        local_hashes_[idx].compared = true;
+        remote_hashes_[idx].compared = true;
+        check_sync_hash_match(frame, loc.hash, hash);
+    }
+}
+
+void CoopSession::check_sync_hash_match(std::uint32_t frame, std::uint64_t local_h, std::uint64_t remote_h) {
+    if (local_h == remote_h) {
+        sync_mismatch_streak_ = 0;
+        return;
+    }
+    // Grace window right after loading a checkpoint (45 frames = 0.75s) so transient
+    // post-handoff overlay/menu edge frames don't trigger unnecessary resync checkpoints.
+    if (last_ckpt_rx_frame_ != 0u && frame >= last_ckpt_rx_frame_ && (frame - last_ckpt_rx_frame_) < 45u) {
+        return;
+    }
+    ++sync_mismatch_streak_;
+    ++hash_desync_count_;
+    const std::uint64_t now = steady_now_ms();
+    char hex_buf[160];
+    if (settings_.game == GameKind::Koudelka && hooks_.read_ram_u32) {
+        const std::uint32_t ovl = hooks_.read_ram_u32(0x0B6DF0u);
+        const std::uint32_t sub = (ovl == 5u) ? hooks_.read_ram_u32(0x0D5DACu) : 0u;
+        const std::uint32_t b4 = hooks_.read_ram_u32(0x0B4D5Cu);
+        const std::uint32_t gm = hooks_.read_ram_u32(0x0AF470u);
+        const std::uint32_t gm_off = (gm >= 0x80010000u && gm < 0x801FF000u) ? (gm - 0x80000000u) : 0u;
+        const std::uint32_t bf = gm_off ? hooks_.read_ram_u32(gm_off + 0x36Cu) : 0u;
+        const std::uint32_t sm = gm_off ? hooks_.read_ram_u32(gm_off + 0x378u) : 0u;
+        const std::uint32_t lu = (gm_off && hooks_.read_ram_u32(gm_off + 0x358u) >= 0x80000000u) ? 1u : 0u;
+        std::snprintf(hex_buf, sizeof(hex_buf), "HASH_DESYNC f=%u loc=%016llX rem=%016llX [%u/%u b4=%u bf=%u sm=%u lu=%u]",
+                      frame, static_cast<unsigned long long>(local_h), static_cast<unsigned long long>(remote_h),
+                      ovl, sub, b4, bf, sm, lu);
+    } else {
+        std::snprintf(hex_buf, sizeof(hex_buf), "HASH_DESYNC f=%u loc=%016llX rem=%016llX",
+                      frame,
+                      static_cast<unsigned long long>(local_h),
+                      static_cast<unsigned long long>(remote_h));
+    }
+    if (now - last_hash_resync_ms_ >= 8000u && sync_mismatch_streak_ >= 2 && !transport_.state_transfer_active()) {
+        last_hash_resync_ms_ = now;
+        sync_mismatch_streak_ = 0;
+        log_debug_event(std::string(hex_buf) + " -> auto_resync");
+        request_resync(false);
+    } else {
+        log_debug_event(hex_buf);
+    }
+}
+
 void CoopSession::request_resync(bool force_full) {
     if (!active_) return;
     transport_.send_resync_request(force_full);
@@ -1094,6 +1539,19 @@ void CoopSession::request_resync(bool force_full) {
 
 void CoopSession::broadcast_checkpoint(bool is_quickload, std::uint8_t target_slot, bool force_full, bool silent) {
     if (!active_ || !hooks_.save_state_mem) return;
+    if (is_quickload && settings_.game == GameKind::Koudelka) {
+        // Re-prime the Koudelka RAM observer after loading a save state so mid-battle saves
+        // immediately hand authority to whoever owns the active turn character (e.g. Edward -> P2).
+        kdl_observer_primed_ = false;
+        kdl_levels_primed_ = false;
+        kdl_char_level_ = {0u, 0u, 0u};
+        kdl_char_stat_sum_ = {0u, 0u, 0u};
+        kdl_leveled_mask_ = 0u;
+        kdl_active_lvlup_char_ = 0xFFu;
+        kdl_lvlup_screen_open_ = false;
+        kdl_pending_frames_ = 0;
+        auto_switch_cooldown_ = 0;
+    }
     wait_compress_idle();
     std::vector<std::uint8_t> snap;
     if (!hooks_.save_state_mem(snap) || snap.empty()) return;
@@ -1169,6 +1627,53 @@ void CoopSession::send_emote(EmoteKind emote) {
 void CoopSession::cycle_emote_ping() {
     send_emote(static_cast<EmoteKind>(next_emote_idx_ % 4));
     next_emote_idx_ = (next_emote_idx_ + 1) % 4;
+}
+
+void CoopSession::send_chat(const std::string &text) {
+    if (!active_.load(std::memory_order_acquire)) return;
+    std::string clean;
+    clean.reserve(std::min<std::size_t>(text.size(), 140u));
+    for (unsigned char c : text) {
+        if (c == '\r' || c == '\n' || c == '\t') clean.push_back(' ');
+        else if (c >= 0x20u && c != 0x7Fu) clean.push_back(static_cast<char>(c));
+        if (clean.size() >= 140u) break;
+    }
+    while (!clean.empty() && clean.front() == ' ') clean.erase(clean.begin());
+    while (!clean.empty() && clean.back() == ' ') clean.pop_back();
+    if (clean.empty()) return;
+
+    const std::uint64_t now = steady_now_ms();
+    if (last_chat_send_ms_ != 0 && now - last_chat_send_ms_ < 350u) return;
+    last_chat_send_ms_ = now;
+
+    transport_.send_chat_message(clean);
+
+    ChatLine line;
+    line.sender_slot = transport_.local_slot();
+    line.sender_name = launch_.player_name.empty() ? "You" : launch_.player_name;
+    line.text = clean;
+    line.received_ms = now;
+    std::lock_guard<std::mutex> lk(chat_mtx_);
+    chat_log_.push_back(std::move(line));
+    while (chat_log_.size() > 32u) chat_log_.pop_front();
+}
+
+void CoopSession::set_show_chat(bool v) {
+    settings_.show_chat = v;
+}
+
+std::vector<ChatLine> CoopSession::recent_chat(std::size_t max_lines, std::uint64_t max_age_ms) const {
+    std::vector<ChatLine> out;
+    const std::uint64_t now = steady_now_ms();
+    std::lock_guard<std::mutex> lk(chat_mtx_);
+    for (auto it = chat_log_.rbegin(); it != chat_log_.rend() && out.size() < max_lines; ++it) {
+        if (max_age_ms > 0 && now >= it->received_ms && (now - it->received_ms) > max_age_ms) {
+            continue;
+        }
+        out.push_back(*it);
+    }
+    std::reverse(out.begin(), out.end());
+    return out;
 }
 
 void CoopSession::set_slot_owner(int party_slot, std::uint8_t player_slot) {
@@ -1273,7 +1778,7 @@ void parse_coop_cli_args(int argc, char **argv, GameKind game, LaunchConfig &out
         } else if (a == "--coop-name") {
             out.player_name = next();
         } else if (a == "--coop-campaign") {
-            out.settings.campaign_name = next();
+            out.settings.campaign_name = sanitize_campaign(next());
         } else if (a == "--coop-port") {
             const int p = std::atoi(next().c_str());
             if (p > 0 && p <= 65535) out.local_port = static_cast<std::uint16_t>(p);
@@ -1291,18 +1796,37 @@ void parse_coop_cli_args(int argc, char **argv, GameKind game, LaunchConfig &out
 
 std::string build_coop_cli_args(const LaunchConfig &cfg) {
     if (!cfg.enabled) return "";
+    auto quote_arg = [](const std::string &s) -> std::string {
+        std::string q = "\"";
+        std::size_t backslashes = 0;
+        for (char c : s) {
+            if (c == '\\') {
+                ++backslashes;
+            } else if (c == '"') {
+                q.append(backslashes * 2u + 1u, '\\');
+                q.push_back('"');
+                backslashes = 0;
+            } else {
+                if (backslashes > 0) { q.append(backslashes, '\\'); backslashes = 0; }
+                q.push_back(c);
+            }
+        }
+        if (backslashes > 0) q.append(backslashes * 2u, '\\');
+        q.push_back('"');
+        return q;
+    };
     std::string out;
     if (cfg.is_host) {
         out += " --coop-host";
     } else if (!cfg.room_code.empty() && !cfg.relay_addr.empty()) {
         out += " --coop-code " + normalize_room_code(cfg.room_code);
     } else if (!cfg.direct_addr.empty()) {
-        out += " --coop-join \"" + cfg.direct_addr + "\"";
+        out += " --coop-join " + quote_arg(cfg.direct_addr);
     }
-    if (!cfg.relay_addr.empty()) out += " --coop-relay \"" + cfg.relay_addr + "\"";
-    if (!cfg.code_out_file.empty()) out += " --coop-code-file \"" + cfg.code_out_file + "\"";
-    if (!cfg.player_name.empty()) out += " --coop-name \"" + cfg.player_name + "\"";
-    if (!cfg.settings.campaign_name.empty()) out += " --coop-campaign \"" + sanitize_campaign(cfg.settings.campaign_name) + "\"";
+    if (!cfg.relay_addr.empty()) out += " --coop-relay " + quote_arg(cfg.relay_addr);
+    if (!cfg.code_out_file.empty()) out += " --coop-code-file " + quote_arg(cfg.code_out_file);
+    if (!cfg.player_name.empty()) out += " --coop-name " + quote_arg(cfg.player_name);
+    if (!cfg.settings.campaign_name.empty()) out += " --coop-campaign " + quote_arg(sanitize_campaign(cfg.settings.campaign_name));
     if (cfg.local_port != 0) out += " --coop-port " + std::to_string(cfg.local_port);
     char slots[5] = {
         static_cast<char>('0' + (cfg.settings.slot_owner[0] & 3u)),

@@ -769,6 +769,11 @@ void state(ps2::state::Stream &s) {
         s.pod(u->dbf);
         s.pod(u->stalled);
         s.vec(u->pending);
+        if (s.loading()) {
+            u->mode &= 3u;
+            u->vu_pending = false;
+            u->vu_addr = 0;
+        }
     }
     // The vector thread keeps its own copy of VIF1 (g_vu_side) and the emulation thread tracks the same unit in g_units[1] without
     // running the vector unit. A run without the vector thread never touches g_vu_side, so a state it saved carries an empty one:

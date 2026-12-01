@@ -62,10 +62,17 @@ GAMES = [
 ]
 
 PS2_SERIAL_TO_SLOT = {
+    # NTSC-U (USA)
     "SLUS_203.47": "sh1",
     "SLUS_210.41": "sh2_d1",
     "SLUS_210.44": "sh2_d2",
     "SLUS_213.26": "sh3",
+    # PAL (Europe — also used by many fan translations)
+    "SLES_506.77": "sh1",
+    "SLES_508.22": "sh1",
+    "SLES_820.30": "sh2_d1",
+    "SLES_820.31": "sh2_d2",
+    "SLES_547.11": "sh3",
 }
 
 
@@ -137,18 +144,25 @@ def probe_ps2_iso_serial(path: str) -> str | None:
 def _guess_ps2_slot_from_filename(path: str) -> str | None:
     """Fallback identifier for compressed .chd / .cso images based on serial or title."""
     name = os.path.basename(path).lower()
-    if "20347" in name or "203.47" in name:
+    if any(s in name for s in ("20347", "203.47", "50677", "506.77", "50822", "508.22")):
         return "sh1"
-    if "21041" in name or "210.41" in name:
+    if any(s in name for s in ("21041", "210.41", "82030", "820.30")):
         return "sh2_d1"
-    if "21044" in name or "210.44" in name:
+    if any(s in name for s in ("21044", "210.44", "82031", "820.31")):
         return "sh2_d2"
-    if "21326" in name or "213.26" in name:
+    if any(s in name for s in ("21326", "213.26", "54711", "547.11")):
         return "sh3"
-    if "shadow hearts" in name:
-        if "new world" in name or "ftnw" in name:
+    if "shadow hearts" in name or re.search(r"\bsh[123]\b", name):
+        if (
+            "new world" in name
+            or "ftnw" in name
+            or re.search(r"shadow\s*hearts\s*(?:3|iii)\b|\bsh3\b", name)
+        ):
             return "sh3"
-        if "covenant" in name:
+        if (
+            "covenant" in name
+            or re.search(r"shadow\s*hearts\s*(?:2|ii)\b|\bsh2\b", name)
+        ):
             if re.search(r"(disc|disk|cd)\s*2|\(2\)|_2\b|-2\b", name):
                 return "sh2_d2"
             return "sh2_d1"
@@ -178,6 +192,8 @@ def scan_folder_for_discs(folder: str, max_depth: int = 4) -> dict:
         "sh1": None,
         "sh2_d1": None,
         "sh2_d2": None,
+        "sh2_dc_d1": None,
+        "sh2_dc_d2": None,
         "sh3": None,
     }
     if not folder or not os.path.isdir(folder):
@@ -218,6 +234,18 @@ def scan_folder_for_discs(folder: str, max_depth: int = 4) -> dict:
                 slot = PS2_SERIAL_TO_SLOT[serial]
                 if not found[slot]:
                     found[slot] = path
+                continue
+
+            # Detect Japanese Shadow Hearts II Director's Cut (SLPS_732.14, PVD marker '0'/'1')
+            if serial == "SLPS_732.14" and probe_target:
+                try:
+                    import sh2_prepare_overlays as _po
+                    mk = _po.read_pvd_disc_marker(probe_target)
+                    dc_slot = "sh2_dc_d2" if mk == "1" else "sh2_dc_d1"
+                    if not found[dc_slot]:
+                        found[dc_slot] = path
+                except Exception:
+                    pass
                 continue
 
             # Fallback filename probe for compressed .chd / .cso
@@ -390,6 +418,9 @@ def run_wizard() -> int:
         "sh1": None,
         "sh2_d1": None,
         "sh2_d2": None,
+        "sh2_dc_d1": None,
+        "sh2_dc_d2": None,
+        "sh2_dc_edition": None,
         "sh3": None,
     }
     last_rom_dir = cfg.get("last_rom_dir") or ""
@@ -408,7 +439,7 @@ def run_wizard() -> int:
             last_rom_dir = scan_dir
             if scanned.get("koudelka_discs"):
                 disc_plan["koudelka_sources"] = sorted(scanned["koudelka_dirs"])
-            for k in ("sh1", "sh2_d1", "sh2_d2", "sh3"):
+            for k in ("sh1", "sh2_d1", "sh2_d2", "sh2_dc_d1", "sh2_dc_d2", "sh3"):
                 if scanned.get(k):
                     disc_plan[k] = scanned[k]
 
@@ -509,6 +540,16 @@ def run_wizard() -> int:
                     if p2:
                         disc_plan["sh2_d2"] = p2
                         last_rom_dir = os.path.dirname(p2)
+                if disc_plan.get("sh2_dc_d1"):
+                    print(f"\n  {ui.paint('Japanese Director\'s Cut ISOs detected (SLPS_732.14)!', ui.Style.GOLD)}")
+                    print("    [1] Upgrade Covenant to Director's Cut (English Dub + DC Content)")
+                    print("    [2] Upgrade Covenant to Director's Cut (UnDub: JP Voices + EN Subtitles)")
+                    print("    [N] Keep Original US Covenant")
+                    ans_dc = input("  Apply permanent Director's Cut upgrade? [1/2/N, default 1]: ").strip().lower()
+                    if ans_dc in ("", "1", "r", "regular"):
+                        disc_plan["sh2_dc_edition"] = "regular"
+                    elif ans_dc in ("2", "u", "undub"):
+                        disc_plan["sh2_dc_edition"] = "undub"
                 final_selected.append(gid)
 
             elif gid == "sh3":
@@ -593,7 +634,9 @@ def run_wizard() -> int:
         return ui.EXIT_USER_CANCELLED
 
     # Graceful running-app check BEFORE doing any build work
-    target_exes = ["Shadow Hearts Nocturne.exe", "sh2launcher.exe"] + [game_by_id[gid]["exe"] for gid in selected_ids]
+    target_exes = ["Shadow Hearts Nocturne.exe", "sh2launcher.exe", "nocturne_ps2.exe", "nocturne_psx.exe"] + [
+        game_by_id[gid]["exe"] for gid in selected_ids
+    ]
     if not ui.ensure_apps_closed(target_exes, interactive=True, pause_on_cancel=True):
         return ui.EXIT_USER_CANCELLED
 
@@ -679,6 +722,23 @@ def execute_build_queue(
             print(ui.paint(f"\n[ERROR] {g['title']} failed (exit code {res.returncode}).", ui.Style.CRIMSON), file=sys.stderr)
             return res.returncode
 
+        if gid == "sh2" and disc_plan.get("sh2_dc_edition") and disc_plan.get("sh2_dc_d1"):
+            dc_cmd = [
+                py_exe, "-u", os.path.join(SCRIPT_DIR, "sh2_dc_upgrade.py"),
+                "--install-dir", install_dir,
+                "--dc1", disc_plan["sh2_dc_d1"],
+                "--edition", disc_plan["sh2_dc_edition"],
+                "--jobs", str(jobs),
+                "--non-interactive",
+                "--skip-app-check",
+            ]
+            if disc_plan.get("sh2_dc_d2"):
+                dc_cmd.extend(["--dc2", disc_plan["sh2_dc_d2"]])
+            dc_res = subprocess.run(dc_cmd, cwd=REPO_ROOT)
+            if dc_res.returncode != 0:
+                print(ui.paint(f"\n[ERROR] Director's Cut upgrade failed (exit code {dc_res.returncode}).", ui.Style.CRIMSON), file=sys.stderr)
+                return dc_res.returncode
+
     # Create Desktop / Start Menu shortcuts if requested
     shortcuts = ui.create_launcher_shortcuts(install_dir, desktop=make_desktop, start_menu=make_startmenu)
     if shortcuts:
@@ -726,12 +786,32 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--non-interactive", action="store_true", help="Do not prompt interactively")
     ap.add_argument("--check-first-run", action="store_true", help="Exit 0 if no games installed yet, 1 if at least one game is installed")
     ap.add_argument("--print-install-dir", action="store_true", help="Print the active install_dir and exit")
+    ap.add_argument("--scan-json", metavar="FOLDER", default=None, help="Scan a ROM folder and emit a machine-readable JSON summary for the Launcher")
     args = ap.parse_args(argv)
 
     cfg = ui.load_install_config()
     install_dir = ui.resolve_install_dir(args.install_dir)
     jobs = args.jobs if args.jobs > 0 else int(cfg.get("jobs") or ui.recommended_compile_jobs()[0])
 
+    if args.scan_json is not None:
+        import json as _json
+        found = scan_folder_for_discs(args.scan_json)
+        k_discs = found.get("koudelka_discs") or {}
+        k_dirs = sorted(found.get("koudelka_dirs") or [])
+        payload = {
+            "ok": True,
+            "folder": args.scan_json,
+            "koudelka_dir": k_dirs[0] if k_dirs else (os.path.dirname(next(iter(k_discs.values()))) if k_discs else ""),
+            "koudelka_count": len(k_discs),
+            "sh1": found.get("sh1") or "",
+            "sh2_d1": found.get("sh2_d1") or "",
+            "sh2_d2": found.get("sh2_d2") or "",
+            "sh2_dc_d1": found.get("sh2_dc_d1") or "",
+            "sh2_dc_d2": found.get("sh2_dc_d2") or "",
+            "sh3": found.get("sh3") or "",
+        }
+        print("NOCTURNE_SCAN_JSON:" + _json.dumps(payload, ensure_ascii=False))
+        return 0
     if args.print_install_dir:
         print(install_dir)
         return 0

@@ -1,0 +1,79 @@
+{
+  "schema_version": 1,
+  "repository": "NfgOdin/Shadow-Hearts-Nocturne",
+  "mods": [
+    {
+      "id": "kdl_model_swap_template",
+      "folder": "KoudelkaModelSwap",
+      "name": "Koudelka HD 3D Model Swap (Drop-In .glb)",
+      "version": "1.0.0",
+      "author": "Nocturne",
+      "game": "koudelka",
+      "install_scope": "game",
+      "coop_safe": true,
+      "optional": true,
+      "default_enabled": false,
+      "category": "Visual",
+      "description": "Optional Layer 1d .glb 3D character replacement template for Koudelka (OFF by default). Install and drop your rigged koudelka.glb into models/, then enable in Launcher or F1 -> MODS.",
+      "repo_path": "assets/mods/koudelka/KoudelkaModelSwap",
+      "files": [
+        "mod.json",
+        "models/README.txt"
+      ]
+    },
+    {
+      "id": "kdl_nemeton_lantern",
+      "folder": "NemetonLantern",
+      "name": "Nocturne Item Glow Mod",
+      "version": "1.2.2",
+      "author": "Nocturne",
+      "game": "koudelka",
+      "install_scope": "game",
+      "coop_safe": true,
+      "category": "Visual",
+      "description": "Adds a razor-tight, painter's-order additive shimmer and subtle rim glow directly on 3D room pickups so hidden items stand out clearly in Nemeton Monastery. Press * in-game to toggle.",
+      "repo_path": "assets/mods/koudelka/NemetonLantern",
+      "files": [
+        "mod.json",
+        "scripts/nemeton_lantern.lua"
+      ]
+    },
+    {
+      "id": "kdl_nocturne_durability",
+      "folder": "NocturneDurabilityMod",
+      "name": "Nocturne Durability Mod",
+      "version": "1.0.2",
+      "author": "Nocturne",
+      "game": "koudelka",
+      "install_scope": "game",
+      "coop_safe": true,
+      "category": "HUD",
+      "description": "Standalone Koudelka weapon durability HUD (Co-op Safe): displays live current/max durability whenever you highlight a weapon in the in-game menu, plus optional equipped-weapon durability bars and low-durability warnings.",
+      "repo_path": "assets/mods/koudelka/NocturneDurabilityMod",
+      "files": [
+        "mod.json",
+        "scripts/nocturne_durability.lua"
+      ]
+    },
+    {
+      "id": "trilogy_judgment_ring_assist",
+      "folder": "JudgmentRingAssist",
+      "name": "Judgment Ring Assist",
+      "version": "1.0.0",
+      "author": "Nocturne",
+      "game": "all_ps2",
+      "install_scope": "shared",
+      "coop_safe": false,
+      "pauses_achievements": true,
+      "optional": true,
+      "default_enabled": false,
+      "category": "Accessibility",
+      "description": "Customize Judgment Ring needle speed (25% / 50% / 75% slower) and Auto-Ring (Always Hit / Always Strike) across all rings. Automatically pauses Achievements while enabled and suspends in Co-op.",
+      "repo_path": "assets/mods/shared/JudgmentRingAssist",
+      "files": [
+        "mod.json",
+        "scripts/judgment_ring_assist.lua"
+      ]
+    }
+  ]
+}

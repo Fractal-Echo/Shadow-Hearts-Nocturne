@@ -108,6 +108,7 @@ constexpr std::uint32_t kKeyShift    = 1u << 13;
 constexpr std::uint32_t kKeyCtrl     = 1u << 14;
 constexpr std::uint32_t kKeyAlt      = 1u << 15;
 constexpr std::uint32_t kKeyAsterisk = 1u << 16;
+constexpr std::uint32_t kKey0        = 1u << 17;
 
 constexpr std::uint32_t kPadCross    = 1u << 0;
 constexpr std::uint32_t kPadCircle   = 1u << 1;
@@ -141,6 +142,7 @@ inline std::uint32_t key_mask_from_name(const std::string &name) {
     if (u == "7") return kKey7;
     if (u == "8") return kKey8;
     if (u == "9") return kKey9;
+    if (u == "0") return kKey0;
     if (u == "SHIFT") return kKeyShift;
     if (u == "CTRL" || u == "CONTROL") return kKeyCtrl;
     if (u == "ALT") return kKeyAlt;
@@ -316,35 +318,27 @@ struct InstalledMod {
     std::string version;
     std::string author;
     std::string description;
+    std::string category;
+    std::string target_game;
     bool enabled = true;
+    bool is_shared = false;
+    bool coop_safe = false;
+    bool pauses_achievements = false;
+    std::filesystem::path mod_dir;
+    std::filesystem::path config_path;
+    std::filesystem::path state_path;
     std::size_t file_count = 0;
     std::size_t texture_count = 0;
     std::size_t video_count = 0;
+    std::size_t model_count = 0;
     std::size_t patch_count = 0;
     std::size_t script_count = 0;
     std::size_t plugin_count = 0;
     std::vector<ModSettingDef> settings;
 };
 
-// ---------------- Lightweight Embedded Lua-Subset Runtime (Layer 3) ----------------
+// ---------------- Shared 4-Game Semantic RPG RAM Helpers & Lua 5.4 Runtime (Layer 3) ----------------
 namespace detail {
-
-enum class TokKind : std::uint8_t {
-    Eof, Ident, Number, String,
-    Plus, Minus, Star, Slash, SlashSlash, Percent, DotDot,
-    Amp, Pipe, Tilde, Shl, Shr,
-    Eq, EqEq, TildeEq, Lt, Le, Gt, Ge,
-    LParen, RParen, Comma, Semi,
-    KwFunction, KwLocal, KwIf, KwThen, KwElseIf, KwElse, KwEnd,
-    KwFor, KwWhile, KwDo, KwReturn, KwBreak, KwAnd, KwOr, KwNot,
-    KwTrue, KwFalse, KwNil,
-};
-
-struct Token {
-    TokKind kind = TokKind::Eof;
-    std::string text;
-    double num = 0.0;
-};
 
 struct Val {
     double num = 0.0;
@@ -376,134 +370,6 @@ struct Val {
     }
 };
 
-inline std::vector<Token> tokenize(const std::string &src) {
-    std::vector<Token> out;
-    std::size_t i = 0;
-    const std::size_t n = src.size();
-    while (i < n) {
-        const char c = src[i];
-        if (std::isspace(static_cast<unsigned char>(c))) { ++i; continue; }
-        // Line comment -- ... (or block --[[ ... ]])
-        if (c == '-' && i + 1 < n && src[i + 1] == '-') {
-            i += 2;
-            if (i + 1 < n && src[i] == '[' && src[i + 1] == '[') {
-                i += 2;
-                const std::size_t end = src.find("]]", i);
-                i = (end == std::string::npos) ? n : (end + 2);
-            } else {
-                while (i < n && src[i] != '\n') ++i;
-            }
-            continue;
-        }
-        // String literal '...' or "..."
-        if (c == '"' || c == '\'') {
-            const char q = c;
-            ++i;
-            std::string s;
-            while (i < n && src[i] != q) {
-                if (src[i] == '\\' && i + 1 < n) {
-                    ++i;
-                    if (src[i] == 'n') s.push_back('\n');
-                    else if (src[i] == 't') s.push_back('\t');
-                    else s.push_back(src[i]);
-                    ++i;
-                } else {
-                    s.push_back(src[i++]);
-                }
-            }
-            if (i < n) ++i;
-            Token tk; tk.kind = TokKind::String; tk.text = std::move(s);
-            out.push_back(std::move(tk));
-            continue;
-        }
-        // Number (decimal or 0x hex)
-        if (std::isdigit(static_cast<unsigned char>(c))) {
-            const std::size_t start = i;
-            if (c == '0' && i + 1 < n && (src[i + 1] == 'x' || src[i + 1] == 'X')) {
-                i += 2;
-                while (i < n && std::isxdigit(static_cast<unsigned char>(src[i]))) ++i;
-                const std::uint64_t uv = std::strtoull(src.substr(start, i - start).c_str(), nullptr, 16);
-                Token tk; tk.kind = TokKind::Number; tk.num = static_cast<double>(uv);
-                out.push_back(std::move(tk));
-            } else {
-                while (i < n && (std::isdigit(static_cast<unsigned char>(src[i])) || src[i] == '.')) ++i;
-                Token tk; tk.kind = TokKind::Number;
-                tk.num = std::strtod(src.substr(start, i - start).c_str(), nullptr);
-                out.push_back(std::move(tk));
-            }
-            continue;
-        }
-        // Identifier / keyword
-        if (std::isalpha(static_cast<unsigned char>(c)) || c == '_') {
-            const std::size_t start = i;
-            while (i < n && (std::isalnum(static_cast<unsigned char>(src[i])) || src[i] == '_')) ++i;
-            std::string id = src.substr(start, i - start);
-            TokKind k = TokKind::Ident;
-            if (id == "function") k = TokKind::KwFunction;
-            else if (id == "local") k = TokKind::KwLocal;
-            else if (id == "if") k = TokKind::KwIf;
-            else if (id == "then") k = TokKind::KwThen;
-            else if (id == "elseif") k = TokKind::KwElseIf;
-            else if (id == "else") k = TokKind::KwElse;
-            else if (id == "end") k = TokKind::KwEnd;
-            else if (id == "for") k = TokKind::KwFor;
-            else if (id == "while") k = TokKind::KwWhile;
-            else if (id == "do") k = TokKind::KwDo;
-            else if (id == "return") k = TokKind::KwReturn;
-            else if (id == "break") k = TokKind::KwBreak;
-            else if (id == "and") k = TokKind::KwAnd;
-            else if (id == "or") k = TokKind::KwOr;
-            else if (id == "not") k = TokKind::KwNot;
-            else if (id == "true") k = TokKind::KwTrue;
-            else if (id == "false") k = TokKind::KwFalse;
-            else if (id == "nil") k = TokKind::KwNil;
-            Token tk; tk.kind = k; tk.text = std::move(id);
-            out.push_back(std::move(tk));
-            continue;
-        }
-        // 2-char operators
-        const char nx = (i + 1 < n) ? src[i + 1] : '\0';
-        auto emit = [&](TokKind k, std::size_t adv) {
-            Token tk; tk.kind = k; out.push_back(std::move(tk)); i += adv;
-        };
-        if (c == '=' && nx == '=') { emit(TokKind::EqEq, 2); continue; }
-        if (c == '~' && nx == '=') { emit(TokKind::TildeEq, 2); continue; }
-        if (c == '<' && nx == '=') { emit(TokKind::Le, 2); continue; }
-        if (c == '>' && nx == '=') { emit(TokKind::Ge, 2); continue; }
-        if (c == '<' && nx == '<') { emit(TokKind::Shl, 2); continue; }
-        if (c == '>' && nx == '>') { emit(TokKind::Shr, 2); continue; }
-        if (c == '/' && nx == '/') { emit(TokKind::SlashSlash, 2); continue; }
-        if (c == '.' && nx == '.') { emit(TokKind::DotDot, 2); continue; }
-
-        switch (c) {
-        case '+': emit(TokKind::Plus, 1); break;
-        case '-': emit(TokKind::Minus, 1); break;
-        case '*': emit(TokKind::Star, 1); break;
-        case '/': emit(TokKind::Slash, 1); break;
-        case '%': emit(TokKind::Percent, 1); break;
-        case '&': emit(TokKind::Amp, 1); break;
-        case '|': emit(TokKind::Pipe, 1); break;
-        case '~': emit(TokKind::Tilde, 1); break;
-        case '=': emit(TokKind::Eq, 1); break;
-        case '<': emit(TokKind::Lt, 1); break;
-        case '>': emit(TokKind::Gt, 1); break;
-        case '(': emit(TokKind::LParen, 1); break;
-        case ')': emit(TokKind::RParen, 1); break;
-        case ',': emit(TokKind::Comma, 1); break;
-        case ';': emit(TokKind::Semi, 1); break;
-        default: ++i; break;
-        }
-    }
-    out.push_back(Token{TokKind::Eof, {}, 0.0});
-    return out;
-}
-
-struct FunctionDef {
-    std::vector<std::string> params;
-    std::size_t body_start = 0;
-    std::size_t body_end = 0;
-};
-
 struct ScriptHostCtx {
     std::uint8_t *ram = nullptr;
     std::size_t ram_size = 0;
@@ -522,1231 +388,527 @@ struct ScriptHostCtx {
     std::deque<std::string> *log_ring = nullptr;
     float *item_glow_strength = nullptr;
     std::uint32_t *item_glow_rgb = nullptr;
+    float *item_glow_pulse_speed = nullptr;
     std::filesystem::path dev_log_path;
 };
 
+struct SemanticRam {
+    static std::uint8_t rd8(const std::uint8_t *ram, std::size_t ram_size, std::uint32_t addr) noexcept {
+        if (!ram || ram_size == 0) return 0u;
+        const std::size_t off = static_cast<std::size_t>(addr) & (ram_size - 1u);
+        return (off < ram_size) ? ram[off] : 0u;
+    }
+    static std::uint16_t rd16(const std::uint8_t *ram, std::size_t ram_size, std::uint32_t addr) noexcept {
+        if (!ram || ram_size == 0) return 0u;
+        const std::size_t off = static_cast<std::size_t>(addr) & (ram_size - 1u);
+        std::uint16_t v = 0;
+        if (off + 2 <= ram_size) std::memcpy(&v, ram + off, 2);
+        return v;
+    }
+    static std::uint32_t rd32(const std::uint8_t *ram, std::size_t ram_size, std::uint32_t addr) noexcept {
+        if (!ram || ram_size == 0) return 0u;
+        const std::size_t off = static_cast<std::size_t>(addr) & (ram_size - 1u);
+        std::uint32_t v = 0;
+        if (off + 4 <= ram_size) std::memcpy(&v, ram + off, 4);
+        return v;
+    }
+    static void wr8(std::uint8_t *ram, std::size_t ram_size, std::uint32_t addr, std::uint8_t v) noexcept {
+        if (!ram || ram_size == 0) return;
+        const std::size_t off = static_cast<std::size_t>(addr) & (ram_size - 1u);
+        if (off < ram_size) ram[off] = v;
+    }
+    static void wr16(std::uint8_t *ram, std::size_t ram_size, std::uint32_t addr, std::uint16_t v) noexcept {
+        if (!ram || ram_size == 0) return;
+        const std::size_t off = static_cast<std::size_t>(addr) & (ram_size - 1u);
+        if (off + 2 <= ram_size) std::memcpy(ram + off, &v, 2);
+    }
+    static void wr32(std::uint8_t *ram, std::size_t ram_size, std::uint32_t addr, std::uint32_t v) noexcept {
+        if (!ram || ram_size == 0) return;
+        const std::size_t off = static_cast<std::size_t>(addr) & (ram_size - 1u);
+        if (off + 4 <= ram_size) std::memcpy(ram + off, &v, 4);
+    }
+
+    // Semantic Game Detector (0=none/title, 1=SH1, 2=SH2, 3=SH3, 4=Koudelka PS1)
+    static int detect_active_game(const std::uint8_t *ram, std::size_t ram_size) noexcept {
+        if (!ram || ram_size == 0) return 0;
+        if (ram_size >= 0x00500000u) {
+            if (rd8(ram, ram_size, 0x004CAE40u) == 0x43u && rd8(ram, ram_size, 0x004CAE41u) == 0x68u &&
+                (rd8(ram, ram_size, 0x00100280u) & 0x40u) != 0u && rd32(ram, ram_size, 0x0010000Cu) >= 1000u) {
+                return 1;
+            }
+            if (rd8(ram, ram_size, 0x00100000u) == 0x53u && rd8(ram, ram_size, 0x00100001u) == 0x53u &&
+                rd8(ram, ram_size, 0x00100002u) == 0x48u) {
+                const std::uint32_t raw = rd32(ram, ram_size, 0x00102300u);
+                float pt = 0.0f;
+                std::memcpy(&pt, &raw, 4);
+                if (pt >= 1.0f && pt < 1e8f) return 2;
+            }
+            if (rd8(ram, ram_size, 0x0010001Du) == 0x53u && rd8(ram, ram_size, 0x0010001Eu) == 0x48u &&
+                rd8(ram, ram_size, 0x0010001Fu) == 0x33u && rd32(ram, ram_size, 0x00100098u) >= 1000u) {
+                return 3;
+            }
+        } else if (ram_size == 0x00200000u) {
+            if (kdl_actor_ptr(ram, ram_size, 0) != 0u) return 4;
+        }
+        return 0;
+    }
+
+    static std::uint32_t kdl_actor_ptr(const std::uint8_t *ram, std::size_t ram_size, int slot) noexcept {
+        if (slot < 0 || slot >= 3) return 0u;
+        const auto valid_actor = [&](std::uint32_t p) noexcept -> bool {
+            if (p < 0x80010000u || p >= 0x801FE000u) return false;
+            if (slot == 0) return rd8(ram, ram_size, p + 0x146u) == 'K';
+            if (slot == 1) return rd8(ram, ram_size, p + 0x146u) == 'E';
+            return rd8(ram, ram_size, p + 0x146u) == 'J';
+        };
+        // Primary: GameManager (0x800AF470) + 0x0B0 -> party table [+4, +8, +C] (valid in Field, Menu & Battle)
+        const std::uint32_t gm = rd32(ram, ram_size, 0x000AF470u);
+        if (gm >= 0x80010000u && gm < 0x801FF000u) {
+            const std::uint32_t ptbl = rd32(ram, ram_size, gm + 0x0B0u);
+            if (ptbl >= 0x80010000u && ptbl < 0x801FF000u) {
+                const std::uint32_t p = rd32(ram, ram_size, ptbl + 4u + static_cast<std::uint32_t>(slot) * 4u);
+                if (valid_actor(p)) return p;
+            }
+        }
+        // Fallback 1: 0x800B59A0 -> root - 0x44 - slot * 4
+        const std::uint32_t root = rd32(ram, ram_size, 0x000B59A0u);
+        if (root >= 0x80010000u && root < 0x801FF000u) {
+            const std::uint32_t p = rd32(ram, ram_size, root - 0x44u - static_cast<std::uint32_t>(slot) * 4u);
+            if (valid_actor(p)) return p;
+        }
+        // Fallback 2: 0x800B4100 -> root - 0x54 + slot * 4
+        const std::uint32_t root2 = rd32(ram, ram_size, 0x000B4100u);
+        if (root2 >= 0x80010100u && root2 < 0x801FF000u) {
+            const std::uint32_t p = rd32(ram, ram_size, root2 - 0x54u + static_cast<std::uint32_t>(slot) * 4u);
+            if (valid_actor(p)) return p;
+        }
+        return 0u;
+    }
+
+    static std::uint32_t get_cash(const std::uint8_t *ram, std::size_t ram_size, int k) noexcept {
+        if (k == 1) return rd32(ram, ram_size, 0x00100008u);
+        if (k == 2) return rd32(ram, ram_size, 0x00102D30u + static_cast<std::uint32_t>(rd8(ram, ram_size, 0x00100132u) & 3u) * 4u);
+        if (k == 3) return rd32(ram, ram_size, 0x00100D54u);
+        return 0u;
+    }
+
+    static std::uint32_t add_cash(std::uint8_t *ram, std::size_t ram_size, int k, std::int64_t delta) noexcept {
+        if (k < 1 || k > 3) return 0u;
+        const std::int64_t cur = static_cast<std::int64_t>(get_cash(ram, ram_size, k));
+        const std::uint32_t nxt = static_cast<std::uint32_t>(std::clamp<std::int64_t>(cur + delta, 0, 9999999));
+        if (k == 1) wr32(ram, ram_size, 0x00100008u, nxt);
+        else if (k == 2) wr32(ram, ram_size, 0x00102D30u + static_cast<std::uint32_t>(rd8(ram, ram_size, 0x00100132u) & 3u) * 4u, nxt);
+        else if (k == 3) wr32(ram, ram_size, 0x00100D54u, nxt);
+        return nxt;
+    }
+
+    static std::uint32_t get_battles(const std::uint8_t *ram, std::size_t ram_size, int k) noexcept {
+        if (k == 1) return rd32(ram, ram_size, 0x001014A4u);
+        if (k == 2) return rd32(ram, ram_size, 0x001016E4u);
+        if (k == 3) return rd32(ram, ram_size, 0x00102734u);
+        return 0u;
+    }
+
+    static std::uint32_t get_ring(const std::uint8_t *ram, std::size_t ram_size, int k, int which) noexcept {
+        if (k == 1) return rd32(ram, ram_size, which == 0 ? 0x001014ACu : (which == 1 ? 0x001014B0u : 0x001014B4u));
+        if (k == 2) return rd32(ram, ram_size, which == 0 ? 0x001017C8u : (which == 1 ? 0x001017CCu : 0x001017D0u));
+        if (k == 3) {
+            const std::uint32_t off = (which == 0) ? 0x0Cu : (which == 1 ? 0x18u : 0x1Cu);
+            std::uint32_t sum = 0;
+            for (int i = 0; i < 7; ++i) sum += rd32(ram, ram_size, 0x00102778u + static_cast<std::uint32_t>(i) * 0x90u + off);
+            return sum;
+        }
+        return 0u;
+    }
+
+    static int hero_count(int k) noexcept {
+        return k == 1 ? 6 : (k == 2 ? 8 : (k == 3 ? 7 : (k == 4 ? 3 : 0)));
+    }
+
+    static bool hero_joined(const std::uint8_t *ram, std::size_t ram_size, int k, int s) noexcept {
+        if (k == 1 && s >= 0 && s < 6) return (rd8(ram, ram_size, 0x00100280u + static_cast<std::uint32_t>(s) * 0x50u) & 0x40u) != 0u;
+        if (k == 2 && s >= 0 && s < 8) return rd8(ram, ram_size, 0x00100250u + static_cast<std::uint32_t>(s) * 0x90u + 0x16u) != 0u;
+        if (k == 3 && s >= 0 && s < 7) return rd8(ram, ram_size, 0x00100D70u + static_cast<std::uint32_t>(s) * 0x84u + 0x0Au) != 0u;
+        if (k == 4 && s >= 0 && s < 3) {
+            const std::uint32_t p = kdl_actor_ptr(ram, ram_size, s);
+            return p != 0u && rd8(ram, ram_size, p + 0x4BAu) != 0u;
+        }
+        return false;
+    }
+
+    static std::string hero_name(const std::uint8_t *ram, std::size_t ram_size, int k, int s) {
+        static constexpr const char *kSh1[6] = {"Yuri", "Alice", "Zhuzhen", "Margarete", "Keith", "Halley"};
+        static constexpr const char *kSh2[8] = {"Yuri", "Karin", "Blanca", "Gepetto", "Joachim", "Lucia", "Anastasia", "Kurando"};
+        static constexpr const char *kSh3[7] = {"Johnny", "Shania", "Natan", "Frank", "Mao", "Ricardo", "Hilda"};
+        static constexpr const char *kKdl[3] = {"Koudelka", "Edward", "James"};
+        if (k == 1 && s >= 0 && s < 6) return kSh1[s];
+        if (k == 2 && s >= 0 && s < 8) return kSh2[s];
+        if (k == 3 && s >= 0 && s < 7) return kSh3[s];
+        if (k == 4 && s >= 0 && s < 3) {
+            const std::uint32_t p = kdl_actor_ptr(ram, ram_size, s);
+            if (p != 0u) {
+                std::string nm;
+                for (std::uint32_t i = 0; i < 16u; ++i) {
+                    const std::uint8_t ch = rd8(ram, ram_size, p + 0x146u + i);
+                    if (ch == 0u) break;
+                    if (ch >= 0x20u && ch < 0x7Fu) nm.push_back(static_cast<char>(ch));
+                }
+                if (!nm.empty()) return nm;
+            }
+            return kKdl[s];
+        }
+        return {};
+    }
+
+    static int hero_level(const std::uint8_t *ram, std::size_t ram_size, int k, int s) noexcept {
+        if (k == 1 && s >= 0 && s < 6) return rd8(ram, ram_size, 0x00100280u + static_cast<std::uint32_t>(s) * 0x50u + 0x03u);
+        if (k == 2 && s >= 0 && s < 8) return rd8(ram, ram_size, 0x00100250u + static_cast<std::uint32_t>(s) * 0x90u + 0x0Fu);
+        if (k == 3 && s >= 0 && s < 7) return rd8(ram, ram_size, 0x00100D70u + static_cast<std::uint32_t>(s) * 0x84u + 0x03u);
+        if (k == 4 && s >= 0 && s < 3) {
+            const std::uint32_t p = kdl_actor_ptr(ram, ram_size, s);
+            if (p != 0u) return rd16(ram, ram_size, p + 0x2D8u);
+        }
+        return 0;
+    }
+
+    static std::uint32_t hero_vital_addr(const std::uint8_t *ram, std::size_t ram_size, int k, int s, bool is_mp, bool is_max) noexcept {
+        if (k == 1 && s >= 0 && s < 6) {
+            const std::uint32_t b = 0x00100280u + static_cast<std::uint32_t>(s) * 0x50u;
+            return b + (is_mp ? (is_max ? 0x16u : 0x12u) : (is_max ? 0x14u : 0x10u));
+        }
+        if (k == 2 && s >= 0 && s < 8) {
+            const std::uint32_t b = 0x00100250u + static_cast<std::uint32_t>(s) * 0x90u;
+            return b + (is_mp ? (is_max ? 0x2Cu : 0x2Eu) : (is_max ? 0x28u : 0x2Au));
+        }
+        if (k == 3 && s >= 0 && s < 7) {
+            const std::uint32_t b = 0x00100D70u + static_cast<std::uint32_t>(s) * 0x84u;
+            return b + (is_mp ? (is_max ? 0x22u : 0x20u) : (is_max ? 0x1Eu : 0x1Cu));
+        }
+        if (k == 4 && s >= 0 && s < 3) {
+            const std::uint32_t p = kdl_actor_ptr(ram, ram_size, s);
+            if (p != 0u) return p + (is_mp ? (is_max ? 0x422u : 0x420u) : (is_max ? 0x412u : 0x410u));
+        }
+        return 0u;
+    }
+
+    static int hero_vital(const std::uint8_t *ram, std::size_t ram_size, int k, int s, bool is_mp, bool is_max) noexcept {
+        const std::uint32_t a = hero_vital_addr(ram, ram_size, k, s, is_mp, is_max);
+        return (a != 0u) ? static_cast<int>(rd16(ram, ram_size, a)) : 0;
+    }
+
+    static int set_hero_vital(std::uint8_t *ram, std::size_t ram_size, int k, int s, bool is_mp, int val) noexcept {
+        const std::uint32_t a = hero_vital_addr(ram, ram_size, k, s, is_mp, false);
+        if (a == 0u) return 0;
+        const int v = std::clamp(val, 0, 9999);
+        wr16(ram, ram_size, a, static_cast<std::uint16_t>(v));
+        return v;
+    }
+
+    static std::uint32_t hero_exp_addr(const std::uint8_t *ram, std::size_t ram_size, int k, int s) noexcept {
+        if (k == 1 && s >= 0 && s < 6) return 0x00100280u + static_cast<std::uint32_t>(s) * 0x50u + 0x04u;
+        if (k == 2 && s >= 0 && s < 8) return 0x00100250u + static_cast<std::uint32_t>(s) * 0x90u + 0x10u;
+        if (k == 3 && s >= 0 && s < 7) return 0x00100D70u + static_cast<std::uint32_t>(s) * 0x84u + 0x04u;
+        if (k == 4 && s >= 0 && s < 3) {
+            const std::uint32_t p = kdl_actor_ptr(ram, ram_size, s);
+            if (p != 0u) return p + 0x2DCu;
+        }
+        return 0u;
+    }
+
+    static std::uint32_t hero_exp(const std::uint8_t *ram, std::size_t ram_size, int k, int s) noexcept {
+        const std::uint32_t a = hero_exp_addr(ram, ram_size, k, s);
+        return (a != 0u) ? rd32(ram, ram_size, a) : 0u;
+    }
+
+    static std::uint32_t set_hero_exp(std::uint8_t *ram, std::size_t ram_size, int k, int s, std::uint32_t v) noexcept {
+        const std::uint32_t a = hero_exp_addr(ram, ram_size, k, s);
+        if (a == 0u) return 0u;
+        wr32(ram, ram_size, a, v);
+        return v;
+    }
+
+    static int get_max_level(const std::uint8_t *ram, std::size_t ram_size, int k) noexcept {
+        int ml = 0;
+        const int n = hero_count(k);
+        for (int i = 0; i < n; ++i) {
+            if (hero_joined(ram, ram_size, k, i)) ml = std::max(ml, hero_level(ram, ram_size, k, i));
+        }
+        return ml;
+    }
+
+    static int heal_party(std::uint8_t *ram, std::size_t ram_size, int k, int pct) noexcept {
+        if (pct <= 0) return 0;
+        pct = std::clamp(pct, 1, 100);
+        int healed = 0;
+        const int n = hero_count(k);
+        for (int i = 0; i < n; ++i) {
+            if (!hero_joined(ram, ram_size, k, i)) continue;
+            const int hc = hero_vital(ram, ram_size, k, i, false, false);
+            const int hm = hero_vital(ram, ram_size, k, i, false, true);
+            if (hm >= 10 && hc > 0 && hc < hm) {
+                const int add = std::max(1, hm * pct / 100);
+                set_hero_vital(ram, ram_size, k, i, false, std::min(hm, hc + add));
+                ++healed;
+            }
+        }
+        return healed;
+    }
+
+    static int restore_party_mp(std::uint8_t *ram, std::size_t ram_size, int k, int pct) noexcept {
+        if (pct <= 0) return 0;
+        pct = std::clamp(pct, 1, 100);
+        int restored = 0;
+        const int n = hero_count(k);
+        for (int i = 0; i < n; ++i) {
+            if (!hero_joined(ram, ram_size, k, i)) continue;
+            const int mc = hero_vital(ram, ram_size, k, i, true, false);
+            const int mm = hero_vital(ram, ram_size, k, i, true, true);
+            if (mm >= 1 && mc < mm) {
+                const int add = std::max(1, mm * pct / 100);
+                set_hero_vital(ram, ram_size, k, i, true, std::min(mm, mc + add));
+                ++restored;
+            }
+        }
+        return restored;
+    }
+
+    static int add_party_exp(std::uint8_t *ram, std::size_t ram_size, int k, std::uint32_t amount) noexcept {
+        if (amount == 0u) return 0;
+        int boosted = 0;
+        const int n = hero_count(k);
+        for (int i = 0; i < n; ++i) {
+            if (!hero_joined(ram, ram_size, k, i)) continue;
+            const std::uint32_t cur = hero_exp(ram, ram_size, k, i);
+            set_hero_exp(ram, ram_size, k, i, cur + amount);
+            ++boosted;
+        }
+        return boosted;
+    }
+
+    static int sync_bench_exp(std::uint8_t *ram, std::size_t ram_size, int k) noexcept {
+        const int n = hero_count(k);
+        if (n <= 0) return 0;
+        std::uint32_t max_exp = 0u;
+        int max_lv = 1;
+        for (int i = 0; i < n; ++i) {
+            if (!hero_joined(ram, ram_size, k, i)) continue;
+            max_exp = std::max(max_exp, hero_exp(ram, ram_size, k, i));
+            const int lv = hero_level(ram, ram_size, k, i);
+            if (lv >= 1 && lv <= 99) max_lv = std::max(max_lv, lv);
+        }
+        if (max_exp == 0u) return 0;
+        int synced = 0;
+        for (int i = 0; i < n; ++i) {
+            if (!hero_joined(ram, ram_size, k, i)) continue;
+            if (hero_exp(ram, ram_size, k, i) < max_exp) {
+                set_hero_exp(ram, ram_size, k, i, max_exp);
+                ++synced;
+            }
+            if (k == 1) {
+                const std::uint32_t b = 0x00100280u + static_cast<std::uint32_t>(i) * 0x50u;
+                if (rd8(ram, ram_size, b + 0x03u) < static_cast<std::uint8_t>(max_lv)) {
+                    wr8(ram, ram_size, b + 0x03u, static_cast<std::uint8_t>(max_lv));
+                }
+            }
+        }
+        return synced;
+    }
+
+    static int unlock_all_party(std::uint8_t *ram, std::size_t ram_size, int k) noexcept {
+        if (k != 1) return 0;
+        const std::uint8_t ylv = rd8(ram, ram_size, 0x00100280u + 0x03u);
+        const std::uint32_t yexp = rd32(ram, ram_size, 0x00100280u + 0x04u);
+        if (ylv < 1u || ylv > 99u) return 0;
+        int unlocked = 0;
+        for (int i = 1; i < 6; ++i) {
+            const std::uint32_t b = 0x00100280u + static_cast<std::uint32_t>(i) * 0x50u;
+            const std::uint8_t fl = rd8(ram, ram_size, b);
+            if ((fl & 0x40u) == 0u) {
+                wr8(ram, ram_size, b, static_cast<std::uint8_t>(fl | 0x40u));
+                if (rd8(ram, ram_size, b + 0x03u) < ylv) wr8(ram, ram_size, b + 0x03u, ylv);
+                if (rd32(ram, ram_size, b + 0x04u) < yexp) wr32(ram, ram_size, b + 0x04u, yexp);
+                ++unlocked;
+            }
+        }
+        return unlocked;
+    }
+
+    // Koudelka equipped-weapon durability (verified: actor+0x498 -> wpn ptr, +0x7A cur u16, +0x7C max u16).
+    static int hero_weapon_durability(const std::uint8_t *ram, std::size_t ram_size, int k, int s, bool is_max) noexcept {
+        if (k != 4 || s < 0 || s >= 3) return -1;
+        const std::uint32_t p = kdl_actor_ptr(ram, ram_size, s);
+        if (p == 0u || rd8(ram, ram_size, p + 0x4BAu) == 0u) return -1;
+        const std::uint32_t wpn = rd32(ram, ram_size, p + 0x498u);
+        if (wpn < 0x80010000u || wpn >= 0x801FE000u) return -1;
+        const int cur = static_cast<int>(rd16(ram, ram_size, wpn + 0x7Au));
+        const int maxd = static_cast<int>(rd16(ram, ram_size, wpn + 0x7Cu));
+        if (maxd < 1 || maxd > 999 || cur > maxd) return -1;
+        return is_max ? maxd : cur;
+    }
+
+    struct SelectedWeaponInfo {
+        bool valid = false;
+        int cur = -1;
+        int maxd = -1;
+        std::string name;
+    };
+
+    // Decode Koudelka's 2-byte-per-char nibble-encoded menu label (skipping 2-byte icon prefix at +0..+1).
+    static std::string kdl_decode_menu_label(const std::uint8_t *ram, std::size_t ram_size, std::uint32_t va) noexcept {
+        if (va < 0x80010000u || va >= 0x801FFFC0u) return {};
+        std::string out;
+        for (std::uint32_t i = 2u; i + 1u < 64u; i += 2u) {
+            const std::uint8_t c0 = rd8(ram, ram_size, va + i);
+            const std::uint8_t c1 = rd8(ram, ram_size, va + i + 1u);
+            if (c0 == 0u || c1 == 0u) break;
+            if (c0 < 0x40u || c0 > 0x4Fu || c1 < 0x40u || c1 > 0x4Fu) break;
+            const char ch = static_cast<char>(((c1 - 0x40u) << 4) | ((c0 - 0x40u) & 0x0Fu));
+            if (ch == '\0') break;
+            out.push_back(ch == '_' ? ' ' : ch);
+        }
+        return out;
+    }
+
+    static std::string kdl_read_weapon_name(const std::uint8_t *ram, std::size_t ram_size, std::uint32_t wpn_va) noexcept {
+        if (wpn_va < 0x80010000u || wpn_va >= 0x801FFE00u) return {};
+        std::string out;
+        for (std::uint32_t i = 0u; i < 32u; ++i) {
+            const std::uint8_t ch = rd8(ram, ram_size, wpn_va + 0x0Au + i);
+            if (ch == 0u) break;
+            out.push_back(ch == '_' ? ' ' : static_cast<char>(ch));
+        }
+        return out;
+    }
+
+    // Koudelka menu-selected weapon durability (supports Field Equip->Weapon, Field Equip->Slots,
+    // Field Items->Weapon, and Battle->Action->Weapon at ANY dynamic heap address across all 4 discs).
+    static SelectedWeaponInfo selected_weapon_info(const std::uint8_t *ram, std::size_t ram_size, int k) noexcept {
+        SelectedWeaponInfo out{};
+        if (k != 4 || !ram || ram_size != 0x00200000u) return out;
+        const std::uint32_t inv = rd32(ram, ram_size, 0x000B4DD0u);
+        const bool inv_valid = (inv >= 0x80010000u && inv < 0x801FD000u);
+
+        const std::uint32_t ovl = rd32(ram, ram_size, 0x000B6DF0u);
+        if (ovl != 4u && ovl != 5u) return out;
+
+        const auto read_weapon_at = [&](std::uint32_t wpn) noexcept -> SelectedWeaponInfo {
+            SelectedWeaponInfo w{};
+            if (wpn < 0x80010000u || wpn > 0x801FFFF0u - 0x94u) return w;
+            const int cur = static_cast<int>(rd16(ram, ram_size, wpn + 0x7Au));
+            const int maxd = static_cast<int>(rd16(ram, ram_size, wpn + 0x7Cu));
+            if (maxd < 1 || maxd > 999 || cur > maxd) return w;
+            w.name = kdl_read_weapon_name(ram, ram_size, wpn);
+            if (w.name.empty()) return w;
+            w.valid = true;
+            w.cur = cur;
+            w.maxd = maxd;
+            return w;
+        };
+
+        const auto resolve_ctrl = [&](std::uint32_t ctrl, bool is_slot_overview, bool &hovered_bare) noexcept -> SelectedWeaponInfo {
+            SelectedWeaponInfo res{};
+            hovered_bare = false;
+            const std::uint32_t idx = rd32(ram, ram_size, ctrl + 0x20u);
+            const std::uint32_t list_ptr = rd32(ram, ram_size, ctrl + 0x28u);
+            if (idx >= 64u || list_ptr < 0x80010000u || list_ptr >= 0x801FF000u) return res;
+            const std::uint32_t entry = rd32(ram, ram_size, list_ptr + idx * 4u);
+            if (entry < 0x80010000u || entry >= 0x801FF000u) return res;
+            const std::uint32_t str_ptr = rd32(ram, ram_size, entry + 0x10u);
+            const std::string label = kdl_decode_menu_label(ram, ram_size, str_ptr);
+            if (label.empty()) return res;
+            if (label == "Bare-Handed" || label == "None") {
+                hovered_bare = true;
+                return res;
+            }
+
+            if (inv_valid) {
+                if (!is_slot_overview && idx < 64u) {
+                    SelectedWeaponInfo direct = read_weapon_at(inv + 0x238u + idx * 0x94u);
+                    if (direct.valid && direct.name == label) return direct;
+                }
+                for (std::uint32_t i = 0u; i < 64u; ++i) {
+                    SelectedWeaponInfo cand = read_weapon_at(inv + 0x238u + i * 0x94u);
+                    if (cand.valid && cand.name == label) return cand;
+                }
+            }
+            // Fallback: scan weapon structs on heap (header u16 == 0x0003, matching name at +0x0A)
+            const char first_ch = label[0];
+            for (std::uint32_t off = 0x001A0000u; off + 0x94u < 0x001FE000u; off += 4u) {
+                if (rd16(ram, ram_size, off) != 0x0003u) continue;
+                const char c = static_cast<char>(rd8(ram, ram_size, off + 0x0Au));
+                if (c != first_ch && !(first_ch == ' ' && c == '_')) continue;
+                SelectedWeaponInfo cand = read_weapon_at(0x80000000u + off);
+                if (cand.valid && cand.name == label) return cand;
+            }
+            return res;
+        };
+
+        // Scan Koudelka's heap (0x80100000..0x801FA000) for all open list controllers using the
+        // invariant self-pointer signature: +0x1C == a+0x28, +0x24 == a+0x28, +0x3C != 0 (widget ptr).
+        // Do NOT early-return on a non-matching 0x31 controller (an earlier stale/non-weapon list must
+        // not shadow an active Equip->Weapon or Battle->Weapon controller later on the heap).
+        std::uint32_t slot_overview_ctrl = 0u;
+        bool any_31_bare = false;
+        for (std::uint32_t off = 0x00100000u; off + 0x40u < 0x001FA000u; off += 4u) {
+            const std::uint32_t tag = rd32(ram, ram_size, off + 0x30u);
+            if (tag != 0x31u && tag != 0x10u) continue;
+            const std::uint32_t va = 0x80000000u + off;
+            if (rd32(ram, ram_size, off + 0x1Cu) != va + 0x28u) continue;
+            if (rd32(ram, ram_size, off + 0x24u) != va + 0x28u) continue;
+            const std::uint32_t wgt = rd32(ram, ram_size, off + 0x3Cu);
+            if (wgt < 0x80010000u || wgt >= 0x801FF000u) continue;
+            if (tag == 0x31u) {
+                if (rd32(ram, ram_size, off + 0x08u) != 1u) continue;
+                bool bare = false;
+                SelectedWeaponInfo hit = resolve_ctrl(va, false, bare);
+                if (hit.valid) return hit;
+                if (bare) any_31_bare = true;
+            } else if (tag == 0x10u && ovl == 4u && rd32(ram, ram_size, off + 0x20u) == 0u) {
+                slot_overview_ctrl = va;
+            }
+        }
+        if (slot_overview_ctrl != 0u && !any_31_bare) {
+            bool bare = false;
+            return resolve_ctrl(slot_overview_ctrl, true, bare);
+        }
+        return out;
+    }
+};
+
+}  // namespace detail
+
+#ifdef NOCTURNE_MOD_ENGINE_WITH_LUA54
+}  // namespace mod_engine
+#include "mod_lua54.hpp"
+namespace mod_engine {
+namespace detail {
+using LuaScript = Lua54Script;
+}  // namespace detail
+#else
+namespace detail {
+// Metadata-only stub for targets that do not execute Lua scripts (e.g. sh2launcher).
 struct LuaScript {
     std::string mod_name;
     std::string mod_folder;
     std::filesystem::path mod_dir;
+    std::filesystem::path state_path;
     std::string file_name;
-    std::vector<Token> tokens;
-    std::unordered_map<std::string, FunctionDef> funcs;
-    std::unordered_map<std::string, Val> globals;
-    std::unordered_map<std::string, Val> save_store;
+    bool coop_safe = false;
     std::unordered_map<std::string, double> settings_store;
     std::unordered_map<std::string, std::string> string_settings_store;
-    bool top_level_ran = false;
 
-    void load_state_file() {
-        save_store.clear();
-        if (mod_dir.empty()) return;
-        std::ifstream ifs(mod_dir / "mod_state.ini");
-        if (!ifs) return;
-        std::string line;
-        while (std::getline(ifs, line)) {
-            const std::size_t eq = line.find('=');
-            if (eq == std::string::npos) continue;
-            std::string k = line.substr(0, eq);
-            std::string v = line.substr(eq + 1);
-            while (!k.empty() && std::isspace(static_cast<unsigned char>(k.back()))) k.pop_back();
-            while (!k.empty() && std::isspace(static_cast<unsigned char>(k.front()))) k.erase(k.begin());
-            while (!v.empty() && (v.back() == '\r' || v.back() == '\n')) v.pop_back();
-            if (k.empty()) continue;
-            if (v.rfind("s:", 0) == 0) {
-                save_store[k] = Val::string(v.substr(2));
-            } else if (v.rfind("n:", 0) == 0) {
-                save_store[k] = Val::number(std::strtod(v.c_str() + 2, nullptr));
-            } else {
-                char *endp = nullptr;
-                const double dv = std::strtod(v.c_str(), &endp);
-                if (endp && *endp == '\0' && !v.empty()) save_store[k] = Val::number(dv);
-                else save_store[k] = Val::string(v);
-            }
-        }
-    }
-
-    void flush_state_file() const {
-        if (mod_dir.empty()) return;
-        std::ofstream ofs(mod_dir / "mod_state.ini", std::ios::trunc);
-        if (!ofs) return;
-        for (const auto &kv : save_store) {
-            if (kv.second.is_nil) continue;
-            if (kv.second.is_str) ofs << kv.first << "=s:" << kv.second.str << "\n";
-            else ofs << kv.first << "=n:" << kv.second.to_string() << "\n";
-        }
-    }
-
-    bool load_source(const std::string &mod, const std::string &fname, const std::string &src,
-                     const std::filesystem::path &mdir = {},
-                     const std::unordered_map<std::string, double> &cfg = {},
-                     const std::unordered_map<std::string, std::string> &str_cfg = {}) {
-        mod_name = mod;
-        mod_dir = mdir;
-        mod_folder = mdir.empty() ? mod : mdir.filename().string();
-        file_name = fname;
-        tokens = tokenize(src);
-        funcs.clear();
-        globals.clear();
-        settings_store = cfg;
-        string_settings_store = str_cfg;
-        load_state_file();
-        top_level_ran = false;
-        index_functions();
-        return !funcs.empty() || tokens.size() > 1;
-    }
-
-    bool has_hook(const char *name) const {
-        return funcs.find(name) != funcs.end();
-    }
-
-    void run_top_level(ScriptHostCtx &ctx) {
-        if (top_level_ran) return;
-        top_level_ran = true;
-        ExecState ex{*this, ctx};
-        ex.exec_range(0, tokens.size() - 1, /*skip_funcs=*/true);
-    }
-
-    void call_hook(const char *name, ScriptHostCtx &ctx, const std::vector<Val> &args = {}) {
-        if (!top_level_ran) run_top_level(ctx);
-        const auto it = funcs.find(name);
-        if (it == funcs.end()) return;
-        ExecState ex{*this, ctx};
-        ex.call_user_func(it->second, args);
-    }
-
-private:
-    void index_functions() {
-        const std::size_t n = tokens.size();
-        for (std::size_t i = 0; i + 3 < n; ++i) {
-            if (tokens[i].kind != TokKind::KwFunction || tokens[i + 1].kind != TokKind::Ident ||
-                tokens[i + 2].kind != TokKind::LParen) {
-                continue;
-            }
-            const std::string fn_name = tokens[i + 1].text;
-            std::size_t p = i + 3;
-            FunctionDef def{};
-            while (p < n && tokens[p].kind != TokKind::RParen && tokens[p].kind != TokKind::Eof) {
-                if (tokens[p].kind == TokKind::Ident) def.params.push_back(tokens[p].text);
-                ++p;
-            }
-            if (p >= n || tokens[p].kind != TokKind::RParen) continue;
-            ++p;  // past ')'
-            def.body_start = p;
-            int depth = 1;
-            while (p < n && tokens[p].kind != TokKind::Eof) {
-                const TokKind k = tokens[p].kind;
-                if (k == TokKind::KwFunction || k == TokKind::KwIf || k == TokKind::KwFor || k == TokKind::KwWhile) {
-                    ++depth;
-                } else if (k == TokKind::KwEnd) {
-                    if (--depth == 0) break;
-                }
-                ++p;
-            }
-            def.body_end = p;
-            funcs[fn_name] = std::move(def);
-            i = p;
-        }
-    }
-
-    struct ExecState {
-        LuaScript &script;
-        ScriptHostCtx &ctx;
-        ExecState(LuaScript &s, ScriptHostCtx &c) : script(s), ctx(c) {}
-        std::size_t pos = 0;
-        std::size_t end_pos = 0;
-        std::vector<std::unordered_map<std::string, Val>> scopes;
-        int steps = 0;
-        static constexpr int kMaxSteps = 12000;
-        bool returned = false;
-        bool broke = false;
-        bool eval_enabled = true;
-        Val ret_val = Val::nil();
-
-        const Token &peek(std::size_t off = 0) const noexcept {
-            const std::size_t idx = pos + off;
-            return (idx < end_pos && idx < script.tokens.size()) ? script.tokens[idx] : script.tokens.back();
-        }
-        const Token &advance() noexcept {
-            const Token &t = peek();
-            if (pos < end_pos) ++pos;
-            return t;
-        }
-        bool match(TokKind k) noexcept {
-            if (peek().kind == k) { advance(); return true; }
-            return false;
-        }
-
-        Val get_var(const std::string &name) const {
-            for (auto it = scopes.rbegin(); it != scopes.rend(); ++it) {
-                const auto f = it->find(name);
-                if (f != it->end()) return f->second;
-            }
-            const auto g = script.globals.find(name);
-            if (g != script.globals.end()) return g->second;
-            return Val::nil();
-        }
-
-        void set_var(const std::string &name, const Val &v, bool force_local) {
-            if (force_local && !scopes.empty()) {
-                scopes.back()[name] = v;
-                return;
-            }
-            for (auto it = scopes.rbegin(); it != scopes.rend(); ++it) {
-                const auto f = it->find(name);
-                if (f != it->end()) { f->second = v; return; }
-            }
-            script.globals[name] = v;
-        }
-
-        std::uint32_t read_u32_mem(std::uint32_t addr) const noexcept {
-            if (!ctx.ram || ctx.ram_size == 0) return 0u;
-            const std::size_t off = static_cast<std::size_t>(addr) & (ctx.ram_size - 1u);
-            std::uint32_t v = 0;
-            if (off + 4 <= ctx.ram_size) std::memcpy(&v, ctx.ram + off, 4);
-            return v;
-        }
-        std::uint16_t read_u16_mem(std::uint32_t addr) const noexcept {
-            if (!ctx.ram || ctx.ram_size == 0) return 0u;
-            const std::size_t off = static_cast<std::size_t>(addr) & (ctx.ram_size - 1u);
-            std::uint16_t v = 0;
-            if (off + 2 <= ctx.ram_size) std::memcpy(&v, ctx.ram + off, 2);
-            return v;
-        }
-        std::uint8_t read_u8_mem(std::uint32_t addr) const noexcept {
-            if (!ctx.ram || ctx.ram_size == 0) return 0u;
-            const std::size_t off = static_cast<std::size_t>(addr) & (ctx.ram_size - 1u);
-            return (off < ctx.ram_size) ? ctx.ram[off] : 0u;
-        }
-        void write_u32_mem(std::uint32_t addr, std::uint32_t v) const noexcept {
-            if (!ctx.ram || ctx.ram_size == 0) return;
-            const std::size_t off = static_cast<std::size_t>(addr) & (ctx.ram_size - 1u);
-            if (off + 4 <= ctx.ram_size) std::memcpy(ctx.ram + off, &v, 4);
-        }
-        void write_u16_mem(std::uint32_t addr, std::uint16_t v) const noexcept {
-            if (!ctx.ram || ctx.ram_size == 0) return;
-            const std::size_t off = static_cast<std::size_t>(addr) & (ctx.ram_size - 1u);
-            if (off + 2 <= ctx.ram_size) std::memcpy(ctx.ram + off, &v, 2);
-        }
-        void write_u8_mem(std::uint32_t addr, std::uint8_t v) const noexcept {
-            if (!ctx.ram || ctx.ram_size == 0) return;
-            const std::size_t off = static_cast<std::size_t>(addr) & (ctx.ram_size - 1u);
-            if (off < ctx.ram_size) ctx.ram[off] = v;
-        }
-
-        std::uint32_t next_rng() noexcept {
-            if (!ctx.rng_state) return 1u;
-            std::uint32_t x = *ctx.rng_state;
-            if (x == 0u) x = 0x6D2B79F5u;
-            x ^= x << 13; x ^= x >> 17; x ^= x << 5;
-            *ctx.rng_state = x;
-            return x;
-        }
-
-        // Semantic Game Detector (0=none/title, 1=SH1, 2=SH2, 3=SH3, 4=Koudelka PS1)
-        int detect_active_game() const noexcept {
-            if (!ctx.ram || ctx.ram_size == 0) return 0;
-            if (ctx.ram_size >= 0x00500000u) {
-                // SH1 (SLUS-20347): "Ch" at 0x004CAE40, Yuri joined & playtime >= 1s
-                if (read_u8_mem(0x004CAE40u) == 0x43u && read_u8_mem(0x004CAE41u) == 0x68u &&
-                    (read_u8_mem(0x00100280u) & 0x40u) != 0u && read_u32_mem(0x0010000Cu) >= 1000u) {
-                    return 1;
-                }
-                // SH2: Covenant (SLUS-21041): "SSH_" at 0x00100000, playtime float >= 1.0
-                if (read_u8_mem(0x00100000u) == 0x53u && read_u8_mem(0x00100001u) == 0x53u &&
-                    read_u8_mem(0x00100002u) == 0x48u) {
-                    const std::uint32_t raw = read_u32_mem(0x00102300u);
-                    float pt = 0.0f; std::memcpy(&pt, &raw, 4);
-                    if (pt >= 1.0f && pt < 1e8f) return 2;
-                }
-                // SH3: From the New World (SLUS-21326): "SH3C" at 0x0010001D, playtime >= 1s
-                if (read_u8_mem(0x0010001Du) == 0x53u && read_u8_mem(0x0010001Eu) == 0x48u &&
-                    read_u8_mem(0x0010001Fu) == 0x33u && read_u32_mem(0x00100098u) >= 1000u) {
-                    return 3;
-                }
-            } else if (ctx.ram_size == 0x00200000u) {
-                // Koudelka (PS1): party root pointer at 0x800B59A0 (offset 0x0B59A0)
-                const std::uint32_t root = read_u32_mem(0x000B59A0u);
-                if (root >= 0x80010000u && root < 0x801FF000u) {
-                    const std::uint32_t p_kdl = read_u32_mem(root - 0x44u);
-                    if (p_kdl >= 0x80010000u && p_kdl < 0x801FE000u && read_u8_mem(p_kdl + 0x146u) == 'K') {
-                        return 4;
-                    }
-                }
-            }
-            return 0;
-        }
-
-        std::uint32_t sem_get_cash(int k) const noexcept {
-            if (k == 1) return read_u32_mem(0x00100008u);
-            if (k == 2) return read_u32_mem(0x00102D30u + static_cast<std::uint32_t>(read_u8_mem(0x00100132u) & 3u) * 4u);
-            if (k == 3) return read_u32_mem(0x00100D54u);
-            return 0u;
-        }
-        std::uint32_t sem_add_cash(int k, std::int64_t delta) const noexcept {
-            if (k < 1 || k > 3) return 0u;
-            const std::int64_t cur = static_cast<std::int64_t>(sem_get_cash(k));
-            const std::uint32_t nxt = static_cast<std::uint32_t>(std::clamp<std::int64_t>(cur + delta, 0, 9999999));
-            if (k == 1) write_u32_mem(0x00100008u, nxt);
-            else if (k == 2) write_u32_mem(0x00102D30u + static_cast<std::uint32_t>(read_u8_mem(0x00100132u) & 3u) * 4u, nxt);
-            else if (k == 3) write_u32_mem(0x00100D54u, nxt);
-            return nxt;
-        }
-        std::uint32_t sem_get_battles(int k) const noexcept {
-            if (k == 1) return read_u32_mem(0x001014A4u);
-            if (k == 2) return read_u32_mem(0x001016E4u);
-            if (k == 3) return read_u32_mem(0x00102734u);
-            return 0u;
-        }
-        std::uint32_t sem_get_ring(int k, int which) const noexcept {
-            // which: 0=attempts, 1=successes, 2=perfects
-            if (k == 1) return read_u32_mem(which == 0 ? 0x001014ACu : (which == 1 ? 0x001014B0u : 0x001014B4u));
-            if (k == 2) return read_u32_mem(which == 0 ? 0x001017C8u : (which == 1 ? 0x001017CCu : 0x001017D0u));
-            if (k == 3) {
-                const std::uint32_t off = (which == 0) ? 0x0Cu : (which == 1 ? 0x18u : 0x1Cu);
-                std::uint32_t sum = 0;
-                for (int i = 0; i < 7; ++i) sum += read_u32_mem(0x00102778u + static_cast<std::uint32_t>(i) * 0x90u + off);
-                return sum;
-            }
-            return 0u;
-        }
-        int sem_get_max_level(int k) const noexcept {
-            int ml = 0;
-            if (k == 1) {
-                for (int i = 0; i < 6; ++i) {
-                    const std::uint32_t b = 0x00100280u + static_cast<std::uint32_t>(i) * 0x50u;
-                    if ((read_u8_mem(b) & 0x40u) != 0u) ml = std::max(ml, static_cast<int>(read_u8_mem(b + 0x03u)));
-                }
-            } else if (k == 2) {
-                for (int i = 0; i < 14; ++i) {
-                    const std::uint32_t b = 0x00100250u + static_cast<std::uint32_t>(i) * 0x90u;
-                    if (read_u8_mem(b + 0x16u) != 0u) ml = std::max(ml, static_cast<int>(read_u8_mem(b + 0x0Fu)));
-                }
-            } else if (k == 3) {
-                for (int i = 0; i < 7; ++i) {
-                    const std::uint32_t b = 0x00100D70u + static_cast<std::uint32_t>(i) * 0x84u;
-                    if (read_u8_mem(b + 0x0Au) != 0u) ml = std::max(ml, static_cast<int>(read_u8_mem(b + 0x03u)));
-                }
-            } else if (k == 4) {
-                const std::uint32_t root = read_u32_mem(0x000B59A0u);
-                const std::uint32_t offs[3] = {0x44u, 0x48u, 0x4Cu};
-                for (int i = 0; i < 3; ++i) {
-                    const std::uint32_t p = read_u32_mem(root - offs[i]);
-                    if (p >= 0x80010000u && p < 0x801FE000u && read_u8_mem(p + 0x4BAu) != 0u) {
-                        ml = std::max(ml, static_cast<int>(read_u32_mem(p + 0x2D8u)));
-                    }
-                }
-            }
-            return ml;
-        }
-        int sem_heal_party(int k, int pct) const noexcept {
-            if (pct <= 0) return 0;
-            pct = std::clamp(pct, 1, 100);
-            int healed = 0;
-            if (k == 2) {
-                for (int i = 0; i < 14; ++i) {
-                    const std::uint32_t b = 0x00100250u + static_cast<std::uint32_t>(i) * 0x90u;
-                    const std::uint16_t hm = read_u16_mem(b + 0x28u);
-                    const std::uint16_t hc = read_u16_mem(b + 0x2Au);
-                    if (read_u8_mem(b + 0x16u) != 0u && hm >= 10u && hc > 0u && hc < hm) {
-                        const std::uint16_t add = static_cast<std::uint16_t>(std::max(1, static_cast<int>(hm) * pct / 100));
-                        write_u16_mem(b + 0x2Au, static_cast<std::uint16_t>(std::min<int>(hm, hc + add)));
-                        ++healed;
-                    }
-                }
-            } else if (k == 3) {
-                for (int i = 0; i < 7; ++i) {
-                    const std::uint32_t b = 0x00100D70u + static_cast<std::uint32_t>(i) * 0x84u;
-                    const std::uint16_t hc = read_u16_mem(b + 0x1Cu);
-                    const std::uint16_t hm = read_u16_mem(b + 0x1Eu);
-                    if (read_u8_mem(b + 0x0Au) != 0u && hm >= 10u && hc > 0u && hc < hm) {
-                        const std::uint16_t add = static_cast<std::uint16_t>(std::max(1, static_cast<int>(hm) * pct / 100));
-                        write_u16_mem(b + 0x1Cu, static_cast<std::uint16_t>(std::min<int>(hm, hc + add)));
-                        ++healed;
-                    }
-                }
-            } else if (k == 4) {
-                const std::uint32_t root = read_u32_mem(0x000B59A0u);
-                const std::uint32_t offs[3] = {0x44u, 0x48u, 0x4Cu};
-                for (int i = 0; i < 3; ++i) {
-                    const std::uint32_t p = read_u32_mem(root - offs[i]);
-                    if (p >= 0x80010000u && p < 0x801FE000u && read_u8_mem(p + 0x4BAu) != 0u) {
-                        const std::uint16_t hc = read_u16_mem(p + 0x410u);
-                        const std::uint16_t hm = read_u16_mem(p + 0x412u);
-                        if (hm >= 10u && hc > 0u && hc < hm) {
-                            const std::uint16_t add = static_cast<std::uint16_t>(std::max(1, static_cast<int>(hm) * pct / 100));
-                            write_u16_mem(p + 0x410u, static_cast<std::uint16_t>(std::min<int>(hm, hc + add)));
-                            ++healed;
-                        }
-                    }
-                }
-            }
-            return healed;
-        }
-        int sem_add_party_exp(int k, std::uint32_t amount) const noexcept {
-            if (amount == 0u) return 0;
-            int boosted = 0;
-            if (k == 1) {
-                for (int i = 0; i < 6; ++i) {
-                    const std::uint32_t b = 0x00100280u + static_cast<std::uint32_t>(i) * 0x50u;
-                    if ((read_u8_mem(b) & 0x40u) != 0u) {
-                        write_u32_mem(b + 0x04u, read_u32_mem(b + 0x04u) + amount);
-                        ++boosted;
-                    }
-                }
-            } else if (k == 4) {
-                const std::uint32_t root = read_u32_mem(0x000B59A0u);
-                const std::uint32_t offs[3] = {0x44u, 0x48u, 0x4Cu};
-                for (int i = 0; i < 3; ++i) {
-                    const std::uint32_t p = read_u32_mem(root - offs[i]);
-                    if (p >= 0x80010000u && p < 0x801FE000u && read_u8_mem(p + 0x4BAu) != 0u) {
-                        write_u32_mem(p + 0x2DCu, read_u32_mem(p + 0x2DCu) + amount);
-                        ++boosted;
-                    }
-                }
-            }
-            return boosted;
-        }
-        int sem_sync_bench_exp(int k) const noexcept {
-            if (k != 1) return 0;
-            std::uint32_t max_exp = 0u;
-            std::uint8_t max_lv = 1u;
-            for (int i = 0; i < 6; ++i) {
-                const std::uint32_t b = 0x00100280u + static_cast<std::uint32_t>(i) * 0x50u;
-                if ((read_u8_mem(b) & 0x40u) != 0u) {
-                    max_exp = std::max(max_exp, read_u32_mem(b + 0x04u));
-                    const std::uint8_t lv = read_u8_mem(b + 0x03u);
-                    if (lv >= 1u && lv <= 99u) max_lv = std::max(max_lv, lv);
-                }
-            }
-            int synced = 0;
-            for (int i = 0; i < 6; ++i) {
-                const std::uint32_t b = 0x00100280u + static_cast<std::uint32_t>(i) * 0x50u;
-                if ((read_u8_mem(b) & 0x40u) != 0u) {
-                    if (read_u32_mem(b + 0x04u) < max_exp) { write_u32_mem(b + 0x04u, max_exp); ++synced; }
-                    if (read_u8_mem(b + 0x03u) < max_lv) write_u8_mem(b + 0x03u, max_lv);
-                }
-            }
-            return synced;
-        }
-        int sem_unlock_all_party(int k) const noexcept {
-            if (k != 1) return 0;
-            const std::uint8_t ylv = read_u8_mem(0x00100280u + 0x03u);
-            const std::uint32_t yexp = read_u32_mem(0x00100280u + 0x04u);
-            if (ylv < 1u || ylv > 99u) return 0;
-            int unlocked = 0;
-            for (int i = 1; i < 6; ++i) {
-                const std::uint32_t b = 0x00100280u + static_cast<std::uint32_t>(i) * 0x50u;
-                const std::uint8_t fl = read_u8_mem(b);
-                if ((fl & 0x40u) == 0u) {
-                    write_u8_mem(b, static_cast<std::uint8_t>(fl | 0x40u));
-                    if (read_u8_mem(b + 0x03u) < ylv) write_u8_mem(b + 0x03u, ylv);
-                    if (read_u32_mem(b + 0x04u) < yexp) write_u32_mem(b + 0x04u, yexp);
-                    ++unlocked;
-                }
-            }
-            return unlocked;
-        }
-
-        Val call_builtin_or_user(const std::string &name, const std::vector<Val> &args) {
-            if (!eval_enabled) return Val::nil();
-            auto arg_u32 = [&](std::size_t i) -> std::uint32_t {
-                return (i < args.size()) ? static_cast<std::uint32_t>(static_cast<std::int64_t>(args[i].num)) : 0u;
-            };
-            auto arg_num = [&](std::size_t i) -> double {
-                return (i < args.size()) ? args[i].num : 0.0;
-            };
-            // High-Level Semantic Mod API (zero hex addresses required!)
-            if (name == "is_in_game")         return Val::boolean(detect_active_game() != 0);
-            if (name == "get_cash")           return Val::number(static_cast<double>(sem_get_cash(detect_active_game())));
-            if (name == "add_cash")           return Val::number(static_cast<double>(sem_add_cash(detect_active_game(), static_cast<std::int64_t>(arg_num(0)))));
-            if (name == "get_battles_won")    return Val::number(static_cast<double>(sem_get_battles(detect_active_game())));
-            if (name == "get_ring_attempts")  return Val::number(static_cast<double>(sem_get_ring(detect_active_game(), 0)));
-            if (name == "get_ring_successes") return Val::number(static_cast<double>(sem_get_ring(detect_active_game(), 1)));
-            if (name == "get_ring_perfects")  return Val::number(static_cast<double>(sem_get_ring(detect_active_game(), 2)));
-            if (name == "get_max_level")      return Val::number(static_cast<double>(sem_get_max_level(detect_active_game())));
-            if (name == "heal_party")         return Val::number(static_cast<double>(sem_heal_party(detect_active_game(), static_cast<int>(arg_num(0)))));
-            if (name == "add_party_exp")      return Val::number(static_cast<double>(sem_add_party_exp(detect_active_game(), arg_u32(0))));
-            if (name == "sync_bench_exp")     return Val::number(static_cast<double>(sem_sync_bench_exp(detect_active_game())));
-            if (name == "unlock_all_party")   return Val::number(static_cast<double>(sem_unlock_all_party(detect_active_game())));
-
-            // Expanded Per-Hero Semantic Stat API (slot is 0-based)
-            if (name == "get_hero_count") {
-                const int g = detect_active_game();
-                return Val::number(g == 1 ? 6.0 : (g == 2 ? 8.0 : (g == 3 ? 7.0 : (g == 4 ? 3.0 : 0.0))));
-            }
-            if (name == "get_hero_joined") {
-                const int g = detect_active_game(), s = static_cast<int>(arg_num(0));
-                if (g == 1 && s >= 0 && s < 6) return Val::boolean((read_u8_mem(0x00100280u + static_cast<std::uint32_t>(s) * 0x50u) & 0x40u) != 0u);
-                if (g == 2 && s >= 0 && s < 8) return Val::boolean(read_u8_mem(0x00100250u + static_cast<std::uint32_t>(s) * 0x90u + 0x16u) != 0u);
-                if (g == 3 && s >= 0 && s < 7) return Val::boolean(read_u8_mem(0x00100D70u + static_cast<std::uint32_t>(s) * 0x84u + 0x0Au) != 0u);
-                if (g == 4 && s >= 0 && s < 3) {
-                    const std::uint32_t root = read_u32_mem(0x000B59A0u);
-                    const std::uint32_t p = read_u32_mem(root - 0x44u - static_cast<std::uint32_t>(s) * 4u);
-                    return Val::boolean(p >= 0x80010000u && p < 0x801FE000u && read_u8_mem(p + 0x4BAu) != 0u);
-                }
-                return Val::boolean(false);
-            }
-            if (name == "get_hero_level") {
-                const int g = detect_active_game(), s = static_cast<int>(arg_num(0));
-                if (g == 1 && s >= 0 && s < 6) return Val::number(read_u8_mem(0x00100280u + static_cast<std::uint32_t>(s) * 0x50u + 0x03u));
-                if (g == 2 && s >= 0 && s < 8) return Val::number(read_u8_mem(0x00100250u + static_cast<std::uint32_t>(s) * 0x90u + 0x0Fu));
-                if (g == 3 && s >= 0 && s < 7) return Val::number(read_u8_mem(0x00100D70u + static_cast<std::uint32_t>(s) * 0x84u + 0x03u));
-                if (g == 4 && s >= 0 && s < 3) {
-                    const std::uint32_t p = read_u32_mem(read_u32_mem(0x000B59A0u) - 0x44u - static_cast<std::uint32_t>(s) * 4u);
-                    if (p >= 0x80010000u && p < 0x801FE000u) return Val::number(read_u16_mem(p + 0x2D8u));
-                }
-                return Val::number(0.0);
-            }
-            if (name == "get_hero_hp" || name == "get_hero_max_hp" || name == "set_hero_hp" ||
-                name == "get_hero_mp" || name == "get_hero_max_mp" || name == "set_hero_mp") {
-                const int g = detect_active_game(), s = static_cast<int>(arg_num(0));
-                const bool is_mp = (name.find("mp") != std::string::npos);
-                const bool is_max = (name.find("max") != std::string::npos);
-                const bool is_set = (name.rfind("set_", 0) == 0);
-                std::uint32_t addr = 0u;
-                if (g == 1 && s >= 0 && s < 6) {
-                    const std::uint32_t b = 0x00100280u + static_cast<std::uint32_t>(s) * 0x50u;
-                    addr = b + (is_mp ? (is_max ? 0x16u : 0x12u) : (is_max ? 0x14u : 0x10u));
-                } else if (g == 2 && s >= 0 && s < 8) {
-                    const std::uint32_t b = 0x00100250u + static_cast<std::uint32_t>(s) * 0x90u;
-                    addr = b + (is_mp ? (is_max ? 0x2Cu : 0x2Eu) : (is_max ? 0x28u : 0x2Au));
-                } else if (g == 3 && s >= 0 && s < 7) {
-                    const std::uint32_t b = 0x00100D70u + static_cast<std::uint32_t>(s) * 0x84u;
-                    addr = b + (is_mp ? (is_max ? 0x22u : 0x20u) : (is_max ? 0x1Eu : 0x1Cu));
-                } else if (g == 4 && s >= 0 && s < 3) {
-                    const std::uint32_t p = read_u32_mem(read_u32_mem(0x000B59A0u) - 0x44u - static_cast<std::uint32_t>(s) * 4u);
-                    if (p >= 0x80010000u && p < 0x801FE000u) {
-                        addr = p + (is_mp ? (is_max ? 0x416u : 0x414u) : (is_max ? 0x412u : 0x410u));
-                    }
-                }
-                if (addr == 0u) return Val::number(0.0);
-                if (is_set) {
-                    const int v = std::clamp(static_cast<int>(arg_num(1)), 0, 9999);
-                    write_u16_mem(addr, static_cast<std::uint16_t>(v));
-                    return Val::number(static_cast<double>(v));
-                }
-                return Val::number(static_cast<double>(read_u16_mem(addr)));
-            }
-            if (name == "get_hero_exp" || name == "set_hero_exp") {
-                const int g = detect_active_game(), s = static_cast<int>(arg_num(0));
-                std::uint32_t addr = 0u;
-                if (g == 1 && s >= 0 && s < 6) addr = 0x00100280u + static_cast<std::uint32_t>(s) * 0x50u + 0x04u;
-                else if (g == 2 && s >= 0 && s < 8) addr = 0x00100250u + static_cast<std::uint32_t>(s) * 0x90u + 0x10u;
-                else if (g == 3 && s >= 0 && s < 7) addr = 0x00100D70u + static_cast<std::uint32_t>(s) * 0x84u + 0x04u;
-                else if (g == 4 && s >= 0 && s < 3) {
-                    const std::uint32_t p = read_u32_mem(read_u32_mem(0x000B59A0u) - 0x44u - static_cast<std::uint32_t>(s) * 4u);
-                    if (p >= 0x80010000u && p < 0x801FE000u) addr = p + 0x2DCu;
-                }
-                if (addr == 0u) return Val::number(0.0);
-                if (name == "set_hero_exp") {
-                    const std::uint32_t v = arg_u32(1);
-                    write_u32_mem(addr, v);
-                    return Val::number(static_cast<double>(v));
-                }
-                return Val::number(static_cast<double>(read_u32_mem(addr)));
-            }
-
-            // Per-Mod Persistent Save Data (mod_state.ini)
-            if (name == "save_get") {
-                if (args.empty()) return Val::nil();
-                const std::string k = args[0].to_string();
-                const auto it = script.save_store.find(k);
-                if (it != script.save_store.end()) return it->second;
-                return (args.size() > 1) ? args[1] : Val::nil();
-            }
-            if (name == "save_set") {
-                if (args.size() >= 2) {
-                    script.save_store[args[0].to_string()] = args[1];
-                    script.flush_state_file();
-                }
-                return Val::nil();
-            }
-            if (name == "save_delete") {
-                if (!args.empty()) {
-                    script.save_store.erase(args[0].to_string());
-                    script.flush_state_file();
-                }
-                return Val::nil();
-            }
-
-            // Configurable Mod Settings (mod.json "settings" + mod_config.ini)
-            if (name == "get_setting") {
-                if (args.empty()) return Val::number(0.0);
-                const std::string k = args[0].to_string();
-                const auto it = script.settings_store.find(k);
-                if (it != script.settings_store.end()) return Val::number(it->second);
-                return (args.size() > 1) ? args[1] : Val::number(0.0);
-            }
-            if (name == "get_setting_str") {
-                if (args.empty()) return Val::string("");
-                const std::string k = args[0].to_string();
-                const auto sit = script.string_settings_store.find(k);
-                if (sit != script.string_settings_store.end()) return Val::string(sit->second);
-                const auto nit = script.settings_store.find(k);
-                if (nit != script.settings_store.end()) return Val::string(Val::number(nit->second).to_string());
-                return (args.size() > 1) ? Val::string(args[1].to_string()) : Val::string("");
-            }
-
-            // Hotkey & Gamepad Input Queries
-            if (name == "is_key_down")    return Val::boolean(!args.empty() && (ctx.keys_down & mod_input::key_mask_from_name(args[0].to_string())) != 0u);
-            if (name == "is_key_pressed") return Val::boolean(!args.empty() && (ctx.keys_pressed & mod_input::key_mask_from_name(args[0].to_string())) != 0u);
-            if (name == "is_pad_down")    return Val::boolean(!args.empty() && (ctx.pad_down & mod_input::pad_mask_from_name(args[0].to_string())) != 0u);
-            if (name == "is_pad_pressed") return Val::boolean(!args.empty() && (ctx.pad_pressed & mod_input::pad_mask_from_name(args[0].to_string())) != 0u);
-
-            // Custom Pinned Gothic HUD Widgets
-            if (name == "hud_set") {
-                if (ctx.hud_widgets && args.size() >= 3) {
-                    const std::string id = script.mod_folder + ":" + args[0].to_string();
-                    const std::string lbl = args[1].to_string();
-                    const std::string val = args[2].to_string();
-                    std::uint32_t col = 0xE6C88Au;
-                    if (args.size() >= 4) {
-                        if (args[3].is_str) {
-                            std::string hs = args[3].str;
-                            if (!hs.empty() && hs[0] == '#') hs.erase(0, 1);
-                            col = static_cast<std::uint32_t>(std::strtoul(hs.c_str(), nullptr, 16)) & 0xFFFFFFu;
-                        } else {
-                            col = arg_u32(3) & 0xFFFFFFu;
-                        }
-                    }
-                    bool updated = false;
-                    for (auto &w : *ctx.hud_widgets) {
-                        if (w.id == id) { w.label = lbl; w.value = val; w.color_rgb = col; updated = true; break; }
-                    }
-                    if (!updated && ctx.hud_widgets->size() < 6) {
-                        ctx.hud_widgets->push_back(HudWidget{id, lbl, val, col});
-                    }
-                }
-                return Val::nil();
-            }
-            if (name == "hud_clear") {
-                if (ctx.hud_widgets && !args.empty()) {
-                    const std::string id = script.mod_folder + ":" + args[0].to_string();
-                    ctx.hud_widgets->erase(
-                        std::remove_if(ctx.hud_widgets->begin(), ctx.hud_widgets->end(),
-                                       [&](const HudWidget &w) { return w.id == id; }),
-                        ctx.hud_widgets->end());
-                }
-                return Val::nil();
-            }
-            if (name == "set_item_glow") {
-                if (ctx.item_glow_strength && !args.empty()) {
-                    *ctx.item_glow_strength = std::clamp(static_cast<float>(args[0].num), 0.0f, 1.5f);
-                }
-                if (ctx.item_glow_rgb && args.size() >= 2) {
-                    if (args[1].is_str) {
-                        std::string hs = args[1].str;
-                        if (!hs.empty() && hs[0] == '#') hs.erase(0, 1);
-                        *ctx.item_glow_rgb = static_cast<std::uint32_t>(std::strtoul(hs.c_str(), nullptr, 16)) & 0xFFFFFFu;
-                    } else {
-                        *ctx.item_glow_rgb = arg_u32(1) & 0xFFFFFFu;
-                    }
-                }
-                return Val::nil();
-            }
-            if (name == "hud_clear_all") {
-                if (ctx.hud_widgets) {
-                    const std::string pfx = script.mod_folder + ":";
-                    ctx.hud_widgets->erase(
-                        std::remove_if(ctx.hud_widgets->begin(), ctx.hud_widgets->end(),
-                                       [&](const HudWidget &w) { return w.id.rfind(pfx, 0) == 0; }),
-                        ctx.hud_widgets->end());
-                }
-                return Val::nil();
-            }
-
-            // Custom 2D Drawing Canvas API (960x720 virtual coords, auto-scaled on PS1 & PS2)
-            auto parse_hex_rgb = [&](std::size_t idx, std::uint32_t def_rgb) -> std::uint32_t {
-                if (idx >= args.size()) return def_rgb;
-                if (args[idx].is_str) {
-                    std::string hs = args[idx].str;
-                    if (!hs.empty() && hs[0] == '#') hs.erase(0, 1);
-                    if (hs.rfind("0x", 0) == 0 || hs.rfind("0X", 0) == 0) hs.erase(0, 2);
-                    return static_cast<std::uint32_t>(std::strtoul(hs.c_str(), nullptr, 16)) & 0xFFFFFFu;
-                }
-                return arg_u32(idx) & 0xFFFFFFu;
-            };
-            if (name == "draw_clear") {
-                if (ctx.canvas_cmds) ctx.canvas_cmds->clear();
-                return Val::nil();
-            }
-            if (name == "draw_rect") {
-                if (ctx.canvas_cmds && ctx.canvas_cmds->size() < 96 && args.size() >= 4) {
-                    CanvasCmd c{};
-                    c.kind = CanvasCmd::Kind::Rect;
-                    c.x = static_cast<float>(args[0].num);
-                    c.y = static_cast<float>(args[1].num);
-                    c.w = static_cast<float>(args[2].num);
-                    c.h = static_cast<float>(args[3].num);
-                    c.color_rgb = parse_hex_rgb(4, 0x14101Cu);
-                    c.alpha = (args.size() >= 6) ? std::clamp(static_cast<int>(args[5].num), 0, 255) : 210;
-                    ctx.canvas_cmds->push_back(std::move(c));
-                }
-                return Val::nil();
-            }
-            if (name == "draw_bar") {
-                if (ctx.canvas_cmds && ctx.canvas_cmds->size() < 96 && args.size() >= 5) {
-                    CanvasCmd c{};
-                    c.kind = CanvasCmd::Kind::Bar;
-                    c.x = static_cast<float>(args[0].num);
-                    c.y = static_cast<float>(args[1].num);
-                    c.w = static_cast<float>(args[2].num);
-                    c.h = static_cast<float>(args[3].num);
-                    c.ratio = std::clamp(static_cast<float>(args[4].num), 0.0f, 1.0f);
-                    c.color_rgb = parse_hex_rgb(5, 0xD84848u);
-                    c.bg_rgb = parse_hex_rgb(6, 0x16121Cu);
-                    if (args.size() >= 8) c.text = args[7].to_string();
-                    c.alpha = 235;
-                    ctx.canvas_cmds->push_back(std::move(c));
-                }
-                return Val::nil();
-            }
-            if (name == "draw_text") {
-                if (ctx.canvas_cmds && ctx.canvas_cmds->size() < 96 && args.size() >= 3) {
-                    CanvasCmd c{};
-                    c.kind = CanvasCmd::Kind::Text;
-                    c.x = static_cast<float>(args[0].num);
-                    c.y = static_cast<float>(args[1].num);
-                    c.text = args[2].to_string();
-                    c.font_size = (args.size() >= 4) ? std::clamp(static_cast<int>(args[3].num), 8, 48) : 14;
-                    c.color_rgb = parse_hex_rgb(4, 0xF0E6D2u);
-                    c.alpha = 255;
-                    ctx.canvas_cmds->push_back(std::move(c));
-                }
-                return Val::nil();
-            }
-
-            // Controller Input Injection & Interception
-            if (name == "pad_press") {
-                if (ctx.pad_inject && !args.empty()) {
-                    *ctx.pad_inject |= mod_input::pad_mask_from_name(args[0].to_string());
-                }
-                return Val::nil();
-            }
-            if (name == "pad_block") {
-                if (ctx.pad_block && !args.empty()) {
-                    *ctx.pad_block |= mod_input::pad_mask_from_name(args[0].to_string());
-                }
-                return Val::nil();
-            }
-
-            // Custom WAV SFX Playback (strictly jailed to mods/<mod>/audio/ or mods/<mod>/)
-            if (name == "play_sfx") {
-#ifdef _WIN32
-                if (!args.empty() && !script.mod_dir.empty()) {
-                    const std::string rel = args[0].to_string();
-                    const std::filesystem::path rel_p(rel);
-                    if (!rel.empty() && !rel_p.is_absolute() && rel.find("..") == std::string::npos) {
-                        std::error_code ec;
-                        const std::filesystem::path root = std::filesystem::weakly_canonical(script.mod_dir, ec);
-                        auto resolve_inside = [&](const std::filesystem::path &cand) -> std::filesystem::path {
-                            if (!std::filesystem::is_regular_file(cand, ec)) return {};
-                            const std::filesystem::path canon = std::filesystem::weakly_canonical(cand, ec);
-                            if (ec || root.empty()) return {};
-                            const std::wstring rs = root.wstring();
-                            const std::wstring cs = canon.wstring();
-                            if (cs.size() > rs.size() && cs.compare(0, rs.size(), rs) == 0 &&
-                                (cs[rs.size()] == L'\\' || cs[rs.size()] == L'/')) {
-                                return canon;
-                            }
-                            return {};
-                        };
-                        std::filesystem::path p = resolve_inside(script.mod_dir / "audio" / rel_p);
-                        if (p.empty()) p = resolve_inside(script.mod_dir / rel_p);
-                        if (!p.empty()) {
-                            PlaySoundW(p.wstring().c_str(), nullptr, SND_FILENAME | SND_ASYNC | SND_NODEFAULT);
-                            return Val::boolean(true);
-                        }
-                    }
-                }
-#endif
-                return Val::boolean(false);
-            }
-
-            // RAM Power Tools: read_str, write_str, scan_bytes (AOB pattern scanner with ?? wildcards)
-            if (name == "read_str") {
-                if (!ctx.ram || ctx.ram_size == 0 || args.empty()) return Val::string("");
-                const std::uint32_t base = arg_u32(0);
-                const std::size_t max_len = std::clamp<std::size_t>((args.size() >= 2) ? static_cast<std::size_t>(args[1].num) : 128u, 1u, 1024u);
-                std::string out;
-                out.reserve(std::min<std::size_t>(max_len, 64u));
-                for (std::size_t i = 0; i < max_len; ++i) {
-                    const std::uint8_t ch = read_u8_mem(base + static_cast<std::uint32_t>(i));
-                    if (ch == 0u) break;
-                    out.push_back(static_cast<char>(ch));
-                }
-                return Val::string(std::move(out));
-            }
-            if (name == "write_str") {
-                if (ctx.ram && ctx.ram_size > 0 && args.size() >= 2) {
-                    const std::uint32_t base = arg_u32(0);
-                    const std::string s = args[1].to_string();
-                    const std::size_t max_len = (args.size() >= 3) ? std::clamp<std::size_t>(static_cast<std::size_t>(args[2].num), 1u, 1024u) : (s.size() + 1u);
-                    const std::size_t n = std::min(s.size(), max_len > 0 ? max_len - 1u : 0u);
-                    for (std::size_t i = 0; i < n; ++i) {
-                        write_u8_mem(base + static_cast<std::uint32_t>(i), static_cast<std::uint8_t>(s[i]));
-                    }
-                    if (max_len > 0) write_u8_mem(base + static_cast<std::uint32_t>(n), 0u);
-                }
-                return Val::nil();
-            }
-            if (name == "scan_bytes") {
-                if (!ctx.ram || ctx.ram_size == 0 || args.empty()) return Val::number(-1.0);
-                // Parse space-separated hex bytes with "??" wildcards (e.g. "4B 6F ?? 64 65 6C 6B 61")
-                std::vector<int> pat;
-                std::istringstream iss(args[0].to_string());
-                std::string tok;
-                while (iss >> tok) {
-                    if (tok == "??" || tok == "?" || tok == "*") pat.push_back(-1);
-                    else pat.push_back(static_cast<int>(std::strtoul(tok.c_str(), nullptr, 16) & 0xFFu));
-                }
-                if (pat.empty() || pat.size() > ctx.ram_size) return Val::number(-1.0);
-                std::size_t start_off = (args.size() >= 2) ? (static_cast<std::size_t>(arg_u32(1)) & (ctx.ram_size - 1u)) : 0u;
-                std::size_t end_off = (args.size() >= 3) ? (static_cast<std::size_t>(arg_u32(2)) & (ctx.ram_size - 1u)) : ctx.ram_size;
-                if (end_off == 0 || end_off > ctx.ram_size) end_off = ctx.ram_size;
-                if (start_off + pat.size() > end_off) return Val::number(-1.0);
-                // Cap per-call scan window to 4 MiB and charge step budget so mods never stall emulation.
-                constexpr std::size_t kMaxScanWindow = 4u << 20;
-                if (end_off - start_off > kMaxScanWindow) end_off = start_off + kMaxScanWindow;
-                const std::size_t limit = end_off - pat.size();
-                for (std::size_t pos = start_off; pos <= limit; ++pos) {
-                    if ((pos & 0xFFFu) == 0u && ++steps > kMaxSteps) return Val::number(-1.0);
-                    bool match = true;
-                    for (std::size_t j = 0; j < pat.size(); ++j) {
-                        if (pat[j] >= 0 && ctx.ram[pos + j] != static_cast<std::uint8_t>(pat[j])) {
-                            match = false;
-                            break;
-                        }
-                    }
-                    if (match) return Val::number(static_cast<double>(pos));
-                }
-                return Val::number(-1.0);
-            }
-
-            if (name == "read_u8")  return Val::number(static_cast<double>(read_u8_mem(arg_u32(0))));
-            if (name == "read_u16") return Val::number(static_cast<double>(read_u16_mem(arg_u32(0))));
-            if (name == "read_u32") return Val::number(static_cast<double>(read_u32_mem(arg_u32(0))));
-            if (name == "read_s32") return Val::number(static_cast<double>(static_cast<std::int32_t>(read_u32_mem(arg_u32(0)))));
-            if (name == "read_f32") {
-                const std::uint32_t raw = read_u32_mem(arg_u32(0));
-                float f = 0.0f; std::memcpy(&f, &raw, 4);
-                return Val::number(static_cast<double>(f));
-            }
-            if (name == "write_u8")  { write_u8_mem(arg_u32(0), static_cast<std::uint8_t>(arg_u32(1) & 0xFFu)); return Val::nil(); }
-            if (name == "write_u16") { write_u16_mem(arg_u32(0), static_cast<std::uint16_t>(arg_u32(1) & 0xFFFFu)); return Val::nil(); }
-            if (name == "write_u32") { write_u32_mem(arg_u32(0), arg_u32(1)); return Val::nil(); }
-            if (name == "write_f32") {
-                const float f = static_cast<float>(arg_num(1));
-                std::uint32_t raw = 0; std::memcpy(&raw, &f, 4);
-                write_u32_mem(arg_u32(0), raw);
-                return Val::nil();
-            }
-            if (name == "bit_and") return Val::number(static_cast<double>(arg_u32(0) & arg_u32(1)));
-            if (name == "bit_or")  return Val::number(static_cast<double>(arg_u32(0) | arg_u32(1)));
-            if (name == "bit_xor") return Val::number(static_cast<double>(arg_u32(0) ^ arg_u32(1)));
-            if (name == "bit_shl") return Val::number(static_cast<double>(arg_u32(0) << (arg_u32(1) & 31u)));
-            if (name == "bit_shr") return Val::number(static_cast<double>(arg_u32(0) >> (arg_u32(1) & 31u)));
-            if (name == "min")     return Val::number(std::min(arg_num(0), arg_num(1)));
-            if (name == "max")     return Val::number(std::max(arg_num(0), arg_num(1)));
-            if (name == "clamp")   return Val::number(std::clamp(arg_num(0), arg_num(1), arg_num(2)));
-            if (name == "floor")   return Val::number(std::floor(arg_num(0)));
-            if (name == "ceil")    return Val::number(std::ceil(arg_num(0)));
-            if (name == "abs")     return Val::number(std::fabs(arg_num(0)));
-            if (name == "rand")    return Val::number(static_cast<double>(next_rng()) / 4294967296.0);
-            if (name == "randint") {
-                const std::int64_t lo = static_cast<std::int64_t>(arg_num(0));
-                const std::int64_t hi = static_cast<std::int64_t>(arg_num(1));
-                if (hi <= lo) return Val::number(static_cast<double>(lo));
-                const std::uint64_t span = static_cast<std::uint64_t>(hi - lo + 1);
-                return Val::number(static_cast<double>(lo + static_cast<std::int64_t>(next_rng() % span)));
-            }
-            if (name == "frame")     return Val::number(static_cast<double>(ctx.frame_index));
-            if (name == "game_slug") return Val::string(ctx.game_slug);
-            if (name == "tostring")  return Val::string(args.empty() ? std::string() : args[0].to_string());
-            if (name == "tonumber")  return Val::number(args.empty() ? 0.0 : (args[0].is_str ? std::strtod(args[0].str.c_str(), nullptr) : args[0].num));
-            if (name == "toast" || name == "notify") {
-                if (ctx.toast_queue && !args.empty() && ctx.toast_queue->size() < 8) {
-                    ctx.toast_queue->push_back(args[0].to_string());
-                }
-                return Val::nil();
-            }
-            if (name == "log" || name == "print") {
-                if (!args.empty()) {
-                    std::string msg;
-                    for (std::size_t i = 0; i < args.size(); ++i) {
-                        if (i > 0) msg.push_back(' ');
-                        msg += args[i].to_string();
-                    }
-                    const std::string line = "[" + script.mod_name + "] " + msg;
-                    std::fprintf(stderr, "[mod:%s] %s\n", script.mod_name.c_str(), msg.c_str());
-                    if (ctx.log_ring) {
-                        ctx.log_ring->push_back(line);
-                        if (ctx.log_ring->size() > 80) ctx.log_ring->pop_front();
-                    }
-                    if (!ctx.dev_log_path.empty()) {
-                        std::ofstream lfs(ctx.dev_log_path, std::ios::app);
-                        if (lfs) lfs << "[f" << ctx.frame_index << "] " << line << "\n";
-                    }
-                }
-                return Val::nil();
-            }
-            const auto it = script.funcs.find(name);
-            if (it != script.funcs.end() && scopes.size() < 16) {
-                return call_user_func(it->second, args);
-            }
-            return Val::nil();
-        }
-
-        Val call_user_func(const FunctionDef &def, const std::vector<Val> &args) {
-            const std::size_t saved_pos = pos;
-            const std::size_t saved_end = end_pos;
-            const bool saved_ret = returned;
-            const bool saved_brk = broke;
-            const Val saved_rv = ret_val;
-
-            scopes.emplace_back();
-            for (std::size_t i = 0; i < def.params.size(); ++i) {
-                scopes.back()[def.params[i]] = (i < args.size()) ? args[i] : Val::nil();
-            }
-            returned = false;
-            broke = false;
-            ret_val = Val::nil();
-            exec_range(def.body_start, def.body_end, /*skip_funcs=*/true);
-            Val result = ret_val;
-            scopes.pop_back();
-
-            pos = saved_pos;
-            end_pos = saved_end;
-            returned = saved_ret;
-            broke = saved_brk;
-            ret_val = saved_rv;
-            return result;
-        }
-
-        void skip_block() {
-            int depth = 1;
-            while (pos < end_pos && peek().kind != TokKind::Eof) {
-                const TokKind k = advance().kind;
-                if (k == TokKind::KwFunction || k == TokKind::KwIf || k == TokKind::KwFor || k == TokKind::KwWhile) ++depth;
-                else if (k == TokKind::KwEnd && --depth == 0) break;
-            }
-        }
-
-        void skip_until_branch_end() {
-            int depth = 0;
-            while (pos < end_pos && peek().kind != TokKind::Eof) {
-                const TokKind k = peek().kind;
-                if (k == TokKind::KwFunction || k == TokKind::KwIf || k == TokKind::KwFor || k == TokKind::KwWhile) {
-                    ++depth; advance();
-                } else if (k == TokKind::KwEnd) {
-                    if (depth == 0) break;
-                    --depth; advance();
-                } else if (depth == 0 && (k == TokKind::KwElseIf || k == TokKind::KwElse)) {
-                    break;
-                } else {
-                    advance();
-                }
-            }
-        }
-
-        Val parse_expr() { return parse_or(); }
-        Val parse_or() {
-            Val l = parse_and();
-            while (match(TokKind::KwOr)) {
-                if (l.truthy()) {
-                    const bool prev_eval = eval_enabled;
-                    eval_enabled = false;
-                    (void)parse_and();
-                    eval_enabled = prev_eval;
-                } else {
-                    l = parse_and();
-                }
-            }
-            return l;
-        }
-        Val parse_and() {
-            Val l = parse_cmp();
-            while (match(TokKind::KwAnd)) {
-                if (!l.truthy()) {
-                    const bool prev_eval = eval_enabled;
-                    eval_enabled = false;
-                    (void)parse_cmp();
-                    eval_enabled = prev_eval;
-                } else {
-                    l = parse_cmp();
-                }
-            }
-            return l;
-        }
-        Val parse_cmp() {
-            Val l = parse_bit_or();
-            while (true) {
-                const TokKind k = peek().kind;
-                if (k != TokKind::EqEq && k != TokKind::TildeEq && k != TokKind::Lt &&
-                    k != TokKind::Le && k != TokKind::Gt && k != TokKind::Ge) break;
-                advance();
-                Val r = parse_bit_or();
-                bool res = false;
-                if (l.is_str && r.is_str) {
-                    if (k == TokKind::EqEq) res = (l.str == r.str);
-                    else if (k == TokKind::TildeEq) res = (l.str != r.str);
-                    else if (k == TokKind::Lt) res = (l.str < r.str);
-                    else if (k == TokKind::Le) res = (l.str <= r.str);
-                    else if (k == TokKind::Gt) res = (l.str > r.str);
-                    else if (k == TokKind::Ge) res = (l.str >= r.str);
-                } else if (l.is_nil || r.is_nil) {
-                    if (k == TokKind::EqEq) res = (l.is_nil && r.is_nil);
-                    else if (k == TokKind::TildeEq) res = !(l.is_nil && r.is_nil);
-                } else {
-                    if (k == TokKind::EqEq) res = (l.num == r.num);
-                    else if (k == TokKind::TildeEq) res = (l.num != r.num);
-                    else if (k == TokKind::Lt) res = (l.num < r.num);
-                    else if (k == TokKind::Le) res = (l.num <= r.num);
-                    else if (k == TokKind::Gt) res = (l.num > r.num);
-                    else if (k == TokKind::Ge) res = (l.num >= r.num);
-                }
-                l = Val::boolean(res);
-            }
-            return l;
-        }
-        Val parse_bit_or() {
-            Val l = parse_bit_xor();
-            while (match(TokKind::Pipe)) {
-                Val r = parse_bit_xor();
-                l = Val::number(static_cast<double>(static_cast<std::uint32_t>(static_cast<std::int64_t>(l.num)) |
-                                                    static_cast<std::uint32_t>(static_cast<std::int64_t>(r.num))));
-            }
-            return l;
-        }
-        Val parse_bit_xor() {
-            Val l = parse_bit_and();
-            while (match(TokKind::Tilde)) {
-                Val r = parse_bit_and();
-                l = Val::number(static_cast<double>(static_cast<std::uint32_t>(static_cast<std::int64_t>(l.num)) ^
-                                                    static_cast<std::uint32_t>(static_cast<std::int64_t>(r.num))));
-            }
-            return l;
-        }
-        Val parse_bit_and() {
-            Val l = parse_shift();
-            while (match(TokKind::Amp)) {
-                Val r = parse_shift();
-                l = Val::number(static_cast<double>(static_cast<std::uint32_t>(static_cast<std::int64_t>(l.num)) &
-                                                    static_cast<std::uint32_t>(static_cast<std::int64_t>(r.num))));
-            }
-            return l;
-        }
-        Val parse_shift() {
-            Val l = parse_concat();
-            while (peek().kind == TokKind::Shl || peek().kind == TokKind::Shr) {
-                const TokKind k = advance().kind;
-                Val r = parse_concat();
-                const std::uint32_t a = static_cast<std::uint32_t>(static_cast<std::int64_t>(l.num));
-                const std::uint32_t b = static_cast<std::uint32_t>(static_cast<std::int64_t>(r.num)) & 31u;
-                l = Val::number(static_cast<double>(k == TokKind::Shl ? (a << b) : (a >> b)));
-            }
-            return l;
-        }
-        Val parse_concat() {
-            Val l = parse_add();
-            while (match(TokKind::DotDot)) {
-                Val r = parse_add();
-                l = Val::string(l.to_string() + r.to_string());
-            }
-            return l;
-        }
-        Val parse_add() {
-            Val l = parse_mul();
-            while (peek().kind == TokKind::Plus || peek().kind == TokKind::Minus) {
-                const TokKind k = advance().kind;
-                Val r = parse_mul();
-                l = Val::number(k == TokKind::Plus ? (l.num + r.num) : (l.num - r.num));
-            }
-            return l;
-        }
-        Val parse_mul() {
-            Val l = parse_unary();
-            while (peek().kind == TokKind::Star || peek().kind == TokKind::Slash ||
-                   peek().kind == TokKind::SlashSlash || peek().kind == TokKind::Percent) {
-                const TokKind k = advance().kind;
-                Val r = parse_unary();
-                if (k == TokKind::Star) l = Val::number(l.num * r.num);
-                else if (k == TokKind::Slash) l = Val::number(r.num != 0.0 ? (l.num / r.num) : 0.0);
-                else if (k == TokKind::SlashSlash) l = Val::number(r.num != 0.0 ? std::floor(l.num / r.num) : 0.0);
-                else l = Val::number(r.num != 0.0 ? std::fmod(l.num, r.num) : 0.0);
-            }
-            return l;
-        }
-        Val parse_unary() {
-            if (match(TokKind::Minus)) return Val::number(-parse_unary().num);
-            if (match(TokKind::KwNot)) return Val::boolean(!parse_unary().truthy());
-            return parse_primary();
-        }
-        Val parse_primary() {
-            const Token &t = peek();
-            if (t.kind == TokKind::Number) { advance(); return Val::number(t.num); }
-            if (t.kind == TokKind::String) { advance(); return Val::string(t.text); }
-            if (t.kind == TokKind::KwTrue) { advance(); return Val::boolean(true); }
-            if (t.kind == TokKind::KwFalse) { advance(); return Val::boolean(false); }
-            if (t.kind == TokKind::KwNil) { advance(); return Val::nil(); }
-            if (match(TokKind::LParen)) {
-                Val v = parse_expr();
-                match(TokKind::RParen);
-                return v;
-            }
-            if (t.kind == TokKind::Ident) {
-                const std::string name = advance().text;
-                if (match(TokKind::LParen)) {
-                    std::vector<Val> args;
-                    if (peek().kind != TokKind::RParen) {
-                        do {
-                            args.push_back(parse_expr());
-                        } while (match(TokKind::Comma));
-                    }
-                    match(TokKind::RParen);
-                    return call_builtin_or_user(name, args);
-                }
-                return get_var(name);
-            }
-            advance();
-            return Val::nil();
-        }
-
-        void exec_stmt(bool skip_funcs) {
-            if (++steps > kMaxSteps || returned || broke) return;
-            const Token &t = peek();
-            if (t.kind == TokKind::Semi) { advance(); return; }
-            if (t.kind == TokKind::KwFunction && skip_funcs) {
-                advance();
-                skip_block();
-                return;
-            }
-            if (match(TokKind::KwLocal)) {
-                if (peek().kind == TokKind::Ident) {
-                    const std::string name = advance().text;
-                    Val v = Val::nil();
-                    if (match(TokKind::Eq)) v = parse_expr();
-                    set_var(name, v, /*force_local=*/!scopes.empty());
-                }
-                return;
-            }
-            if (match(TokKind::KwReturn)) {
-                if (peek().kind != TokKind::KwEnd && peek().kind != TokKind::KwElse &&
-                    peek().kind != TokKind::KwElseIf && peek().kind != TokKind::Eof && peek().kind != TokKind::Semi) {
-                    ret_val = parse_expr();
-                }
-                returned = true;
-                return;
-            }
-            if (match(TokKind::KwBreak)) {
-                broke = true;
-                return;
-            }
-            if (match(TokKind::KwIf)) {
-                bool taken = false;
-                while (pos < end_pos) {
-                    const Val cond = parse_expr();
-                    match(TokKind::KwThen);
-                    if (!taken && cond.truthy()) {
-                        taken = true;
-                        while (pos < end_pos && !returned && !broke &&
-                               peek().kind != TokKind::KwElseIf && peek().kind != TokKind::KwElse &&
-                               peek().kind != TokKind::KwEnd && peek().kind != TokKind::Eof) {
-                            exec_stmt(skip_funcs);
-                        }
-                    } else {
-                        skip_until_branch_end();
-                    }
-                    if (match(TokKind::KwElseIf)) continue;
-                    if (match(TokKind::KwElse)) {
-                        if (!taken && !returned && !broke) {
-                            while (pos < end_pos && !returned && !broke &&
-                                   peek().kind != TokKind::KwEnd && peek().kind != TokKind::Eof) {
-                                exec_stmt(skip_funcs);
-                            }
-                        } else {
-                            skip_until_branch_end();
-                        }
-                    }
-                    match(TokKind::KwEnd);
-                    break;
-                }
-                return;
-            }
-            if (match(TokKind::KwFor)) {
-                if (peek().kind != TokKind::Ident) { skip_block(); return; }
-                const std::string var = advance().text;
-                match(TokKind::Eq);
-                const double start_v = parse_expr().num;
-                match(TokKind::Comma);
-                const double stop_v = parse_expr().num;
-                double step_v = 1.0;
-                if (match(TokKind::Comma)) step_v = parse_expr().num;
-                match(TokKind::KwDo);
-                const std::size_t body_start = pos;
-                skip_block();
-                const std::size_t after_end = pos;
-                const std::size_t body_end = (after_end > body_start) ? (after_end - 1) : body_start;
-                if (step_v != 0.0) {
-                    scopes.emplace_back();
-                    for (double cur = start_v;
-                         (step_v > 0.0) ? (cur <= stop_v) : (cur >= stop_v);
-                         cur += step_v) {
-                        if (++steps > kMaxSteps || returned) break;
-                        scopes.back()[var] = Val::number(cur);
-                        broke = false;
-                        exec_range(body_start, body_end, skip_funcs);
-                        if (broke) { broke = false; break; }
-                    }
-                    scopes.pop_back();
-                }
-                pos = after_end;
-                return;
-            }
-            if (match(TokKind::KwWhile)) {
-                const std::size_t cond_start = pos;
-                while (pos < end_pos && peek().kind != TokKind::KwDo && peek().kind != TokKind::Eof) advance();
-                match(TokKind::KwDo);
-                const std::size_t body_start = pos;
-                skip_block();
-                const std::size_t after_end = pos;
-                const std::size_t body_end = (after_end > body_start) ? (after_end - 1) : body_start;
-                while (++steps <= kMaxSteps && !returned) {
-                    pos = cond_start;
-                    const Val c = parse_expr();
-                    if (!c.truthy()) break;
-                    broke = false;
-                    exec_range(body_start, body_end, skip_funcs);
-                    if (broke) { broke = false; break; }
-                }
-                pos = after_end;
-                return;
-            }
-            if (t.kind == TokKind::Ident && peek(1).kind == TokKind::Eq) {
-                const std::string name = advance().text;
-                advance();  // '='
-                const Val v = parse_expr();
-                set_var(name, v, /*force_local=*/false);
-                return;
-            }
-            // Expression statement (e.g., function call)
-            (void)parse_expr();
-        }
-
-        void exec_range(std::size_t start, std::size_t end, bool skip_funcs) {
-            const std::size_t prev_end = end_pos;
-            pos = start;
-            end_pos = end;
-            while (pos < end_pos && !returned && !broke && steps <= kMaxSteps && peek().kind != TokKind::Eof) {
-                exec_stmt(skip_funcs);
-            }
-            end_pos = prev_end;
-        }
-    };
+    bool load_source(const std::string &, const std::string &, const std::string &,
+                     const std::filesystem::path & = {},
+                     const std::unordered_map<std::string, double> & = {},
+                     const std::unordered_map<std::string, std::string> & = {},
+                     const std::filesystem::path & = {}, bool = false) { return false; }
+    bool has_hook(const char *) const { return false; }
+    std::size_t hook_count() const noexcept { return 0; }
+    void call_hook(const char *, ScriptHostCtx &, const std::vector<Val> & = {}) {}
 };
-
 }  // namespace detail
+#endif
+
 
 class Engine {
 public:
@@ -1765,6 +927,8 @@ public:
         video_overrides_.clear();
         video_override_owners_.clear();
         video_override_dirs_.clear();
+        model_overrides_.clear();
+        model_override_owners_.clear();
         patches_.clear();
         patch_owners_.clear();
         conflicts_.clear();
@@ -1793,6 +957,14 @@ public:
         ev_hit_streak_ = ev_perf_streak_ = 0;
         item_glow_strength_ = 0.0f;
         item_glow_rgb_ = 0xFFCC44u;
+        item_glow_pulse_speed_ = 1.0f;
+        coop_gameplay_hash_ = 0u;
+        coop_gameplay_summary_.clear();
+        coop_gameplay_paused_ = false;
+        achievements_paused_ = false;
+        achievements_paused_by_.clear();
+        mod_config_paths_.clear();
+        mod_dirs_.clear();
     }
 
     void set_game_slug(std::string slug) { game_slug_ = std::move(slug); }
@@ -1800,7 +972,36 @@ public:
     bool dev_mode() const noexcept { return dev_mode_; }
     void set_allow_native_plugins(bool allow) noexcept { allow_native_plugins_ = allow; }
     bool allow_native_plugins() const noexcept { return allow_native_plugins_; }
+    void set_coop_gameplay_paused(bool paused) noexcept { coop_gameplay_paused_ = paused; }
+    bool coop_gameplay_paused() const noexcept { return coop_gameplay_paused_; }
+    std::uint64_t coop_gameplay_hash() const noexcept { return coop_gameplay_hash_; }
+    const std::string &coop_gameplay_summary() const noexcept { return coop_gameplay_summary_; }
     bool wants_input() const noexcept { return has_on_hotkey_hook_ || has_on_frame_hook_; }
+
+    static bool mod_matches_game(const std::string &target_game, const std::string &game_slug) {
+        const std::string tg = to_lower_str(trim_str(target_game));
+        const std::string gs = to_lower_str(trim_str(game_slug));
+        if (tg.empty() || tg == "all" || tg == "shared" || tg == "quadrilogy" || tg == "*" || gs.empty()) return true;
+        auto norm_slug = [](const std::string &s) -> std::string {
+            if (s == "sh2" || s == "covenant") return "sh2-covenant";
+            if (s == "sh3" || s == "ftnw") return "sh3-ftnw";
+            return s;
+        };
+        const std::string ngs = norm_slug(gs);
+        std::size_t pos = 0;
+        while (pos <= tg.size()) {
+            const std::size_t c = tg.find(',', pos);
+            const std::string tok = trim_str((c == std::string::npos) ? tg.substr(pos) : tg.substr(pos, c - pos));
+            if (tok == "all" || tok == "shared" || tok == "quadrilogy" || tok == "*") return true;
+            if (tok == "all_ps2" || tok == "ps2" || tok == "trilogy") {
+                if (ngs == "sh1" || ngs == "sh2-covenant" || ngs == "sh3-ftnw") return true;
+            }
+            if (norm_slug(tok) == ngs) return true;
+            if (c == std::string::npos) break;
+            pos = c + 1;
+        }
+        return false;
+    }
 
     void set_input_state(std::uint32_t keys_down, std::uint32_t pad_down) noexcept {
         keys_pressed_ = keys_down & ~keys_prev_;
@@ -1817,10 +1018,17 @@ public:
         if (p == std::string::npos) return {};
         const std::size_t colon = text.find(':', p + pat.size());
         if (colon == std::string::npos) return {};
-        const std::size_t q1 = text.find('"', colon + 1);
-        if (q1 == std::string::npos) return {};
-        const std::size_t q2 = text.find('"', q1 + 1);
-        if (q2 == std::string::npos) return {};
+        std::size_t i = colon + 1;
+        while (i < text.size() && std::isspace(static_cast<unsigned char>(text[i]))) ++i;
+        if (i >= text.size() || text[i] != '"') return {};
+        const std::size_t q1 = i;
+        std::size_t q2 = q1 + 1;
+        while (q2 < text.size()) {
+            if (text[q2] == '\\' && q2 + 1 < text.size()) { q2 += 2; continue; }
+            if (text[q2] == '"') break;
+            ++q2;
+        }
+        if (q2 >= text.size()) return {};
         return text.substr(q1 + 1, q2 - q1 - 1);
     }
 
@@ -1867,7 +1075,9 @@ public:
         return out;
     }
 
-    static std::vector<ModSettingDef> parse_mod_settings(const std::string &manifest_txt, const std::filesystem::path &mdir) {
+    static std::vector<ModSettingDef> parse_mod_settings(const std::string &manifest_txt,
+                                                         const std::filesystem::path &mdir,
+                                                         const std::filesystem::path &config_path_override = {}) {
         std::vector<ModSettingDef> out;
         const std::size_t sp = manifest_txt.find("\"settings\"");
         if (sp == std::string::npos) return out;
@@ -1959,8 +1169,11 @@ public:
                 }
             }
         }
-        // Apply user overrides from mod_config.ini
-        std::ifstream ifs(mdir / "mod_config.ini");
+        // Apply user overrides from per-game config override (for shared mods) or mod_config.ini
+        std::filesystem::path cfg_file = (!config_path_override.empty() && std::filesystem::is_regular_file(config_path_override))
+            ? config_path_override
+            : (mdir / "mod_config.ini");
+        std::ifstream ifs(cfg_file);
         if (ifs) {
             std::string line;
             while (std::getline(ifs, line)) {
@@ -2004,8 +1217,13 @@ public:
         return out;
     }
 
-    static bool save_mod_settings(const std::filesystem::path &mdir, const std::vector<ModSettingDef> &settings) {
-        std::ofstream ofs(mdir / "mod_config.ini", std::ios::trunc);
+    static bool save_mod_settings(const std::filesystem::path &mdir,
+                                  const std::vector<ModSettingDef> &settings,
+                                  const std::filesystem::path &config_path_override = {}) {
+        const std::filesystem::path target = config_path_override.empty() ? (mdir / "mod_config.ini") : config_path_override;
+        std::error_code ec;
+        if (target.has_parent_path()) std::filesystem::create_directories(target.parent_path(), ec);
+        std::ofstream ofs(target, std::ios::trunc);
         if (!ofs) return false;
         for (const auto &sd : settings) {
             if (sd.type == "hotkey") {
@@ -2018,11 +1236,16 @@ public:
     }
 
     static std::vector<InstalledMod> scan_installed_mods(const std::filesystem::path &game_dir,
-                                                         const std::string &active_mods_spec) {
+                                                         const std::string &active_mods_spec,
+                                                         const std::string &game_slug_hint = {}) {
         std::vector<InstalledMod> out;
         std::error_code ec;
         const std::filesystem::path mods_root = game_dir / "mods";
-        if (!std::filesystem::is_directory(mods_root, ec)) return out;
+        const std::filesystem::path shared_root = game_dir.parent_path() / "shared" / "mods";
+        const std::string effective_slug = game_slug_hint.empty() ? game_dir.filename().string() : game_slug_hint;
+        const bool has_game_mods = std::filesystem::is_directory(mods_root, ec);
+        const bool has_shared_mods = std::filesystem::is_directory(shared_root, ec);
+        if (!has_game_mods && !has_shared_mods) return out;
 
         std::vector<std::string> spec_order;
         std::unordered_map<std::string, bool> spec_enabled;
@@ -2047,70 +1270,105 @@ public:
 
         std::unordered_map<std::string, InstalledMod> by_key;
         std::vector<std::string> discovered_keys;
-        for (const auto &entry : std::filesystem::directory_iterator(mods_root, ec)) {
-            if (!entry.is_directory(ec)) continue;
-            const std::filesystem::path mdir = entry.path();
-            InstalledMod m{};
-            m.folder = mdir.filename().string();
-            m.name = m.folder;
-            m.version = "1.0";
-            m.author = "Community";
-            const std::string key = to_lower_str(m.folder);
-            const auto sit = spec_enabled.find(key);
-            m.enabled = (sit == spec_enabled.end()) ? true : sit->second;
+        auto scan_dir = [&](const std::filesystem::path &root_dir, bool is_shared_root) {
+            if (!std::filesystem::is_directory(root_dir, ec)) return;
+            for (const auto &entry : std::filesystem::directory_iterator(root_dir, ec)) {
+                if (!entry.is_directory(ec)) continue;
+                const std::filesystem::path mdir = entry.path();
+                const std::string folder = mdir.filename().string();
+                const std::string key = to_lower_str(folder);
+                if (by_key.find(key) != by_key.end()) continue;  // game-specific copy overrides shared copy
 
-            const std::filesystem::path manifest = mdir / "mod.json";
-            if (std::filesystem::is_regular_file(manifest, ec)) {
-                std::ifstream ifs(manifest);
-                if (ifs) {
-                    std::ostringstream oss; oss << ifs.rdbuf();
-                    const std::string txt = oss.str();
-                    if (const std::string v = json_field(txt, "name"); !v.empty()) m.name = v;
-                    if (const std::string v = json_field(txt, "version"); !v.empty()) m.version = v;
-                    if (const std::string v = json_field(txt, "author"); !v.empty()) m.author = v;
-                    if (const std::string v = json_field(txt, "description"); !v.empty()) m.description = v;
-                    m.settings = parse_mod_settings(txt, mdir);
+                InstalledMod m{};
+                m.folder = folder;
+                m.name = m.folder;
+                m.version = "1.0";
+                m.author = "Community";
+                m.is_shared = is_shared_root;
+                m.mod_dir = mdir;
+                if (is_shared_root) {
+                    m.config_path = game_dir / "mods_config" / (m.folder + ".ini");
+                    m.state_path = game_dir / "mods_config" / (m.folder + ".state.ini");
+                } else {
+                    m.config_path = mdir / "mod_config.ini";
+                    m.state_path = mdir / "mod_state.ini";
                 }
-            }
-            const std::filesystem::path files_dir = mdir / "files";
-            if (std::filesystem::is_directory(files_dir, ec)) {
-                for (const auto &fe : std::filesystem::recursive_directory_iterator(files_dir, ec)) {
-                    if (fe.is_regular_file(ec)) ++m.file_count;
+                const auto sit = spec_enabled.find(key);
+                bool default_enabled = true;
+                bool declared_coop_safe = false;
+                const std::filesystem::path manifest = mdir / "mod.json";
+                if (std::filesystem::is_regular_file(manifest, ec)) {
+                    std::ifstream ifs(manifest);
+                    if (ifs) {
+                        std::ostringstream oss; oss << ifs.rdbuf();
+                        const std::string txt = oss.str();
+                        if (const std::string v = json_field(txt, "name"); !v.empty()) m.name = v;
+                        if (const std::string v = json_field(txt, "version"); !v.empty()) m.version = v;
+                        if (const std::string v = json_field(txt, "author"); !v.empty()) m.author = v;
+                        if (const std::string v = json_field(txt, "description"); !v.empty()) m.description = v;
+                        if (const std::string v = json_field(txt, "category"); !v.empty()) m.category = v;
+                        if (const std::string v = json_field(txt, "game"); !v.empty()) m.target_game = v;
+                        declared_coop_safe = (json_num_field(txt, "coop_safe", 0.0) >= 0.5);
+                        m.pauses_achievements = (json_num_field(txt, "pauses_achievements", 0.0) >= 0.5);
+                        default_enabled = (json_num_field(txt, "default_enabled", 1.0) >= 0.5);
+                        if (is_shared_root && !mod_matches_game(m.target_game, effective_slug)) {
+                            continue;  // Filter shared mods by compatible game
+                        }
+                        m.settings = parse_mod_settings(txt, mdir, m.config_path);
+                    }
                 }
-            }
-            const std::filesystem::path tex_dir = mdir / "textures";
-            if (std::filesystem::is_directory(tex_dir, ec)) {
-                for (const auto &te : std::filesystem::recursive_directory_iterator(tex_dir, ec)) {
-                    if (te.is_regular_file(ec)) ++m.texture_count;
+                m.enabled = (sit == spec_enabled.end()) ? default_enabled : sit->second;
+                const std::filesystem::path files_dir = mdir / "files";
+                if (std::filesystem::is_directory(files_dir, ec)) {
+                    for (const auto &fe : std::filesystem::recursive_directory_iterator(files_dir, ec)) {
+                        if (fe.is_regular_file(ec)) ++m.file_count;
+                    }
                 }
-            }
-            const std::filesystem::path vid_dir = mdir / "video";
-            if (std::filesystem::is_directory(vid_dir, ec)) {
-                for (const auto &ve : std::filesystem::directory_iterator(vid_dir, ec)) {
-                    if (ve.is_regular_file(ec)) ++m.video_count;
+                const std::filesystem::path tex_dir = mdir / "textures";
+                if (std::filesystem::is_directory(tex_dir, ec)) {
+                    for (const auto &te : std::filesystem::recursive_directory_iterator(tex_dir, ec)) {
+                        if (te.is_regular_file(ec)) ++m.texture_count;
+                    }
                 }
-            }
-            const std::filesystem::path patch_dir = mdir / "patches";
-            if (std::filesystem::is_directory(patch_dir, ec)) {
-                for (const auto &pe : std::filesystem::directory_iterator(patch_dir, ec)) {
-                    if (pe.is_regular_file(ec) && to_lower_str(pe.path().extension().string()) == ".pnach") ++m.patch_count;
+                const std::filesystem::path vid_dir = mdir / "video";
+                if (std::filesystem::is_directory(vid_dir, ec)) {
+                    for (const auto &ve : std::filesystem::directory_iterator(vid_dir, ec)) {
+                        if (ve.is_regular_file(ec)) ++m.video_count;
+                    }
                 }
-            }
-            const std::filesystem::path script_dir = mdir / "scripts";
-            if (std::filesystem::is_directory(script_dir, ec)) {
-                for (const auto &se : std::filesystem::directory_iterator(script_dir, ec)) {
-                    if (se.is_regular_file(ec) && to_lower_str(se.path().extension().string()) == ".lua") ++m.script_count;
+                const std::filesystem::path mdl_dir = mdir / "models";
+                if (std::filesystem::is_directory(mdl_dir, ec)) {
+                    for (const auto &me : std::filesystem::directory_iterator(mdl_dir, ec)) {
+                        const std::string ext = to_lower_str(me.path().extension().string());
+                        if (me.is_regular_file(ec) && (ext == ".glb" || ext == ".gltf")) ++m.model_count;
+                    }
                 }
-            }
-            const std::filesystem::path plug_dir = mdir / "plugins";
-            if (std::filesystem::is_directory(plug_dir, ec)) {
-                for (const auto &de : std::filesystem::directory_iterator(plug_dir, ec)) {
-                    if (de.is_regular_file(ec) && to_lower_str(de.path().extension().string()) == ".dll") ++m.plugin_count;
+                const std::filesystem::path patch_dir = mdir / "patches";
+                if (std::filesystem::is_directory(patch_dir, ec)) {
+                    for (const auto &pe : std::filesystem::directory_iterator(patch_dir, ec)) {
+                        if (pe.is_regular_file(ec) && to_lower_str(pe.path().extension().string()) == ".pnach") ++m.patch_count;
+                    }
                 }
+                const std::filesystem::path script_dir = mdir / "scripts";
+                if (std::filesystem::is_directory(script_dir, ec)) {
+                    for (const auto &se : std::filesystem::directory_iterator(script_dir, ec)) {
+                        if (se.is_regular_file(ec) && to_lower_str(se.path().extension().string()) == ".lua") ++m.script_count;
+                    }
+                }
+                const std::filesystem::path plug_dir = mdir / "plugins";
+                if (std::filesystem::is_directory(plug_dir, ec)) {
+                    for (const auto &de : std::filesystem::directory_iterator(plug_dir, ec)) {
+                        if (de.is_regular_file(ec) && to_lower_str(de.path().extension().string()) == ".dll") ++m.plugin_count;
+                    }
+                }
+                // Only pure client-side visual/HUD/script mods with zero disc/patch/DLL overrides can be coop_safe
+                m.coop_safe = declared_coop_safe && m.file_count == 0 && m.patch_count == 0 && m.plugin_count == 0;
+                discovered_keys.push_back(key);
+                by_key[key] = std::move(m);
             }
-            discovered_keys.push_back(key);
-            by_key[key] = std::move(m);
-        }
+        };
+        scan_dir(mods_root, false);
+        scan_dir(shared_root, true);
         std::sort(discovered_keys.begin(), discovered_keys.end());
 
         std::unordered_map<std::string, bool> emitted;
@@ -2154,7 +1412,8 @@ public:
 
         std::error_code ec;
         const std::filesystem::path mods_root = game_dir / "mods";
-        if (!std::filesystem::is_directory(mods_root, ec)) return;
+        const std::filesystem::path shared_root = game_dir.parent_path() / "shared" / "mods";
+        if (!std::filesystem::is_directory(mods_root, ec) && !std::filesystem::is_directory(shared_root, ec)) return;
 
         auto track_watch = [&](const std::filesystem::path &p) {
             std::error_code wec;
@@ -2163,13 +1422,50 @@ public:
             }
         };
 
-        const auto installed = scan_installed_mods(game_dir, active_mods_spec);
+        auto fnv_mix = [](std::uint64_t h, const void *data, std::size_t len) noexcept -> std::uint64_t {
+            const auto *p = static_cast<const std::uint8_t *>(data);
+            for (std::size_t i = 0; i < len; ++i) {
+                h ^= static_cast<std::uint64_t>(p[i]);
+                h *= 1099511628211ull;
+            }
+            return h;
+        };
+        auto fnv_str = [&](std::uint64_t h, const std::string &s) noexcept -> std::uint64_t {
+            h = fnv_mix(h, s.data(), s.size());
+            const std::uint8_t sep = 0x1Fu;
+            return fnv_mix(h, &sep, 1);
+        };
+
+        const auto installed = scan_installed_mods(game_dir, active_mods_spec, game_slug_);
+        std::uint64_t gp_hash = 14695981039346656037ull;
+        bool any_gp_mod = false;
+        std::string gp_summary;
+
         for (const auto &m : installed) {
             if (!m.enabled) continue;
-            const std::filesystem::path mdir = mods_root / m.folder;
+            const std::filesystem::path mdir = m.mod_dir.empty() ? (mods_root / m.folder) : m.mod_dir;
             active_mod_names_.push_back(m.folder);
+            mod_dirs_[m.folder] = mdir;
+            mod_config_paths_[m.folder] = m.config_path.empty() ? (mdir / "mod_config.ini") : m.config_path;
             track_watch(mdir / "mod.json");
-            track_watch(mdir / "mod_config.ini");
+            track_watch(mod_config_paths_[m.folder]);
+
+            if (m.pauses_achievements) {
+                achievements_paused_ = true;
+                if (!achievements_paused_by_.empty()) achievements_paused_by_ += ", ";
+                achievements_paused_by_ += m.name.empty() ? m.folder : m.name;
+            }
+            if (!m.coop_safe) {
+                any_gp_mod = true;
+                if (!gp_summary.empty()) gp_summary += ", ";
+                gp_summary += m.folder + "@" + m.version;
+                gp_hash = fnv_str(gp_hash, m.folder);
+                gp_hash = fnv_str(gp_hash, m.version);
+                for (const auto &sd : m.settings) {
+                    gp_hash = fnv_str(gp_hash, sd.key);
+                    gp_hash = fnv_str(gp_hash, format_mod_setting_value(sd));
+                }
+            }
 
             std::unordered_map<std::string, double> cfg_map;
             std::unordered_map<std::string, std::string> str_cfg_map;
@@ -2231,6 +1527,25 @@ public:
                 }
             }
 
+            // Layer 1d: High-Poly 3D Model Overrides (mods/<mod>/models/*.glb)
+            const std::filesystem::path mdl_dir = mdir / "models";
+            if (std::filesystem::is_directory(mdl_dir, ec)) {
+                for (const auto &me : std::filesystem::directory_iterator(mdl_dir, ec)) {
+                    if (!me.is_regular_file(ec)) continue;
+                    const std::string ext = to_lower_str(me.path().extension().string());
+                    if (ext != ".glb" && ext != ".gltf") continue;
+                    track_watch(me.path());
+                    std::string stem = to_lower_str(me.path().stem().string());
+                    const auto oit = model_override_owners_.find(stem);
+                    if (oit == model_override_owners_.end()) {
+                        model_overrides_.emplace(stem, me.path());
+                        model_override_owners_.emplace(std::move(stem), m.folder);
+                    } else {
+                        conflicts_.push_back(ModConflict{"models", me.path().filename().string(), oit->second, m.folder});
+                    }
+                }
+            }
+
             // Layer 2: Declarative .pnach Memory & Code Patches
             const std::filesystem::path patch_dir = mdir / "patches";
             if (std::filesystem::is_directory(patch_dir, ec)) {
@@ -2263,15 +1578,20 @@ public:
                     if (!ifs) continue;
                     std::ostringstream oss; oss << ifs.rdbuf();
                     detail::LuaScript sc;
-                    if (sc.load_source(m.name, sf.filename().string(), oss.str(), mdir, cfg_map, str_cfg_map)) {
+                    if (sc.load_source(m.name, sf.filename().string(), oss.str(), mdir, cfg_map, str_cfg_map, m.state_path, m.coop_safe)) {
                         if (sc.has_hook("on_frame")) has_on_frame_hook_ = true;
                         if (sc.has_hook("on_hotkey")) has_on_hotkey_hook_ = true;
                         if (sc.has_hook("on_game_ready") || sc.has_hook("on_battle_win") ||
                             sc.has_hook("on_ring_perfect") || sc.has_hook("on_ring_hit") ||
                             sc.has_hook("on_ring_miss") || sc.has_hook("on_battle_start") ||
                             sc.has_hook("on_battle_end") || sc.has_hook("on_turn_begin") ||
-                            sc.has_hook("on_area_load") || sc.has_hook("on_level_up")) {
+                            sc.has_hook("on_area_load") || sc.has_hook("on_level_up") ||
+                            sc.has_hook("on_ring_result")) {
                             has_semantic_hooks_ = true;
+                        }
+                        if (!m.coop_safe) {
+                            gp_hash = fnv_str(gp_hash, sf.filename().string());
+                            gp_hash = fnv_str(gp_hash, oss.str());
                         }
                         scripts_.push_back(std::move(sc));
                     }
@@ -2298,6 +1618,8 @@ public:
                 }
             }
         }
+        coop_gameplay_hash_ = any_gp_mod ? gp_hash : 0u;
+        coop_gameplay_summary_ = any_gp_mod ? std::move(gp_summary) : std::string("none");
     }
 
     // Layer 1 lookups
@@ -2313,6 +1635,12 @@ public:
         const auto it = video_overrides_.find(to_lower_str(filename));
         return (it != video_overrides_.end()) ? it->second : std::filesystem::path{};
     }
+    std::filesystem::path resolve_model_override(const std::string &actor_stem) const {
+        const auto it = model_overrides_.find(to_lower_str(actor_stem));
+        return (it != model_overrides_.end()) ? it->second : std::filesystem::path{};
+    }
+    const std::unordered_map<std::string, std::filesystem::path> &model_overrides() const noexcept { return model_overrides_; }
+    std::size_t model_override_count() const noexcept { return model_overrides_.size(); }
     const std::vector<std::filesystem::path> &texture_override_dirs() const noexcept { return texture_override_dirs_; }
     const std::vector<std::filesystem::path> &video_override_dirs() const noexcept { return video_override_dirs_; }
     const std::vector<ModConflict> &conflicts() const noexcept { return conflicts_; }
@@ -2322,16 +1650,19 @@ public:
     std::uint32_t pad_block_mask() const noexcept { return pad_block_; }
     float item_glow_strength() const noexcept { return item_glow_strength_; }
     std::uint32_t item_glow_rgb() const noexcept { return item_glow_rgb_; }
+    float item_glow_pulse_speed() const noexcept { return item_glow_pulse_speed_; }
     const std::deque<std::string> &recent_logs() const noexcept { return log_ring_; }
     const std::vector<std::string> &active_mod_names() const noexcept { return active_mod_names_; }
+    bool achievements_paused() const noexcept { return achievements_paused_ && !coop_gameplay_paused_; }
+    const std::string &achievements_paused_by() const noexcept { return achievements_paused_by_; }
     std::size_t loaded_plugin_count() const noexcept { return native_plugins_.size(); }
     std::size_t texture_override_count() const noexcept { return texture_overrides_.size(); }
     std::size_t video_override_count() const noexcept { return video_overrides_.size(); }
 
     void on_boot(std::uint8_t *ram, std::size_t ram_size) noexcept {
-        apply_patches(ram, ram_size, /*boot_pass=*/true);
+        if (!coop_gameplay_paused_) apply_patches(ram, ram_size, /*boot_pass=*/true);
         run_script_event(ScriptHookEvent::OnBoot, ram, ram_size);
-        dispatch_native_boot(ram, ram_size);
+        if (!coop_gameplay_paused_) dispatch_native_boot(ram, ram_size);
     }
 
     bool poll_hot_reload(std::uint8_t *ram, std::size_t ram_size) {
@@ -2352,12 +1683,14 @@ public:
                                  const std::vector<ModSettingDef> &settings,
                                  std::uint8_t *ram, std::size_t ram_size) {
         if (loaded_game_dir_.empty() || mod_folder.empty()) return false;
-        const std::filesystem::path mdir = loaded_game_dir_ / "mods" / mod_folder;
-        save_mod_settings(mdir, settings);
+        const auto dit = mod_dirs_.find(mod_folder);
+        const std::filesystem::path mdir = (dit != mod_dirs_.end()) ? dit->second : (loaded_game_dir_ / "mods" / mod_folder);
+        const auto cit = mod_config_paths_.find(mod_folder);
+        const std::filesystem::path cfg_path = (cit != mod_config_paths_.end()) ? cit->second : (mdir / "mod_config.ini");
+        save_mod_settings(mdir, settings, cfg_path);
 
         // Keep dev-mode file watcher in sync so our own save doesn't trigger a redundant full reload
         std::error_code ec;
-        const std::filesystem::path cfg_path = mdir / "mod_config.ini";
         if (std::filesystem::is_regular_file(cfg_path, ec)) {
             const auto mt = std::filesystem::last_write_time(cfg_path, ec);
             if (!ec) {
@@ -2384,7 +1717,7 @@ public:
                 } else {
                     sc.string_settings_store.erase(sd.key);
                 }
-                if (changed && sc.has_hook("on_setting_changed")) {
+                if (changed && sc.has_hook("on_setting_changed") && (!coop_gameplay_paused_ || sc.coop_safe)) {
                     const detail::Val v = (sd.type == "hotkey")
                         ? detail::Val::string(sd.current_str)
                         : detail::Val::number(sd.current_val);
@@ -2417,15 +1750,15 @@ public:
         if (dev_mode_ && (frame_counter_ % 30u) == 0u) {
             poll_hot_reload(ram, ram_size);
         }
-        if (!patches_.empty()) apply_patches(ram, ram_size, /*boot_pass=*/false);
+        if (!coop_gameplay_paused_ && !patches_.empty()) apply_patches(ram, ram_size, /*boot_pass=*/false);
         if (has_on_hotkey_hook_ && (keys_pressed_ != 0u || pad_pressed_ != 0u)) {
             dispatch_hotkeys(ram, ram_size);
         }
         if (has_on_frame_hook_) {
             run_script_event(ScriptHookEvent::OnFrame, ram, ram_size);
         }
-        if (!native_plugins_.empty()) dispatch_native_frame(ram, ram_size);
-        if (has_semantic_hooks_ && ram && ram_size > 0 && (frame_counter_ % 6u) == 0u) {
+        if (!coop_gameplay_paused_ && !native_plugins_.empty()) dispatch_native_frame(ram, ram_size);
+        if ((has_semantic_hooks_ || !native_plugins_.empty()) && ram && ram_size > 0 && (frame_counter_ % 6u) == 0u) {
             poll_semantic_events(ram, ram_size);
         }
         keys_pressed_ = 0;
@@ -2465,11 +1798,7 @@ public:
             } else if (rd8(0x0010001Du) == 0x53u && rd8(0x0010001Eu) == 0x48u && rd8(0x0010001Fu) == 0x33u &&
                        rd32(0x00100098u) >= 1000u) kind = 3;
         } else if (ram_size == 0x00200000u) {
-            const std::uint32_t root = rd32(0x000B59A0u);
-            if (root >= 0x80010000u && root < 0x801FF000u) {
-                const std::uint32_t p = rd32(root - 0x44u);
-                if (p >= 0x80010000u && p < 0x801FE000u && rd8(p + 0x146u) == 'K') kind = 4;
-            }
+            kind = detail::SemanticRam::detect_active_game(ram, ram_size);
         }
         snap.detected_game = kind;
         snap.in_game = (kind != 0);
@@ -2508,14 +1837,13 @@ public:
                 snap.heroes.push_back({i, j, lv, rd16(b + 0x1Cu), rd16(b + 0x1Eu), rd16(b + 0x20u), rd16(b + 0x22u), rd32(b + 0x04u)});
             }
         } else if (kind == 4) {
-            const std::uint32_t root = rd32(0x000B59A0u);
             for (int i = 0; i < 3; ++i) {
-                const std::uint32_t p = rd32(root - 0x44u - static_cast<std::uint32_t>(i) * 4u);
+                const std::uint32_t p = detail::SemanticRam::kdl_actor_ptr(ram, ram_size, i);
                 if (p < 0x80010000u || p >= 0x801FE000u) continue;
                 const bool j = rd8(p + 0x4BAu) != 0u;
                 const int lv = rd16(p + 0x2D8u);
                 if (j && lv > snap.max_level) snap.max_level = lv;
-                snap.heroes.push_back({i, j, lv, rd16(p + 0x410u), rd16(p + 0x412u), rd16(p + 0x414u), rd16(p + 0x416u), rd32(p + 0x2DCu)});
+                snap.heroes.push_back({i, j, lv, rd16(p + 0x410u), rd16(p + 0x412u), rd16(p + 0x420u), rd16(p + 0x422u), rd32(p + 0x2DCu)});
             }
         }
         return snap;
@@ -2536,7 +1864,7 @@ public:
     std::size_t patch_count() const noexcept { return patches_.size(); }
     std::size_t script_op_count() const noexcept {
         std::size_t total = 0;
-        for (const auto &sc : scripts_) total += sc.funcs.size();
+        for (const auto &sc : scripts_) total += sc.hook_count();
         return total;
     }
 
@@ -2547,32 +1875,38 @@ public:
         api.guest_ram = ram;
         api.guest_ram_size = ram_size;
         api.read_u8 = [](std::uint8_t *r, std::uint32_t sz, std::uint32_t a) -> std::uint8_t {
+            if (!r || sz == 0u) return 0u;
             const std::uint32_t off = a & (sz - 1u);
-            return (r && off < sz) ? r[off] : 0u;
+            return (off < sz) ? r[off] : 0u;
         };
         api.read_u16 = [](std::uint8_t *r, std::uint32_t sz, std::uint32_t a) -> std::uint16_t {
+            if (!r || sz < 2u) return 0u;
             const std::uint32_t off = a & (sz - 1u);
             std::uint16_t v = 0;
-            if (r && off + 2 <= sz) std::memcpy(&v, r + off, 2);
+            if (off <= sz - 2u) std::memcpy(&v, r + off, 2);
             return v;
         };
         api.read_u32 = [](std::uint8_t *r, std::uint32_t sz, std::uint32_t a) -> std::uint32_t {
+            if (!r || sz < 4u) return 0u;
             const std::uint32_t off = a & (sz - 1u);
             std::uint32_t v = 0;
-            if (r && off + 4 <= sz) std::memcpy(&v, r + off, 4);
+            if (off <= sz - 4u) std::memcpy(&v, r + off, 4);
             return v;
         };
         api.write_u8 = [](std::uint8_t *r, std::uint32_t sz, std::uint32_t a, std::uint8_t v) {
+            if (!r || sz == 0u) return;
             const std::uint32_t off = a & (sz - 1u);
-            if (r && off < sz) r[off] = v;
+            if (off < sz) r[off] = v;
         };
         api.write_u16 = [](std::uint8_t *r, std::uint32_t sz, std::uint32_t a, std::uint16_t v) {
+            if (!r || sz < 2u) return;
             const std::uint32_t off = a & (sz - 1u);
-            if (r && off + 2 <= sz) std::memcpy(r + off, &v, 2);
+            if (off <= sz - 2u) std::memcpy(r + off, &v, 2);
         };
         api.write_u32 = [](std::uint8_t *r, std::uint32_t sz, std::uint32_t a, std::uint32_t v) {
+            if (!r || sz < 4u) return;
             const std::uint32_t off = a & (sz - 1u);
-            if (r && off + 4 <= sz) std::memcpy(r + off, &v, 4);
+            if (off <= sz - 4u) std::memcpy(r + off, &v, 4);
         };
         return api;
     }
@@ -2603,6 +1937,8 @@ private:
     bool has_on_hotkey_hook_ = false;
     bool has_semantic_hooks_ = false;
     std::vector<std::string> active_mod_names_;
+    bool achievements_paused_ = false;
+    std::string achievements_paused_by_;
     std::unordered_map<std::string, std::filesystem::path> file_overrides_;
     std::unordered_map<std::string, std::string> file_override_owners_;
     std::unordered_map<std::string, std::filesystem::path> texture_overrides_;
@@ -2611,6 +1947,8 @@ private:
     std::unordered_map<std::string, std::filesystem::path> video_overrides_;
     std::unordered_map<std::string, std::string> video_override_owners_;
     std::vector<std::filesystem::path> video_override_dirs_;
+    std::unordered_map<std::string, std::filesystem::path> model_overrides_;
+    std::unordered_map<std::string, std::string> model_override_owners_;
     std::vector<PnachPatch> patches_;
     std::unordered_map<std::uint32_t, std::string> patch_owners_;
     std::vector<ModConflict> conflicts_;
@@ -2646,6 +1984,12 @@ private:
     std::uint32_t ev_lvlup_char_ = 0xFFu;
     float item_glow_strength_ = 0.0f;
     std::uint32_t item_glow_rgb_ = 0xFFCC44u;
+    float item_glow_pulse_speed_ = 1.0f;
+    std::uint64_t coop_gameplay_hash_ = 0u;
+    std::string coop_gameplay_summary_;
+    bool coop_gameplay_paused_ = false;
+    std::unordered_map<std::string, std::filesystem::path> mod_config_paths_;
+    std::unordered_map<std::string, std::filesystem::path> mod_dirs_;
 
     void push_log(const std::string &line) {
         log_ring_.push_back(line);
@@ -2675,6 +2019,7 @@ private:
         ctx.log_ring = &log_ring_;
         ctx.item_glow_strength = &item_glow_strength_;
         ctx.item_glow_rgb = &item_glow_rgb_;
+        ctx.item_glow_pulse_speed = &item_glow_pulse_speed_;
         if (dev_mode_ && !loaded_game_dir_.empty()) {
             ctx.dev_log_path = loaded_game_dir_ / "mods.log";
         }
@@ -2686,6 +2031,7 @@ private:
         if (scripts_.empty()) return;
         detail::ScriptHostCtx ctx = make_script_ctx(ram, ram_size);
         for (auto &sc : scripts_) {
+            if (coop_gameplay_paused_ && !sc.coop_safe) continue;
             if (sc.has_hook(hname)) sc.call_hook(hname, ctx, args);
         }
     }
@@ -2699,7 +2045,7 @@ private:
             {mod_input::kKey1, "1"}, {mod_input::kKey2, "2"}, {mod_input::kKey3, "3"},
             {mod_input::kKey4, "4"}, {mod_input::kKey5, "5"}, {mod_input::kKey6, "6"},
             {mod_input::kKey7, "7"}, {mod_input::kKey8, "8"}, {mod_input::kKey9, "9"},
-            {mod_input::kKeyAsterisk, "*"},
+            {mod_input::kKey0, "0"}, {mod_input::kKeyAsterisk, "*"},
         };
         for (const auto &kn : kKeyMap) {
             if ((keys_pressed_ & kn.bit) != 0u) {
@@ -2760,6 +2106,39 @@ private:
         }
     }
 
+    void dispatch_native_battle_start(std::uint8_t *ram, std::size_t ram_size, std::uint32_t battle_id) noexcept {
+        if (coop_gameplay_paused_ || native_plugins_.empty()) return;
+        NocturneModApiV1 api = make_c_api(game_slug_.c_str(), ram, static_cast<std::uint32_t>(ram_size));
+        for (const auto &pl : native_plugins_) {
+            if (pl.callbacks.on_battle_start) pl.callbacks.on_battle_start(&api, battle_id);
+        }
+    }
+
+    void dispatch_native_turn_begin(std::uint8_t *ram, std::size_t ram_size, std::uint32_t actor_slot) noexcept {
+        if (coop_gameplay_paused_ || native_plugins_.empty()) return;
+        NocturneModApiV1 api = make_c_api(game_slug_.c_str(), ram, static_cast<std::uint32_t>(ram_size));
+        for (const auto &pl : native_plugins_) {
+            if (pl.callbacks.on_turn_begin) pl.callbacks.on_turn_begin(&api, actor_slot);
+        }
+    }
+
+    void dispatch_native_ring_result(std::uint8_t *ram, std::size_t ram_size,
+                                     std::uint32_t actor_slot, std::uint32_t hits, std::uint32_t perfects) noexcept {
+        if (coop_gameplay_paused_ || native_plugins_.empty()) return;
+        NocturneModApiV1 api = make_c_api(game_slug_.c_str(), ram, static_cast<std::uint32_t>(ram_size));
+        for (const auto &pl : native_plugins_) {
+            if (pl.callbacks.on_ring_result) pl.callbacks.on_ring_result(&api, actor_slot, hits, perfects);
+        }
+    }
+
+    void dispatch_native_area_load(std::uint8_t *ram, std::size_t ram_size, const char *area_code) noexcept {
+        if (coop_gameplay_paused_ || native_plugins_.empty()) return;
+        NocturneModApiV1 api = make_c_api(game_slug_.c_str(), ram, static_cast<std::uint32_t>(ram_size));
+        for (const auto &pl : native_plugins_) {
+            if (pl.callbacks.on_area_load) pl.callbacks.on_area_load(&api, area_code);
+        }
+    }
+
     void poll_semantic_events(std::uint8_t *ram, std::size_t ram_size) noexcept {
         auto rd8 = [&](std::uint32_t a) -> std::uint8_t {
             const std::size_t o = static_cast<std::size_t>(a) & (ram_size - 1u);
@@ -2782,11 +2161,7 @@ private:
             } else if (rd8(0x0010001Du) == 0x53u && rd8(0x0010001Eu) == 0x48u && rd8(0x0010001Fu) == 0x33u &&
                        rd32(0x00100098u) >= 1000u) kind = 3;
         } else if (ram_size == 0x00200000u) {
-            const std::uint32_t root = rd32(0x000B59A0u);
-            if (root >= 0x80010000u && root < 0x801FF000u) {
-                const std::uint32_t p = rd32(root - 0x44u);
-                if (p >= 0x80010000u && p < 0x801FE000u && rd8(p + 0x146u) == 'K') kind = 4;
-            }
+            kind = detail::SemanticRam::detect_active_game(ram, ram_size);
         }
         if (kind == 0) return;
 
@@ -2830,15 +2205,20 @@ private:
                 ev_hit_streak_ = 0;
                 ev_perf_streak_ = 0;
                 call_named_hook("on_ring_miss", ram, ram_size, {detail::Val::number(static_cast<double>(prev_s))});
+                call_named_hook("on_ring_result", ram, ram_size, {detail::Val::string("miss"), detail::Val::number(0.0)});
+                dispatch_native_ring_result(ram, ram_size, 0u, 0u, 0u);
             } else {
                 ev_hit_streak_ += static_cast<int>(ds);
                 if (dp >= da) {
                     ev_perf_streak_ += static_cast<int>(dp);
                     call_named_hook("on_ring_perfect", ram, ram_size, {detail::Val::number(static_cast<double>(ev_perf_streak_))});
+                    call_named_hook("on_ring_result", ram, ram_size, {detail::Val::string("perfect"), detail::Val::number(static_cast<double>(ev_perf_streak_))});
                 } else {
                     ev_perf_streak_ = 0;
                     call_named_hook("on_ring_hit", ram, ram_size, {detail::Val::number(static_cast<double>(ev_hit_streak_))});
+                    call_named_hook("on_ring_result", ram, ram_size, {detail::Val::string("hit"), detail::Val::number(static_cast<double>(ev_hit_streak_))});
                 }
+                dispatch_native_ring_result(ram, ram_size, 0u, ds, dp);
             }
         }
 
@@ -2859,6 +2239,9 @@ private:
                 } else if (room_id != ev_area_id_) {
                     ev_area_id_ = room_id;
                     call_named_hook("on_area_load", ram, ram_size, {detail::Val::number(static_cast<double>(room_id))});
+                    char rbuf[24];
+                    std::snprintf(rbuf, sizeof(rbuf), "ROOM_%03u", room_id);
+                    dispatch_native_area_load(ram, ram_size, rbuf);
                 }
             }
             const std::uint32_t gm = rd32(0x000AF470u);
@@ -2869,6 +2252,7 @@ private:
                     ev_in_battle_ = true;
                     ev_battle_char_ = 0xFFu;
                     call_named_hook("on_battle_start", ram, ram_size);
+                    dispatch_native_battle_start(ram, ram_size, ev_area_id_);
                 } else if (!in_b && ev_in_battle_) {
                     ev_in_battle_ = false;
                     ev_battle_char_ = 0xFFu;
@@ -2887,6 +2271,7 @@ private:
                     if (cid < 3u && cid != ev_battle_char_) {
                         ev_battle_char_ = cid;
                         call_named_hook("on_turn_begin", ram, ram_size, {detail::Val::number(static_cast<double>(cid))});
+                        dispatch_native_turn_begin(ram, ram_size, cid);
                     }
                 }
                 const std::uint32_t lvlup = rd32(gm_off + 0x358u);
@@ -2979,6 +2364,7 @@ private:
                     char abuf[24];
                     std::snprintf(abuf, sizeof(abuf), "0x%08X", pp.addr);
                     conflicts_.push_back(ModConflict{"patches", abuf, pit->second, mod_folder});
+                    continue;  // Top-priority mod wins: skip shadowed lower-priority patch
                 }
             }
             patches_.push_back(pp);
@@ -3010,6 +2396,7 @@ private:
         detail::ScriptHostCtx ctx = make_script_ctx(ram, ram_size);
         const char *hname = hook_name(ev);
         for (auto &sc : scripts_) {
+            if (coop_gameplay_paused_ && !sc.coop_safe) continue;
             sc.call_hook(hname, ctx);
         }
     }

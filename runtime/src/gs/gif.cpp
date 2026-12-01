@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <stdexcept>
 #include <vector>
 
 namespace ps2::gif {
@@ -503,6 +504,13 @@ void state(ps2::state::Stream &s) {
     s.pod(g_stat);
     s.pod(g_tags);
     s.pod(g_scan);
+    if (s.loading()) {
+        g_held = {};
+        for (Path &p : g_paths) {
+            if (p.active && (p.nreg == 0u || p.nreg > 16u))
+                throw std::runtime_error("corrupt GIF path nreg in state file");
+        }
+    }
 }
 
 }

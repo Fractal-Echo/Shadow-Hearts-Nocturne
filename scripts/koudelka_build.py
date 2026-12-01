@@ -139,7 +139,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if not args.skip_app_check:
         if not ui.ensure_apps_closed(
-            ["Shadow Hearts Nocturne.exe", "sh2launcher.exe", "Koudelka.exe"],
+            ["Shadow Hearts Nocturne.exe", "sh2launcher.exe", "nocturne_psx.exe", "Koudelka.exe"],
             interactive=interactive,
         ):
             return ui.EXIT_USER_CANCELLED
@@ -244,6 +244,12 @@ def main(argv: list[str] | None = None) -> int:
         raise RuntimeError(f"Expected built game.dll not found: {dll_src}")
     shutil.copy2(dll_src, dll_dst)
     print(f"  Staged game module: {dll_dst}")
+
+    try:
+        import nocturne_mods
+        nocturne_mods.ensure_mods_folders(install_dir, "koudelka")
+    except Exception:
+        pass
 
     if not args.game_dll_only:
         ui.build_and_stage_shared_engine(install_dir, args.jobs, targets=["sh2launcher", "nocturne_psx"], env=env)

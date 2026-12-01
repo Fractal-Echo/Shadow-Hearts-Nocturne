@@ -1,4 +1,5 @@
 #include "achievements.hpp"
+#include "i18n.hpp"
 #include "ui_draw.hpp"
 
 #include "ps2/memory.hpp"
@@ -1791,6 +1792,7 @@ bool Manager::unlock_by_id(const std::string &id) {
         if (e.id != id) continue;
         if (e.unlocked) return false;
         e.unlocked = true;
+        e.progress_ratio = 1.0;
         e.unlocked_at = now_timestamp();
         ToastItem item;
         item.entry_idx = i;
@@ -1926,11 +1928,11 @@ ToastTickResult Manager::tick_toast_step(double now_seconds, int window_w, int w
     spec_out.active = true;
     spec_out.tier = active_toast_.is_burst ? active_toast_.burst_tier : entries_[active_toast_.entry_idx].tier;
     spec_out.header = active_toast_.is_burst
-        ? (std::to_string(active_toast_.burst_count) + " ACHIEVEMENTS UNLOCKED")
-        : (std::string(tier_short(spec_out.tier)) + " UNLOCKED");
+        ? nocturne::i18n::tr_fmt("qm.toast.burst", "{0} ACHIEVEMENTS UNLOCKED", {std::to_string(active_toast_.burst_count)})
+        : nocturne::i18n::tr_fmt("qm.toast.unlocked", "{0} UNLOCKED", {tier_short(spec_out.tier)});
     spec_out.title = active_toast_.is_burst
         ? std::string("Press F1 to view your Trophy Gallery")
-        : entries_[active_toast_.entry_idx].title;
+        : nocturne::i18n::tr_ach_title(entries_[active_toast_.entry_idx].id, entries_[active_toast_.entry_idx].title);
     spec_out.sub = active_toast_.is_burst
         ? (std::to_string(unlocked_count()) + " / " + std::to_string(total_count()) + " Total Unlocked")
         : std::string(tier_name(spec_out.tier));

@@ -60,7 +60,7 @@ std::uint32_t fetch(const Setup &s, int x, int y) {
         switch (mode) {
         case 0: return v & (size - 1);
         case 1: return std::clamp(v, 0, size - 1);
-        case 2: return std::clamp(v, static_cast<int>(min), static_cast<int>(max));
+        case 2: return std::min(std::max(v, static_cast<int>(min)), static_cast<int>(max));
         default: return static_cast<int>((static_cast<std::uint32_t>(v) & min) | max);
         }
     };

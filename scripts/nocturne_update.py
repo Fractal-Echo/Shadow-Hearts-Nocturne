@@ -218,11 +218,10 @@ def _atomic_replace_with_retry(src: str, dst: str, retries: int = 12, delay_s: f
 
 
 def _relaunch_launcher(install_dir: str, launcher_exe_override: str | None = None) -> bool:
-    candidates: list[str] = [
-        os.path.join(install_dir, "Shadow Hearts Nocturne.exe"),
-    ]
+    candidates: list[str] = []
     if launcher_exe_override:
         candidates.append(launcher_exe_override)
+    candidates.append(os.path.join(install_dir, "Shadow Hearts Nocturne.exe"))
     candidates.append(os.path.join(REPO_ROOT, "Shadow Hearts Nocturne.exe"))
 
     launcher_exe = ""
@@ -355,6 +354,14 @@ def try_install_prebuilt_engine(channel: str, target_sha: str, install_dir: str,
         for fn in os.listdir(extract_dir):
             if fn.lower().endswith(".dll"):
                 ui.copy_dll_if_needed(os.path.join(extract_dir, fn), os.path.join(install_dir, fn))
+        # Sync bundled UI localization packs (assets/lang/*.json) if present in the engine zip
+        zip_lang_dir = os.path.join(extract_dir, "assets", "lang")
+        if os.path.isdir(zip_lang_dir):
+            dst_lang_dir = os.path.join(install_dir, "assets", "lang")
+            os.makedirs(dst_lang_dir, exist_ok=True)
+            for fn in os.listdir(zip_lang_dir):
+                if fn.lower().endswith(".json"):
+                    _atomic_replace_with_retry(os.path.join(zip_lang_dir, fn), os.path.join(dst_lang_dir, fn))
     if not quiet:
         print(ui.paint("  Installed prebuilt Nocturne engine & launcher (zero compiling needed!).", ui.Style.GREEN))
     return True
@@ -369,18 +376,80 @@ def _parse_semver(ver: str) -> tuple[int, ...]:
 
 
 def sync_bundled_mods(install_dir: Path, installed_games: list[str]) -> None:
-    """Upgrade already-installed official bundled mods when assets/mods/ has a newer version.
-    Always preserves user settings.json and never touches custom/third-party mods.
+    """Upgrade already-installed public catalog mods when assets/mods/ has a newer version.
+    Only syncs mods listed in assets/mods/catalog.json (never touches _staging/ or unreleased mods).
+    Always preserves user settings (mod_config.ini, mod_state.ini, settings.json) and never
+    touches custom/third-party mods.
     """
-    slug_map = {g["id"]: g["slug"] for g in setup.GAMES}
-    for gid in installed_games:
-        slug = slug_map.get(gid, gid)
-        src_root = Path(REPO_ROOT) / "assets" / "mods" / gid
-        dst_root = Path(install_dir) / "games" / slug / "mods"
-        if not src_root.is_dir() or not dst_root.is_dir():
-            continue
+    preserve = {"settings.json", "mod_config.ini", "mod_state.ini"}
+    try:
+        import nocturne_mods
+        nocturne_mods.ensure_mods_folders(install_dir, None)
+        for _gslug in installed_games:
+            nocturne_mods.ensure_mods_folders(install_dir, _gslug)
+    except Exception:
+        pass
+
+    # Allowlist: only public mods explicitly listed in assets/mods/catalog.json.
+    public_folders: set[str] = set()
+    catalog_path = Path(REPO_ROOT) / "assets" / "mods" / "catalog.json"
+    if catalog_path.is_file():
+        try:
+            cat = json.loads(catalog_path.read_text(encoding="utf-8"))
+            for entry in cat.get("mods", []):
+                folder = str(entry.get("folder", "")).strip()
+                if folder:
+                    public_folders.add(folder)
+        except Exception:
+            pass
+
+    # Denylist for cleanup: official mods currently held in assets/mods/_staging/.
+    # Matches both folder name AND official mod.json "id" so custom/third-party mods are never touched.
+    staged_ids: dict[str, set[str]] = {}
+    staging_root = Path(REPO_ROOT) / "assets" / "mods" / "_staging"
+    if staging_root.is_dir():
+        for staged_json in staging_root.glob("*/*/mod.json"):
+            folder = staged_json.parent.name
+            if folder in public_folders:
+                continue
+            try:
+                meta = json.loads(staged_json.read_text(encoding="utf-8"))
+                mid = str(meta.get("id", "")).strip()
+                if mid:
+                    staged_ids.setdefault(folder, set()).add(mid)
+            except Exception:
+                continue
+
+    def _prune_staged(dst_root: Path) -> None:
+        if not staged_ids or not dst_root.is_dir():
+            return
+        for dst_mod in sorted(dst_root.iterdir()):
+            if not dst_mod.is_dir():
+                continue
+            expected_ids = staged_ids.get(dst_mod.name)
+            if not expected_ids or dst_mod.name in public_folders:
+                continue
+            dst_json = dst_mod / "mod.json"
+            if not dst_json.is_file():
+                continue
+            try:
+                dst_meta = json.loads(dst_json.read_text(encoding="utf-8"))
+                dst_id = str(dst_meta.get("id", "")).strip()
+            except Exception:
+                continue
+            if dst_id not in expected_ids:
+                continue
+            shutil.rmtree(dst_mod, ignore_errors=True)
+            print(ui.paint(
+                f"  Removed unpublished bundled mod {dst_mod.name} (staged for future release)",
+                ui.Style.YELLOW,
+            ))
+
+    def _upgrade_pair(src_root: Path, dst_root: Path) -> None:
+        if not public_folders or not src_root.is_dir() or not dst_root.is_dir():
+            return
         for src_mod in sorted(src_root.iterdir()):
-            if not src_mod.is_dir():
+            if not src_mod.is_dir() or src_mod.name not in public_folders:
                 continue
             src_json = src_mod / "mod.json"
             dst_mod = dst_root / src_mod.name
@@ -401,13 +470,29 @@ def sync_bundled_mods(install_dir: Path, installed_games: list[str]) -> None:
                 target_dir = dst_mod / rel_dir
                 target_dir.mkdir(parents=True, exist_ok=True)
                 for fn in files:
-                    if fn.lower() == "settings.json":
+                    if fn.lower() in preserve:
                         continue
                     shutil.copy2(Path(root_p) / fn, target_dir / fn)
             print(ui.paint(
-                f"  Upgraded bundled mod {src_mod.name} ({dst_ver_s} -> {src_ver_s}; settings.json preserved)",
+                f"  Upgraded bundled mod {src_mod.name} ({dst_ver_s} -> {src_ver_s}; user config preserved)",
                 ui.Style.CYAN,
             ))
+
+    slug_map = {g["id"]: g["slug"] for g in setup.GAMES}
+    shared_src = Path(REPO_ROOT) / "assets" / "mods" / "shared"
+    shared_dst = Path(install_dir) / "games" / "shared" / "mods"
+    # Prune unpublished staged mods & upgrade public shared mods in games/shared/mods/
+    _prune_staged(shared_dst)
+    _upgrade_pair(shared_src, shared_dst)
+    for gid in installed_games:
+        slug = slug_map.get(gid, gid)
+        dst_root = Path(install_dir) / "games" / slug / "mods"
+        _prune_staged(dst_root)
+        _upgrade_pair(Path(REPO_ROOT) / "assets" / "mods" / slug, dst_root)
+        if slug != gid:
+            _upgrade_pair(Path(REPO_ROOT) / "assets" / "mods" / gid, dst_root)
+        # Also upgrade legacy per-game copies of shared mods if present
+        _upgrade_pair(shared_src, dst_root)
 
 
 def plan_game_dll_updates(install_dir: str, installed_games: list[str], force: bool = False) -> list[tuple[str, str]]:
@@ -653,8 +738,6 @@ def run_interactive_updater(
     if not used_prebuilt:
         ui.build_and_stage_shared_engine(install_dir, jobs)
 
-    stamp_installed_version(cfg, channel, remote)
-
     if installed_games:
         sync_bundled_mods(install_dir, installed_games)
         rebuild_plan = plan_game_dll_updates(install_dir, installed_games, force=force)
@@ -676,7 +759,9 @@ def run_interactive_updater(
             )
             if rc != 0:
                 return rc
+            stamp_installed_version(cfg, channel, remote)
         else:
+            stamp_installed_version(cfg, channel, remote)
             ui.print_section("[3/3] Checking installed game modules (game.dll)...")
             print(ui.paint(
                 f"  All {len(installed_games)} installed game module(s) are ABI-compatible — ZERO game recompiling needed!",
@@ -688,6 +773,7 @@ def run_interactive_updater(
                 "Shared engine & launcher updated. All saves, keys.ini, mods & game.dll modules preserved.",
             )
     else:
+        stamp_installed_version(cfg, channel, remote)
         ui.print_banner(
             f"Updated to {channel} ({remote['short_sha']})!",
             "Run [W] Step-by-Step Setup Walkthrough to install your games.",
@@ -723,6 +809,8 @@ def run_self_update(
         needs_game_build = plan_game_dll_updates(install_dir, installed_games, force=False) if prebuilt_ok else [("engine", "local build")]
 
         if prebuilt_ok and not needs_game_build:
+            if installed_games:
+                sync_bundled_mods(Path(install_dir), installed_games)
             stamp_installed_version(cfg, channel, remote)
             if relaunch:
                 _relaunch_launcher(install_dir, launcher_exe)

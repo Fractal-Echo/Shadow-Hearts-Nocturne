@@ -103,6 +103,27 @@ void Gpu::reset() {
     gpustat = 0x14802000u;
     disp_vram_x = 0;
     disp_vram_y = 0;
+    mesh_cluster_count_ = 0;
+    prev_valid_cluster_count_ = 0;
+    pending_glow_count_ = 0;
+    pending_glow_cluster_idx_ = -1;
+    glow_frame_dirty_ = false;
+    glow_anim_phase_ = 0.0f;
+    ms_tri_count_ = 0;
+    ms_z_sum_ = 0.0f;
+    ms_r_sum_ = ms_g_sum_ = ms_b_sum_ = 0.0f;
+    ms_gte_slot_count_ = 0;
+    ms_fg_weap_count_ = 0;
+    ms_clut_cache_n_ = 0;
+    ms_kdl_tp_x_ = -1;
+    ms_other_3d_tris_ = 0;
+    ms_min_x_ = ms_min_y_ = 1e9f;
+    ms_max_x_ = ms_max_y_ = -1e9f;
+    ms_enemy_tri_count_ = 0;
+    ms_enemy_x_sum_ = ms_enemy_z_sum_ = 0.0f;
+    ms_flushed_this_frame_ = false;
+    ms_have_last_skel_ = false;
+    ms_have_prev_ = false;
     disp_h1 = 0x200;
     disp_h2 = 0xC00;
     disp_v1 = 0x010;
@@ -327,6 +348,36 @@ std::uint32_t Gpu::blend_semi_transparent32(std::uint32_t bg, std::uint32_t fg, 
     return pack_rgba8888(r, g, b);
 }
 
+bool Gpu::is_koudelka_clut(int clut_x, int clut_y, int tex_depth) const noexcept {
+    // Koudelka's PS1 character model uses a constant 8bpp 256-color CLUT (FNV-1a = 0x63B05CF3)
+    // across BOTH exploration (clut 0,242 / tp 320,256) and ALL battles regardless of dynamic VRAM slot!
+    if (tex_depth != 1) return false;
+    constexpr std::uint32_t kKoudelkaClutHash = 0x63B05CF3u;
+    const std::uint32_t cx = static_cast<std::uint32_t>(clut_x & 1023);
+    const std::uint32_t cy = static_cast<std::uint32_t>(clut_y & 511);
+    const std::uint32_t key = (cy << 10) | cx;
+    for (int i = 0; i < ms_clut_cache_n_; ++i) {
+        if (ms_clut_cache_[i].key == key) {
+            return ms_clut_cache_[i].hash == kKoudelkaClutHash;
+        }
+    }
+    std::uint32_t h = 2166136261u;
+    const std::uint16_t *const crow = vram.data() + cy * kVramWidth;
+    for (std::uint32_t c = 0; c < 256u; ++c) {
+        const std::uint16_t val = crow[(cx + c) & 1023u];
+        h ^= (val & 0xFFu); h *= 16777619u;
+        h ^= (val >> 8);    h *= 16777619u;
+    }
+    if (ms_clut_cache_n_ < 16) {
+        ms_clut_cache_[ms_clut_cache_n_++] = ClutCacheEntry{key, h};
+    }
+    if (h == kKoudelkaClutHash) {
+        ms_clut_verified_ = true;
+        return true;
+    }
+    return false;
+}
+
 void Gpu::draw_triangle(const Vertex &v0, const Vertex &v1, const Vertex &v2,
                         bool shaded, bool textured, bool semi_trans, bool raw_tex,
                         int texpage_x, int texpage_y, int tex_depth, int semi_mode,
@@ -338,16 +389,36 @@ void Gpu::draw_triangle(const Vertex &v0, const Vertex &v1, const Vertex &v2,
     const int max_vy = std::max({v0.y, v1.y, v2.y});
     if (max_vx - min_vx >= 1024 || max_vy - min_vy >= 512) return;
 
-    const bool use_pgxp = pgxp_enabled && v0.has_pgxp && v1.has_pgxp && v2.has_pgxp &&
-                          v0.fz >= 1.0f && v1.fz >= 1.0f && v2.fz >= 1.0f;
+    auto pgxp_vert_ok = [](const Vertex &v) -> bool {
+        return v.has_pgxp && std::isfinite(v.fx) && std::isfinite(v.fy) && std::isfinite(v.fz) &&
+               v.fz >= 1.0f &&
+               std::fabs(v.fx - static_cast<float>(v.x)) <= 1.05f &&
+               std::fabs(v.fy - static_cast<float>(v.y)) <= 1.05f;
+    };
+    bool use_pgxp = pgxp_enabled && pgxp_vert_ok(v0) && pgxp_vert_ok(v1) && pgxp_vert_ok(v2);
+    if (use_pgxp) {
+        const float min_fz = std::min({v0.fz, v1.fz, v2.fz});
+        const float max_fz = std::max({v0.fz, v1.fz, v2.fz});
+        const int max_span = std::max(max_vx - min_vx, max_vy - min_vy);
+        // Tight depth-ratio check for character/prop triangles (<= 64px span) to reject stale
+        // raw_xy collisions across bones or depth planes that tear perspective-correct UVs.
+        const float max_z_ratio = (max_span <= 64) ? 1.65f : 3.0f;
+        if (max_fz > min_fz * max_z_ratio) use_pgxp = false;
+    }
     const bool use_hw = is_hw_renderer_active();
 
     // Forward high-res polygon to D3D11 hardware backend when active
     if (use_hw) {
+        // Keep axis-aligned 2D UI/HUD triangle pairs crisp (Nearest) so VRAM atlas borders don't bleed
+        const bool is_axis_aligned_2d = !use_pgxp &&
+            ((v0.x == v1.x && (v0.y == v2.y || v1.y == v2.y)) ||
+             (v0.y == v1.y && (v0.x == v2.x || v1.x == v2.x)) ||
+             (v1.x == v2.x && (v1.y == v0.y || v2.y == v0.y)) ||
+             (v1.y == v2.y && (v1.x == v0.x || v2.x == v0.x)));
         const std::uint32_t flags = (textured ? 1u : 0u) |
                                     (raw_tex ? 2u : 0u) |
                                     (semi_trans ? 4u : 0u) |
-                                    32u;  // bit 5 = 3D polygon
+                                    (is_axis_aligned_2d ? 0u : 32u);  // bit 5 = 3D polygon
         auto make_hv = [&](const Vertex &v) {
             HwVertex hv{};
             hv.x = use_pgxp ? v.fx : static_cast<float>(v.x);
@@ -371,28 +442,31 @@ void Gpu::draw_triangle(const Vertex &v0, const Vertex &v1, const Vertex &v2,
         const HwVertex hv0 = make_hv(v0);
         const HwVertex hv1 = make_hv(v1);
         const HwVertex hv2 = make_hv(v2);
-        if (item_glow_strength > 0.01f && textured) {
-            const float min_x = std::min({hv0.x, hv1.x, hv2.x});
-            const float max_x = std::max({hv0.x, hv1.x, hv2.x});
-            const float min_y = std::min({hv0.y, hv1.y, hv2.y});
-            const float max_y = std::max({hv0.y, hv1.y, hv2.y});
-            if (!semi_trans && use_pgxp && texpage_x >= 640 && texpage_y == 0) {
+
+        int matched_prev_idx = -1;
+        if (item_glow_strength > 0.01f) {
+            glow_frame_dirty_ = true;
+            if (textured && !semi_trans && use_pgxp && texpage_x >= 640 && texpage_y == 0) {
                 // Track opaque 3D pickup clusters on Koudelka's upper-right VRAM prop strip
-                // (texpage_x >= 640, texpage_y == 0) so room pickups (bread, map, etc.) shimmer
-                // while battle weapons, enemies, and character models are excluded.
+                // (texpage_x >= 640, texpage_y == 0) in clip-relative screen coordinates so
+                // clusters match seamlessly across PS1 double-buffered VRAM pages.
+                const float rmin_x = std::min({hv0.x, hv1.x, hv2.x}) - static_cast<float>(clip_x1);
+                const float rmax_x = std::max({hv0.x, hv1.x, hv2.x}) - static_cast<float>(clip_x1);
+                const float rmin_y = std::min({hv0.y, hv1.y, hv2.y}) - static_cast<float>(clip_y1);
+                const float rmax_y = std::max({hv0.y, hv1.y, hv2.y}) - static_cast<float>(clip_y1);
                 const std::uint32_t key =
                     (static_cast<std::uint32_t>(texpage_x >> 6) & 0xFu) |
                     ((static_cast<std::uint32_t>(texpage_y >> 8) & 1u) << 4) |
                     ((static_cast<std::uint32_t>(clut_x >> 4) & 0x3Fu) << 5) |
-                    ((static_cast<std::uint32_t>(clut_y) & 0x1FFu) << 11) |
-                    ((clip_y1 > 200 ? 1u : 0u) << 20) |
-                    ((clip_x1 > 200 ? 1u : 0u) << 21);
+                    ((static_cast<std::uint32_t>(clut_y) & 0x1FFu) << 11);
+
+                // Update current-frame lightweight cluster metadata (zero heap allocations)
                 MeshCluster *slot = nullptr;
                 for (int ci = 0; ci < mesh_cluster_count_; ++ci) {
                     MeshCluster &mc = mesh_clusters_[ci];
                     if (mc.key == key &&
-                        max_x >= mc.min_x - 36.0f && min_x <= mc.max_x + 36.0f &&
-                        max_y >= mc.min_y - 36.0f && min_y <= mc.max_y + 36.0f) {
+                        rmax_x >= mc.min_x - 36.0f && rmin_x <= mc.max_x + 36.0f &&
+                        rmax_y >= mc.min_y - 36.0f && rmin_y <= mc.max_y + 36.0f) {
                         slot = &mc;
                         break;
                     }
@@ -402,39 +476,183 @@ void Gpu::draw_triangle(const Vertex &v0, const Vertex &v1, const Vertex &v2,
                     slot->key = key;
                     slot->min_x = 1e9f; slot->min_y = 1e9f;
                     slot->max_x = -1e9f; slot->max_y = -1e9f;
-                    slot->clip_x1 = clip_x1;
-                    slot->clip_y1 = clip_y1;
-                    slot->clip_x2 = clip_x2;
-                    slot->clip_y2 = clip_y2;
                     slot->tri_count = 0;
-                    slot->tris.clear();
                 }
                 if (slot) {
-                    slot->min_x = std::min(slot->min_x, min_x);
-                    slot->min_y = std::min(slot->min_y, min_y);
-                    slot->max_x = std::max(slot->max_x, max_x);
-                    slot->max_y = std::max(slot->max_y, max_y);
+                    slot->min_x = std::min(slot->min_x, rmin_x);
+                    slot->min_y = std::min(slot->min_y, rmin_y);
+                    slot->max_x = std::max(slot->max_x, rmax_x);
+                    slot->max_y = std::max(slot->max_y, rmax_y);
                     ++slot->tri_count;
-                    if (slot->tris.size() < static_cast<std::size_t>(kMaxClusterGlowTris)) {
-                        GlowTri gt{};
-                        gt.x[0] = hv0.x; gt.y[0] = hv0.y; gt.z[0] = hv0.z; gt.u[0] = hv0.u; gt.v[0] = hv0.v;
-                        gt.x[1] = hv1.x; gt.y[1] = hv1.y; gt.z[1] = hv1.z; gt.u[1] = hv1.u; gt.v[1] = hv1.v;
-                        gt.x[2] = hv2.x; gt.y[2] = hv2.y; gt.z[2] = hv2.z; gt.u[2] = hv2.u; gt.v[2] = hv2.v;
-                        gt.texpage_x = hv0.texpage_x;
-                        gt.texpage_y = hv0.texpage_y;
-                        gt.clut_x = hv0.clut_x;
-                        gt.clut_y = hv0.clut_y;
-                        gt.tex_depth = hv0.tex_depth;
-                        gt.tex_window = hv0.tex_window;
-                        slot->tris.push_back(gt);
+                }
+
+                // Match against previous frame's validated pickup clusters for true painter's-order glow
+                for (int pi = 0; pi < prev_valid_cluster_count_; ++pi) {
+                    const ValidGlowCluster &vc = prev_valid_clusters_[pi];
+                    if (vc.key == key &&
+                        rmax_x >= vc.min_x - 8.0f && rmin_x <= vc.max_x + 8.0f &&
+                        rmax_y >= vc.min_y - 8.0f && rmin_y <= vc.max_y + 8.0f) {
+                        matched_prev_idx = pi;
+                        break;
                     }
                 }
             }
         }
+
+        // Flush any buffered item glow before drawing a non-matching primitive so Koudelka
+        // and foreground scenery naturally occlude the glow in exact PS1 painter's order.
+        if (pending_glow_count_ > 0 &&
+            (matched_prev_idx != pending_glow_cluster_idx_ ||
+             clip_x1 != pending_glow_clip_x1_ || clip_y1 != pending_glow_clip_y1_ ||
+             clip_x2 != pending_glow_clip_x2_ || clip_y2 != pending_glow_clip_y2_)) {
+            flush_pending_item_glow();
+        }
+
+        // Layer 1d: Track ONLY Koudelka's exact PS1 character model via her unique 256-color VRAM CLUT
+        // (works in exploration AND every battle regardless of party size, enemy count, or dynamic VRAM slot!).
+        // Also flush Koudelka BEFORE any 2D non-PGXP UI polygons draw so HUD/menus stay on top!
+        if (model_swap_koudelka && model_swap_koudelka->valid()) {
+            const bool match_clut = textured && !semi_trans && is_koudelka_clut(clut_x, clut_y, tex_depth);
+            const int fallback_tp_x = model_swap_params.in_battle ? 512 : 320;
+            const bool is_kdl_tp = match_clut ||
+                (!ms_clut_verified_ && textured && !semi_trans && texpage_y == 256 && texpage_x == fallback_tp_x);
+            const bool eff_battle_now = model_swap_params.in_battle ||
+                                        (ms_kdl_tp_x_ >= 0 && ms_kdl_tp_x_ != 320) ||
+                                        (ms_other_3d_tris_ >= 150);
+            const bool is_battle_weap_tp = eff_battle_now && textured && !semi_trans &&
+                                           texpage_x >= 640 && texpage_y == 0;
+            // Only flush on genuine on-screen axis-aligned 2D HUD triangles (never on PGXP-missed 3D terrain/weapons!)
+            if (!use_pgxp && !is_kdl_tp && !is_battle_weap_tp && ms_tri_count_ >= 12 && !ms_flushed_this_frame_) {
+                const bool on_screen = (v0.x >= clip_x1 - 16 && v0.x <= clip_x2 + 16 &&
+                                        v0.y >= clip_y1 - 16 && v0.y <= clip_y2 + 16 &&
+                                        v1.x >= clip_x1 - 16 && v1.x <= clip_x2 + 16 &&
+                                        v1.y >= clip_y1 - 16 && v1.y <= clip_y2 + 16 &&
+                                        v2.x >= clip_x1 - 16 && v2.x <= clip_x2 + 16 &&
+                                        v2.y >= clip_y1 - 16 && v2.y <= clip_y2 + 16);
+                const bool axis_aligned = ((v0.x == v1.x || v0.y == v1.y) &&
+                                           (v1.x == v2.x || v1.y == v2.y || v0.x == v2.x || v0.y == v2.y));
+                if (on_screen && axis_aligned) {
+                    flush_model_swap();
+                }
+            }
+            if (is_kdl_tp) {
+                const float tx0 = std::min({hv0.x, hv1.x, hv2.x});
+                const float tx1 = std::max({hv0.x, hv1.x, hv2.x});
+                const float ty0 = std::min({hv0.y, hv1.y, hv2.y});
+                const float ty1 = std::max({hv0.y, hv1.y, hv2.y});
+                const float tcx = 0.5f * (tx0 + tx1);
+                const float tcy = 0.5f * (ty0 + ty1);
+                // Generous body margin so close-up head/feet (up to 220px tall) are never split
+                const bool near_cluster = (ms_tri_count_ == 0) ||
+                    (tcx >= ms_min_x_ - 120.0f && tcx <= ms_max_x_ + 120.0f &&
+                     tcy >= ms_min_y_ - 220.0f && tcy <= ms_max_y_ + 220.0f);
+                if (near_cluster && use_pgxp) {
+                    if (ms_tri_count_ == 0) {
+                        ms_min_x_ = tx0; ms_max_x_ = tx1;
+                        ms_min_y_ = ty0; ms_max_y_ = ty1;
+                        ms_clip_x1_ = clip_x1; ms_clip_y1_ = clip_y1;
+                        ms_clip_x2_ = clip_x2; ms_clip_y2_ = clip_y2;
+                        ms_off_x_ = offset_x; ms_off_y_ = offset_y;
+                        ms_kdl_tp_x_ = texpage_x;
+                    } else {
+                        ms_min_x_ = std::min(ms_min_x_, tx0); ms_max_x_ = std::max(ms_max_x_, tx1);
+                        ms_min_y_ = std::min(ms_min_y_, ty0); ms_max_y_ = std::max(ms_max_y_, ty1);
+                    }
+                    ms_z_sum_ += (hv0.z + hv1.z + hv2.z) * (1.0f / 3.0f);
+                    ms_r_sum_ += (hv0.r + hv1.r + hv2.r) * (1.0f / 3.0f);
+                    ms_g_sum_ += (hv0.g + hv1.g + hv2.g) * (1.0f / 3.0f);
+                    ms_b_sum_ += (hv0.b + hv1.b + hv2.b) * (1.0f / 3.0f);
+                    // Record unique GTE bone transform slots referenced by Koudelka's PS1 vertices
+                    const std::uint16_t tri_slots[3] = {v0.gte_slot, v1.gte_slot, v2.gte_slot};
+                    for (std::uint16_t sl : tri_slots) {
+                        if (sl == 0xFFFFu) continue;
+                        bool seen = false;
+                        for (int si = 0; si < ms_gte_slot_count_; ++si) {
+                            if (ms_gte_slots_[si] == sl) { seen = true; break; }
+                        }
+                        if (!seen && ms_gte_slot_count_ < 64) {
+                            ms_gte_slots_[ms_gte_slot_count_++] = sl;
+                        }
+                    }
+                    ++ms_tri_count_;
+                    if (model_swap_hide_original) {
+                        ++primitives_drawn;
+                        return;
+                    }
+                } else if (near_cluster && !use_pgxp && ms_tri_count_ > 0) {
+                    // Rare PGXP-missed triangle on Koudelka herself: hide cleanly without premature flush
+                    if (model_swap_hide_original) {
+                        ++primitives_drawn;
+                        return;
+                    }
+                }
+            } else if (textured && !semi_trans && use_pgxp) {
+                ++ms_other_3d_tris_;
+                if (eff_battle_now && texpage_y == 256 && texpage_x == 384) {
+                    // Track enemy position in battle (WITHOUT hiding it!) so Koudelka faces it in fallback mode
+                    ms_enemy_x_sum_ += (hv0.x + hv1.x + hv2.x) * (1.0f / 3.0f) - static_cast<float>(clip_x1);
+                    ms_enemy_z_sum_ += (hv0.z + hv1.z + hv2.z) * (1.0f / 3.0f);
+                    ++ms_enemy_tri_count_;
+                } else if (eff_battle_now && !ms_flushed_this_frame_ &&
+                           texpage_x >= 640 && texpage_y == 0 && ms_tri_count_ >= 140) {
+                    // Keep Koudelka's real PS1 battle weapon (pistol/sword/etc. at texpage >=640,0) visible in her
+                    // HD hand! When sorted in front of her torso (closer Z), defer it until right after draw_glb_model()
+                    // so her HD torso never paints over her weapon; when behind her torso, let it draw before her HD body.
+                    const float tcx = (hv0.x + hv1.x + hv2.x) * (1.0f / 3.0f);
+                    const float tcy = (hv0.y + hv1.y + hv2.y) * (1.0f / 3.0f);
+                    const float tz = (hv0.z + hv1.z + hv2.z) * (1.0f / 3.0f);
+                    const float ms_z = ms_z_sum_ / static_cast<float>(ms_tri_count_);
+                    if (tcx >= ms_min_x_ - 96.0f && tcx <= ms_max_x_ + 96.0f &&
+                        tcy >= ms_min_y_ - 72.0f && tcy <= ms_max_y_ + 48.0f &&
+                        tz <= ms_z + 120.0f && std::fabs(tz - ms_z) < 1500.0f &&
+                        ms_fg_weap_count_ < kMaxFgWeapTris) {
+                        FgWeapTri &wt = ms_fg_weap_tris_[ms_fg_weap_count_++];
+                        wt.x[0] = hv0.x; wt.y[0] = hv0.y; wt.z[0] = hv0.z;
+                        wt.x[1] = hv1.x; wt.y[1] = hv1.y; wt.z[1] = hv1.z;
+                        wt.x[2] = hv2.x; wt.y[2] = hv2.y; wt.z[2] = hv2.z;
+                        wt.r[0] = hv0.r; wt.g[0] = hv0.g; wt.b[0] = hv0.b;
+                        wt.r[1] = hv1.r; wt.g[1] = hv1.g; wt.b[1] = hv1.b;
+                        wt.r[2] = hv2.r; wt.g[2] = hv2.g; wt.b[2] = hv2.b;
+                        wt.u[0] = hv0.u; wt.v[0] = hv0.v;
+                        wt.u[1] = hv1.u; wt.v[1] = hv1.v;
+                        wt.u[2] = hv2.u; wt.v[2] = hv2.v;
+                        wt.texpage_x = hv0.texpage_x; wt.texpage_y = hv0.texpage_y;
+                        wt.clut_x = hv0.clut_x; wt.clut_y = hv0.clut_y;
+                        wt.tex_depth = hv0.tex_depth; wt.tex_window = hv0.tex_window;
+                        wt.flags = hv0.flags;
+                        wt.clip_x1 = clip_x1; wt.clip_y1 = clip_y1;
+                        wt.clip_x2 = clip_x2; wt.clip_y2 = clip_y2;
+                        ++primitives_drawn;
+                        return;
+                    }
+                }
+            }
+        }
+
         hw_->draw_triangle(hv0, hv1, hv2,
                            semi_trans, semi_mode,
                            clip_x1, clip_y1, clip_x2, clip_y2,
                            vram.data());
+
+        if (matched_prev_idx >= 0 && pending_glow_count_ < kMaxPendingGlowTris) {
+            if (pending_glow_count_ == 0) {
+                pending_glow_cluster_idx_ = matched_prev_idx;
+                pending_glow_clip_x1_ = clip_x1;
+                pending_glow_clip_y1_ = clip_y1;
+                pending_glow_clip_x2_ = clip_x2;
+                pending_glow_clip_y2_ = clip_y2;
+            }
+            GlowTri &gt = pending_glow_tris_[pending_glow_count_++];
+            gt.x[0] = hv0.x; gt.y[0] = hv0.y; gt.z[0] = hv0.z; gt.u[0] = hv0.u; gt.v[0] = hv0.v;
+            gt.x[1] = hv1.x; gt.y[1] = hv1.y; gt.z[1] = hv1.z; gt.u[1] = hv1.u; gt.v[1] = hv1.v;
+            gt.x[2] = hv2.x; gt.y[2] = hv2.y; gt.z[2] = hv2.z; gt.u[2] = hv2.u; gt.v[2] = hv2.v;
+            gt.texpage_x = hv0.texpage_x;
+            gt.texpage_y = hv0.texpage_y;
+            gt.clut_x = hv0.clut_x;
+            gt.clut_y = hv0.clut_y;
+            gt.tex_depth = hv0.tex_depth;
+            gt.tex_window = hv0.tex_window;
+        }
     }
 
     if (use_hw) {
@@ -697,6 +915,7 @@ void Gpu::draw_line_segment(const Vertex &v0, const Vertex &v1, bool shaded, boo
         const float t = (steps > 0) ? (static_cast<float>(i) / static_cast<float>(steps)) : 0.0f;
         const int px = static_cast<int>(std::floor(x0 + t * (x1 - x0) + 0.5f));
         const int py = static_cast<int>(std::floor(y0 + t * (y1 - y0) + 0.5f));
+        if (px < 0 || py < 0) continue;
         const int vx = px / s, vy = py / s;
         if (vx < clip_x1 || vx > clip_x2 || vy < clip_y1 || vy > clip_y2) continue;
 
@@ -744,6 +963,7 @@ void Gpu::draw_line_segment(const Vertex &v0, const Vertex &v1, bool shaded, boo
         c.b = d.b = static_cast<float>(shaded ? v1.b : v0.b) / 255.0f;
         a.flags = b.flags = c.flags = d.flags = semi_trans ? 4u : 0u;
 
+        if (pending_glow_count_ > 0) flush_pending_item_glow();
         hw_->draw_triangle(a, b, c, semi_trans, semi_mode, clip_x1, clip_y1, clip_x2, clip_y2, vram.data());
         hw_->draw_triangle(b, d, c, semi_trans, semi_mode, clip_x1, clip_y1, clip_x2, clip_y2, vram.data());
     }
@@ -790,6 +1010,15 @@ void Gpu::draw_rectangle(const Vertex &v0, int w, int h, bool textured, bool sem
         const HwVertex q10 = make_rv(v0.x + w, v0.y,     v0.u + w, v0.v);
         const HwVertex q01 = make_rv(v0.x,     v0.y + h, v0.u,     v0.v + h);
         const HwVertex q11 = make_rv(v0.x + w, v0.y + h, v0.u + w, v0.v + h);
+        if (pending_glow_count_ > 0) flush_pending_item_glow();
+        const bool eff_battle_rect = model_swap_params.in_battle ||
+                                     (ms_kdl_tp_x_ >= 0 && ms_kdl_tp_x_ != 320) ||
+                                     (ms_other_3d_tris_ >= 150);
+        const bool is_small_mask_tile = (w <= 32 && h <= 32 && !eff_battle_rect);
+        const int rect_flush_min = is_small_mask_tile ? 140 : 12;
+        if (ms_tri_count_ >= rect_flush_min && !ms_flushed_this_frame_) {
+            flush_model_swap();
+        }
         hw_->draw_triangle(q00, q10, q01, semi_trans, semi_mode, clip_x1, clip_y1, clip_x2, clip_y2, vram.data());
         hw_->draw_triangle(q10, q11, q01, semi_trans, semi_mode, clip_x1, clip_y1, clip_x2, clip_y2, vram.data());
     }
@@ -940,6 +1169,7 @@ void Gpu::write_gp0_words(const std::uint32_t *words, std::uint32_t count) {
                 xfer_cur_x_ = 0;
                 if (++xfer_cur_y_ >= xfer_h_) {
                     hw_->blit_vram_rect_to_rt(vram.data(), xfer_x_, xfer_y_, xfer_w_, xfer_h_);
+                    ms_clut_cache_n_ = 0;
                     phase_ = Phase::Command;
                     cmd_buf_.clear();
                     cmd_pgxp_.clear();
@@ -981,6 +1211,7 @@ void Gpu::write_gp0(std::uint32_t word) {
                     if (is_hw_renderer_active()) {
                         hw_->blit_vram_rect_to_rt(vram.data(), xfer_x_, xfer_y_, xfer_w_, xfer_h_);
                     }
+                    ms_clut_cache_n_ = 0;
                     phase_ = Phase::Command;
                     cmd_buf_.clear();
                     cmd_pgxp_.clear();
@@ -1120,12 +1351,14 @@ void Gpu::execute_gp0_packet() {
                 v[i].fy = pv.fy + static_cast<float>(offset_y);
                 v[i].fz = pv.fz;
                 v[i].has_pgxp = true;
+                v[i].gte_slot = pv.gte_slot;
                 ++pgxp_hits;
             } else {
                 v[i].fx = static_cast<float>(v[i].x);
                 v[i].fy = static_cast<float>(v[i].y);
                 v[i].fz = 1.0f;
                 v[i].has_pgxp = false;
+                v[i].gte_slot = 0xFFFFu;
                 if (pgxp_enabled) ++pgxp_misses;
             }
 
@@ -1147,13 +1380,34 @@ void Gpu::execute_gp0_packet() {
             }
         }
 
-        // Strict polygon-wide PGXP consistency: all vertices of a triangle or quad
-        // must have valid PGXP data so we never mix fz=1.0 with fz>>1 or tear quad diagonals.
+        // Strict polygon-wide PGXP consistency: validate every vertex of a triangle or quad
+        // together (including subpixel deviation and Z-ratio) so we never mix PGXP & non-PGXP
+        // across a quad's shared diagonal.
         bool poly_pgxp = pgxp_enabled;
+        float min_fz = 1e30f;
+        float max_fz = 0.0f;
+        int poly_min_x = 32767, poly_max_x = -32768;
+        int poly_min_y = 32767, poly_max_y = -32768;
         for (int i = 0; i < nverts; ++i) {
-            if (!v[i].has_pgxp) {
+            if (!v[i].has_pgxp || !std::isfinite(v[i].fx) || !std::isfinite(v[i].fy) || !std::isfinite(v[i].fz) ||
+                v[i].fz < 1.0f ||
+                std::fabs(v[i].fx - static_cast<float>(v[i].x)) > 1.05f ||
+                std::fabs(v[i].fy - static_cast<float>(v[i].y)) > 1.05f) {
                 poly_pgxp = false;
                 break;
+            }
+            if (v[i].fz < min_fz) min_fz = v[i].fz;
+            if (v[i].fz > max_fz) max_fz = v[i].fz;
+            if (v[i].x < poly_min_x) poly_min_x = v[i].x;
+            if (v[i].x > poly_max_x) poly_max_x = v[i].x;
+            if (v[i].y < poly_min_y) poly_min_y = v[i].y;
+            if (v[i].y > poly_max_y) poly_max_y = v[i].y;
+        }
+        if (poly_pgxp) {
+            const int poly_span = std::max(poly_max_x - poly_min_x, poly_max_y - poly_min_y);
+            const float max_z_ratio = (poly_span <= 64) ? 1.65f : 3.0f;
+            if (max_fz > min_fz * max_z_ratio) {
+                poly_pgxp = false;
             }
         }
         if (!poly_pgxp) {
@@ -1271,6 +1525,7 @@ void Gpu::execute_gp0_packet() {
         if (is_hw_renderer_active()) {
             hw_->blit_vram_rect_to_rt(vram.data(), dx, dy, w, h);
         }
+        ms_clut_cache_n_ = 0;
         return;
     }
 
@@ -1379,7 +1634,7 @@ void Gpu::write_gp1(std::uint32_t word) {
         break;
 
     case 0x05u:  // Display area start in VRAM
-        flush_item_glow_halos();
+        end_item_glow_frame();
         disp_vram_x = static_cast<int>(word & 0x3FEu);
         disp_vram_y = static_cast<int>((word >> 10) & 0x1FFu);
         break;
@@ -1490,7 +1745,7 @@ void Gpu::present_rgba8888(std::vector<std::uint32_t> &out_rgba, int &out_w, int
     // 15-bit mode: try D3D11 hardware renderer first when active
     bool read_ok = false;
     if (is_hw_renderer_active()) {
-        flush_item_glow_halos();
+        end_item_glow_frame();
         read_ok = hw_->read_display_rgba8888(vram.data(), disp_vram_x, disp_vram_y, base_w, base_h,
                                              out_rgba, out_w, out_h, /*sync_now=*/true);
     }
@@ -1701,7 +1956,7 @@ bool Gpu::present_direct(int dst_x, int dst_y, int dst_w, int dst_h, int win_w, 
 
     // Zero-readback GPU fast-path: 15-bit HW rendering without Photo Mode free-cam!
     if (!is_24bit && !has_photo && is_hw_renderer_active()) {
-        flush_item_glow_halos();
+        end_item_glow_frame();
         return hw_->present_direct(vram.data(), p, ui_rgba, ui_w, ui_h, ui_dst_h, ui_dirty);
     }
 
@@ -1718,73 +1973,468 @@ bool Gpu::present_direct(int dst_x, int dst_y, int dst_w, int dst_h, int win_w, 
     return hw_->present_sw_direct(sw_buf.data(), fw, fh, p, ui_rgba, ui_w, ui_h, ui_dst_h, ui_dirty);
 }
 
-void Gpu::flush_item_glow_halos() const {
-    if (mesh_cluster_count_ <= 0) return;
-    ++glow_frame_counter_;
-    if (is_hw_renderer_active() && item_glow_strength > 0.01f) {
-        const float str = std::clamp(item_glow_strength, 0.0f, 1.5f);
+void Gpu::flush_pending_item_glow() const {
+    if (pending_glow_count_ <= 0) return;
+    if (is_hw_renderer_active() && item_glow_strength > 0.01f &&
+        pending_glow_cluster_idx_ >= 0 && pending_glow_cluster_idx_ < prev_valid_cluster_count_) {
+        const ValidGlowCluster &vc = prev_valid_clusters_[pending_glow_cluster_idx_];
+        const float bw = std::max(vc.max_x - vc.min_x, 2.0f);
+        const float bh = std::max(vc.max_y - vc.min_y, 2.0f);
+        const float min_x = static_cast<float>(pending_glow_clip_x1_) + vc.min_x;
+        const float min_y = static_cast<float>(pending_glow_clip_y1_) + vc.min_y;
+        const float cx = min_x + bw * 0.5f;
+        const float cy = min_y + bh * 0.5f;
+        const float span = std::max(bw + bh, 6.0f);
+
+        const float base_str = std::clamp(item_glow_strength, 0.0f, 1.5f);
+        const float speed = std::clamp(item_glow_pulse_speed, 0.0f, 3.0f);
+        float eff_str = base_str;
+        float sweep_phase = -1.0f;
+        if (speed > 0.01f) {
+            const float phase = std::fmod(glow_anim_phase_, 110.0f) / 110.0f;
+            const float tri = 1.0f - std::fabs(phase * 2.0f - 1.0f);
+            const float smooth = tri * tri * (3.0f - 2.0f * tri);
+            eff_str = std::clamp(base_str * (0.40f + 0.70f * smooth), 0.16f, 1.50f);
+            sweep_phase = phase;
+        }
+
         const float base_r = static_cast<float>((item_glow_rgb >> 16) & 0xFFu) / 255.0f;
         const float base_g = static_cast<float>((item_glow_rgb >> 8) & 0xFFu) / 255.0f;
         const float base_b = static_cast<float>(item_glow_rgb & 0xFFu) / 255.0f;
-        // Diagonal shine wave phase (glides gently across the item texture every ~1.5s)
-        const float sweep_phase = static_cast<float>(glow_frame_counter_ % 96u) / 96.0f;
-        for (int i = 0; i < mesh_cluster_count_; ++i) {
-            const MeshCluster &c = mesh_clusters_[i];
-            if (c.tri_count < 2 || c.tri_count > 140 || c.tris.empty()) continue;
-            const float bw = c.max_x - c.min_x;
-            const float bh = c.max_y - c.min_y;
-            if (bw < 2.0f || bw > 46.0f || bh < 2.0f || bh > 46.0f) continue;
 
-            const float cx = (c.min_x + c.max_x) * 0.5f;
-            const float cy = (c.min_y + c.max_y) * 0.5f;
-            const float span = std::max(bw + bh, 6.0f);
+        auto build_v = [](const GlowTri &gt, int idx, float px, float py, float cr, float cg, float cb) {
+            HwVertex hv{};
+            hv.x = px; hv.y = py; hv.z = gt.z[idx];
+            hv.r = cr; hv.g = cg; hv.b = cb;
+            hv.u = gt.u[idx]; hv.v = gt.v[idx];
+            hv.texpage_x = gt.texpage_x;
+            hv.texpage_y = gt.texpage_y;
+            hv.clut_x = gt.clut_x;
+            hv.clut_y = gt.clut_y;
+            hv.tex_depth = gt.tex_depth;
+            hv.tex_window = gt.tex_window;
+            hv.flags = 1u | 4u | 32u | 64u;  // textured + semi_trans + 3D + force_additive_glow (single batched pass)
+            return hv;
+        };
 
-            auto build_v = [](const GlowTri &gt, int idx, float px, float py, float cr, float cg, float cb) {
-                HwVertex hv{};
-                hv.x = px; hv.y = py; hv.z = gt.z[idx];
-                hv.r = cr; hv.g = cg; hv.b = cb;
-                hv.u = gt.u[idx]; hv.v = gt.v[idx];
-                hv.texpage_x = gt.texpage_x;
-                hv.texpage_y = gt.texpage_y;
-                hv.clut_x = gt.clut_x;
-                hv.clut_y = gt.clut_y;
-                hv.tex_depth = gt.tex_depth;
-                hv.tex_window = gt.tex_window;
-                hv.flags = 1u | 4u | 32u;  // textured + semi_trans + 3D polygon
-                return hv;
-            };
+        // Pass 1: Razor-thin per-axis additive rim (~0.65 PS1 px pad, never bloated on thin items)
+        const float rim_r = std::min(1.0f, base_r * eff_str * 0.30f);
+        const float rim_g = std::min(1.0f, base_g * eff_str * 0.30f);
+        const float rim_b = std::min(1.0f, base_b * eff_str * 0.30f);
+        constexpr float kRimPadPx = 0.65f;
+        const float expand_x = 1.0f + std::min(0.16f, (2.0f * kRimPadPx) / std::max(bw, 4.0f));
+        const float expand_y = 1.0f + std::min(0.16f, (2.0f * kRimPadPx) / std::max(bh, 4.0f));
+        for (int ti = 0; ti < pending_glow_count_; ++ti) {
+            const GlowTri &gt = pending_glow_tris_[ti];
+            HwVertex v0 = build_v(gt, 0, cx + (gt.x[0] - cx) * expand_x, cy + (gt.y[0] - cy) * expand_y, rim_r, rim_g, rim_b);
+            HwVertex v1 = build_v(gt, 1, cx + (gt.x[1] - cx) * expand_x, cy + (gt.y[1] - cy) * expand_y, rim_r, rim_g, rim_b);
+            HwVertex v2 = build_v(gt, 2, cx + (gt.x[2] - cx) * expand_x, cy + (gt.y[2] - cy) * expand_y, rim_r, rim_g, rim_b);
+            hw_->draw_triangle(v0, v1, v2, true, 1,
+                               pending_glow_clip_x1_, pending_glow_clip_y1_,
+                               pending_glow_clip_x2_, pending_glow_clip_y2_, vram.data());
+        }
 
-            // Pass 1: Subtle Witcher-style golden rim hugging the exact silhouette of the item
-            const float rim_r = std::min(1.0f, base_r * str * 0.55f);
-            const float rim_g = std::min(1.0f, base_g * str * 0.55f);
-            const float rim_b = std::min(1.0f, base_b * str * 0.55f);
-            const float min_dim = std::max(std::min(bw, bh), 2.0f);
-            const float rim_expand = std::clamp(1.0f + 2.2f / min_dim, 1.10f, 1.85f);
-            for (const GlowTri &gt : c.tris) {
-                HwVertex v0 = build_v(gt, 0, cx + (gt.x[0] - cx) * rim_expand, cy + (gt.y[0] - cy) * rim_expand, rim_r, rim_g, rim_b);
-                HwVertex v1 = build_v(gt, 1, cx + (gt.x[1] - cx) * rim_expand, cy + (gt.y[1] - cy) * rim_expand, rim_r, rim_g, rim_b);
-                HwVertex v2 = build_v(gt, 2, cx + (gt.x[2] - cx) * rim_expand, cy + (gt.y[2] - cy) * rim_expand, rim_r, rim_g, rim_b);
-                hw_->draw_triangle(v0, v1, v2, true, 1, c.clip_x1, c.clip_y1, c.clip_x2, c.clip_y2, vram.data());
+        // Pass 2: Exact-silhouette additive shimmer + synchronized diagonal glint sweep
+        for (int ti = 0; ti < pending_glow_count_; ++ti) {
+            const GlowTri &gt = pending_glow_tris_[ti];
+            HwVertex vv[3];
+            for (int k = 0; k < 3; ++k) {
+                float shine = 0.0f;
+                if (sweep_phase >= 0.0f) {
+                    const float norm_diag = ((gt.x[k] - min_x) + (gt.y[k] - min_y)) / span;
+                    const float dist = std::fabs(norm_diag - (sweep_phase * 1.6f - 0.3f));
+                    const float band = std::max(0.0f, 1.0f - dist * 2.8f);
+                    shine = band * band;
+                }
+                const float k_glow = eff_str * (0.28f + 0.44f * shine);
+                const float vr = std::min(1.0f, (base_r * 0.85f + 0.15f * shine) * k_glow);
+                const float vg = std::min(1.0f, (base_g * 0.85f + 0.15f * shine) * k_glow);
+                const float vb = std::min(1.0f, (base_b * 0.85f + 0.15f * shine) * k_glow);
+                vv[k] = build_v(gt, k, gt.x[k], gt.y[k], vr, vg, vb);
+            }
+            hw_->draw_triangle(vv[0], vv[1], vv[2], true, 1,
+                               pending_glow_clip_x1_, pending_glow_clip_y1_,
+                               pending_glow_clip_x2_, pending_glow_clip_y2_, vram.data());
+        }
+    }
+    pending_glow_count_ = 0;
+    pending_glow_cluster_idx_ = -1;
+}
+
+void Gpu::flush_model_swap() const {
+    if (ms_flushed_this_frame_) return;
+    ms_flushed_this_frame_ = true;
+    if (!is_hw_renderer_active() || !model_swap_koudelka || !model_swap_koudelka->valid() || ms_tri_count_ < 12) {
+        return;
+    }
+    const float bw = ms_max_x_ - ms_min_x_;
+    const float raw_bh = ms_max_y_ - ms_min_y_;
+    const float cx = 0.5f * (ms_min_x_ + ms_max_x_);
+    const float feet_y = ms_max_y_;
+    const float avg_z = std::max(100.0f, ms_z_sum_ / static_cast<float>(ms_tri_count_));
+
+    // Extract live 16/17-bone PS1 Koudelka skeleton directly from GTE RTPS/RTPT ring buffer FIRST!
+    // Scanning by contiguous seq in gte_xforms works even when:
+    //   - Koudelka's ponytail/hair bone (#3, same tr as Head #2) rotates independently (17 slots!)
+    //   - One or more limbs are back-face culled or clipped off-screen
+    //   - A foreground mask tile triggered an early flush mid-body
+    model_swap::ModelDrawParams dp = model_swap_params;
+    const auto &pstate = pgxp::state();
+    if (model_swap_koudelka->has_skin && model_swap_koudelka->mapped_humanoid_count >= 12 &&
+        ms_gte_slot_count_ >= 1) {
+        constexpr std::uint32_t kMask = static_cast<std::uint32_t>(pgxp::kMaxGteXforms - 1u);
+        auto get_xf = [&](std::uint32_t seq) -> const pgxp::GteTransform * {
+            if (seq == 0u) return nullptr;
+            const auto &xf = pstate.gte_xforms[(seq - 1u) & kMask];
+            return (xf.seq == seq && xf.h > 0) ? &xf : nullptr;
+        };
+        auto same_tr = [](const pgxp::GteTransform &a, const pgxp::GteTransform &b, int tol) -> bool {
+            return std::abs(a.tr[0] - b.tr[0]) <= tol &&
+                   std::abs(a.tr[1] - b.tr[1]) <= tol &&
+                   std::abs(a.tr[2] - b.tr[2]) <= tol;
+        };
+
+        std::uint32_t valid_seqs[64]{};
+        int valid_n = 0;
+        std::uint32_t newest_seq = 0u;
+        for (int i = 0; i < ms_gte_slot_count_; ++i) {
+            const std::uint16_t sl = ms_gte_slots_[i];
+            if (sl >= pgxp::kMaxGteXforms) continue;
+            const auto &xf = pstate.gte_xforms[sl];
+            if (xf.seq > 0u && xf.h > 0) {
+                valid_seqs[valid_n++] = xf.seq;
+                if (xf.seq > newest_seq) newest_seq = xf.seq;
+            }
+        }
+        if (valid_n > 0 && newest_seq > 0u) {
+            // Focus on the current-frame seq cluster (reject any ancient stale slot >64 behind)
+            std::uint32_t min_seq = newest_seq;
+            for (int i = 0; i < valid_n; ++i) {
+                if (newest_seq - valid_seqs[i] <= 64u && valid_seqs[i] < min_seq) {
+                    min_seq = valid_seqs[i];
+                }
+            }
+            const std::uint32_t scan_lo = (min_seq > 20u) ? (min_seq - 20u) : 1u;
+            const std::uint32_t scan_hi = newest_seq;
+
+            int best_score = -1;
+            float best_zdiff = 1e9f;
+            std::uint32_t best_seqs[16]{};
+            std::uint32_t best_base = 0u;
+
+            for (std::uint32_t base = scan_lo; base <= scan_hi; ++base) {
+                const auto *x0 = get_xf(base);
+                const auto *x1 = get_xf(base + 1u);
+                const auto *x2 = get_xf(base + 2u);
+                if (!x0 || !x1 || !x2) continue;
+                if (x1->h != x0->h || x2->h != x0->h) continue;
+                // Must be a real character skeleton (neck separated from torso, not a flat prop)
+                if (same_tr(*x0, *x1, 40)) continue;
+
+                // Optional ponytail/hair bone right after Head (#2) with identical tr
+                const auto *x3 = get_xf(base + 3u);
+                const bool has_hair = (x3 && x3->h == x0->h && same_tr(*x2, *x3, 24));
+                const std::uint32_t arm_r = base + (has_hair ? 4u : 3u);
+
+                // Search Hips (exact same tr as Torso #0) allowing 0, 1, or 2 weapon/accessory slots
+                // between HandR (arm_r+2) and UpperArmL (hips-3)
+                for (std::uint32_t extra_weap = 0u; extra_weap <= 2u; ++extra_weap) {
+                    const std::uint32_t hips = arm_r + 6u + extra_weap;
+                    const auto *xhips = get_xf(hips);
+                    if (!xhips || xhips->h != x0->h || !same_tr(*x0, *xhips, 24)) continue;
+
+                    const std::uint32_t cand[16] = {
+                        base,          base + 1u,     base + 2u,      // 0..2:  Torso, Neck, Head
+                        arm_r,         arm_r + 1u,    arm_r + 2u,     // 3..5:  UpperArmR, LowerArmR, HandR
+                        hips - 3u,     hips - 2u,     hips - 1u,      // 6..8:  UpperArmL, LowerArmL, HandL
+                        hips,                                         // 9:     Hips (== Torso tr)
+                        hips + 1u,     hips + 2u,     hips + 3u,      // 10..12: UpperLegR, LowerLegR, FootR
+                        hips + 4u,     hips + 5u,     hips + 6u       // 13..15: UpperLegL, LowerLegL, FootL
+                    };
+                    bool chain_ok = true;
+                    for (int k = 0; k < 16; ++k) {
+                        const auto *xk = get_xf(cand[k]);
+                        if (!xk || xk->h != x0->h) { chain_ok = false; break; }
+                    }
+                    if (!chain_ok) continue;
+
+                    const std::uint32_t end_seq = hips + 7u;
+                    int hits = 0;
+                    for (int i = 0; i < valid_n; ++i) {
+                        if (valid_seqs[i] >= base && valid_seqs[i] < end_seq) {
+                            ++hits;
+                        }
+                    }
+                    if (hits <= 0) continue;
+                    const float zdiff = std::fabs(static_cast<float>(x0->tr[2]) - avg_z);
+                    if (hits > best_score || (hits == best_score && zdiff < best_zdiff)) {
+                        best_score = hits;
+                        best_zdiff = zdiff;
+                        best_base = base;
+                        for (int k = 0; k < 16; ++k) best_seqs[k] = cand[k];
+                    }
+                }
             }
 
-            // Pass 2: Breathing golden shimmer directly over the item's own texture + diagonal shine sweep
-            for (const GlowTri &gt : c.tris) {
-                HwVertex vv[3];
-                for (int k = 0; k < 3; ++k) {
-                    const float norm_diag = ((gt.x[k] - c.min_x) + (gt.y[k] - c.min_y)) / span;
-                    float dist = std::fabs(norm_diag - (sweep_phase * 1.6f - 0.3f));
-                    const float band = std::max(0.0f, 1.0f - dist * 2.8f);
-                    const float shine = band * band;
-                    const float k_glow = str * (0.48f + 0.52f * shine);
-                    const float vr = std::min(1.0f, (base_r * 0.80f + 0.20f * shine) * k_glow);
-                    const float vg = std::min(1.0f, (base_g * 0.80f + 0.20f * shine) * k_glow);
-                    const float vb = std::min(1.0f, (base_b * 0.80f + 0.20f * shine) * k_glow);
-                    vv[k] = build_v(gt, k, gt.x[k], gt.y[k], vr, vg, vb);
+            if (best_base > 0u) {
+                std::array<model_swap::Ps1BonePose, 16> skel{};
+                for (int k = 0; k < 16; ++k) {
+                    const auto *xf = get_xf(best_seqs[k]);
+                    constexpr float kInv4096 = 1.0f / 4096.0f;
+                    for (int r = 0; r < 3; ++r) {
+                        for (int c = 0; c < 3; ++c) {
+                            skel[static_cast<std::size_t>(k)].rt[r * 3 + c] =
+                                static_cast<float>(xf->rt[r][c]) * kInv4096;
+                        }
+                    }
+                    skel[static_cast<std::size_t>(k)].tr[0] = static_cast<float>(xf->tr[0]);
+                    skel[static_cast<std::size_t>(k)].tr[1] = static_cast<float>(xf->tr[1]);
+                    skel[static_cast<std::size_t>(k)].tr[2] = static_cast<float>(xf->tr[2]);
                 }
-                hw_->draw_triangle(vv[0], vv[1], vv[2], true, 1, c.clip_x1, c.clip_y1, c.clip_x2, c.clip_y2, vram.data());
+                const auto *x0 = get_xf(best_base);
+                if (x0) {
+                    const float hips_z = 0.5f * (skel[10].tr[2] + skel[13].tr[2]);
+                    if (hips_z >= 32.0f && hips_z <= 65000.0f) {
+                        dp.has_ps1_skeleton = true;
+                        dp.ps1_bones = skel;
+                        dp.cam_h = static_cast<float>(x0->h);
+                        dp.cam_ofx = static_cast<float>(x0->ofx + ms_off_x_);
+                        dp.cam_ofy = static_cast<float>(x0->ofy + ms_off_y_);
+                        dp.depth_z = hips_z;
+                        ms_last_skel_ = skel;
+                        ms_last_cam_h_ = dp.cam_h;
+                        ms_last_cam_ofx_ = static_cast<float>(x0->ofx);
+                        ms_last_cam_ofy_ = static_cast<float>(x0->ofy);
+                        ms_have_last_skel_ = true;
+                    }
+                }
             }
         }
     }
+
+    // Clip-relative anchor coords (prefer exact projected PS1 hips when live skeleton is active!)
+    float rel_cx = cx - static_cast<float>(ms_clip_x1_);
+    float rel_feet_y = feet_y - static_cast<float>(ms_clip_y1_);
+    float track_z = avg_z;
+    if (dp.has_ps1_skeleton) {
+        const float hx = 0.5f * (dp.ps1_bones[10].tr[0] + dp.ps1_bones[13].tr[0]);
+        const float hy = std::max(dp.ps1_bones[12].tr[1], dp.ps1_bones[15].tr[1]) + 115.0f;
+        const float hz = std::max(32.0f, dp.depth_z);
+        rel_cx = (dp.cam_ofx - static_cast<float>(ms_clip_x1_)) + (hx * dp.cam_h) / hz;
+        rel_feet_y = (dp.cam_ofy - static_cast<float>(ms_clip_y1_)) + (hy * dp.cam_h) / hz;
+        track_z = hz;
+    }
+
+    const bool eff_in_battle = model_swap_params.in_battle ||
+                               (ms_kdl_tp_x_ >= 0 && ms_kdl_tp_x_ != 320) ||
+                               (ms_other_3d_tris_ >= 150);
+    dp.in_battle = eff_in_battle;
+
+    const bool cut = !ms_have_prev_ ||
+                     (eff_in_battle != ms_prev_in_battle_) ||
+                     std::fabs(rel_cx - ms_prev_rel_cx_) > 32.0f ||
+                     std::fabs(rel_feet_y - ms_prev_rel_feet_y_) > 32.0f ||
+                     std::fabs(track_z - ms_prev_z_) > std::max(600.0f, ms_prev_z_ * 0.25f);
+
+    // If a single frame had no extractable skeleton, reuse last PS1 skeleton on same camera angle
+    if (!dp.has_ps1_skeleton && ms_have_last_skel_ && !cut &&
+        model_swap_koudelka->has_skin && model_swap_koudelka->mapped_humanoid_count >= 12) {
+        dp.has_ps1_skeleton = true;
+        dp.ps1_bones = ms_last_skel_;
+        dp.cam_h = ms_last_cam_h_;
+        dp.cam_ofx = ms_last_cam_ofx_ + static_cast<float>(ms_off_x_);
+        dp.cam_ofy = ms_last_cam_ofy_ + static_cast<float>(ms_off_y_);
+        dp.depth_z = 0.5f * (ms_last_skel_[10].tr[2] + ms_last_skel_[13].tr[2]);
+    }
+    if (cut && !dp.has_ps1_skeleton) {
+        ms_have_last_skel_ = false;
+    }
+
+    // Only apply 2D bounding-box sanity rejection in non-skeleton fallback mode (never drop valid 3D PS1 skeletons!)
+    if (!dp.has_ps1_skeleton && (bw < 6.0f || raw_bh < 14.0f || raw_bh > 380.0f)) {
+        for (int wi = 0; wi < ms_fg_weap_count_; ++wi) {
+            const FgWeapTri &wt = ms_fg_weap_tris_[wi];
+            HwVertex wv[3]{};
+            for (int k = 0; k < 3; ++k) {
+                wv[k].x = wt.x[k]; wv[k].y = wt.y[k]; wv[k].z = wt.z[k];
+                wv[k].r = wt.r[k]; wv[k].g = wt.g[k]; wv[k].b = wt.b[k];
+                wv[k].u = wt.u[k]; wv[k].v = wt.v[k];
+                wv[k].texpage_x = wt.texpage_x; wv[k].texpage_y = wt.texpage_y;
+                wv[k].clut_x = wt.clut_x; wv[k].clut_y = wt.clut_y;
+                wv[k].tex_depth = wt.tex_depth; wv[k].tex_window = wt.tex_window;
+                wv[k].flags = wt.flags;
+            }
+            hw_->draw_triangle(wv[0], wv[1], wv[2], false, 0,
+                               wt.clip_x1, wt.clip_y1, wt.clip_x2, wt.clip_y2, vram.data());
+        }
+        ms_fg_weap_count_ = 0;
+        return;
+    }
+
+    if (cut) {
+        ms_smooth_k_ = raw_bh * track_z;
+        ms_smooth_bh_ = raw_bh;
+        ms_vel_x_ = 0.0f;
+        ms_vel_z_ = 0.0f;
+        ms_live_speed_ = 0.0f;
+        if (model_swap_params.in_battle && ms_enemy_tri_count_ >= 12) {
+            const float ecx = ms_enemy_x_sum_ / static_cast<float>(ms_enemy_tri_count_);
+            const float ez = ms_enemy_z_sum_ / static_cast<float>(ms_enemy_tri_count_);
+            const float edx = ecx - rel_cx;
+            const float edz = (ez - track_z) * (raw_bh / track_z);
+            if (std::hypot(edx, edz) > 1.0f) {
+                ms_live_yaw_ = std::atan2(edx, -edz);
+            }
+        }
+    } else {
+        // Depth-locked perspective constant K = height * depth_z eliminates walk-cycle height jitter
+        const float inst_k = raw_bh * track_z;
+        ms_smooth_k_ = ms_smooth_k_ * 0.94f + inst_k * 0.06f;
+        const float persp_bh = std::clamp(ms_smooth_k_ / track_z, raw_bh * 0.86f, raw_bh * 1.14f);
+        ms_smooth_bh_ = ms_smooth_bh_ * 0.78f + persp_bh * 0.22f;
+
+        // Measure real camera-relative 3D displacement in consistent pixel units
+        const float dx = rel_cx - ms_prev_rel_cx_;
+        const float dz_px = (track_z - ms_prev_z_) * (std::max(ms_smooth_bh_, 40.0f) / track_z) * 2.2f;
+        ms_vel_x_ = ms_vel_x_ * 0.65f + dx * 0.35f;
+        ms_vel_z_ = ms_vel_z_ * 0.65f + dz_px * 0.35f;
+
+        const float speed_px = std::hypot(ms_vel_x_, ms_vel_z_);
+        const float move_thresh = model_swap_params.pad_moving ? 0.14f : 0.32f;
+        if (speed_px > move_thresh) {
+            const float target_yaw = std::atan2(ms_vel_x_, -ms_vel_z_);
+            float diff = target_yaw - ms_live_yaw_;
+            constexpr float kPi = 3.1415926535f;
+            while (diff > kPi) diff -= 2.0f * kPi;
+            while (diff < -kPi) diff += 2.0f * kPi;
+            ms_live_yaw_ += diff * 0.28f;
+            const float target_spd = std::clamp(speed_px / 1.35f, 0.55f, 1.0f);
+            ms_live_speed_ = ms_live_speed_ * 0.75f + target_spd * 0.25f;
+        } else {
+            ms_live_speed_ *= 0.78f;
+            if (ms_live_speed_ < 0.02f) ms_live_speed_ = 0.0f;
+            // In battle when idle, smoothly face the enemy cluster!
+            if (model_swap_params.in_battle && ms_enemy_tri_count_ >= 12) {
+                const float ecx = ms_enemy_x_sum_ / static_cast<float>(ms_enemy_tri_count_);
+                const float ez = ms_enemy_z_sum_ / static_cast<float>(ms_enemy_tri_count_);
+                const float edx = ecx - rel_cx;
+                const float edz = (ez - track_z) * (ms_smooth_bh_ / track_z);
+                if (std::hypot(edx, edz) > 1.0f) {
+                    const float target_yaw = std::atan2(edx, -edz);
+                    float diff = target_yaw - ms_live_yaw_;
+                    constexpr float kPi = 3.1415926535f;
+                    while (diff > kPi) diff -= 2.0f * kPi;
+                    while (diff < -kPi) diff += 2.0f * kPi;
+                    ms_live_yaw_ += diff * 0.15f;
+                }
+            }
+        }
+    }
+
+    constexpr float kPi = 3.1415926535f;
+    while (ms_live_yaw_ > kPi) ms_live_yaw_ -= 2.0f * kPi;
+    while (ms_live_yaw_ < -kPi) ms_live_yaw_ += 2.0f * kPi;
+
+    if (ms_live_speed_ > 0.03f) {
+        ms_stride_phase_ += (1.0f / 60.0f) * (6.2f + 4.2f * ms_live_speed_);
+        if (ms_stride_phase_ > 628.3185f) ms_stride_phase_ -= 628.3185f;
+    }
+
+    // Smoothly blend alive idle polish (breathing, relaxed elbows, subtle look-around) when standing still in exploration
+    const bool is_exp_idle = (!eff_in_battle && ms_live_speed_ < 0.08f && !model_swap_params.pad_moving);
+    const float target_idle = is_exp_idle ? 1.0f : 0.0f;
+    const float idle_rate = is_exp_idle ? 0.08f : 0.35f;  // ease into idle, snap cleanly into walk/battle
+    ms_idle_blend_ += (target_idle - ms_idle_blend_) * idle_rate;
+
+    ms_have_prev_ = true;
+    ms_prev_in_battle_ = eff_in_battle;
+    ms_prev_rel_cx_ = rel_cx;
+    ms_prev_rel_feet_y_ = rel_feet_y;
+    ms_prev_z_ = track_z;
+
+    dp.screen_cx = cx;
+    dp.screen_feet_y = feet_y;
+    dp.screen_height_px = ms_smooth_bh_;
+    if (!dp.has_ps1_skeleton) dp.depth_z = avg_z;
+    dp.yaw_rad = model_swap_params.yaw_rad + ms_live_yaw_;
+    dp.move_speed = ms_live_speed_;
+    dp.stride_phase = ms_stride_phase_;
+    dp.idle_blend = ms_idle_blend_;
+    dp.clip_x1 = ms_clip_x1_; dp.clip_y1 = ms_clip_y1_;
+    dp.clip_x2 = ms_clip_x2_; dp.clip_y2 = ms_clip_y2_;
+
+    // Sample Koudelka's real PS1 vertex color (128/255 = neutral 1.0x; 0 = fade-to-black; warm orange near torches)
+    const float inv_t = 1.0f / static_cast<float>(std::max(1, ms_tri_count_));
+    dp.ps1_tint_rgb[0] = std::clamp(ms_r_sum_ * inv_t * 2.0f, 0.0f, 1.85f);
+    dp.ps1_tint_rgb[1] = std::clamp(ms_g_sum_ * inv_t * 2.0f, 0.0f, 1.85f);
+    dp.ps1_tint_rgb[2] = std::clamp(ms_b_sum_ * inv_t * 2.0f, 0.0f, 1.85f);
+
+    hw_->draw_glb_model(*model_swap_koudelka, dp);
+
+    // Replay any foreground PS1 battle weapon triangles right on top of her HD hand/body (still behind 2D HUD!)
+    for (int wi = 0; wi < ms_fg_weap_count_; ++wi) {
+        const FgWeapTri &wt = ms_fg_weap_tris_[wi];
+        HwVertex wv[3]{};
+        for (int k = 0; k < 3; ++k) {
+            wv[k].x = wt.x[k]; wv[k].y = wt.y[k]; wv[k].z = wt.z[k];
+            wv[k].r = wt.r[k]; wv[k].g = wt.g[k]; wv[k].b = wt.b[k];
+            wv[k].u = wt.u[k]; wv[k].v = wt.v[k];
+            wv[k].texpage_x = wt.texpage_x; wv[k].texpage_y = wt.texpage_y;
+            wv[k].clut_x = wt.clut_x; wv[k].clut_y = wt.clut_y;
+            wv[k].tex_depth = wt.tex_depth; wv[k].tex_window = wt.tex_window;
+            wv[k].flags = wt.flags;
+        }
+        hw_->draw_triangle(wv[0], wv[1], wv[2], false, 0,
+                           wt.clip_x1, wt.clip_y1, wt.clip_x2, wt.clip_y2, vram.data());
+    }
+    ms_fg_weap_count_ = 0;
+}
+
+void Gpu::end_item_glow_frame() const {
+    if (pending_glow_count_ > 0) {
+        flush_pending_item_glow();
+    }
+    // Layer 1d fallback flush if no 2D HUD primitives triggered painter's-order flush earlier
+    if (!ms_flushed_this_frame_ && ms_tri_count_ >= 12) {
+        flush_model_swap();
+    }
+    ms_tri_count_ = 0;
+    ms_z_sum_ = 0.0f;
+    ms_r_sum_ = ms_g_sum_ = ms_b_sum_ = 0.0f;
+    ms_gte_slot_count_ = 0;
+    ms_fg_weap_count_ = 0;
+    ms_clut_cache_n_ = 0;
+    ms_kdl_tp_x_ = -1;
+    ms_other_3d_tris_ = 0;
+    ms_min_x_ = ms_min_y_ = 1e9f;
+    ms_max_x_ = ms_max_y_ = -1e9f;
+    ms_enemy_tri_count_ = 0;
+    ms_enemy_x_sum_ = ms_enemy_z_sum_ = 0.0f;
+    ms_flushed_this_frame_ = false;
+    if (!glow_frame_dirty_) return;
+    glow_frame_dirty_ = false;
+
+    int out_n = 0;
+    if (is_hw_renderer_active() && item_glow_strength > 0.01f) {
+        for (int i = 0; i < mesh_cluster_count_; ++i) {
+            const MeshCluster &c = mesh_clusters_[i];
+            if (c.tri_count < 2 || c.tri_count > 140) continue;
+            const float bw = c.max_x - c.min_x;
+            const float bh = c.max_y - c.min_y;
+            if (bw < 2.0f || bw > 52.0f || bh < 2.0f || bh > 52.0f) continue;
+            ValidGlowCluster &vc = prev_valid_clusters_[out_n++];
+            vc.key = c.key;
+            vc.min_x = c.min_x;
+            vc.min_y = c.min_y;
+            vc.max_x = c.max_x;
+            vc.max_y = c.max_y;
+        }
+        const float speed = std::clamp(item_glow_pulse_speed, 0.0f, 3.0f);
+        if (speed > 0.01f) {
+            glow_anim_phase_ = std::fmod(glow_anim_phase_ + speed, 11000.0f);
+        }
+    }
+    prev_valid_cluster_count_ = out_n;
     mesh_cluster_count_ = 0;
 }
 
