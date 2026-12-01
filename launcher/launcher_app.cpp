@@ -9098,10 +9098,26 @@ LRESULT LauncherApp::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
         }
-        if (page_ == Page::Settings) {
+        if (page_ == Page::Trilogy) {
+            if (media_max_scroll_ > 1.0f) {
+                media_scroll_ = std::clamp(media_scroll_ - (delta > 0 ? 54.0f : -54.0f), 0.0f, media_max_scroll_);
+            } else {
+                const int next_idx = std::clamp(animus_selected_idx_ + (delta > 0 ? -1 : 1), 0, 3);
+                if (next_idx != animus_selected_idx_) {
+                    static constexpr GameId kOrder[4] = {GameId::Koudelka, GameId::ShadowHearts1, GameId::Covenant, GameId::FromTheNewWorld};
+                    animus_selected_idx_ = next_idx;
+                    active_game_ = kOrder[next_idx];
+                    audio_.play(SoundCue::Hover);
+                }
+            }
+        } else if (page_ == Page::Settings) {
             settings_scroll_ = std::clamp(settings_scroll_ - (delta > 0 ? 48.0f : -48.0f), 0.0f, settings_max_scroll_);
         } else if (page_ == Page::Trophies) {
-            trophy_scroll_ = std::max(0, trophy_scroll_ + (delta > 0 ? -1 : 1));
+            if (archives_subtab_ == 1) {
+                media_scroll_ = std::clamp(media_scroll_ - (delta > 0 ? 64.0f : -64.0f), 0.0f, media_max_scroll_);
+            } else {
+                trophy_scroll_ = std::max(0, trophy_scroll_ + (delta > 0 ? -1 : 1));
+            }
         } else if (page_ == Page::SavesMedia) {
             media_scroll_ = std::clamp(media_scroll_ - (delta > 0 ? 64.0f : -64.0f), 0.0f, media_max_scroll_);
         } else if (page_ == Page::Tools && tools_subtab_ == 1) {

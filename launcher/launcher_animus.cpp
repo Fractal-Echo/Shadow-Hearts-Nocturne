@@ -32,45 +32,72 @@ void LauncherApp::render_trilogy(ID2D1RenderTarget *rt, D2D1_RECT_F area, const 
     const TrilogyCardSummary &sel_sum = trilogy_summaries_[static_cast<std::size_t>(sel_id)];
     const Palette sel_pal = palette_for_game(sel_id, 0);
 
-    const float aw = area.right - area.left;
-    const float ah = area.bottom - area.top;
+    const float rail_w = 316.0f;
+    const D2D1_RECT_F rail_rect{area.left, area.top, area.left + rail_w, area.bottom};
+    const D2D1_RECT_F hero_rect{area.left + rail_w, area.top, area.right, area.bottom};
+    const float hw = hero_rect.right - hero_rect.left;
+    const float hh = hero_rect.bottom - hero_rect.top;
 
-    // 1. Full-bleed atmospheric backdrop for the selected timeline title
-    const std::filesystem::path &bg_path = !sel_sum.hero_screenshot.empty() ? sel_sum.hero_screenshot : sel_sum.cover_image;
+    // =========================================================================
+    // 1. RIGHT SIDE (Full-Bleed Animus Hero Showcase + Play / Continue)
+    // =========================================================================
+    rt->PushAxisAlignedClip(hero_rect, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    const std::filesystem::path &bg_path = !sel_sum.cover_image.empty() ? sel_sum.cover_image : sel_sum.hero_screenshot;
     if (!bg_path.empty()) {
         if (ID2D1Bitmap *bmp = load_bitmap_cached(rt, bg_path, 1280, 720)) {
             const D2D1_SIZE_F bs = bmp->GetSize();
             if (bs.width > 1.0f && bs.height > 1.0f) {
-                const float scale = std::max(aw / bs.width, ah / bs.height);
+                const float scale = std::max(hw / bs.width, hh / bs.height);
                 const float dw = bs.width * scale;
                 const float dh = bs.height * scale;
-                const float dx = area.left + (aw - dw) * 0.5f;
-                const float dy = area.top + (ah - dh) * 0.5f;
-                rt->DrawBitmap(bmp, D2D1::RectF(dx, dy, dx + dw, dy + dh), 0.28f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+                const float dx = hero_rect.left + (hw - dw) * 0.5f;
+                const float dy = hero_rect.top + (hh - dh) * 0.5f;
+                rt->DrawBitmap(bmp, D2D1::RectF(dx, dy, dx + dw, dy + dh), 0.88f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
             }
         }
+    } else {
+        // Fallback atmospheric gradient when no cover art is staged yet
+        fill_radial_glow(rt, hero_rect.left + hw * 0.55f, hero_rect.top + hh * 0.38f, hw * 0.55f, hh * 0.55f,
+                         with_a(sel_pal.accent_crimson, 0.36f), with_a(sel_pal.bg_top, 0.0f));
+        render_judgment_ring(rt, hero_rect.left + hw * 0.58f, hero_rect.top + hh * 0.38f, 185.0f, 0.18f, sel_pal);
     }
 
-    // Deep gothic radial glow + dark legibility scrim over backdrop
-    fill_radial_glow(rt, area.left + aw * 0.26f, area.top + ah * 0.32f, aw * 0.50f, ah * 0.48f,
-                     with_a(sel_pal.accent_crimson, 0.24f), with_a(sel_pal.bg_top, 0.0f));
-    if (ID2D1SolidColorBrush *scrim = solid_brush(rt, col_rgba(8, 8, 16, 0.56f))) {
-        rt->FillRectangle(area, scrim);
-    }
-
-    // Subtle animated Judgment Ring watermark on right half of showcase
-    render_judgment_ring(rt, area.right - 220.0f, area.top + 190.0f, 150.0f, 0.11f, sel_pal);
-
-    // 2. Animus Hero Showcase (Upper Section)
-    const float hx = area.left + 44.0f;
-    const float hy = area.top + 28.0f;
-    const float hero_w = std::min(680.0f, aw - 88.0f);
-
-    // Era / Year Pill
+    // Smooth vertical dark gradient over the bottom half so artwork stays crisp at top while text & buttons pop
     {
-        const D2D1_RECT_F yr_pill{hx, hy, hx + 116.0f, hy + 28.0f};
+        D2D1_GRADIENT_STOP stops[3] = {
+            {0.0f, col_rgba(8, 8, 16, 0.10f)},
+            {0.52f, col_rgba(8, 8, 16, 0.42f)},
+            {1.0f, col_rgba(8, 8, 16, 0.94f)},
+        };
+        ID2D1GradientStopCollection *gsc = nullptr;
+        if (SUCCEEDED(rt->CreateGradientStopCollection(stops, 3, &gsc)) && gsc) {
+            ID2D1LinearGradientBrush *g = nullptr;
+            const auto props = D2D1::LinearGradientBrushProperties(
+                D2D1::Point2F(hero_rect.left, hero_rect.top), D2D1::Point2F(hero_rect.left, hero_rect.bottom));
+            if (SUCCEEDED(rt->CreateLinearGradientBrush(props, gsc, &g)) && g) {
+                rt->FillRectangle(hero_rect, g);
+                g->Release();
+            }
+            gsc->Release();
+        }
+    }
+    // Subtle animated Judgment Ring watermark in upper-right corner
+    render_judgment_ring(rt, hero_rect.right - 135.0f, hero_rect.top + 125.0f, 98.0f, 0.14f, sel_pal);
+
+    // Lower-left Hero Info & Action Overlay
+    const float hx = hero_rect.left + 40.0f;
+    const float info_w = std::max(320.0f, hw - 80.0f);
+    const float btn_y = hero_rect.bottom - 82.0f;
+    const float meta_y = btn_y - 34.0f;
+    const float tag_y = meta_y - 28.0f;
+    const float title_y = tag_y - 60.0f;
+    const float pill_y = title_y - 36.0f;
+
+    // Year Pill + Era Subtitle
+    {
+        const D2D1_RECT_F yr_pill{hx, pill_y, hx + 96.0f, pill_y + 28.0f};
         fill_hgrad_rounded(rt, D2D1::RoundedRect(yr_pill, 14.0f, 14.0f),
-                           with_a(sel_pal.accent_crimson, 0.82f), with_a(sel_pal.accent, 0.55f));
+                           with_a(sel_pal.accent_crimson, 0.88f), with_a(sel_pal.accent, 0.62f));
         if (ID2D1SolidColorBrush *b = solid_brush(rt, sel_pal.border_hi)) {
             rt->DrawRoundedRectangle(D2D1::RoundedRect(yr_pill, 14.0f, 14.0f), b, 1.2f);
         }
@@ -78,7 +105,7 @@ void LauncherApp::render_trilogy(ID2D1RenderTarget *rt, D2D1_RECT_F area, const 
                   DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
 
         const std::string era_lbl = nocturne::i18n::tr(kEraKeys[animus_selected_idx_], kEraDefaults[animus_selected_idx_]);
-        draw_text(rt, era_lbl, fmt_body_, D2D1::RectF(yr_pill.right + 14.0f, hy + 3.0f, area.right - 410.0f, hy + 27.0f),
+        draw_text(rt, era_lbl, fmt_body_, D2D1::RectF(yr_pill.right + 14.0f, pill_y + 3.0f, hx + info_w, pill_y + 27.0f),
                   sel_pal.accent);
     }
 
@@ -87,10 +114,8 @@ void LauncherApp::render_trilogy(ID2D1RenderTarget *rt, D2D1_RECT_F area, const 
     if (sel_id == GameId::Covenant && sel_sum.dc_upgraded) {
         hero_title += " — Director's Cut";
     }
-    draw_text(rt, hero_title, fmt_hero_, D2D1::RectF(hx, hy + 38.0f, hx + hero_w, hy + 94.0f), col_rgba(252, 246, 234));
-
-    // Tagline & Status Line
-    draw_text(rt, sel_prof.tagline, fmt_body_, D2D1::RectF(hx, hy + 98.0f, hx + hero_w, hy + 124.0f), pal.text_dim);
+    draw_text(rt, hero_title, fmt_hero_, D2D1::RectF(hx, title_y, hx + info_w, title_y + 56.0f), col_rgba(255, 250, 240));
+    draw_text(rt, sel_prof.tagline, fmt_body_, D2D1::RectF(hx, tag_y, hx + info_w, tag_y + 24.0f), col_rgba(220, 214, 206));
 
     const std::string status_badge = sel_sum.ready_to_play
         ? nocturne::i18n::tr("launcher.animus.ready", "Installed & Ready to Play")
@@ -105,16 +130,15 @@ void LauncherApp::render_trilogy(ID2D1RenderTarget *rt, D2D1_RECT_F area, const 
         std::to_string(sel_sum.trophies_unlocked) + "/" + std::to_string(sel_sum.trophies_total) +
         " " + nocturne::i18n::tr("launcher.nav.trophies", "Trophies") + " (" + std::to_string(pct) + "%)   •   " +
         std::to_string(sel_sum.occupied_slots) + " " + nocturne::i18n::tr("launcher.animus.saves_count", "Saves");
-    draw_text(rt, meta_line, fmt_small_, D2D1::RectF(hx, hy + 128.0f, hx + hero_w, hy + 150.0f),
+    draw_text(rt, meta_line, fmt_small_, D2D1::RectF(hx, meta_y, hx + info_w, meta_y + 22.0f),
               sel_sum.ready_to_play ? sel_pal.good : sel_pal.warn);
 
-    // Primary Action Row: [ PLAY / CONTINUE ]  [ ENTER HUB ]
-    const float btn_y = hy + 166.0f;
+    // Big PLAY / CONTINUE + ENTER GAME HUB Buttons
     const bool can_continue = sel_sum.ready_to_play && (sel_sum.has_autosave || sel_sum.occupied_slots > 0);
     const std::string play_lbl = can_continue
         ? nocturne::i18n::tr("launcher.animus.play_continue", "PLAY / CONTINUE")
         : nocturne::i18n::tr("launcher.animus.play_now", "PLAY NOW");
-    const D2D1_RECT_F r_play{hx, btn_y, hx + 244.0f, btn_y + 48.0f};
+    const D2D1_RECT_F r_play{hx, btn_y, hx + 250.0f, btn_y + 50.0f};
     draw_button(rt, "animus_play_now", r_play, play_lbl,
                 sel_sum.ready_to_play ? sel_pal.accent_crimson : col_rgba(44, 40, 52),
                 sel_pal.border_hi, col_rgba(255, 250, 238), true, [this, sel_id, sel_sum]() {
@@ -129,10 +153,10 @@ void LauncherApp::render_trilogy(ID2D1RenderTarget *rt, D2D1_RECT_F area, const 
     register_tooltip(r_play, nocturne::i18n::tr("launcher.tooltip.animus_play",
         "Launch this title immediately with your saved graphics, audio, and mod configuration."));
 
-    const D2D1_RECT_F r_enter{r_play.right + 14.0f, btn_y, r_play.right + 206.0f, btn_y + 48.0f};
+    const D2D1_RECT_F r_enter{r_play.right + 14.0f, btn_y, r_play.right + 210.0f, btn_y + 50.0f};
     draw_button(rt, "animus_enter_hub", r_enter,
                 nocturne::i18n::tr("launcher.animus.enter_hub", "ENTER GAME HUB"),
-                col_rgba(24, 20, 38, 0.90f), sel_pal.border_hi, sel_pal.accent, false, [this, sel_id]() {
+                col_rgba(20, 18, 34, 0.92f), sel_pal.border_hi, sel_pal.accent, false, [this, sel_id]() {
                     audio_.play(SoundCue::TabSwitch);
                     updates_page_active_ = false;
                     select_game(sel_id, true);
@@ -140,24 +164,47 @@ void LauncherApp::render_trilogy(ID2D1RenderTarget *rt, D2D1_RECT_F area, const 
     register_tooltip(r_enter, nocturne::i18n::tr("launcher.tooltip.animus_enter",
         "Open this game's full command hub for Saves, Mods & Packs, Co-op, Archives, and Settings."));
 
-    // 3. Chronological Animus Timeline Rail (Lower Band: 1898 — 1913 — 1915 — 1929)
-    const float rail_y = area.bottom - 318.0f;
-    const float card_top = rail_y + 30.0f;
-    const float card_h = 204.0f;
-    const float margin_x = 44.0f;
-    const float gap = 18.0f;
-    const float card_w = (aw - margin_x * 2.0f - gap * 3.0f) * 0.25f;
+    rt->PopAxisAlignedClip();
 
-    // Connecting glowing horizontal timeline spine
-    const float line_y = rail_y + 10.0f;
-    if (ID2D1SolidColorBrush *line_bg = solid_brush(rt, with_a(pal.border, 0.45f))) {
-        rt->DrawLine(D2D1::Point2F(area.left + margin_x + card_w * 0.5f, line_y),
-                     D2D1::Point2F(area.right - margin_x - card_w * 0.5f, line_y), line_bg, 2.0f);
+    // =========================================================================
+    // 2. LEFT VERTICAL SCROLLABLE ANIMUS TIMELINE RAIL (1898 -> 1913 -> 1915 -> 1929)
+    // =========================================================================
+    if (ID2D1SolidColorBrush *rbg = solid_brush(rt, col_rgba(10, 10, 18, 0.94f))) {
+        rt->FillRectangle(rail_rect, rbg);
     }
-    const float sel_cx = area.left + margin_x + static_cast<float>(animus_selected_idx_) * (card_w + gap) + card_w * 0.5f;
-    if (ID2D1SolidColorBrush *line_hi = solid_brush(rt, with_a(sel_pal.accent, 0.85f))) {
-        rt->DrawLine(D2D1::Point2F(area.left + margin_x + card_w * 0.5f, line_y),
-                     D2D1::Point2F(sel_cx, line_y), line_hi, 2.5f);
+    if (ID2D1SolidColorBrush *rdiv = solid_brush(rt, with_a(pal.border, 0.60f))) {
+        rt->DrawLine(D2D1::Point2F(rail_rect.right, rail_rect.top),
+                     D2D1::Point2F(rail_rect.right, rail_rect.bottom), rdiv, 1.2f);
+    }
+
+    draw_text(rt, nocturne::i18n::tr("launcher.trilogy_badge", "SHADOW HEARTS  •  TIMELINE"),
+              fmt_pill_, D2D1::RectF(rail_rect.left + 16.0f, rail_rect.top + 14.0f, rail_rect.right - 14.0f, rail_rect.top + 30.0f),
+              pal.accent);
+
+    // Scrollable timeline list region (leaves bottom 112px pinned for Grimoire + Card Album)
+    const D2D1_RECT_F list_view{rail_rect.left, rail_rect.top + 38.0f, rail_rect.right - 4.0f, rail_rect.bottom - 114.0f};
+    const float list_h = std::max(1.0f, list_view.bottom - list_view.top);
+    const float card_h = 114.0f;
+    const float card_gap = 12.0f;
+    const float total_list_h = 4.0f * (card_h + card_gap) + 8.0f;
+    media_max_scroll_ = std::max(0.0f, total_list_h - list_h);
+    media_scroll_ = std::clamp(media_scroll_, 0.0f, media_max_scroll_);
+
+    rt->PushAxisAlignedClip(list_view, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    has_clip_rect_ = true;
+    active_clip_rect_ = list_view;
+
+    const float spine_x = rail_rect.left + 22.0f;
+    const float first_cy = list_view.top + 8.0f - media_scroll_ + card_h * 0.5f;
+    const float last_cy = first_cy + 3.0f * (card_h + card_gap);
+    const float sel_cy = first_cy + static_cast<float>(animus_selected_idx_) * (card_h + card_gap);
+
+    // Vertical glowing timeline spine
+    if (ID2D1SolidColorBrush *sbg = solid_brush(rt, with_a(pal.border, 0.45f))) {
+        rt->DrawLine(D2D1::Point2F(spine_x, first_cy), D2D1::Point2F(spine_x, last_cy), sbg, 2.0f);
+    }
+    if (ID2D1SolidColorBrush *shi = solid_brush(rt, with_a(sel_pal.accent, 0.88f))) {
+        rt->DrawLine(D2D1::Point2F(spine_x, first_cy), D2D1::Point2F(spine_x, sel_cy), shi, 2.5f);
     }
 
     for (std::size_t i = 0; i < 4 && i < kCount; ++i) {
@@ -169,57 +216,65 @@ void LauncherApp::render_trilogy(ID2D1RenderTarget *rt, D2D1_RECT_F area, const 
         const std::string cid = "trilogy_card_" + std::to_string(static_cast<int>(gid));
         const bool is_hov = (hovered_id_ == cid || (gamepad_nav_active_ && focused_id_ == cid));
 
-        const float cx0 = area.left + margin_x + static_cast<float>(i) * (card_w + gap);
-        const float node_x = cx0 + card_w * 0.5f;
+        const float cy0 = list_view.top + 8.0f - media_scroll_ + static_cast<float>(i) * (card_h + card_gap);
+        const float node_y = cy0 + card_h * 0.5f;
 
-        // Timeline year node dot + year label above card
+        // Glowing node dot on the vertical timeline spine
         if (is_sel) {
-            fill_radial_glow(rt, node_x, line_y, 18.0f, 18.0f, with_a(gpal.accent, 0.45f), with_a(gpal.accent, 0.0f));
+            fill_radial_glow(rt, spine_x, node_y, 16.0f, 16.0f, with_a(gpal.accent, 0.50f), with_a(gpal.accent, 0.0f));
         }
         if (ID2D1SolidColorBrush *nb = solid_brush(rt, is_sel ? gpal.accent : (is_hov ? pal.border_hi : col_rgba(32, 30, 48)))) {
-            rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(node_x, line_y), is_sel ? 7.0f : 5.0f, is_sel ? 7.0f : 5.0f), nb);
+            rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(spine_x, node_y), is_sel ? 6.5f : 4.5f, is_sel ? 6.5f : 4.5f), nb);
         }
         if (ID2D1SolidColorBrush *nbr = solid_brush(rt, is_sel ? col_rgba(255, 248, 224) : pal.border)) {
-            rt->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(node_x, line_y), is_sel ? 7.0f : 5.0f, is_sel ? 7.0f : 5.0f), nbr, 1.4f);
+            rt->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(spine_x, node_y), is_sel ? 6.5f : 4.5f, is_sel ? 6.5f : 4.5f), nbr, 1.3f);
         }
-        draw_text(rt, kYears[i], fmt_pill_, D2D1::RectF(cx0, rail_y - 16.0f, cx0 + card_w, rail_y + 2.0f),
-                  is_sel ? gpal.accent : pal.text_dim, DWRITE_TEXT_ALIGNMENT_CENTER);
 
-        // Portrait timeline card (elevates slightly when selected/hovered)
-        const float lift = is_sel ? -8.0f : (is_hov ? -4.0f : 0.0f);
-        const D2D1_RECT_F cr{cx0, card_top + lift, cx0 + card_w, card_top + card_h + lift};
-        const D2D1_ROUNDED_RECT crr = D2D1::RoundedRect(cr, 12.0f, 12.0f);
+        // Horizontal timeline tile to the right of the spine
+        const float shift = is_sel ? 4.0f : (is_hov ? 2.0f : 0.0f);
+        const D2D1_RECT_F cr{spine_x + 14.0f + shift, cy0, rail_rect.right - 14.0f, cy0 + card_h};
+        const D2D1_ROUNDED_RECT crr = D2D1::RoundedRect(cr, 10.0f, 10.0f);
 
-        if (ID2D1SolidColorBrush *bg = solid_brush(rt, is_sel ? with_a(gpal.card_hover, 0.94f) : with_a(pal.card_bg, 0.86f))) {
+        if (is_sel) {
+            fill_hgrad_rounded(rt, crr, with_a(gpal.accent_crimson, 0.38f), with_a(gpal.card_hover, 0.94f));
+        } else if (ID2D1SolidColorBrush *bg = solid_brush(rt, is_hov ? pal.card_hover : with_a(pal.card_bg, 0.85f))) {
             rt->FillRoundedRectangle(crr, bg);
         }
 
-        // Cover art thumbnail inside top portion of card
-        const D2D1_RECT_F art_r{cr.left + 8.0f, cr.top + 8.0f, cr.right - 8.0f, cr.bottom - 68.0f};
-        if (ID2D1SolidColorBrush *abg = solid_brush(rt, col_rgba(10, 10, 18, 0.90f))) {
-            rt->FillRoundedRectangle(D2D1::RoundedRect(art_r, 8.0f, 8.0f), abg);
+        // Mini cover thumbnail on left of tile
+        const D2D1_RECT_F thumb_r{cr.left + 8.0f, cr.top + 8.0f, cr.left + 74.0f, cr.bottom - 8.0f};
+        if (ID2D1SolidColorBrush *tbg = solid_brush(rt, col_rgba(10, 10, 18, 0.90f))) {
+            rt->FillRoundedRectangle(D2D1::RoundedRect(thumb_r, 6.0f, 6.0f), tbg);
         }
         const std::filesystem::path &thumb_p = !gs.cover_image.empty() ? gs.cover_image : gs.hero_screenshot;
         if (!thumb_p.empty()) {
-            if (ID2D1Bitmap *bmp = load_bitmap_cached(rt, thumb_p, 360, 220)) {
-                rt->DrawBitmap(bmp, art_r, is_sel ? 0.95f : 0.72f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+            if (ID2D1Bitmap *bmp = load_bitmap_cached(rt, thumb_p, 160, 220)) {
+                rt->DrawBitmap(bmp, thumb_r, is_sel ? 1.0f : 0.78f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
             }
         } else {
-            draw_text(rt, kYears[i], fmt_h1_, art_r, with_a(gpal.accent, 0.55f),
+            draw_text(rt, kYears[i], fmt_body_, thumb_r, with_a(gpal.accent, 0.75f),
                       DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
         }
 
-        // Card title & status footer
-        draw_text(rt, gp.short_name, fmt_card_title_, D2D1::RectF(cr.left + 12.0f, cr.bottom - 60.0f, cr.right - 12.0f, cr.bottom - 38.0f),
-                  is_sel ? col_rgba(255, 248, 232) : pal.text);
+        // Year pill + Title + Status inside tile
+        const float tx = thumb_r.right + 10.0f;
+        draw_text(rt, kYears[i], fmt_pill_, D2D1::RectF(tx, cr.top + 10.0f, cr.right - 10.0f, cr.top + 26.0f),
+                  is_sel ? gpal.accent : pal.text_dim);
+        draw_text(rt, gp.short_name, fmt_card_title_, D2D1::RectF(tx, cr.top + 28.0f, cr.right - 10.0f, cr.top + 52.0f),
+                  is_sel ? col_rgba(255, 250, 238) : pal.text);
         const std::string csub = gs.ready_to_play
-            ? (format_playtime(static_cast<float>(gs.playtime_seconds)) + " • " + std::to_string(gs.trophies_unlocked) + "/" + std::to_string(gs.trophies_total))
+            ? (format_playtime(static_cast<float>(gs.playtime_seconds)) + " • " +
+               std::to_string(gs.trophies_unlocked) + "/" + std::to_string(gs.trophies_total))
             : nocturne::i18n::tr("launcher.animus.setup_required", "Setup Required");
-        draw_text(rt, csub, fmt_small_, D2D1::RectF(cr.left + 12.0f, cr.bottom - 36.0f, cr.right - 12.0f, cr.bottom - 14.0f),
+        draw_text(rt, csub, fmt_small_, D2D1::RectF(tx, cr.top + 56.0f, cr.right - 10.0f, cr.top + 76.0f),
                   gs.ready_to_play ? (is_sel ? gpal.accent : pal.text_dim) : pal.warn);
+        if (gs.ready_to_play) {
+            draw_text(rt, std::to_string(gs.occupied_slots) + " " + nocturne::i18n::tr("launcher.animus.saves_count", "Saves"),
+                      fmt_pill_, D2D1::RectF(tx, cr.top + 80.0f, cr.right - 10.0f, cr.bottom - 8.0f), pal.text_dim);
+        }
 
-        if (ID2D1SolidColorBrush *bdr = solid_brush(rt, is_sel ? gpal.border_hi : (is_hov ? pal.border_hi : with_a(pal.border, 0.55f)))) {
-            rt->DrawRoundedRectangle(crr, bdr, is_sel ? 2.0f : 1.0f);
+        if (ID2D1SolidColorBrush *bdr = solid_brush(rt, is_sel ? gpal.border_hi : (is_hov ? pal.border_hi : with_a(pal.border, 0.50f)))) {
+            rt->DrawRoundedRectangle(crr, bdr, is_sel ? 1.8f : 1.0f);
         }
 
         const int idx_i = static_cast<int>(i);
@@ -241,20 +296,18 @@ void LauncherApp::render_trilogy(ID2D1RenderTarget *rt, D2D1_RECT_F area, const 
             nocturne::i18n::tr("launcher.tooltip.animus_card", "Click to focus on timeline; click again to enter its Game Hub."));
     }
 
-    // 4. Bottom Centered Collection Strip (Grimoire Library + Collectible Card Album)
+    has_clip_rect_ = false;
+    rt->PopAxisAlignedClip();
+
+    // Pinned bottom collection buttons on the left rail (Grimoire Library + Card Album)
     {
-        const float bar_y = card_top + card_h + 18.0f;
-        const float bar_h = 46.0f;
-        const float bw_lib = 260.0f;
-        const float bw_cards = 280.0f;
-        const float total_bw = bw_lib + 16.0f + bw_cards;
-        const float bx0 = area.left + (aw - total_bw) * 0.5f;
-        const D2D1_RECT_F r_lib{bx0, bar_y, bx0 + bw_lib, bar_y + bar_h};
-        const D2D1_RECT_F r_cards{r_lib.right + 16.0f, bar_y, r_lib.right + 16.0f + bw_cards, bar_y + bar_h};
+        const float by = rail_rect.bottom - 104.0f;
+        const D2D1_RECT_F r_lib{rail_rect.left + 14.0f, by, rail_rect.right - 14.0f, by + 40.0f};
+        const D2D1_RECT_F r_cards{rail_rect.left + 14.0f, by + 48.0f, rail_rect.right - 14.0f, by + 88.0f};
 
         draw_button(rt, "quad_archives", r_lib,
                     nocturne::i18n::tr("launcher.hub.grimoire", "Grimoire Library"),
-                    col_rgba(22, 18, 36, 0.90f), with_a(pal.border_hi, 0.72f), pal.accent, false, [this]() {
+                    col_rgba(22, 18, 36, 0.92f), with_a(pal.border_hi, 0.70f), pal.accent, false, [this]() {
                         audio_.play(SoundCue::TabSwitch);
                         card_album_from_trilogy_ = true;
                         page_ = Page::Library;
@@ -266,7 +319,7 @@ void LauncherApp::render_trilogy(ID2D1RenderTarget *rt, D2D1_RECT_F area, const 
             std::to_string(card_collection_.unique_cards_owned()) + "/" +
             std::to_string(cards::catalog().size()) + ")";
         draw_button(rt, "quad_cards", r_cards, card_lbl,
-                    col_rgba(28, 18, 34, 0.90f), with_a(pal.border_hi, 0.72f), pal.accent, false, [this]() {
+                    col_rgba(28, 18, 34, 0.92f), with_a(pal.border_hi, 0.70f), pal.accent, false, [this]() {
                         audio_.play(SoundCue::TabSwitch);
                         card_collection_.reload_if_changed();
                         card_album_from_trilogy_ = true;
