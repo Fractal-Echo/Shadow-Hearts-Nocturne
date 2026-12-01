@@ -703,14 +703,19 @@ if(PS2_GENERATED)
         target_link_libraries(ps2achievementstest PRIVATE ps2runtime)
         if(WIN32 AND NOT TARGET sh2launcher)
             target_link_libraries(ps2achievementstest PRIVATE shell32 ole32 gdi32 windowscodecs uuid synchronization)
-            # Standalone Native C++ Direct2D/DirectWrite Launcher (staged as "Shadow Hearts Nocturne.exe")
-            add_executable(sh2launcher WIN32
-                launcher/main.cpp
+            set(NOCTURNE_LAUNCHER_CORE_SOURCES
                 launcher/launcher_app.cpp
+                launcher/launcher_animus.cpp
+                launcher/launcher_settings.cpp
+                launcher/launcher_pages.cpp
                 launcher/launcher_data.cpp
                 launcher/launcher_audio.cpp
                 host/coop_net.cpp
-                host/coop_session.cpp
+                host/coop_session.cpp)
+            # Standalone Native C++ Direct2D/DirectWrite Launcher (staged as "Shadow Hearts Nocturne.exe")
+            add_executable(sh2launcher WIN32
+                launcher/main.cpp
+                ${NOCTURNE_LAUNCHER_CORE_SOURCES}
                 launcher/launcher.rc)
             target_include_directories(sh2launcher PRIVATE host launcher)
             target_compile_options(sh2launcher PRIVATE -Wall -Wextra)
@@ -720,11 +725,7 @@ if(PS2_GENERATED)
             # Launcher data, keys.ini, save-slot, backup & headless Direct2D render test: ninja -C build/native-<game> ps2launchertest
             add_executable(ps2launchertest EXCLUDE_FROM_ALL
                 tests/launcher_test.cpp
-                launcher/launcher_app.cpp
-                launcher/launcher_data.cpp
-                launcher/launcher_audio.cpp
-                host/coop_net.cpp
-                host/coop_session.cpp)
+                ${NOCTURNE_LAUNCHER_CORE_SOURCES})
             target_include_directories(ps2launchertest PRIVATE host launcher)
             target_compile_options(ps2launchertest PRIVATE -Wall -Wextra)
             target_link_libraries(ps2launchertest PRIVATE d2d1 dwrite dwmapi windowscodecs uuid ole32 shell32 comdlg32 winmm gdi32 ws2_32)
@@ -794,13 +795,18 @@ if(PSX_GENERATED AND NOT EMSCRIPTEN)
             endif()
 
             if(WIN32 AND NOT TARGET sh2launcher)
-                add_executable(sh2launcher WIN32
-                    launcher/main.cpp
+                set(NOCTURNE_LAUNCHER_CORE_SOURCES
                     launcher/launcher_app.cpp
+                    launcher/launcher_animus.cpp
+                    launcher/launcher_settings.cpp
+                    launcher/launcher_pages.cpp
                     launcher/launcher_data.cpp
                     launcher/launcher_audio.cpp
                     host/coop_net.cpp
-                    host/coop_session.cpp
+                    host/coop_session.cpp)
+                add_executable(sh2launcher WIN32
+                    launcher/main.cpp
+                    ${NOCTURNE_LAUNCHER_CORE_SOURCES}
                     launcher/launcher.rc)
                 target_include_directories(sh2launcher PRIVATE host launcher)
                 target_compile_options(sh2launcher PRIVATE -Wall -Wextra)
@@ -809,11 +815,7 @@ if(PSX_GENERATED AND NOT EMSCRIPTEN)
 
                 add_executable(ps2launchertest EXCLUDE_FROM_ALL
                     tests/launcher_test.cpp
-                    launcher/launcher_app.cpp
-                    launcher/launcher_data.cpp
-                    launcher/launcher_audio.cpp
-                    host/coop_net.cpp
-                    host/coop_session.cpp)
+                    ${NOCTURNE_LAUNCHER_CORE_SOURCES})
                 target_include_directories(ps2launchertest PRIVATE host launcher)
                 target_compile_options(ps2launchertest PRIVATE -Wall -Wextra)
                 target_link_libraries(ps2launchertest PRIVATE d2d1 dwrite dwmapi windowscodecs uuid ole32 shell32 comdlg32 winmm gdi32 ws2_32)
@@ -843,13 +845,18 @@ if(NOT EMSCRIPTEN)
     find_package(SDL2 QUIET)
 
     if(WIN32 AND NOT TARGET sh2launcher)
-        add_executable(sh2launcher WIN32
-            launcher/main.cpp
+        set(NOCTURNE_LAUNCHER_CORE_SOURCES
             launcher/launcher_app.cpp
+            launcher/launcher_animus.cpp
+            launcher/launcher_settings.cpp
+            launcher/launcher_pages.cpp
             launcher/launcher_data.cpp
             launcher/launcher_audio.cpp
             host/coop_net.cpp
-            host/coop_session.cpp
+            host/coop_session.cpp)
+        add_executable(sh2launcher WIN32
+            launcher/main.cpp
+            ${NOCTURNE_LAUNCHER_CORE_SOURCES}
             launcher/launcher.rc)
         target_include_directories(sh2launcher PRIVATE host launcher)
         target_compile_options(sh2launcher PRIVATE -Wall -Wextra)
@@ -858,11 +865,7 @@ if(NOT EMSCRIPTEN)
 
         add_executable(ps2launchertest EXCLUDE_FROM_ALL
             tests/launcher_test.cpp
-            launcher/launcher_app.cpp
-            launcher/launcher_data.cpp
-            launcher/launcher_audio.cpp
-            host/coop_net.cpp
-            host/coop_session.cpp)
+            ${NOCTURNE_LAUNCHER_CORE_SOURCES})
         target_include_directories(ps2launchertest PRIVATE host launcher)
         target_compile_options(ps2launchertest PRIVATE -Wall -Wextra)
         target_link_libraries(ps2launchertest PRIVATE d2d1 dwrite dwmapi windowscodecs uuid ole32 shell32 comdlg32 winmm gdi32 ws2_32)

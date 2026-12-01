@@ -155,6 +155,9 @@ private:
     void render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Palette &pal);
     void render_trophies(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Palette &pal);
     void render_saves_media(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Palette &pal);
+    void render_screenshots_gallery(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Palette &pal);
+    void render_archives(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Palette &pal);
+    void render_updates_view(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Palette &pal);
     void render_tools(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Palette &pal);
     void render_coop_lobby(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Palette &pal);
     void render_ring_dojo(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Palette &pal);
@@ -284,6 +287,10 @@ private:
     float gp_repeat_next_ = 0.0f;
 
     // Per-page scroll & filter state
+    int animus_selected_idx_ = 2;  // 0=Koudelka (1898), 1=SH1 (1913), 2=Covenant (1915), 3=FTNW (1929)
+    int settings_subtab_ = 0;      // 0=Graphics, 1=Post-FX, 2=Gameplay, 3=Advanced & Maintenance
+    int archives_subtab_ = 0;      // 0=Trophies, 1=Screenshots, 2=Ring Dojo, 3=Grimoire, 4=Card Album
+    bool updates_page_active_ = false;
     float settings_scroll_ = 0.0f;
     float settings_max_scroll_ = 0.0f;
     int trophy_tier_ = -1;       // -1 = All, 0..6 = Tier

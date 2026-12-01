@@ -1,5 +1,4 @@
-#include "launcher_app.hpp"
-#include "../host/i18n.hpp"
+#include "launcher_internal.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -42,11 +41,6 @@ UINT window_dpi(HWND hwnd) {
 
 constexpr UINT kTimerAnimId = 1;
 constexpr UINT kWmGameExited = WM_APP + 101;
-constexpr float kWinW = 1220.0f;
-constexpr float kWinH = 740.0f;
-constexpr float kTitlebarH = 44.0f;
-constexpr float kSidebarW = 216.0f;
-constexpr float kPi = 3.14159265358979323846f;
 
 #ifdef _WIN32
 // Dynamic XInput + WinMM DualShock 4 / DualSense / DirectInput poller (zero extra link dependencies)
@@ -221,42 +215,6 @@ GamepadSample sample_system_gamepad() {
 }
 #endif
 
-std::wstring utf8_to_wide(const std::string &s) {
-    if (s.empty()) return {};
-    const int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
-    if (n <= 0) return {};
-    std::wstring w(static_cast<std::size_t>(n), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), w.data(), n);
-    return w;
-}
-
-D2D1_COLOR_F col_rgba(int r, int g, int b, float a = 1.0f) {
-    return D2D1::ColorF(static_cast<float>(r) / 255.0f, static_cast<float>(g) / 255.0f,
-                        static_cast<float>(b) / 255.0f, std::clamp(a, 0.0f, 1.0f));
-}
-
-D2D1_COLOR_F from_u32(std::uint32_t c, float alpha_mul = 1.0f) {
-    return D2D1::ColorF(static_cast<float>(c & 255u) / 255.0f,
-                        static_cast<float>((c >> 8) & 255u) / 255.0f,
-                        static_cast<float>((c >> 16) & 255u) / 255.0f,
-                        std::clamp((static_cast<float>((c >> 24) & 255u) / 255.0f) * alpha_mul, 0.0f, 1.0f));
-}
-
-D2D1_COLOR_F with_a(D2D1_COLOR_F c, float a) {
-    c.a = std::clamp(a, 0.0f, 1.0f);
-    return c;
-}
-
-D2D1_COLOR_F lerp_col(D2D1_COLOR_F a, D2D1_COLOR_F b, float t) {
-    t = std::clamp(t, 0.0f, 1.0f);
-    return D2D1::ColorF(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t,
-                        a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t);
-}
-
-bool pt_in(D2D1_RECT_F r, float x, float y) {
-    return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
-}
-
 void draw_arc_band(ID2D1Factory *factory, ID2D1RenderTarget *rt, float cx, float cy,
                    float r_inner, float r_outer, float a0, float a1, D2D1_COLOR_F col) {
     ID2D1PathGeometry *geo = nullptr;
@@ -283,35 +241,6 @@ void draw_arc_band(ID2D1Factory *factory, ID2D1RenderTarget *rt, float cx, float
         }
     }
     geo->Release();
-}
-
-void fill_hgrad_rounded(ID2D1RenderTarget *rt, D2D1_ROUNDED_RECT rr, D2D1_COLOR_F c0, D2D1_COLOR_F c1) {
-    D2D1_GRADIENT_STOP stops[2] = {{0.0f, c0}, {1.0f, c1}};
-    ID2D1GradientStopCollection *gsc = nullptr;
-    if (SUCCEEDED(rt->CreateGradientStopCollection(stops, 2, &gsc)) && gsc) {
-        ID2D1LinearGradientBrush *br = nullptr;
-        const auto props = D2D1::LinearGradientBrushProperties(
-            D2D1::Point2F(rr.rect.left, rr.rect.top), D2D1::Point2F(rr.rect.right, rr.rect.bottom));
-        if (SUCCEEDED(rt->CreateLinearGradientBrush(props, gsc, &br)) && br) {
-            rt->FillRoundedRectangle(rr, br);
-            br->Release();
-        }
-        gsc->Release();
-    }
-}
-
-void fill_radial_glow(ID2D1RenderTarget *rt, float cx, float cy, float rx, float ry, D2D1_COLOR_F center, D2D1_COLOR_F edge) {
-    D2D1_GRADIENT_STOP stops[2] = {{0.0f, center}, {1.0f, edge}};
-    ID2D1GradientStopCollection *gsc = nullptr;
-    if (SUCCEEDED(rt->CreateGradientStopCollection(stops, 2, &gsc)) && gsc) {
-        ID2D1RadialGradientBrush *br = nullptr;
-        const auto props = D2D1::RadialGradientBrushProperties(D2D1::Point2F(cx, cy), D2D1::Point2F(0, 0), rx, ry);
-        if (SUCCEEDED(rt->CreateRadialGradientBrush(props, gsc, &br)) && br) {
-            rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), rx, ry), br);
-            br->Release();
-        }
-        gsc->Release();
-    }
 }
 
 }  // namespace
@@ -733,50 +662,63 @@ bool LauncherApp::any_non_titlebar_hit_in_y_band(float y0, float y1) const {
 }
 
 namespace {
-const char *tooltip_for_control_id(const std::string &id) {
-    if (id == "set_scale") return "Multiplies the original PS1/PS2 internal rendering resolution (e.g. 4x = ~1440p/4K crispness). Higher values sharpen 3D geometry and text at higher GPU cost.";
-    if (id == "set_aspect") return "Output aspect ratio. Auto matches your monitor; 16:9 / 21:9 / 32:9 work best with True Hor+ Widescreen enabled.";
-    if (id == "set_api") return "Selects the GPU backend. Auto tries Vulkan first and falls back to Direct3D 12 automatically.";
-    if (id == "set_pm") return "Mailbox: low-latency tear-free VSync (recommended). Fifo: standard locked VSync. Immediate: uncapped lowest latency (may tear).";
-    if (id == "set_kdl_rend") return "D3D11 HW renders Koudelka at high resolution with PGXP and filters. CPU Soft uses authentic 1x PS1 software rasterization.";
-    if (id == "set_kdl_f3d") return "Texture filtering for Koudelka's 3D characters and objects. Nearest = crisp PS1 pixels; Sharp = clean HD edges without blur.";
-    if (id == "set_kdl_preset") return "Color & post-processing look for Koudelka (Raw PS1, atmospheric Noir, Crisp HD, or Vibrant).";
-    if (id == "set_hud_anchor") return "Keeps 2D menus, battle HUD, and the Judgment Ring centered in a clean 4:3/16:9 safe zone on widescreen/ultrawide displays.";
-    if (id == "set_lod_bias") return "Adjusts PS2 mipmap sharpness. Slightly negative values (-0.5) sharpen distant textures; too low can cause shimmering.";
-    if (id == "set_turbo") return "Fast-forward multiplier when holding Tab / F3 / Select+R2 (or toggling L3). Max runs uncapped.";
-    if (id == "set_theme") return "Changes the Launcher accent palette and in-game Trophy unlock toast style.";
-    if (id == "set_vram_budget") return "Caps the GPU HD Texture Replacement pool (PS2_VRAM_BUDGET_MB). Auto uses the largest safe pool up to the 512 MiB WebGPU shader limit; lower values help 2-4 GB GPUs.";
-    if (id == "set_fsr") return "AMD FidelityFX Super Resolution 1.0 edge-adaptive upscaling. Sharpens lower internal scales to fill 1440p/4K monitors.";
-    if (id == "set_cas") return "AMD Contrast Adaptive Sharpening strength. Adds crisp detail without ringing artifacts.";
-    if (id == "set_aa") return "Post-process anti-aliasing to smooth jagged polygon edges (Off, Fast FXAA, or Quality FXAA).";
-    if (id == "set_ssao") return "Screen-Space Ambient Occlusion adds soft contact shadows in corners and creases.";
-    if (id == "set_ssgi") return "Screen-Space Global Illumination adds subtle bounced lighting from bright surfaces (heavier GPU cost).";
-    if (id == "set_bloom") return "Soft glow around bright spells, lamps, and highlights.";
-    if (id == "set_vignette") return "Subtle dark gothic frame around the screen edges.";
-    if (id == "set_sat") return "Adjusts overall color saturation (100% = original colors).";
-    if (id == "set_preset_0") return "Nocturne Turbo: Vulkan 4x scale, FSR Quality, CAS sharpening, and adaptive battle scaling for smooth high-FPS play.";
-    if (id == "set_preset_1") return "Balanced 1080p: Vulkan 3x scale with Fast FXAA and subtle CAS sharpening — great default for most GPUs.";
-    if (id == "set_preset_2") return "Authentic PS2: Original 4:3 aspect ratio and 1x native resolution with no post-processing.";
-    if (id == "set_preset_3") return "4K Ultra: Vulkan 6x scale, FSR Ultra, Quality FXAA, SSAO, Bloom, and Filmic tone mapping for high-end GPUs.";
-    if (id == "btn_clear_shader_cache") return "Deletes compiled GPU shader caches across all games. Safe to use if you see graphical glitches after a GPU driver update.";
-    if (id == "upd_chan") return "Stable (main) tracks playtest-verified releases. Nightly (Opt-In) receives the latest fixes, mods, and features as soon as they pass CI.";
-    if (id == "upd_check_now") return "Queries GitHub for the latest commit on your selected release channel without modifying any files.";
-    if (id == "upd_install_now") return "Downloads and applies the latest shared engine (~3-5s) and bundled mod updates, then restarts the Launcher. Saves & discs are preserved.";
-    if (id == "upd_open_wizard") return "Closes the Launcher and opens the 6-step Setup Walkthrough to add games, re-scan discs, or reconfigure your install.";
-    if (id == "tool_bake_vu1") return "Optional: Permanently bakes newly captured PS2 VU1/VU0 battle/spell microprograms into game.dll (~5-10s) to eliminate first-seen micro-stutters. Games already compile & cache them automatically while playing — only needed when (+N new) is shown.";
-    if (id == "tool_export_bundle") return "Packs your Memory Card, Save States, and Trophies for this game into a single portable .nocturne-save.zip backup.";
-    if (id == "tool_backup") return "Creates a timestamped backup copy of your current Memory Card in this game's backups/ folder.";
-    if (id == "tool_cache") return "Clears temporary live-recompiled EE/VU1 caches (ee-live / vu1-live). Safe troubleshooting step; caches rebuild automatically as you play.";
-    if (id == "tool_rebuild") return "Closes the Launcher and runs the game builder to verify unpacked discs or recompile game.dll from scratch.";
-    if (id == "tool_dc_upgrade") return "Upgrades your Shadow Hearts: Covenant install using your own Japanese Director's Cut (SLPS-73214) discs while preserving saves.";
-    if (id == "mod_oneclick_all") return "Extracts all textures from your unpacked disc(s) and runs the local 4x AI upscaler directly into texture_packs/.";
-    if (id == "mod_dump_all_disc") return "Extracts raw textures from your unpacked disc(s) into dumps/textures/ without upscaling yet.";
-    if (id == "mod_run_upscaler") return "Runs the local 4x AI upscaler on PNGs already dumped in dumps/textures/ and outputs a ready-to-use HD Texture Pack.";
-    if (id == "mod_fmv_oneclick") return "Extracts all cutscenes from your unpacked disc(s) and AI-upscales them into video_packs/ (.mp4).";
-    if (id == "mod_fmv_dump_all") return "Extracts playable .mp4 cutscenes (with 48 kHz audio) from your unpacked disc(s) into dumps/fmv/.";
-    if (id == "mod_fmv_upscale") return "AI-upscales already-dumped .mp4 cutscenes from dumps/fmv/ into video_packs/.";
-    if (id == "mod_import_zip") return "Imports a .zip or .nocturne-mod archive containing a gameplay mod, HD texture pack, or HD video pack.";
-    return nullptr;
+std::string tooltip_for_control_id(const std::string &id) {
+    const char *fallback = nullptr;
+    if (id == "set_scale") fallback = "Multiplies the original PS1/PS2 internal rendering resolution (e.g. 4x = ~1440p/4K crispness). Higher values sharpen 3D geometry and text at higher GPU cost.";
+    else if (id == "set_aspect") fallback = "Output aspect ratio. Auto matches your monitor; 16:9 / 21:9 / 32:9 work best with True Hor+ Widescreen enabled.";
+    else if (id == "set_api") fallback = "Selects the GPU backend. Auto tries Vulkan first and falls back to Direct3D 12 automatically.";
+    else if (id == "set_pm") fallback = "Mailbox: low-latency tear-free VSync (recommended). Fifo: standard locked VSync. Immediate: uncapped lowest latency (may tear).";
+    else if (id == "set_kdl_rend") fallback = "D3D11 HW renders Koudelka at high resolution with PGXP and filters. CPU Soft uses authentic 1x PS1 software rasterization.";
+    else if (id == "set_kdl_f3d") fallback = "Texture filtering for Koudelka's 3D characters and objects. Nearest = crisp PS1 pixels; Sharp = clean HD edges without blur.";
+    else if (id == "set_kdl_preset") fallback = "Color & post-processing look for Koudelka (Raw PS1, atmospheric Noir, Crisp HD, or Vibrant).";
+    else if (id == "set_hud_anchor") fallback = "Keeps 2D menus, battle HUD, and the Judgment Ring centered in a clean 4:3/16:9 safe zone on widescreen/ultrawide displays.";
+    else if (id == "set_lod_bias") fallback = "Adjusts PS2 mipmap sharpness. Slightly negative values (-0.5) sharpen distant textures; too low can cause shimmering.";
+    else if (id == "set_turbo") fallback = "Fast-forward multiplier when holding Tab / F3 / Select+R2 (or toggling L3). Max runs uncapped.";
+    else if (id == "set_theme") fallback = "Changes the Launcher accent palette and in-game Trophy unlock toast style.";
+    else if (id == "set_vram_budget") fallback = "Caps the GPU HD Texture Replacement pool (PS2_VRAM_BUDGET_MB). Auto uses the largest safe pool up to the 512 MiB WebGPU shader limit; lower values help 2-4 GB GPUs.";
+    else if (id == "set_fsr") fallback = "AMD FidelityFX Super Resolution 1.0 edge-adaptive upscaling. Sharpens lower internal scales to fill 1440p/4K monitors.";
+    else if (id == "set_cas") fallback = "AMD Contrast Adaptive Sharpening strength. Adds crisp detail without ringing artifacts.";
+    else if (id == "set_aa") fallback = "Post-process anti-aliasing to smooth jagged polygon edges (Off, Fast FXAA, or Quality FXAA).";
+    else if (id == "set_s2d") fallback = "Controls 2D text, HUD, and portrait scaling sharpness (HD Crisp-AA gives the cleanest edges).";
+    else if (id == "set_crt_mask") fallback = "Optional subtle CRT phosphor grille overlay (Aperture or Shadow Mask).";
+    else if (id == "set_ssao") fallback = "Screen-Space Ambient Occlusion adds soft contact shadows in corners and creases.";
+    else if (id == "set_ssgi") fallback = "Screen-Space Global Illumination adds subtle bounced lighting from bright surfaces (heavier GPU cost).";
+    else if (id == "set_bloom") fallback = "Soft glow around bright spells, lamps, and highlights.";
+    else if (id == "set_vig") fallback = "Subtle dark gothic frame around the screen edges.";
+    else if (id == "set_bright") fallback = "Adjusts overall screen brightness offset.";
+    else if (id == "set_contrast") fallback = "Adjusts image contrast strength (100% = default).";
+    else if (id == "set_gamma") fallback = "Adjusts display gamma curve (1.00 = default).";
+    else if (id == "set_sat") fallback = "Adjusts overall color saturation (100% = original colors).";
+    else if (id == "set_temp") fallback = "Shifts color temperature cooler (blue) or warmer (amber).";
+    else if (id == "set_grain") fallback = "Adds subtle animated cinematic film grain.";
+    else if (id == "set_mvol") fallback = "Master audio volume across the game and launcher.";
+    else if (id == "set_bgm") fallback = "Music and voice volume (PS2 SPU2 Core 0).";
+    else if (id == "set_sfx") fallback = "Sound effects volume (PS2 SPU2 Core 1).";
+    else if (id == "set_cvol") fallback = "Launcher click chimes and in-game Trophy unlock chime volume.";
+    else if (id == "set_preset_0") fallback = "Nocturne Turbo: Vulkan 4x scale, FSR Quality, CAS sharpening, and adaptive battle scaling for smooth high-FPS play.";
+    else if (id == "set_preset_1") fallback = "Balanced 1080p: Vulkan 3x scale with Fast FXAA and subtle CAS sharpening — great default for most GPUs.";
+    else if (id == "set_preset_2") fallback = "Authentic PS2: Original 4:3 aspect ratio and 1x native resolution with no post-processing.";
+    else if (id == "set_preset_3") fallback = "4K Ultra: Vulkan 6x scale, FSR Ultra, Quality FXAA, SSAO, Bloom, and Filmic tone mapping for high-end GPUs.";
+    else if (id == "btn_clear_shader_cache") fallback = "Deletes compiled GPU shader caches across all games. Safe to use if you see graphical glitches after a GPU driver update.";
+    else if (id == "upd_chan") fallback = "Stable (main) tracks playtest-verified releases. Nightly (Opt-In) receives the latest fixes, mods, and features as soon as they pass CI.";
+    else if (id == "upd_check_now") fallback = "Queries GitHub for the latest commit on your selected release channel without modifying any files.";
+    else if (id == "upd_install_now") fallback = "Downloads and applies the latest shared engine (~3-5s) and bundled mod updates, then restarts the Launcher. Saves & discs are preserved.";
+    else if (id == "upd_open_wizard") fallback = "Closes the Launcher and opens the 6-step Setup Walkthrough to add games, re-scan discs, or reconfigure your install.";
+    else if (id == "tool_bake_vu1") fallback = "Optional: Permanently bakes newly captured PS2 VU1/VU0 battle/spell microprograms into game.dll (~5-10s) to eliminate first-seen micro-stutters. Games already compile & cache them automatically while playing — only needed when (+N new) is shown.";
+    else if (id == "tool_export_bundle") fallback = "Packs your Memory Card, Save States, and Trophies for this game into a single portable .nocturne-save.zip backup.";
+    else if (id == "tool_backup") fallback = "Creates a timestamped backup copy of your current Memory Card in this game's backups/ folder.";
+    else if (id == "tool_cache") fallback = "Clears temporary live-recompiled EE/VU1 caches (ee-live / vu1-live). Safe troubleshooting step; caches rebuild automatically as you play.";
+    else if (id == "tool_rebuild") fallback = "Closes the Launcher and runs the game builder to verify unpacked discs or recompile game.dll from scratch.";
+    else if (id == "tool_dc_upgrade") fallback = "Upgrades your Shadow Hearts: Covenant install using your own Japanese Director's Cut (SLPS-73214) discs while preserving saves.";
+    else if (id == "mod_oneclick_all") fallback = "Extracts all textures from your unpacked disc(s) and runs the local 4x AI upscaler directly into texture_packs/.";
+    else if (id == "mod_dump_all_disc") fallback = "Extracts raw textures from your unpacked disc(s) into dumps/textures/ without upscaling yet.";
+    else if (id == "mod_run_upscaler") fallback = "Runs the local 4x AI upscaler on PNGs already dumped in dumps/textures/ and outputs a ready-to-use HD Texture Pack.";
+    else if (id == "mod_fmv_oneclick") fallback = "Extracts all cutscenes from your unpacked disc(s) and AI-upscales them into video_packs/ (.mp4).";
+    else if (id == "mod_fmv_dump_all") fallback = "Extracts playable .mp4 cutscenes (with 48 kHz audio) from your unpacked disc(s) into dumps/fmv/.";
+    else if (id == "mod_fmv_upscale") fallback = "AI-upscales already-dumped .mp4 cutscenes from dumps/fmv/ into video_packs/.";
+    else if (id == "mod_import_zip") fallback = "Imports a .zip or .nocturne-mod archive containing a gameplay mod, HD texture pack, or HD video pack.";
+    if (!fallback) return {};
+    return nocturne::i18n::tr("launcher.tooltip." + id, fallback);
 }
 }  // namespace
 
@@ -788,17 +730,14 @@ void LauncherApp::draw_button(ID2D1RenderTarget *rt, const std::string &id, D2D1
     const D2D1_COLOR_F c0 = hov ? lerp_col(bg, col_rgba(255, 240, 200, bg.a), primary ? 0.18f : 0.12f) : bg;
     const D2D1_COLOR_F c1 = lerp_col(c0, col_rgba(8, 6, 14, c0.a), 0.25f);
     fill_hgrad_rounded(rt, rr, c0, c1);
-    ID2D1SolidColorBrush *bbr = nullptr;
-    if (SUCCEEDED(rt->CreateSolidColorBrush(hov ? lerp_col(border, col_rgba(255, 246, 210), 0.45f) : border, &bbr)) && bbr) {
+    if (ID2D1SolidColorBrush *bbr = solid_brush(rt, hov ? lerp_col(border, col_rgba(255, 246, 210), 0.45f) : border)) {
         rt->DrawRoundedRectangle(rr, bbr, primary ? (hov ? 2.2f : 1.6f) : (hov ? 1.5f : 1.0f));
-        bbr->Release();
     }
     draw_text(rt, label, primary ? fmt_play_ : fmt_body_, rect, text_col,
               DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true);
     push_hit({id, rect, std::move(on_click), nullptr, false});
-    if (const char *tip = tooltip_for_control_id(id)) {
-        register_tooltip(rect, tip);
-    }
+    const std::string tip = tooltip_for_control_id(id);
+    if (!tip.empty()) register_tooltip(rect, tip);
 }
 
 void LauncherApp::draw_toggle_row(ID2D1RenderTarget *rt, const std::string &id, float x, float y, float w,
@@ -807,10 +746,10 @@ void LauncherApp::draw_toggle_row(ID2D1RenderTarget *rt, const std::string &id, 
     const float h = 44.0f;
     const D2D1_RECT_F row{x, y, x + w, y + h};
     const bool hov = (hovered_id_ == id);
-    ID2D1SolidColorBrush *br = nullptr;
-    if (hov && SUCCEEDED(rt->CreateSolidColorBrush(with_a(pal.accent, 0.08f), &br)) && br) {
-        rt->FillRoundedRectangle(D2D1::RoundedRect(row, 8.0f, 8.0f), br);
-        br->Release();
+    if (hov) {
+        if (ID2D1SolidColorBrush *br = solid_brush(rt, with_a(pal.accent, 0.08f))) {
+            rt->FillRoundedRectangle(D2D1::RoundedRect(row, 8.0f, 8.0f), br);
+        }
     }
     draw_text(rt, label, fmt_body_, D2D1::RectF(x + 10.0f, y + 4.0f, x + w - 70.0f, y + 24.0f), pal.text);
     draw_text(rt, sub, fmt_small_, D2D1::RectF(x + 10.0f, y + 22.0f, x + w - 70.0f, y + 40.0f), pal.text_dim);
@@ -818,21 +757,19 @@ void LauncherApp::draw_toggle_row(ID2D1RenderTarget *rt, const std::string &id, 
     const float sw = 44.0f, sh = 22.0f;
     const D2D1_RECT_F track{x + w - sw - 10.0f, y + (h - sh) * 0.5f, x + w - 10.0f, y + (h + sh) * 0.5f};
     const D2D1_ROUNDED_RECT trr = D2D1::RoundedRect(track, sh * 0.5f, sh * 0.5f);
-    if (SUCCEEDED(rt->CreateSolidColorBrush(value ? with_a(pal.accent, 0.85f) : col_rgba(40, 44, 64, 0.9f), &br)) && br) {
+    if (ID2D1SolidColorBrush *br = solid_brush(rt, value ? with_a(pal.accent, 0.85f) : col_rgba(40, 44, 64, 0.9f))) {
         rt->FillRoundedRectangle(trr, br);
-        br->Release();
     }
-    if (SUCCEEDED(rt->CreateSolidColorBrush(value ? pal.border_hi : pal.border, &br)) && br) {
+    if (ID2D1SolidColorBrush *br = solid_brush(rt, value ? pal.border_hi : pal.border)) {
         rt->DrawRoundedRectangle(trr, br, 1.0f);
-        br->Release();
     }
     const float knob_x = value ? (track.right - sh * 0.5f) : (track.left + sh * 0.5f);
-    if (SUCCEEDED(rt->CreateSolidColorBrush(value ? col_rgba(18, 14, 10) : col_rgba(204, 210, 226), &br)) && br) {
+    if (ID2D1SolidColorBrush *br = solid_brush(rt, value ? col_rgba(18, 14, 10) : col_rgba(204, 210, 226))) {
         rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(knob_x, (track.top + track.bottom) * 0.5f), 7.5f, 7.5f), br);
-        br->Release();
     }
     push_hit({id, row, [on_change, value]() { on_change(!value); }, nullptr, false});
-    if (const char *tip = tooltip_for_control_id(id)) {
+    const std::string tip = tooltip_for_control_id(id);
+    if (!tip.empty()) {
         register_tooltip(row, tip);
     } else if (!sub.empty()) {
         register_tooltip(row, label + "\n" + sub);
@@ -849,10 +786,8 @@ void LauncherApp::draw_slider_row(ID2D1RenderTarget *rt, const std::string &id, 
 
     const D2D1_RECT_F track{x + 10.0f, y + 28.0f, x + w - 10.0f, y + 35.0f};
     const float clamped = std::clamp(norm, 0.0f, 1.0f);
-    ID2D1SolidColorBrush *br = nullptr;
-    if (SUCCEEDED(rt->CreateSolidColorBrush(col_rgba(26, 28, 44, 0.95f), &br)) && br) {
+    if (ID2D1SolidColorBrush *br = solid_brush(rt, col_rgba(26, 28, 44, 0.95f))) {
         rt->FillRoundedRectangle(D2D1::RoundedRect(track, 3.5f, 3.5f), br);
-        br->Release();
     }
     const float fill_x = track.left + (track.right - track.left) * clamped;
     if (fill_x > track.left + 2.0f) {
@@ -860,24 +795,21 @@ void LauncherApp::draw_slider_row(ID2D1RenderTarget *rt, const std::string &id, 
                            pal.accent_crimson, pal.accent);
     }
     const bool active = (hovered_id_ == id || dragging_id_ == id);
-    if (SUCCEEDED(rt->CreateSolidColorBrush(active ? col_rgba(255, 246, 210) : pal.accent, &br)) && br) {
+    if (ID2D1SolidColorBrush *br = solid_brush(rt, active ? col_rgba(255, 246, 210) : pal.accent)) {
         rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(fill_x, (track.top + track.bottom) * 0.5f), active ? 7.5f : 6.0f, active ? 7.5f : 6.0f), br);
-        br->Release();
     }
     const D2D1_RECT_F hit{track.left - 4.0f, y + 18.0f, track.right + 4.0f, y + h};
     push_hit({id, hit, nullptr, std::move(on_change), true, clamped});
-    if (const char *tip = tooltip_for_control_id(id)) {
-        register_tooltip(D2D1::RectF(x, y, x + w, y + h), tip);
-    }
+    const std::string tip = tooltip_for_control_id(id);
+    if (!tip.empty()) register_tooltip(D2D1::RectF(x, y, x + w, y + h), tip);
 }
 
 void LauncherApp::draw_segmented_row(ID2D1RenderTarget *rt, const std::string &id_prefix, float x, float y, float w,
                                      const std::string &label, const std::vector<std::string> &opts, int active_idx,
                                      const Palette &pal, std::function<void(int)> on_change) {
     draw_text(rt, label, fmt_body_, D2D1::RectF(x + 10.0f, y + 2.0f, x + w - 10.0f, y + 20.0f), pal.text);
-    if (const char *tip = tooltip_for_control_id(id_prefix)) {
-        register_tooltip(D2D1::RectF(x, y, x + w, y + 50.0f), tip);
-    }
+    const std::string tip = tooltip_for_control_id(id_prefix);
+    if (!tip.empty()) register_tooltip(D2D1::RectF(x, y, x + w, y + 50.0f), tip);
     const int n = static_cast<int>(opts.size());
     if (n <= 0) return;
     const float gap = 6.0f;
@@ -1273,533 +1205,6 @@ void LauncherApp::render_titlebar(ID2D1RenderTarget *rt, float w, const Palette 
     }
 }
 
-void LauncherApp::render_trilogy(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Palette &pal) {
-    const float w = area.right - area.left;
-
-    // Centered Gothic Header
-    const float hdr_y = area.top + 18.0f;
-    const D2D1_RECT_F badge{(w - 292.0f) * 0.5f, hdr_y, (w + 292.0f) * 0.5f, hdr_y + 22.0f};
-    fill_hgrad_rounded(rt, D2D1::RoundedRect(badge, 11, 11), with_a(pal.accent_crimson, 0.45f), with_a(pal.accent, 0.24f));
-    ID2D1SolidColorBrush *br = nullptr;
-    if (SUCCEEDED(rt->CreateSolidColorBrush(with_a(pal.border_hi, 0.85f), &br)) && br) {
-        rt->DrawRoundedRectangle(D2D1::RoundedRect(badge, 11, 11), br, 1.0f);
-        br->Release();
-    }
-    draw_text(rt, nocturne::i18n::tr("launcher.trilogy_badge", "SHADOW HEARTS  •  NATIVE PC QUADRILOGY"), fmt_pill_, badge, col_rgba(255, 244, 214),
-              DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-
-    draw_text(rt, nocturne::i18n::tr("launcher.trilogy_title", "CHOOSE YOUR CHRONICLE"), fmt_h1_,
-              D2D1::RectF(40.0f, hdr_y + 28.0f, w - 40.0f, hdr_y + 60.0f),
-              pal.accent, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-    draw_text(rt, nocturne::i18n::tr("launcher.subtitle", "Select a chapter to enter its dedicated command hub, settings, saves, and trophy gallery"),
-              fmt_small_, D2D1::RectF(40.0f, hdr_y + 58.0f, w - 40.0f, hdr_y + 78.0f),
-              pal.text_dim, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-
-    // 4-Panel Vertical Gothic Quadrilogy (Chronological: Koudelka -> SH1 -> SH2 -> SH3)
-    const float pad_x = 28.0f;
-    const float gap = 16.0f;
-    const float card_top = hdr_y + 84.0f;
-    const float footer_reserve = 92.0f;
-    const float card_bot = area.bottom - footer_reserve;
-    const float card_w = (w - pad_x * 2.0f - gap * 3.0f) / 4.0f;
-    const float card_h = std::max(340.0f, card_bot - card_top);
-
-    static constexpr GameId kQuadOrder[4] = {
-        GameId::Koudelka,
-        GameId::ShadowHearts1,
-        GameId::Covenant,
-        GameId::FromTheNewWorld,
-    };
-
-    for (int i = 0; i < 4; ++i) {
-        const GameId gid = kQuadOrder[i];
-        const GameProfile &prof = game_profile(gid);
-        const TrilogyCardSummary &sum = trilogy_summaries_[static_cast<std::size_t>(gid)];
-        const Palette gp = palette_for_game(gid, 0);
-
-        const std::string cid = "trilogy_card_" + std::to_string(static_cast<int>(gid));
-        const bool hov = (hovered_id_ == cid || (gamepad_nav_active_ && focused_id_ == cid));
-        const float lift = hov ? -4.0f : 0.0f;
-
-        const float cx0 = pad_x + static_cast<float>(i) * (card_w + gap);
-        const D2D1_RECT_F cr{cx0, card_top + lift, cx0 + card_w, card_top + card_h + lift};
-        const D2D1_ROUNDED_RECT crr = D2D1::RoundedRect(cr, 14.0f, 14.0f);
-
-        // Ambient glow behind highlighted card
-        if (hov || sum.ready_to_play) {
-            fill_radial_glow(rt, (cr.left + cr.right) * 0.5f, (cr.top + cr.bottom) * 0.5f,
-                             card_w * 0.62f, card_h * 0.56f,
-                             with_a(gp.accent_crimson, hov ? 0.30f : 0.14f),
-                             with_a(gp.accent_crimson, 0.0f));
-        }
-
-        // Card base gradient
-        fill_hgrad_rounded(rt, crr,
-                           hov ? lerp_col(gp.bg_top, gp.card_hover, 0.55f) : with_a(gp.bg_top, 0.94f),
-                           hov ? lerp_col(gp.bg_bot, gp.card_hover, 0.35f) : with_a(gp.bg_bot, 0.94f));
-
-        // Top artwork showcase region (upper 53% of the portrait card)
-        const float art_h = card_h * 0.53f;
-        const D2D1_RECT_F art_r{cr.left + 8.0f, cr.top + 8.0f, cr.right - 8.0f, cr.top + art_h};
-        const D2D1_ROUNDED_RECT art_rr = D2D1::RoundedRect(art_r, 10.0f, 10.0f);
-
-        // Layered artwork: drop-in cover.png/.jpg -> latest screenshot -> pure procedural Gothic crest
-        const std::filesystem::path art_path = !sum.cover_image.empty() ? sum.cover_image : sum.hero_screenshot;
-        const bool is_cover = !sum.cover_image.empty();
-        ID2D1Bitmap *art_bmp = !art_path.empty() ? load_bitmap_cached(rt, art_path, 512, 512) : nullptr;
-
-        rt->PushAxisAlignedClip(art_r, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-        fill_hgrad_rounded(rt, art_rr, gp.bg_top, lerp_col(gp.bg_bot, gp.accent_crimson, 0.22f));
-        if (art_bmp) {
-            const D2D1_SIZE_F bs = art_bmp->GetSize();
-            const float aw = art_r.right - art_r.left, ah = art_r.bottom - art_r.top;
-            const float sc = std::max(aw / std::max(1.0f, bs.width), ah / std::max(1.0f, bs.height));
-            const float dw = bs.width * sc, dh = bs.height * sc;
-            const float dx = art_r.left + (aw - dw) * 0.5f;
-            const float dy = art_r.top + (ah - dh) * 0.5f;
-            rt->DrawBitmap(art_bmp, D2D1::RectF(dx, dy, dx + dw, dy + dh),
-                           is_cover ? (hov ? 0.92f : 0.82f) : (hov ? 0.44f : 0.32f),
-                           D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
-            fill_hgrad_rounded(rt, art_rr, with_a(gp.bg_top, is_cover ? 0.14f : 0.45f), with_a(gp.bg_bot, is_cover ? 0.72f : 0.88f));
-        }
-
-        // Procedural Gothic Judgment Ring crest + atmospheric Roman Numeral watermark
-        const float mid_x = (art_r.left + art_r.right) * 0.5f;
-        const float mid_y = (art_r.top + art_r.bottom) * 0.50f;
-        if (!is_cover) {
-            fill_radial_glow(rt, mid_x, mid_y, 118.0f, 118.0f,
-                             with_a(gp.accent_crimson, hov ? 0.34f : 0.22f), with_a(gp.accent_crimson, 0.0f));
-            // Outer delicate Judgment Ring ornament
-            if (SUCCEEDED(rt->CreateSolidColorBrush(with_a(gp.border_hi, hov ? 0.55f : 0.32f), &br)) && br) {
-                rt->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(mid_x, mid_y), 86.0f, 86.0f), br, 1.4f);
-                rt->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(mid_x, mid_y), 66.0f, 66.0f), br, 0.9f);
-                br->Release();
-            }
-            const float spin = time_sec_ * (0.16f + static_cast<float>(i) * 0.04f);
-            draw_arc_band(d2d_factory_, rt, mid_x, mid_y, 67.0f, 85.0f, spin, spin + 0.52f, with_a(gp.accent_crimson, hov ? 0.52f : 0.32f));
-            draw_arc_band(d2d_factory_, rt, mid_x, mid_y, 67.0f, 85.0f, spin + 2.4f, spin + 2.75f, with_a(gp.accent, hov ? 0.48f : 0.28f));
-
-            // Translucent gilded Roman numeral (I / II / III)
-            draw_text(rt, prof.roman, fmt_roman_,
-                      D2D1::RectF(art_r.left, mid_y - 44.0f, art_r.right, mid_y + 44.0f),
-                      with_a(gp.accent, hov ? 0.92f : 0.72f),
-                      DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-        } else {
-            // Subtle Roman numeral corner medallion when custom cover art is present
-            const D2D1_RECT_F rbadge{art_r.left + 10.0f, art_r.top + 10.0f, art_r.left + 48.0f, art_r.top + 34.0f};
-            if (SUCCEEDED(rt->CreateSolidColorBrush(col_rgba(10, 8, 18, 0.82f), &br)) && br) {
-                rt->FillRoundedRectangle(D2D1::RoundedRect(rbadge, 7, 7), br);
-                br->Release();
-            }
-            draw_text(rt, prof.roman, fmt_card_title_, rbadge, gp.accent,
-                      DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-        }
-
-        // Top-right status pill inside artwork frame
-        std::string status_lbl = nocturne::i18n::tr("launcher.card.coming_soon", "COMING SOON");
-        D2D1_COLOR_F st_bg = col_rgba(18, 16, 28, 0.88f);
-        D2D1_COLOR_F st_bdr = with_a(gp.border_hi, 0.75f);
-        D2D1_COLOR_F st_txt = gp.accent;
-        if (sum.ready_to_play) {
-            status_lbl = nocturne::i18n::tr("launcher.card.ready", "READY TO PLAY");
-            st_bg = col_rgba(14, 52, 40, 0.92f);
-            st_bdr = pal.good;
-            st_txt = pal.good;
-        } else if (sum.exe_present) {
-            status_lbl = nocturne::i18n::tr("launcher.card.setup_disc", "SETUP DISC");
-            st_bg = col_rgba(64, 38, 14, 0.92f);
-            st_bdr = pal.warn;
-            st_txt = pal.warn;
-        }
-        const float spw = 136.0f;
-        const D2D1_RECT_F sp{art_r.right - spw - 10.0f, art_r.top + 10.0f, art_r.right - 10.0f, art_r.top + 32.0f};
-        if (SUCCEEDED(rt->CreateSolidColorBrush(st_bg, &br)) && br) {
-            rt->FillRoundedRectangle(D2D1::RoundedRect(sp, 11, 11), br);
-            br->Release();
-        }
-        if (SUCCEEDED(rt->CreateSolidColorBrush(st_bdr, &br)) && br) {
-            rt->DrawRoundedRectangle(D2D1::RoundedRect(sp, 11, 11), br, 1.1f);
-            br->Release();
-        }
-        draw_text(rt, status_lbl, fmt_pill_, sp, st_txt,
-                  DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-
-        // Subtle inner filigree frame on art showcase
-        if (SUCCEEDED(rt->CreateSolidColorBrush(with_a(gp.border, 0.42f), &br)) && br) {
-            rt->DrawRoundedRectangle(art_rr, br, 1.0f);
-            br->Release();
-        }
-        rt->PopAxisAlignedClip();
-
-        // Lower Metadata & Chronicle Section
-        float my = art_r.bottom + 14.0f;
-        const float mx = cr.left + 18.0f;
-        const float mw = card_w - 36.0f;
-
-        draw_text(rt, prof.era_subtitle, fmt_pill_,
-                  D2D1::RectF(mx, my, mx + mw, my + 16.0f), gp.accent);
-        my += 18.0f;
-
-        draw_text(rt, prof.full_title, fmt_h2_,
-                  D2D1::RectF(mx, my, mx + mw, my + 28.0f), pal.text);
-        my += 26.0f;
-
-        const std::string plat_lbl = (prof.id == GameId::Koudelka) ? "PS1  •  " : "PS2  •  ";
-        const std::string disc_lbl = (prof.disc_count >= 2)
-            ? ("  •  " + nocturne::i18n::tr_fmt("launcher.card.n_discs", "{0} Discs", {std::to_string(prof.disc_count)}))
-            : ("  •  " + nocturne::i18n::tr("launcher.card.one_disc", "1 Disc"));
-        const std::string sub_meta = (prof.id == GameId::Covenant && sum.dc_upgraded)
-            ? (sum.dc_edition == "undub" ? ("PS2  •  Director's Cut (UnDub)" + disc_lbl)
-                                         : ("PS2  •  Director's Cut" + disc_lbl))
-            : (plat_lbl + prof.serials + disc_lbl);
-        draw_text(rt, sub_meta, fmt_small_, D2D1::RectF(mx, my, mx + mw, my + 18.0f),
-                  (prof.id == GameId::Covenant && sum.dc_upgraded) ? gp.accent : pal.text_dim);
-        my += 24.0f;
-
-        // Gilded hairline divider
-        if (SUCCEEDED(rt->CreateSolidColorBrush(with_a(gp.border, 0.45f), &br)) && br) {
-            rt->DrawLine(D2D1::Point2F(mx, my), D2D1::Point2F(mx + mw, my), br, 1.0f);
-            br->Release();
-        }
-        my += 12.0f;
-
-        // Live chronicle stats
-        if (sum.trophies_total > 0) {
-            const int pct = (sum.trophies_unlocked * 100) / sum.trophies_total;
-            std::string tline = nocturne::i18n::tr_fmt(
-                "launcher.card.trophies", "Trophies: {0} / {1} ({2}%)",
-                {std::to_string(sum.trophies_unlocked), std::to_string(sum.trophies_total), std::to_string(pct)});
-            if (sum.playtime_seconds > 0.0) {
-                tline += "  •  " + format_playtime(static_cast<float>(sum.playtime_seconds));
-            }
-            draw_text(rt, tline, fmt_body_, D2D1::RectF(mx, my, mx + mw, my + 20.0f), pal.text);
-            my += 22.0f;
-            std::string line2 = nocturne::i18n::tr_fmt("launcher.card.save_slots", "{0} Save Slots", {std::to_string(sum.occupied_slots)});
-            if (sum.has_autosave) line2 += nocturne::i18n::tr("launcher.card.plus_autosave", " + Autosave");
-            if (!sum.latest_area.empty()) line2 += "  •  " + sum.latest_area;
-            else if (sum.disc1_ok) line2 += std::string("  •  ") + (sum.disc2_ok
-                ? nocturne::i18n::tr("launcher.card.discs_12_ready", "Discs 1 & 2 Ready")
-                : nocturne::i18n::tr("launcher.card.disc1_ready", "Disc 1 Ready"));
-            draw_text(rt, line2, fmt_small_, D2D1::RectF(mx, my, mx + mw, my + 18.0f), pal.text_dim);
-        } else if (sum.ready_to_play) {
-            draw_text(rt, nocturne::i18n::tr("launcher.card.native_ready", "Native PC Port Ready to Play"),
-                      fmt_body_, D2D1::RectF(mx, my, mx + mw, my + 20.0f), pal.text);
-            my += 22.0f;
-            std::string line2 = nocturne::i18n::tr_fmt("launcher.card.save_slots", "{0} Save Slots", {std::to_string(sum.occupied_slots)});
-            if (sum.has_autosave) line2 += nocturne::i18n::tr("launcher.card.plus_autosave", " + Autosave");
-            line2 += std::string("  •  ") + nocturne::i18n::tr("launcher.card.ssd_ready", "Unpacked SSD Disc Ready");
-            draw_text(rt, line2, fmt_small_, D2D1::RectF(mx, my, mx + mw, my + 18.0f), pal.text_dim);
-        } else {
-            draw_text(rt, gid == GameId::ShadowHearts1
-                          ? nocturne::i18n::tr("launcher.card.next_dev", "Next PC Port In Active Development")
-                          : nocturne::i18n::tr("launcher.card.planned", "Planned Future Native PC Port"),
-                      fmt_body_, D2D1::RectF(mx, my, mx + mw, my + 20.0f), pal.text);
-            my += 22.0f;
-            const std::string disc_note = sum.disc1_ok
-                ? nocturne::i18n::tr("launcher.card.disc_staged", "PS2 Disc staged & detected — ready for porting")
-                : nocturne::i18n::tr_fmt("launcher.card.hub_open", "Hub open for pre-config & disc staging (games/{0}/)", {prof.slug});
-            draw_text(rt, disc_note, fmt_small_, D2D1::RectF(mx, my, mx + mw, my + 18.0f),
-                      sum.disc1_ok ? pal.good : pal.text_dim);
-        }
-
-        // Bottom CTA pill inside the card
-        const D2D1_RECT_F cta{mx, cr.bottom - 52.0f, mx + mw, cr.bottom - 16.0f};
-        const D2D1_ROUNDED_RECT cta_rr = D2D1::RoundedRect(cta, 9.0f, 9.0f);
-        if (sum.ready_to_play) {
-            fill_hgrad_rounded(rt, cta_rr,
-                               hov ? lerp_col(gp.accent_crimson, gp.accent, 0.20f) : with_a(gp.accent_crimson, 0.82f),
-                               hov ? with_a(gp.accent, 0.65f) : with_a(gp.accent_crimson, 0.45f));
-        } else {
-            fill_hgrad_rounded(rt, cta_rr,
-                               hov ? gp.card_hover : col_rgba(18, 16, 28, 0.85f),
-                               hov ? with_a(gp.accent_crimson, 0.35f) : col_rgba(14, 12, 22, 0.90f));
-        }
-        if (SUCCEEDED(rt->CreateSolidColorBrush(hov ? gp.border_hi : with_a(gp.border, 0.65f), &br)) && br) {
-            rt->DrawRoundedRectangle(cta_rr, br, hov ? 1.5f : 1.0f);
-            br->Release();
-        }
-        std::string cta_name = "COVENANT";
-        if (gid == GameId::Koudelka) cta_name = "KOUDELKA";
-        else if (gid == GameId::ShadowHearts1) cta_name = "SHADOW HEARTS";
-        else if (gid == GameId::FromTheNewWorld) cta_name = "NEW WORLD";
-        const std::string cta_lbl = sum.ready_to_play
-            ? nocturne::i18n::tr_fmt("launcher.card.enter", "ENTER {0}  ->", {cta_name})
-            : nocturne::i18n::tr("launcher.card.open_hub", "OPEN HUB   ->");
-        draw_text(rt, cta_lbl, fmt_card_title_, cta,
-                  (sum.ready_to_play || hov) ? col_rgba(255, 250, 236) : gp.accent,
-                  DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-
-        // Card outer gilded border
-        if (SUCCEEDED(rt->CreateSolidColorBrush(hov ? gp.border_hi : with_a(gp.border, 0.60f), &br)) && br) {
-            rt->DrawRoundedRectangle(crr, br, hov ? 2.2f : 1.1f);
-            br->Release();
-        }
-
-        hits_.push_back({cid, cr, [this, gid]() {
-            audio_.play(SoundCue::TabSwitch);
-            select_game(gid, true);
-        }, nullptr, false});
-    }
-
-    // Centered 1890s Library Banner directly beneath the 4 Quadrilogy cards
-    {
-        int imported_books = 0;
-        for (const auto &it : state_.library) {
-            if (it.kind != LibraryKind::Manual && !it.file_path.empty()) ++imported_books;
-        }
-        card_collection_.reload_if_changed();
-        const float total_bw = std::min(960.0f, w - pad_x * 2.0f);
-        const float gap_b = 14.0f;
-        const float half_bw = (total_bw - gap_b) * 0.5f;
-        const float bx = (w - total_bw) * 0.5f;
-        const float by = card_bot + 12.0f;
-
-        // Left banner: LIBRARY
-        const D2D1_RECT_F ar{bx, by, bx + half_bw, by + 44.0f};
-        const D2D1_ROUNDED_RECT arr = D2D1::RoundedRect(ar, 10.0f, 10.0f);
-        const bool ahov = (hovered_id_ == "quad_archives" || (gamepad_nav_active_ && focused_id_ == "quad_archives"));
-        fill_hgrad_rounded(rt, arr,
-                           ahov ? col_rgba(68, 28, 26, 0.96f) : col_rgba(42, 20, 20, 0.92f),
-                           ahov ? col_rgba(38, 20, 24, 0.96f) : col_rgba(24, 14, 18, 0.92f));
-        if (SUCCEEDED(rt->CreateSolidColorBrush(ahov ? pal.border_hi : with_a(pal.accent, 0.72f), &br)) && br) {
-            rt->DrawRoundedRectangle(arr, br, ahov ? 1.8f : 1.1f);
-            const float ex = ar.left + 24.0f, ey = (ar.top + ar.bottom) * 0.5f;
-            rt->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(ex - 12, ey - 8, ex, ey + 8), 2, 2), br, 1.3f);
-            rt->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(ex, ey - 8, ex + 12, ey + 8), 2, 2), br, 1.3f);
-            rt->DrawLine(D2D1::Point2F(ex - 8, ey - 3), D2D1::Point2F(ex - 3, ey - 3), br, 1.0f);
-            rt->DrawLine(D2D1::Point2F(ex + 3, ey - 3), D2D1::Point2F(ex + 8, ey - 3), br, 1.0f);
-            br->Release();
-        }
-        const std::string arch_sub = imported_books > 0
-            ? nocturne::i18n::tr_fmt("launcher.library_sub_count", "{0} tome(s) shelved  •  Guides & Lore", {std::to_string(imported_books)})
-            : nocturne::i18n::tr("launcher.library_sub_empty", "Manga  •  Strategy Guides  •  Lore");
-        draw_text(rt, nocturne::i18n::tr("launcher.library_banner", "LIBRARY"), fmt_card_title_,
-                  D2D1::RectF(ar.left + 46.0f, ar.top + 4.0f, ar.right - 110.0f, ar.top + 22.0f), pal.accent);
-        draw_text(rt, arch_sub, fmt_small_,
-                  D2D1::RectF(ar.left + 46.0f, ar.top + 22.0f, ar.right - 110.0f, ar.bottom - 4.0f), pal.text_dim);
-        draw_text(rt, nocturne::i18n::tr("launcher.open_arrow", "OPEN ->"), fmt_card_title_,
-                  D2D1::RectF(ar.right - 106.0f, ar.top, ar.right - 14.0f, ar.bottom),
-                  ahov ? col_rgba(255, 248, 224) : pal.accent,
-                  DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-        hits_.push_back({"quad_archives", ar, [this]() {
-            audio_.play(SoundCue::TabSwitch);
-            load_library(state_);
-            page_ = Page::Library;
-            library_scroll_ = 0.0f;
-        }, nullptr, false});
-
-        // Right banner: CARD ALBUM
-        const D2D1_RECT_F cr{bx + half_bw + gap_b, by, bx + total_bw, by + 44.0f};
-        const D2D1_ROUNDED_RECT crr = D2D1::RoundedRect(cr, 10.0f, 10.0f);
-        const bool chov = (hovered_id_ == "quad_cards" || (gamepad_nav_active_ && focused_id_ == "quad_cards"));
-        fill_hgrad_rounded(rt, crr,
-                           chov ? col_rgba(52, 24, 62, 0.96f) : col_rgba(32, 16, 42, 0.92f),
-                           chov ? col_rgba(34, 18, 44, 0.96f) : col_rgba(20, 12, 28, 0.92f));
-        if (SUCCEEDED(rt->CreateSolidColorBrush(chov ? pal.border_hi : with_a(pal.accent, 0.78f), &br)) && br) {
-            rt->DrawRoundedRectangle(crr, br, chov ? 1.8f : 1.1f);
-            // Tiny gilded fanned Tarot cards emblem on the left
-            const float cx = cr.left + 24.0f, cy = (cr.top + cr.bottom) * 0.5f;
-            rt->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cx - 10, cy - 10, cx + 4, cy + 10), 2, 2), br, 1.1f);
-            rt->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cx - 4, cy - 8, cx + 10, cy + 11), 2, 2), br, 1.35f);
-            rt->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(cx + 3, cy + 1.5f), 2.5f, 4.0f), br, 1.0f);
-            br->Release();
-        }
-        const std::string card_sub = nocturne::i18n::tr_fmt(
-            "launcher.cards_banner_sub", "{0}/{1} Cards  •  {2} Essence  •  Foils & Animated",
-            {std::to_string(card_collection_.unique_cards_owned()),
-             std::to_string(cards::catalog().size()),
-             std::to_string(card_collection_.essence)});
-        draw_text(rt, nocturne::i18n::tr("launcher.cards_banner", "CARD ALBUM"), fmt_card_title_,
-                  D2D1::RectF(cr.left + 46.0f, cr.top + 4.0f, cr.right - 110.0f, cr.top + 22.0f), pal.accent);
-        draw_text(rt, card_sub, fmt_small_,
-                  D2D1::RectF(cr.left + 46.0f, cr.top + 22.0f, cr.right - 110.0f, cr.bottom - 4.0f), pal.text_dim);
-        draw_text(rt, nocturne::i18n::tr("launcher.album_arrow", "ALBUM ->"), fmt_card_title_,
-                  D2D1::RectF(cr.right - 106.0f, cr.top, cr.right - 14.0f, cr.bottom),
-                  chov ? col_rgba(255, 248, 224) : pal.accent,
-                  DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-        hits_.push_back({"quad_cards", cr, [this]() {
-            audio_.play(SoundCue::TabSwitch);
-            card_collection_.reload_if_changed();
-            card_album_from_trilogy_ = true;
-            card_album_scroll_ = 0.0f;
-            card_inspect_id_.clear();
-            page_ = Page::CardAlbum;
-        }, nullptr, false});
-    }
-
-    // Subtle bottom navigation & controller footer
-    const std::string foot = (gamepad_connected_ || gamepad_nav_active_)
-        ? (gamepad_is_sony_
-               ? "D-Pad / Stick: Choose Chronicle   •   ×: Enter Game Hub   •   Shadow Hearts: Nocturne Quadrilogy Hub"
-               : "D-Pad / Stick: Choose Chronicle   •   A: Enter Game Hub   •   Shadow Hearts: Nocturne Quadrilogy Hub")
-        : "Click a Chronicle or use ← / → and Enter   •   Drop optional cover.png into games/<game>/ for custom box art";
-    draw_text(rt, foot, fmt_small_,
-              D2D1::RectF(pad_x, area.bottom - 26.0f, w - pad_x, area.bottom - 6.0f),
-              pal.text_dim, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-}
-
-void LauncherApp::render_sidebar(ID2D1RenderTarget *rt, float h, const Palette &pal) {
-    const GameProfile &prof = game_profile(active_game_);
-    ID2D1SolidColorBrush *br = nullptr;
-    if (SUCCEEDED(rt->CreateSolidColorBrush(pal.sidebar_bg, &br)) && br) {
-        rt->FillRectangle(D2D1::RectF(0, kTitlebarH, kSidebarW, h), br);
-        br->Release();
-    }
-    if (SUCCEEDED(rt->CreateSolidColorBrush(with_a(pal.border, 0.45f), &br)) && br) {
-        rt->DrawLine(D2D1::Point2F(kSidebarW, kTitlebarH), D2D1::Point2F(kSidebarW, h), br, 1.0f);
-        br->Release();
-    }
-
-    // Top "<- Trilogy" return button
-    {
-        const D2D1_RECT_F tr{14.0f, kTitlebarH + 14.0f, kSidebarW - 14.0f, kTitlebarH + 48.0f};
-        const bool hov = (hovered_id_ == "nav_trilogy" || (gamepad_nav_active_ && focused_id_ == "nav_trilogy"));
-        const D2D1_ROUNDED_RECT trr = D2D1::RoundedRect(tr, 8.0f, 8.0f);
-        if (SUCCEEDED(rt->CreateSolidColorBrush(hov ? pal.card_hover : col_rgba(20, 18, 32, 0.78f), &br)) && br) {
-            rt->FillRoundedRectangle(trr, br);
-            br->Release();
-        }
-        if (SUCCEEDED(rt->CreateSolidColorBrush(hov ? pal.border_hi : with_a(pal.border, 0.65f), &br)) && br) {
-            rt->DrawRoundedRectangle(trr, br, hov ? 1.4f : 1.0f);
-            br->Release();
-        }
-        draw_text(rt, std::string("<-  ") + nocturne::i18n::tr("launcher.nav.trilogy", "All Chapters"), fmt_body_, tr, hov ? col_rgba(255, 250, 236) : pal.accent,
-                  DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-        hits_.push_back({"nav_trilogy", tr, [this]() {
-            audio_.play(SoundCue::TabSwitch);
-            return_to_trilogy();
-        }, nullptr, false});
-    }
-
-    const std::string trophy_sub = prof.has_achievement_catalog
-        ? nocturne::i18n::tr_fmt("launcher.nav.trophies_sub", "{0} Achievements", {std::to_string(state_.trophies.size())})
-        : std::string("Chronicle Pending");
-    const std::string album_sub =
-        std::to_string(card_collection_.unique_cards_owned()) + "/" +
-        std::to_string(cards::catalog().size()) + " " + nocturne::i18n::tr("launcher.nav.cards", "Cards") + " • " +
-        std::to_string(card_collection_.essence) + " Ess.";
-    struct NavItem { Page p; std::string label; std::string sub; };
-    const NavItem nav[8] = {
-        {Page::Home, nocturne::i18n::tr("launcher.nav.home", "Home"), nocturne::i18n::tr("launcher.nav.home_sub", "Play & Command Hub")},
-        {Page::Settings, nocturne::i18n::tr("launcher.nav.settings", "Settings"), nocturne::i18n::tr("launcher.nav.settings_sub", "Graphics, Lighting, Audio")},
-        {Page::Trophies, nocturne::i18n::tr("launcher.nav.trophies", "Achievements"), trophy_sub},
-        {Page::CardAlbum, nocturne::i18n::tr("launcher.nav.cards", "Cards"), album_sub},
-        {Page::SavesMedia, nocturne::i18n::tr("launcher.nav.saves", "Saves"), nocturne::i18n::tr("launcher.nav.saves_sub", "Slots, Backups & Autosave")},
-        {Page::Tools, nocturne::i18n::tr("launcher.nav.tools", "Tools"), nocturne::i18n::tr("launcher.nav.tools_sub", "Discs, Mods, Backups")},
-        {Page::Coop, nocturne::i18n::tr("launcher.nav.coop", "Co-op Lobby"), nocturne::i18n::tr("launcher.nav.coop_sub", "2-4P Online & LAN")},
-        {Page::RingDojo, nocturne::i18n::tr("launcher.nav.dojo", "Ring Dojo"), nocturne::i18n::tr("launcher.nav.dojo_sub", "0 ms Practice & Timing")},
-    };
-
-    float y = kTitlebarH + 54.0f;
-    for (int i = 0; i < 8; ++i) {
-        const bool active = (page_ == nav[i].p);
-        const std::string id = "nav_" + std::to_string(i);
-        const bool hov = (hovered_id_ == id);
-        const D2D1_RECT_F r{14.0f, y, kSidebarW - 14.0f, y + 36.0f};
-        const D2D1_ROUNDED_RECT rr = D2D1::RoundedRect(r, 8.0f, 8.0f);
-        if (active) {
-            fill_hgrad_rounded(rt, rr, with_a(pal.accent_crimson, 0.45f), with_a(pal.accent, 0.20f));
-            if (SUCCEEDED(rt->CreateSolidColorBrush(pal.border_hi, &br)) && br) {
-                rt->DrawRoundedRectangle(rr, br, 1.3f);
-                rt->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(r.left + 2, r.top + 5, r.left + 6, r.bottom - 5), 2, 2), br);
-                br->Release();
-            }
-        } else if (hov) {
-            if (SUCCEEDED(rt->CreateSolidColorBrush(pal.card_hover, &br)) && br) {
-                rt->FillRoundedRectangle(rr, br);
-                br->Release();
-            }
-        }
-        draw_text(rt, nav[i].label, fmt_card_title_, D2D1::RectF(r.left + 16.0f, r.top + 2.0f, r.right - 10.0f, r.top + 19.0f),
-                  active ? pal.accent : pal.text);
-        draw_text(rt, nav[i].sub, fmt_small_, D2D1::RectF(r.left + 16.0f, r.top + 18.0f, r.right - 10.0f, r.bottom - 2.0f),
-                  active ? col_rgba(232, 224, 212) : pal.text_dim);
-        const Page target = nav[i].p;
-        hits_.push_back({id, r, [this, target]() {
-            if (page_ != target) {
-                audio_.play(SoundCue::TabSwitch);
-                page_ = target;
-                armed_delete_slot_ = -1;
-                coop_edit_field_ = 0;
-                if (target == Page::CardAlbum) {
-                    card_collection_.reload_if_changed();
-                    card_album_from_trilogy_ = false;
-                    card_album_scroll_ = 0.0f;
-                    card_inspect_id_.clear();
-                }
-                if (target == Page::Coop && !coop_net_.is_open()) {
-                    coop_net_.open(0, true);
-                }
-                if (target == Page::RingDojo) {
-                    ring_dojo_.set_best_streak(global_cfg_.dojo_best_streak, global_cfg_.dojo_best_perfect);
-                    dojo_last_tick_ms_ = GetTickCount64();
-                }
-            }
-        }, nullptr, false});
-        y += 39.5f;
-    }
-
-    // Compact Controller Legend pill above the Progress card when a gamepad is connected or active
-    if (gamepad_connected_ || gamepad_nav_active_) {
-        const D2D1_RECT_F gp{14.0f, h - 186.0f, kSidebarW - 14.0f, h - 144.0f};
-        const D2D1_ROUNDED_RECT grr = D2D1::RoundedRect(gp, 8.0f, 8.0f);
-        if (SUCCEEDED(rt->CreateSolidColorBrush(with_a(pal.accent_crimson, 0.24f), &br)) && br) {
-            rt->FillRoundedRectangle(grr, br);
-            br->Release();
-        }
-        if (SUCCEEDED(rt->CreateSolidColorBrush(with_a(pal.border_hi, 0.70f), &br)) && br) {
-            rt->DrawRoundedRectangle(grr, br, 1.0f);
-            br->Release();
-        }
-        draw_text(rt, gamepad_is_sony_ ? "CONTROLLER (PS)" : "CONTROLLER READY", fmt_pill_,
-                  D2D1::RectF(gp.left + 10, gp.top + 5, gp.right - 10, gp.top + 19), pal.accent);
-        draw_text(rt, gamepad_is_sony_ ? "L1/R1 Tabs • × OK • ○ Back" : "LB/RB Tabs • A OK • B Back",
-                  fmt_small_, D2D1::RectF(gp.left + 8, gp.top + 20, gp.right - 8, gp.bottom - 4), pal.text_dim);
-    }
-
-    // Bottom sidebar compact Trophy & Port Status card
-    const D2D1_RECT_F card{14.0f, h - 134.0f, kSidebarW - 14.0f, h - 16.0f};
-    const D2D1_ROUNDED_RECT crr = D2D1::RoundedRect(card, 10.0f, 10.0f);
-    if (SUCCEEDED(rt->CreateSolidColorBrush(pal.card_bg, &br)) && br) {
-        rt->FillRoundedRectangle(crr, br);
-        br->Release();
-    }
-    if (SUCCEEDED(rt->CreateSolidColorBrush(with_a(pal.border, 0.55f), &br)) && br) {
-        rt->DrawRoundedRectangle(crr, br, 1.0f);
-        br->Release();
-    }
-    const int tot = static_cast<int>(state_.trophies.size());
-    const int pct = tot > 0 ? (state_.trophies_unlocked * 100 / tot) : 0;
-    draw_text(rt, prof.progress_heading, fmt_pill_, D2D1::RectF(card.left + 12, card.top + 10, card.right - 12, card.top + 26), pal.accent);
-    if (tot > 0) {
-        draw_text(rt, std::to_string(state_.trophies_unlocked) + " / " + std::to_string(tot) + " Trophies (" + std::to_string(pct) + "%)",
-                  fmt_body_, D2D1::RectF(card.left + 12, card.top + 28, card.right - 12, card.top + 48), pal.text);
-    } else {
-        draw_text(rt, "Chronicle In Progress",
-                  fmt_body_, D2D1::RectF(card.left + 12, card.top + 28, card.right - 12, card.top + 48), pal.text_dim);
-    }
-    const D2D1_RECT_F pb{card.left + 12, card.top + 54, card.right - 12, card.top + 62};
-    if (SUCCEEDED(rt->CreateSolidColorBrush(col_rgba(24, 24, 40), &br)) && br) {
-        rt->FillRoundedRectangle(D2D1::RoundedRect(pb, 4, 4), br);
-        br->Release();
-    }
-    if (tot > 0 && state_.trophies_unlocked > 0) {
-        const float fw = std::max(8.0f, (pb.right - pb.left) * static_cast<float>(state_.trophies_unlocked) / static_cast<float>(tot));
-        fill_hgrad_rounded(rt, D2D1::RoundedRect(D2D1::RectF(pb.left, pb.top, pb.left + fw, pb.bottom), 4, 4), pal.accent_crimson, pal.accent);
-    }
-    const std::string status_line = state_.ready_to_play
-        ? (std::string("Ready: ") + prof.short_name)
-        : (state_.exe_present ? "Setup disc (see Tools)" : "Coming Soon — Port Pending");
-    draw_text(rt, status_line,
-              fmt_small_, D2D1::RectF(card.left + 12, card.top + 74, card.right - 12, card.top + 94),
-              state_.ready_to_play ? pal.good : (state_.exe_present ? pal.warn : pal.accent));
-    const std::string side_sub = format_playtime(static_cast<float>(state_.playtime.effective_total_seconds)) + "  •  " +
-                                 std::to_string(state_.occupied_slots) + " Slots  •  " +
-                                 std::to_string(state_.screenshots.size()) + " Shots";
-    draw_text(rt, side_sub,
-              fmt_small_, D2D1::RectF(card.left + 12, card.top + 92, card.right - 12, card.bottom - 8), pal.text_dim);
-}
-
 void LauncherApp::render_home(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Palette &pal) {
     const GameProfile &prof = game_profile(active_game_);
     const float x = area.left + 32.0f;
@@ -2111,541 +1516,6 @@ void LauncherApp::render_home(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pal
                     api_lbl + " • " + state_.settings.present_mode + " • 60 FPS",
                     light_summary,
                     [this]() { audio_.play(SoundCue::TabSwitch); page_ = Page::Settings; });
-}
-
-void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Palette &pal) {
-    const float pad = 26.0f;
-    const float x = area.left + pad;
-    const float w = area.right - area.left - pad * 2.0f;
-    const float header_h = 56.0f;
-
-    draw_text(rt, nocturne::i18n::tr("launcher.settings.title", "Pre-Launch Settings"), fmt_h1_, D2D1::RectF(x, area.top + 14, x + 420, area.top + 44), pal.accent);
-    draw_text(rt, nocturne::i18n::tr_fmt("launcher.settings.subtitle",
-              "Changes sync immediately with games/{0}/keys.ini (comments & keybinds preserved).",
-              {game_profile(active_game_).slug}),
-              fmt_small_, D2D1::RectF(x, area.top + 42, x + 640, area.top + 60), pal.text_dim);
-
-    draw_button(rt, "set_edit_ini", D2D1::RectF(area.right - pad - 282.0f, area.top + 18.0f, area.right - pad - 160.0f, area.top + 50.0f),
-                nocturne::i18n::tr("launcher.settings.edit_ini", "Edit keys.ini"), pal.card_bg, pal.border, pal.accent, false, [this]() {
-                    persist_settings();
-                    ShellExecuteW(hwnd_, L"open", state_.paths.keys_ini.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-                });
-
-    draw_button(rt, "set_reset", D2D1::RectF(area.right - pad - 150.0f, area.top + 18.0f, area.right - pad, area.top + 50.0f),
-                nocturne::i18n::tr("launcher.settings.reset", "Reset Defaults"), pal.card_bg, pal.border, pal.text_dim, false, [this]() {
-                    state_.settings = Settings{};
-                    audio_.set_enabled(state_.settings.launcher_chimes);
-                    audio_.set_volume(state_.settings.chime_volume);
-                    persist_settings(nocturne::i18n::tr("launcher.settings.reset_toast", "Settings reset to defaults"));
-                });
-
-    const D2D1_RECT_F view{x, area.top + header_h + 14.0f, x + w - 14.0f, area.bottom - 18.0f};
-    const float view_h = view.bottom - view.top;
-    const float content_h = 1704.0f;
-    settings_max_scroll_ = std::max(0.0f, content_h - view_h);
-    settings_scroll_ = std::clamp(settings_scroll_, 0.0f, settings_max_scroll_);
-
-    rt->PushAxisAlignedClip(view, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-    has_clip_rect_ = true;
-    active_clip_rect_ = view;
-
-    const float col_gap = 18.0f;
-    const float full_w = view.right - view.left;
-    const float cw = (full_w - col_gap) * 0.5f;
-    const float lx = view.left;
-    const float rx = view.left + cw + col_gap;
-    const float preset_y = view.top - settings_scroll_;
-    const float base_y = preset_y + 92.0f;
-
-    const auto panel = [&](float px, float py, float pw, float ph, const std::string &title) {
-        const D2D1_ROUNDED_RECT rr = D2D1::RoundedRect(D2D1::RectF(px, py, px + pw, py + ph), 11, 11);
-        ID2D1SolidColorBrush *b = nullptr;
-        if (SUCCEEDED(rt->CreateSolidColorBrush(pal.card_bg, &b)) && b) {
-            rt->FillRoundedRectangle(rr, b);
-            b->Release();
-        }
-        if (SUCCEEDED(rt->CreateSolidColorBrush(with_a(pal.border, 0.55f), &b)) && b) {
-            rt->DrawRoundedRectangle(rr, b, 1.0f);
-            b->Release();
-        }
-        draw_text(rt, title, fmt_pill_, D2D1::RectF(px + 14, py + 12, px + pw - 14, py + 28), pal.accent);
-    };
-
-    // Top 1-Click Performance Presets Bar (78px)
-    panel(lx, preset_y, full_w, 78.0f, "1-CLICK PERFORMANCE PRESETS");
-    {
-        static const char *const kPresetLabels[4] = {"Nocturne Turbo", "Balanced 1080p", "Authentic PS2", "4K Ultra"};
-        const float pgap = 10.0f;
-        const float bw = (full_w - 28.0f - pgap * 3.0f) / 4.0f;
-        const auto apply_preset = [this](int idx) {
-            auto &s = state_.settings;
-            s.gpu_api = "vulkan";
-            s.fps_cap = "60";
-            s.fps_speed_sync = true;
-            s.gpu_binning = true;
-            s.deinterlace = true;
-            s.audio_stretch = true;
-            s.scanlines = 0;
-            s.ssgi = 0;
-            s.color_temp = 0;
-            s.film_grain = 0;
-            s.crt_mask = 0;
-            s.brightness = 0;
-            s.contrast = 100;
-            s.gamma = 100;
-            if (idx == 0) {
-                s.present_mode = "Immediate"; s.scale = 4; s.aspect = 1; s.true_widescreen = true;
-                s.look = "sharp_edges"; s.sharp_2d = "sharpest"; s.sharp_3d = false;
-                s.fsr_upscale = 1; s.cas_sharpen = 35; s.aa_mode = 1; s.lod_bias = -5;
-                s.ssao = 20; s.bloom = 0; s.filmic = false; s.vignette = 0; s.saturation = 110;
-                s.adaptive_scale = true; s.perf_hud = true;
-                persist_settings("Applied preset: Nocturne Turbo (Vulkan 4x + FSR Quality + CAS)");
-            } else if (idx == 1) {
-                s.present_mode = "Mailbox"; s.scale = 3; s.aspect = 1; s.true_widescreen = true;
-                s.look = "sharp_edges"; s.sharp_2d = "sharpest"; s.sharp_3d = false;
-                s.fsr_upscale = 0; s.cas_sharpen = 25; s.aa_mode = 1; s.lod_bias = -5;
-                s.ssao = 0; s.bloom = 0; s.filmic = false; s.vignette = 0; s.saturation = 100;
-                s.adaptive_scale = true; s.perf_hud = false;
-                persist_settings("Applied preset: Balanced 1080p (Vulkan 3x + FXAA Fast)");
-            } else if (idx == 2) {
-                s.present_mode = "Mailbox"; s.scale = 1; s.aspect = 0; s.true_widescreen = false;
-                s.look = "soft"; s.sharp_2d = "soft"; s.sharp_3d = false;
-                s.fsr_upscale = 0; s.cas_sharpen = 0; s.aa_mode = 0; s.lod_bias = 0;
-                s.ssao = 0; s.bloom = 0; s.filmic = false; s.vignette = 0; s.saturation = 100;
-                s.adaptive_scale = false; s.perf_hud = false;
-                persist_settings("Applied preset: Authentic PS2 (4:3 1x)");
-            } else {
-                s.present_mode = "Mailbox"; s.scale = 6; s.aspect = 1; s.true_widescreen = true;
-                s.look = "sharp_edges"; s.sharp_2d = "sharpest"; s.sharp_3d = true;
-                s.fsr_upscale = 2; s.cas_sharpen = 40; s.aa_mode = 2; s.lod_bias = -8;
-                s.ssao = 30; s.bloom = 20; s.filmic = true; s.vignette = 15; s.saturation = 105;
-                s.adaptive_scale = true; s.perf_hud = false;
-                persist_settings("Applied preset: 4K Ultra (Vulkan 6x + FSR Ultra + FXAA Quality)");
-            }
-        };
-        for (int i = 0; i < 4; ++i) {
-            const float bx = lx + 14.0f + static_cast<float>(i) * (bw + pgap);
-            const D2D1_RECT_F br{bx, preset_y + 34.0f, bx + bw, preset_y + 66.0f};
-            const bool is_turbo = (i == 0);
-            draw_button(rt, "set_preset_" + std::to_string(i), br, kPresetLabels[i],
-                        is_turbo ? with_a(pal.accent_crimson, 0.65f) : pal.card_hover,
-                        is_turbo ? pal.border_hi : pal.border,
-                        is_turbo ? col_rgba(255, 248, 232) : pal.text, false,
-                        [apply_preset, i]() { apply_preset(i); });
-        }
-    }
-
-    // Left Top: Display & Graphics (704px)
-    const float lt_h = 704.0f;
-    panel(lx, base_y, cw, lt_h, "DISPLAY & GRAPHICS");
-    float cy = base_y + 34.0f;
-    const int max_scale = (active_game_ == GameId::Koudelka) ? 8 : 12;
-    const float scale_span = static_cast<float>(max_scale - 1);
-    const float scale_t = std::clamp(static_cast<float>(state_.settings.scale - 1) / scale_span, 0.0f, 1.0f);
-    draw_slider_row(rt, "set_scale", lx + 6, cy, cw - 12, "Internal Resolution Scale",
-                    std::to_string(state_.settings.scale) + "x", scale_t, pal,
-                    [this, max_scale, scale_span](float t) {
-                        const int v = std::clamp(static_cast<int>(t * scale_span + 0.5f) + 1, 1, max_scale);
-                        if (v != state_.settings.scale) { state_.settings.scale = v; persist_settings(); }
-                    });
-    cy += 50.0f;
-    {
-        static constexpr int kAspectOrder[7] = {3, 0, 4, 1, 5, 6, 2};  // Auto, 4:3, 16:10, 16:9, 21:9, 32:9, Stretch
-        int ai = 3;
-        for (int i = 0; i < 7; ++i)
-            if (kAspectOrder[i] == state_.settings.aspect) ai = i;
-        draw_segmented_row(rt, "set_aspect", lx + 6, cy, cw - 12, "Aspect Ratio",
-                           {"Auto", "4:3", "16:10", "16:9", "21:9", "32:9", "Fill"}, ai, pal, [this](int idx) {
-                               const int prev = state_.settings.aspect;
-                               const int next = kAspectOrder[std::clamp(idx, 0, 6)];
-                               state_.settings.aspect = next;
-                               if (active_game_ != GameId::Koudelka && prev == 0 && next != 0 && next != 2 &&
-                                   !state_.settings.true_widescreen) {
-                                   state_.settings.true_widescreen = true;
-                                   persist_settings("Aspect ratio updated (True Hor+ Camera: ON)");
-                               } else {
-                                   persist_settings("Aspect ratio updated");
-                               }
-                           });
-    }
-    cy += 54.0f;
-    draw_toggle_row(rt, "set_true_ws", lx + 6, cy, cw - 12, "True Hor+ Widescreen / Ultrawide Camera", "Widens 3D camera FOV & frustum cleanly for 16:10, 16:9, 21:9, 32:9 & Auto",
-                    state_.settings.true_widescreen, pal, [this](bool v) {
-                        state_.settings.true_widescreen = v;
-                        persist_settings(v ? "True Hor+ Camera: ON" : "True Hor+ Camera: OFF");
-                    });
-    cy += 48.0f;
-    int api_i = (state_.settings.gpu_api == "vulkan") ? 1 : (state_.settings.gpu_api == "dx12" ? 2 : 0);
-    draw_segmented_row(rt, "set_api", lx + 6, cy, cw - 12, "Graphics API (Auto falls back Vulkan -> DX12)", {"Auto", "Vulkan", "Direct3D 12"},
-                       api_i, pal, [this](int idx) {
-                           state_.settings.gpu_api = (idx == 1) ? "vulkan" : (idx == 2 ? "dx12" : "auto");
-                           persist_settings("Graphics API updated");
-                       });
-    cy += 56.0f;
-    int pm_i = state_.settings.present_mode == "Fifo" ? 1 : (state_.settings.present_mode == "Immediate" ? 2 : 0);
-    draw_segmented_row(rt, "set_pm", lx + 6, cy, cw - 12, "VSync / Present Mode", {"Mailbox", "Fifo", "Immediate"}, pm_i, pal, [this](int idx) {
-        static const char *const kPM[3] = {"Mailbox", "Fifo", "Immediate"};
-        state_.settings.present_mode = kPM[idx];
-        persist_settings("Present mode updated");
-    });
-    cy += 56.0f;
-    draw_toggle_row(rt, "set_bin", lx + 6, cy, cw - 12, "GPU Tile Binning", "2.5x faster 4x+ rendering in GPU shared memory",
-                    state_.settings.gpu_binning, pal, [this](bool v) {
-                        state_.settings.gpu_binning = v;
-                        persist_settings("GPU Tile Binning updated");
-                    });
-    cy += 46.0f;
-    draw_toggle_row(rt, "set_adapt", lx + 6, cy, cw - 12, "Adaptive Battle Scale", "Live GPU 4x -> 3x step-down only under heavy battle load",
-                    state_.settings.adaptive_scale, pal, [this](bool v) {
-                        state_.settings.adaptive_scale = v;
-                        persist_settings(v ? "Adaptive Battle Scale: ON" : "Adaptive Battle Scale: OFF");
-                    });
-    cy += 46.0f;
-    draw_toggle_row(rt, "set_hud", lx + 6, cy, cw - 12, "Fullscreen Corner FPS HUD (F10)", "Compact FPS, frame-time, scale & Turbo pill in top-left corner",
-                    state_.settings.perf_hud, pal, [this](bool v) {
-                        state_.settings.perf_hud = v;
-                        persist_settings(v ? "Corner FPS HUD: ON" : "Corner FPS HUD: OFF");
-                    });
-    cy += 46.0f;
-    if (active_game_ == GameId::Koudelka) {
-        draw_segmented_row(rt, "set_kdl_rend", lx + 6, cy, cw - 12, "Koudelka Renderer",
-                           {"D3D11 HW", "CPU Soft"}, state_.settings.renderer == 0 ? 1 : 0, pal,
-                           [this](int idx) {
-                               state_.settings.renderer = (idx == 1) ? 0 : 1;
-                               persist_settings(idx == 1 ? "Koudelka Renderer: CPU Software" : "Koudelka Renderer: D3D11 Hardware");
-                           });
-        cy += 54.0f;
-        draw_toggle_row(rt, "set_kdl_pgxp", lx + 6, cy, cw - 12, "PGXP Geometry Precision",
-                        "Sub-pixel floating-point vertex snapping eliminates PS1 polygon wobble",
-                        state_.settings.pgxp, pal, [this](bool v) {
-                            state_.settings.pgxp = v;
-                            persist_settings(v ? "PGXP Precision: ON" : "PGXP Precision: OFF");
-                        });
-        cy += 46.0f;
-        draw_segmented_row(rt, "set_kdl_f3d", lx + 6, cy, cw - 12, "3D Texture Filter",
-                           {"Nearest", "Bilinear", "Sharp"}, std::clamp(state_.settings.filter_3d, 0, 2), pal,
-                           [this](int idx) {
-                               state_.settings.filter_3d = std::clamp(idx, 0, 2);
-                               persist_settings("Koudelka 3D Filter updated");
-                           });
-        cy += 54.0f;
-        draw_segmented_row(rt, "set_kdl_preset", lx + 6, cy, cw - 12, "Koudelka Visual Preset",
-                           {"Raw PS1", "Noir", "Crisp", "Vibrant"}, std::clamp(state_.settings.visual_preset, 0, 3), pal,
-                           [this](int idx) {
-                               state_.settings.visual_preset = idx;
-                               persist_settings("Koudelka Visual Preset updated");
-                           });
-        cy += 54.0f;
-        draw_toggle_row(rt, "set_kdl_dedither", lx + 6, cy, cw - 12, "24-Bit Smooth De-Dither",
-                        "Removes PS1 15-bit checkerboard dithering for smooth HD gradients",
-                        state_.settings.dedither, pal, [this](bool v) {
-                            state_.settings.dedither = v;
-                            persist_settings(v ? "24-Bit De-Dither: ON" : "24-Bit De-Dither: OFF");
-                        });
-    } else {
-        draw_segmented_row(rt, "set_hud_anchor", lx + 6, cy, cw - 12, "2D HUD & Judgment Ring Pillar-Anchor",
-                           {"Off", "Ultrawide", "All Wide"}, std::clamp(state_.settings.hud_anchor, 0, 2), pal,
-                           [this](int idx) {
-                               state_.settings.hud_anchor = idx;
-                               persist_settings("2D HUD & Judgment Ring Pillar-Anchor updated");
-                           });
-        cy += 54.0f;
-        char lod_buf[24];
-        std::snprintf(lod_buf, sizeof(lod_buf), "%+.1f", static_cast<double>(state_.settings.lod_bias) * 0.1);
-        draw_slider_row(rt, "set_lod_bias", lx + 6, cy, cw - 12, "GS Mipmap LOD Bias",
-                        lod_buf, static_cast<float>(state_.settings.lod_bias + 20) / 40.0f, pal,
-                        [this](float t) {
-                            state_.settings.lod_bias = std::clamp(-20 + static_cast<int>(t * 40.0f + 0.5f), -20, 20);
-                            persist_settings();
-                        });
-        cy += 48.0f;
-        draw_toggle_row(rt, "set_gpu_submit", lx + 6, cy, cw - 12, "Async GPU Submit Thread",
-                        "Decouples EE emulation from GPU frame presentation",
-                        state_.settings.gpu_submit_thread, pal, [this](bool v) {
-                            state_.settings.gpu_submit_thread = v;
-                            persist_settings(v ? "Async GPU Submit: ON" : "Async GPU Submit: OFF");
-                        });
-        cy += 46.0f;
-        draw_toggle_row(rt, "set_title_perf", lx + 6, cy, cw - 12, "Titlebar Performance Telemetry",
-                        "Show live FPS & GPU timing metrics in the window titlebar",
-                        state_.settings.title_perf, pal, [this](bool v) {
-                            state_.settings.title_perf = v;
-                            persist_settings(v ? "Titlebar Telemetry: ON" : "Titlebar Telemetry: OFF");
-                        });
-    }
-
-    // Left Middle: Launcher, Turbo & Disc Controls (516px)
-    const float lb_y = base_y + lt_h + 16.0f;
-    panel(lx, lb_y, cw, 516.0f, "LAUNCHER, TURBO & DISC BEHAVIOR");
-    cy = lb_y + 34.0f;
-    draw_toggle_row(rt, "set_hide", lx + 6, cy, cw - 12, "Hide Launcher While Playing", "0% CPU/GPU during gameplay, auto-restores on exit",
-                    state_.settings.launcher_hide_on_play, pal, [this](bool v) {
-                        state_.settings.launcher_hide_on_play = v;
-                        persist_settings(v ? "Launcher will hide & auto-restore" : "Launcher will close on Play");
-                    });
-    cy += 46.0f;
-    draw_toggle_row(rt, "set_auto_enter", lx + 6, cy, cw - 12, "Auto-Enter Last Game on Startup", "OFF (default) always greets you with the Quadrilogy Hub",
-                    global_cfg_.auto_enter_last_game, pal, [this](bool v) {
-                        global_cfg_.auto_enter_last_game = v;
-                        save_global_config(state_.paths.root_dir, global_cfg_);
-                        show_toast(v ? "Startup: Auto-enter last selected game" : "Startup: Always show Quadrilogy Hub");
-                    });
-    cy += 46.0f;
-    draw_toggle_row(rt, "set_fast", lx + 6, cy, cw - 12, "Fast SSD Disc Loading", "~16x faster area loads (OFF for authentic PS2 DVD speed)",
-                    state_.settings.fast_disc, pal, [this](bool v) {
-                        state_.settings.fast_disc = v;
-                        persist_settings("Fast disc loading updated");
-                    });
-    cy += 46.0f;
-    draw_toggle_row(rt, "set_autosave", lx + 6, cy, cw - 12, "Area-Transition Autosave", "Rolling safety save on new area entry (never overwrites Slots 0-9)",
-                    state_.settings.autosave, pal, [this](bool v) {
-                        state_.settings.autosave = v;
-                        persist_settings(v ? "Area-Transition Autosave: ON" : "Area-Transition Autosave: OFF");
-                    });
-    cy += 46.0f;
-    {
-        static constexpr int kSp[5] = {15, 2, 3, 4, 0};
-        int ti = 2;
-        for (int i = 0; i < 5; ++i)
-            if (kSp[i] == state_.settings.turbo_speed) ti = i;
-        draw_segmented_row(rt, "set_turbo", lx + 6, cy, cw - 12, "Turbo Speed (Hold Tab / F3 / Select+R2)", {"1.5x", "2x", "3x", "4x", "Max"}, ti, pal, [this](int idx) {
-            state_.settings.turbo_speed = kSp[std::clamp(idx, 0, 4)];
-            persist_settings("Turbo speed updated");
-        });
-    }
-    cy += 56.0f;
-    draw_toggle_row(rt, "set_turbo_ring_pause", lx + 6, cy, cw - 12, "Auto-Pause Turbo on Judgment Ring",
-                    "Suspend F3/L3 fast-forward during Judgment Rings and restore afterward",
-                    state_.settings.turbo_ring_pause, pal, [this](bool v) {
-                        state_.settings.turbo_ring_pause = v;
-                        persist_settings(v ? "Auto-Pause Turbo on Ring: ON" : "Auto-Pause Turbo on Ring: OFF");
-                    });
-    cy += 46.0f;
-    draw_toggle_row(rt, "set_herobg", lx + 6, cy, cw - 12, "Screenshot Hero Backdrop", "Crossfade latest captured screenshot softly on Home",
-                    state_.settings.launcher_hero_screenshot, pal, [this](bool v) {
-                        state_.settings.launcher_hero_screenshot = v;
-                        persist_settings("Hero backdrop preference saved");
-                    });
-    cy += 46.0f;
-    draw_segmented_row(rt, "set_theme", lx + 6, cy, cw - 12, "Nocturne Palette & Toast Theme",
-                       {"Tier", "Eclipse", "Crimson", "Grimoire"}, state_.settings.toast_theme, pal, [this](int idx) {
-                           state_.settings.toast_theme = idx;
-                           persist_settings(std::string("Palette: ") + achievements::catalog_toast_theme_name(idx));
-                       });
-    cy += 54.0f;
-    draw_toggle_row(rt, "set_power_save", lx + 6, cy, cw - 12, "Idle / Minimized Power-Save",
-                    "Pause when minimized, 15 FPS when unfocused (auto-off in Co-op)",
-                    state_.settings.power_save, pal, [this](bool v) {
-                        state_.settings.power_save = v;
-                        persist_settings(v ? "Idle Power-Save: ON" : "Idle Power-Save: OFF");
-                    });
-
-    // Left Bottom: Advanced Engine & GPU Expert Controls (354px)
-    const float le_y = lb_y + 516.0f + 16.0f;
-    panel(lx, le_y, cw, 354.0f, "ADVANCED ENGINE & GPU EXPERT CONTROLS");
-    cy = le_y + 34.0f;
-    draw_toggle_row(rt, "set_hw_rast", lx + 6, cy, cw - 12, "Hardware Rasterizer (PS2_GPU_HW)",
-                    "GPU-accelerated triangle rasterizer (OFF falls back to compute)",
-                    state_.settings.hw_rasterizer, pal, [this](bool v) {
-                        state_.settings.hw_rasterizer = v;
-                        persist_settings(v ? "Hardware Rasterizer: ON" : "Hardware Rasterizer: OFF");
-                    });
-    cy += 46.0f;
-    draw_toggle_row(rt, "set_dual_blend", lx + 6, cy, cw - 12, "Dual-Source Alpha Blending",
-                    "Exact PS2 GS alpha-blend math on supporting Vulkan/D3D12 GPUs",
-                    state_.settings.dual_source_blend, pal, [this](bool v) {
-                        state_.settings.dual_source_blend = v;
-                        persist_settings(v ? "Dual-Source Blending: ON" : "Dual-Source Blending: OFF");
-                    });
-    cy += 46.0f;
-    {
-        static constexpr int kVramMB[5] = {0, 64, 128, 256, 512};
-        int vi = 0;
-        if (state_.settings.vram_budget > 512) {
-            vi = 4;  // Legacy keys.ini values (1024/2048/4096) clamp to the 512 MiB shader pool ceiling
-        } else {
-            for (int i = 0; i < 5; ++i)
-                if (kVramMB[i] == state_.settings.vram_budget) vi = i;
-        }
-        draw_segmented_row(rt, "set_vram_budget", lx + 6, cy, cw - 12, "HD Texture Pool Budget (Max 512M)",
-                           {"Auto", "64M", "128M", "256M", "512M"}, vi, pal, [this](int idx) {
-                               state_.settings.vram_budget = kVramMB[std::clamp(idx, 0, 4)];
-                               persist_settings("HD Texture Pool Budget updated");
-                           });
-    }
-    cy += 56.0f;
-    draw_toggle_row(rt, "set_vram_guard", lx + 6, cy, cw - 12, "VRAM Budget Guard",
-                    "Evicts stale HD textures proactively to prevent OOM stutters",
-                    state_.settings.vram_guard, pal, [this](bool v) {
-                        state_.settings.vram_guard = v;
-                        persist_settings(v ? "VRAM Budget Guard: ON" : "VRAM Budget Guard: OFF");
-                    });
-    cy += 46.0f;
-    draw_toggle_row(rt, "set_hot_reload", lx + 6, cy, cw - 12, "Live Texture Pack Hot-Reload",
-                    "Automatically reloads edited PNG replacement textures while playing",
-                    state_.settings.tex_hot_reload, pal, [this](bool v) {
-                        state_.settings.tex_hot_reload = v;
-                        persist_settings(v ? "Texture Hot-Reload: ON" : "Texture Hot-Reload: OFF");
-                    });
-    cy += 50.0f;
-    draw_button(rt, "btn_clear_shader_cache", D2D1::RectF(lx + 12, cy, lx + cw - 12, cy + 34.0f),
-                "CLEAR SHADER CACHE (ALL GAMES)", pal.card_bg, pal.border, pal.text, false, [this]() {
-        std::size_t removed = 0;
-        std::error_code ec;
-        const std::filesystem::path games_root = state_.paths.root_dir / "games";
-        if (std::filesystem::is_directory(games_root, ec)) {
-            for (const auto &entry : std::filesystem::directory_iterator(games_root, ec)) {
-                if (!entry.is_directory(ec)) continue;
-                const std::filesystem::path sc = entry.path() / "shader_cache";
-                if (std::filesystem::is_directory(sc, ec)) {
-                    for (const auto &f : std::filesystem::recursive_directory_iterator(sc, ec)) {
-                        if (f.is_regular_file(ec)) ++removed;
-                    }
-                    std::filesystem::remove_all(sc, ec);
-                }
-            }
-        }
-        show_toast(removed > 0 ? ("Cleared " + std::to_string(removed) + " cached shader file(s)") : "Shader cache is already empty");
-    });
-
-    // Right Top: Next-Gen Upscaling & Anti-Aliasing (256px)
-    const float rt_h = 256.0f;
-    panel(rx, base_y, cw, rt_h, "NEXT-GEN UPSCALING & ANTI-ALIASING");
-    cy = base_y + 34.0f;
-    draw_segmented_row(rt, "set_fsr", rx + 6, cy, cw - 12, "AMD FSR 1.0 Spatial Upscaling (EASU)",
-                       {"Off", "Quality", "Ultra"}, std::clamp(state_.settings.fsr_upscale, 0, 2), pal, [this](int idx) {
-                           state_.settings.fsr_upscale = idx;
-                           persist_settings("AMD FSR 1.0 updated");
-                       });
-    cy += 56.0f;
-    draw_slider_row(rt, "set_cas", rx + 6, cy, cw - 12, "AMD CAS Adaptive Sharpening",
-                    std::to_string(state_.settings.cas_sharpen) + "%", static_cast<float>(state_.settings.cas_sharpen) / 100.0f, pal,
-                    [this](float t) { state_.settings.cas_sharpen = std::clamp(static_cast<int>(t * 20.0f + 0.5f) * 5, 0, 100); persist_settings(); });
-    cy += 48.0f;
-    draw_segmented_row(rt, "set_aa", rx + 6, cy, cw - 12, "FXAA Edge Anti-Aliasing",
-                       {"Off", "Fast", "Quality"}, std::clamp(state_.settings.aa_mode, 0, 2), pal, [this](int idx) {
-                           state_.settings.aa_mode = idx;
-                           persist_settings("FXAA Anti-Aliasing updated");
-                       });
-    cy += 56.0f;
-    draw_toggle_row(rt, "set_s3d", rx + 6, cy, cw - 12, "Sharp-Bilinear 3D Textures", "Crisper texels on 3D characters & environments (zero blur)",
-                    state_.settings.sharp_3d, pal, [this](bool v) { state_.settings.sharp_3d = v; persist_settings("Sharp-Bilinear 3D updated"); });
-
-    // Right Middle: Depth-Aware Lighting & Image (740px)
-    const float rm_y = base_y + rt_h + 16.0f;
-    const float rm_h = 740.0f;
-    panel(rx, rm_y, cw, rm_h, "DEPTH-AWARE LIGHTING & IMAGE");
-    cy = rm_y + 34.0f;
-    draw_slider_row(rt, "set_ssao", rx + 6, cy, cw - 12, "SSAO Ambient Occlusion",
-                    std::to_string(state_.settings.ssao) + "%", static_cast<float>(state_.settings.ssao) / 100.0f, pal,
-                    [this](float t) { state_.settings.ssao = std::clamp(static_cast<int>(t * 20.0f + 0.5f) * 5, 0, 100); persist_settings(); });
-    cy += 48.0f;
-    draw_slider_row(rt, "set_bloom", rx + 6, cy, cw - 12, "HDR Bloom Glow",
-                    std::to_string(state_.settings.bloom) + "%", static_cast<float>(state_.settings.bloom) / 100.0f, pal,
-                    [this](float t) { state_.settings.bloom = std::clamp(static_cast<int>(t * 20.0f + 0.5f) * 5, 0, 100); persist_settings(); });
-    cy += 48.0f;
-    draw_slider_row(rt, "set_ssgi", rx + 6, cy, cw - 12, "SSGI Light Bounce",
-                    std::to_string(state_.settings.ssgi) + "%", static_cast<float>(state_.settings.ssgi) / 100.0f, pal,
-                    [this](float t) { state_.settings.ssgi = std::clamp(static_cast<int>(t * 20.0f + 0.5f) * 5, 0, 100); persist_settings(); });
-    cy += 48.0f;
-    draw_slider_row(rt, "set_vig", rx + 6, cy, cw - 12, "Gothic Vignette",
-                    std::to_string(state_.settings.vignette) + "%", static_cast<float>(state_.settings.vignette) / 100.0f, pal,
-                    [this](float t) { state_.settings.vignette = std::clamp(static_cast<int>(t * 20.0f + 0.5f) * 5, 0, 100); persist_settings(); });
-    cy += 48.0f;
-    char brt_buf[16];
-    std::snprintf(brt_buf, sizeof(brt_buf), "%+d", state_.settings.brightness);
-    draw_slider_row(rt, "set_bright", rx + 6, cy, cw - 12, "Brightness",
-                    brt_buf, static_cast<float>(state_.settings.brightness + 50) / 100.0f, pal,
-                    [this](float t) { state_.settings.brightness = std::clamp(-50 + static_cast<int>(t * 20.0f + 0.5f) * 5, -50, 50); persist_settings(); });
-    cy += 48.0f;
-    draw_slider_row(rt, "set_contrast", rx + 6, cy, cw - 12, "Contrast",
-                    std::to_string(state_.settings.contrast) + "%", static_cast<float>(state_.settings.contrast - 50) / 100.0f, pal,
-                    [this](float t) { state_.settings.contrast = std::clamp(50 + static_cast<int>(t * 20.0f + 0.5f) * 5, 50, 150); persist_settings(); });
-    cy += 48.0f;
-    char gam_buf[16];
-    std::snprintf(gam_buf, sizeof(gam_buf), "%.2f", static_cast<double>(state_.settings.gamma) * 0.01);
-    draw_slider_row(rt, "set_gamma", rx + 6, cy, cw - 12, "Gamma",
-                    gam_buf, static_cast<float>(state_.settings.gamma - 50) / 150.0f, pal,
-                    [this](float t) {
-                        state_.settings.gamma = std::clamp(50 + static_cast<int>(t * 30.0f + 0.5f) * 5, 50, 200);
-                        persist_settings();
-                    });
-    cy += 48.0f;
-    draw_slider_row(rt, "set_sat", rx + 6, cy, cw - 12, "Color Saturation",
-                    std::to_string(state_.settings.saturation) + "%", static_cast<float>(state_.settings.saturation) / 200.0f, pal,
-                    [this](float t) { state_.settings.saturation = std::clamp(static_cast<int>(t * 40.0f + 0.5f) * 5, 0, 200); persist_settings(); });
-    cy += 48.0f;
-    char tmp_buf[24];
-    std::snprintf(tmp_buf, sizeof(tmp_buf), "%+d", state_.settings.color_temp);
-    draw_slider_row(rt, "set_temp", rx + 6, cy, cw - 12, "Gothic Color Temperature",
-                    tmp_buf, static_cast<float>(state_.settings.color_temp + 50) / 100.0f, pal,
-                    [this](float t) { state_.settings.color_temp = std::clamp(-50 + static_cast<int>(t * 20.0f + 0.5f) * 5, -50, 50); persist_settings(); });
-    cy += 48.0f;
-    draw_slider_row(rt, "set_grain", rx + 6, cy, cw - 12, "Animated Film Grain",
-                    std::to_string(state_.settings.film_grain) + "%", static_cast<float>(state_.settings.film_grain) / 100.0f, pal,
-                    [this](float t) { state_.settings.film_grain = std::clamp(static_cast<int>(t * 20.0f + 0.5f) * 5, 0, 100); persist_settings(); });
-    cy += 48.0f;
-    draw_segmented_row(rt, "set_crt_mask", rx + 6, cy, cw - 12, "CRT Phosphor Mask",
-                       {"Off", "Aperture", "Shadow"}, std::clamp(state_.settings.crt_mask, 0, 2), pal, [this](int idx) {
-                           state_.settings.crt_mask = idx;
-                           persist_settings("CRT Phosphor Mask updated");
-                       });
-    cy += 56.0f;
-    draw_toggle_row(rt, "set_filmic", rx + 6, cy, cw - 12, "Filmic Tone Mapping", "Rich cinematic contrast curve in blit.wgsl",
-                    state_.settings.filmic, pal, [this](bool v) { state_.settings.filmic = v; persist_settings("Filmic tone map updated"); });
-    cy += 46.0f;
-    int s2d_i = state_.settings.sharp_2d == "soft" ? 0
-              : (state_.settings.sharp_2d == "sharp" ? 1
-              : (state_.settings.sharp_2d == "hd_crisp" ? 3 : 2));
-    draw_segmented_row(rt, "set_s2d", rx + 6, cy, cw - 12, "2D Text & UI Filtering", {"Soft", "Sharp", "Sharpest", "HD Crisp-AA"}, s2d_i, pal, [this](int idx) {
-        static const char *const kS2D[4] = {"soft", "sharp", "sharpest", "hd_crisp"};
-        state_.settings.sharp_2d = kS2D[idx];
-        persist_settings("2D filtering updated");
-    });
-    cy += 56.0f;
-    draw_toggle_row(rt, "set_deint", rx + 6, cy, cw - 12, "Interlaced Field Blend", "Smooths 480i interlaced flicker across odd/even fields",
-                    state_.settings.deinterlace, pal, [this](bool v) { state_.settings.deinterlace = v; persist_settings("Deinterlace updated"); });
-
-    // Right Bottom: Audio & Chimes (230px)
-    const float rb_y = rm_y + rm_h + 16.0f;
-    panel(rx, rb_y, cw, 230.0f, "AUDIO & HARMONIC CHIMES");
-    cy = rb_y + 34.0f;
-    draw_slider_row(rt, "set_mvol", rx + 6, cy, cw - 12, "Master Volume",
-                    std::to_string(state_.settings.master_volume) + "%", static_cast<float>(state_.settings.master_volume) / 100.0f, pal,
-                    [this](float t) { state_.settings.master_volume = std::clamp(static_cast<int>(t * 20.0f + 0.5f) * 5, 0, 100); persist_settings(); });
-    cy += 48.0f;
-    draw_slider_row(rt, "set_bgm", rx + 6, cy, cw - 12, "Music & Voices (SPU2 Core 0)",
-                    std::to_string(state_.settings.bgm_volume) + "%", static_cast<float>(state_.settings.bgm_volume) / 100.0f, pal,
-                    [this](float t) { state_.settings.bgm_volume = std::clamp(static_cast<int>(t * 20.0f + 0.5f) * 5, 0, 100); persist_settings(); });
-    cy += 48.0f;
-    draw_slider_row(rt, "set_sfx", rx + 6, cy, cw - 12, "Sound Effects (SPU2 Core 1)",
-                    std::to_string(state_.settings.sfx_volume) + "%", static_cast<float>(state_.settings.sfx_volume) / 100.0f, pal,
-                    [this](float t) { state_.settings.sfx_volume = std::clamp(static_cast<int>(t * 20.0f + 0.5f) * 5, 0, 100); persist_settings(); });
-    cy += 48.0f;
-    draw_slider_row(rt, "set_cvol", rx + 6, cy, cw - 12, "Achievement & Launcher Chimes",
-                    std::to_string(state_.settings.chime_volume) + "%", static_cast<float>(state_.settings.chime_volume) / 100.0f, pal,
-                    [this](float t) {
-                        state_.settings.chime_volume = std::clamp(static_cast<int>(t * 20.0f + 0.5f) * 5, 0, 100);
-                        audio_.set_volume(state_.settings.chime_volume);
-                        persist_settings();
-                    });
-
-    has_clip_rect_ = false;
-    rt->PopAxisAlignedClip();
-
-    // Subtle scrollbar on the right of Settings when scrollable
-    if (settings_max_scroll_ > 1.0f) {
-        const D2D1_RECT_F sb{x + w - 8.0f, view.top, x + w, view.bottom};
-        ID2D1SolidColorBrush *sbr = nullptr;
-        if (SUCCEEDED(rt->CreateSolidColorBrush(col_rgba(22, 24, 38, 0.85f), &sbr)) && sbr) {
-            rt->FillRoundedRectangle(D2D1::RoundedRect(sb, 4, 4), sbr);
-            sbr->Release();
-        }
-        const float th = std::max(36.0f, view_h * (view_h / content_h));
-        const float ty = view.top + (view_h - th) * (settings_scroll_ / settings_max_scroll_);
-        fill_hgrad_rounded(rt, D2D1::RoundedRect(D2D1::RectF(sb.left + 1, ty, sb.right - 1, ty + th), 3, 3),
-                           pal.accent_crimson, pal.accent);
-    }
 }
 
 void LauncherApp::render_trophies(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Palette &pal) {
@@ -2987,235 +1857,6 @@ void LauncherApp::render_trophies(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
             }
         }
     }
-}
-
-void LauncherApp::render_saves_media(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Palette &pal) {
-    const float pad = 24.0f;
-    const float x = area.left + pad;
-    const float w = area.right - area.left - pad * 2.0f;
-    const float y0 = area.top + 14.0f;
-
-    draw_text(rt, nocturne::i18n::tr("launcher.saves.title", "Saves & Media"), fmt_h1_, D2D1::RectF(x, y0, x + 224, y0 + 30), pal.accent);
-
-    // Sub-tabs: [Save States (0-9)]  [Screenshots Gallery]
-    draw_button(rt, "sm_tab_0", D2D1::RectF(x + 232, y0, x + 404, y0 + 32),
-                nocturne::i18n::tr_fmt("launcher.saves.tab_states", "Save States ({0}/10)", {std::to_string(state_.occupied_slots)}),
-                saves_subtab_ == 0 ? with_a(pal.accent_crimson, 0.72f) : pal.card_bg,
-                saves_subtab_ == 0 ? pal.border_hi : pal.border, pal.text, false, [this]() {
-                    saves_subtab_ = 0; media_scroll_ = 0.0f; armed_delete_slot_ = -1;
-                });
-    draw_button(rt, "sm_tab_1", D2D1::RectF(x + 414, y0, x + 586, y0 + 32),
-                nocturne::i18n::tr_fmt("launcher.saves.tab_shots", "Screenshots ({0})", {std::to_string(state_.screenshots.size())}),
-                saves_subtab_ == 1 ? with_a(pal.accent_crimson, 0.72f) : pal.card_bg,
-                saves_subtab_ == 1 ? pal.border_hi : pal.border, pal.text, false, [this]() {
-                    saves_subtab_ = 1; media_scroll_ = 0.0f; armed_delete_slot_ = -1;
-                });
-    draw_button(rt, "sm_export_bundle", D2D1::RectF(x + w - 316, y0, x + w - 158, y0 + 32),
-                nocturne::i18n::tr("launcher.saves.export_zip", "Export .zip Bundle"), with_a(pal.accent_crimson, 0.45f), pal.border_hi, pal.text, false, [this]() {
-                    std::string msg;
-                    export_save_bundle(state_.paths, nullptr, &msg);
-                    show_toast(msg);
-                });
-    draw_button(rt, "sm_open", D2D1::RectF(x + w - 150, y0, x + w, y0 + 32),
-                nocturne::i18n::tr("launcher.saves.open_folder", "Open Folder"), pal.card_bg, pal.border, pal.text_dim, false, [this]() {
-                    open_in_explorer(saves_subtab_ == 0 ? state_.paths.states_dir : state_.paths.screenshots_dir);
-                });
-
-    const D2D1_RECT_F view{x, y0 + 46.0f, x + w, area.bottom - 18.0f};
-    const float view_h = view.bottom - view.top;
-    rt->PushAxisAlignedClip(view, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-    has_clip_rect_ = true;
-    active_clip_rect_ = view;
-
-    if (saves_subtab_ == 0) {
-        const float gap = 12.0f;
-        const float cw = (w - gap) * 0.5f;
-        const float ch = 112.0f;
-        const bool show_auto = state_.autosave_slot.exists;
-        const float auto_h = show_auto ? 104.0f : 0.0f;
-        const float auto_off = show_auto ? (auto_h + gap) : 0.0f;
-        const float total_h = auto_off + 5.0f * (ch + gap);
-        media_max_scroll_ = std::max(0.0f, total_h - view_h);
-        media_scroll_ = std::clamp(media_scroll_, 0.0f, media_max_scroll_);
-
-        if (show_auto) {
-            const auto &as = state_.autosave_slot;
-            const D2D1_RECT_F acr{view.left, view.top - media_scroll_, view.left + w, view.top - media_scroll_ + auto_h};
-            const D2D1_ROUNDED_RECT arr = D2D1::RoundedRect(acr, 10, 10);
-            fill_hgrad_rounded(rt, arr, with_a(pal.accent_crimson, 0.22f), pal.card_bg);
-            ID2D1SolidColorBrush *ab = nullptr;
-            if (SUCCEEDED(rt->CreateSolidColorBrush(pal.border_hi, &ab)) && ab) {
-                rt->DrawRoundedRectangle(arr, ab, 1.3f);
-                ab->Release();
-            }
-            const D2D1_RECT_F atr{acr.left + 12, acr.top + 10, acr.left + 140, acr.bottom - 10};
-            if (SUCCEEDED(rt->CreateSolidColorBrush(col_rgba(10, 10, 18), &ab)) && ab) {
-                rt->FillRoundedRectangle(D2D1::RoundedRect(atr, 6, 6), ab);
-                ab->Release();
-            }
-            if (ID2D1Bitmap *tb = load_slot_bitmap_cached(rt, as)) {
-                rt->DrawBitmap(tb, atr, 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
-            } else {
-                draw_text(rt, "Autosave", fmt_small_, atr, pal.accent,
-                          DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-            }
-            const float atx = atr.right + 16.0f;
-            draw_text(rt, "AREA AUTOSAVE" + (as.area.empty() ? std::string() : ("  —  " + as.area)),
-                      fmt_card_title_, D2D1::RectF(atx, acr.top + 12, acr.right - 230, acr.top + 32), pal.accent);
-            const std::string astats = "Disc " + std::to_string(as.disc) +
-                                       (as.max_level > 0 ? ("  •  Lv " + std::to_string(as.max_level)) : "") +
-                                       "  •  " + format_playtime(as.playtime_sec) + "  •  Rolling safety checkpoint";
-            draw_text(rt, astats, fmt_body_, D2D1::RectF(atx, acr.top + 36, acr.right - 230, acr.top + 56), pal.text);
-            draw_text(rt, as.timestamp + "  •  " + format_bytes(as.bytes), fmt_small_,
-                      D2D1::RectF(atx, acr.top + 60, acr.right - 230, acr.top + 80), pal.text_dim);
-            draw_button(rt, "play_slot_10", D2D1::RectF(acr.right - 216, acr.top + 32, acr.right - 122, acr.top + 68),
-                        "Play Auto", state_.ready_to_play ? pal.accent_crimson : col_rgba(44, 40, 50),
-                        pal.border_hi, col_rgba(255, 248, 232), false, [this]() {
-                            if (state_.ready_to_play) launch_game(10);
-                            else show_toast("Game executable missing — run Builder in Tools");
-                        });
-            const bool a_armed = (armed_delete_slot_ == 10);
-            draw_button(rt, "del_slot_10", D2D1::RectF(acr.right - 114, acr.top + 32, acr.right - 12, acr.top + 68),
-                        a_armed ? "Confirm Del" : "Delete",
-                        a_armed ? col_rgba(168, 28, 46, 0.9f) : col_rgba(36, 24, 34, 0.85f),
-                        a_armed ? pal.warn : pal.border, pal.text, false, [this]() {
-                            if (armed_delete_slot_ != 10) {
-                                armed_delete_slot_ = 10;
-                                show_toast("Click 'Confirm Del' again to delete Area Autosave");
-                                return;
-                            }
-                            armed_delete_slot_ = -1;
-                            if (delete_save_slot(state_.paths, 10)) {
-                                clear_bitmap_caches();
-                                load_save_slots(state_);
-                                show_toast("Deleted Area Autosave");
-                            }
-                        });
-        }
-
-        for (int s = 0; s < 10; ++s) {
-            const auto &sl = state_.slots[static_cast<std::size_t>(s)];
-            const int col = s % 2, row = s / 2;
-            const float cx = view.left + static_cast<float>(col) * (cw + gap);
-            const float cy = view.top + auto_off - media_scroll_ + static_cast<float>(row) * (ch + gap);
-            const D2D1_RECT_F cr{cx, cy, cx + cw, cy + ch};
-            const D2D1_ROUNDED_RECT rr = D2D1::RoundedRect(cr, 10, 10);
-
-            ID2D1SolidColorBrush *b = nullptr;
-            if (SUCCEEDED(rt->CreateSolidColorBrush(pal.card_bg, &b)) && b) {
-                rt->FillRoundedRectangle(rr, b);
-                b->Release();
-            }
-            if (SUCCEEDED(rt->CreateSolidColorBrush(sl.exists ? pal.border : with_a(pal.border, 0.35f), &b)) && b) {
-                rt->DrawRoundedRectangle(rr, b, 1.0f);
-                b->Release();
-            }
-
-            // Thumbnail box (128x90)
-            const D2D1_RECT_F tr{cr.left + 12, cr.top + 11, cr.left + 140, cr.bottom - 11};
-            if (SUCCEEDED(rt->CreateSolidColorBrush(col_rgba(10, 10, 18), &b)) && b) {
-                rt->FillRoundedRectangle(D2D1::RoundedRect(tr, 6, 6), b);
-                b->Release();
-            }
-            if (ID2D1Bitmap *tb = load_slot_bitmap_cached(rt, sl)) {
-                rt->DrawBitmap(tb, tr, 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
-            } else {
-                draw_text(rt, sl.exists ? "No Preview" : "Empty", fmt_small_, tr, pal.text_dim,
-                          DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-            }
-
-            const float tx = tr.right + 14.0f;
-            draw_text(rt, "Slot " + std::to_string(s) + (sl.exists && !sl.area.empty() ? ("  —  " + sl.area) : ""),
-                      fmt_card_title_, D2D1::RectF(tx, cr.top + 12, cr.right - 14, cr.top + 32),
-                      sl.exists ? pal.accent : pal.text_dim);
-            if (sl.exists) {
-                const std::string stats = "Disc " + std::to_string(sl.disc) +
-                                          (sl.max_level > 0 ? ("  •  Lv " + std::to_string(sl.max_level)) : "") +
-                                          "  •  " + format_playtime(sl.playtime_sec);
-                draw_text(rt, stats, fmt_body_, D2D1::RectF(tx, cr.top + 36, cr.right - 14, cr.top + 56), pal.text);
-                draw_text(rt, sl.timestamp + "  •  " + format_bytes(sl.bytes), fmt_small_,
-                          D2D1::RectF(tx, cr.top + 58, cr.right - 14, cr.top + 76), pal.text_dim);
-
-                draw_button(rt, "play_slot_" + std::to_string(s), D2D1::RectF(cr.right - 200, cr.bottom - 34, cr.right - 122, cr.bottom - 10),
-                            "Play",
-                            state_.ready_to_play ? with_a(pal.accent_crimson, 0.80f) : col_rgba(44, 40, 50),
-                            pal.border_hi, col_rgba(255, 248, 232), false, [this, s]() {
-                                if (state_.ready_to_play) launch_game(s);
-                                else show_toast("Game executable missing — run Builder in Tools");
-                            });
-
-                const bool armed = (armed_delete_slot_ == s);
-                draw_button(rt, "del_slot_" + std::to_string(s), D2D1::RectF(cr.right - 114, cr.bottom - 34, cr.right - 12, cr.bottom - 10),
-                            armed ? "Confirm Del" : "Delete",
-                            armed ? col_rgba(168, 28, 46, 0.9f) : col_rgba(36, 24, 34, 0.85f),
-                            armed ? pal.warn : pal.border, pal.text, false, [this, s]() {
-                                if (armed_delete_slot_ != s) {
-                                    armed_delete_slot_ = s;
-                                    show_toast("Click 'Confirm Del' again to delete Slot " + std::to_string(s));
-                                    return;
-                                }
-                                armed_delete_slot_ = -1;
-                                if (delete_save_slot(state_.paths, s)) {
-                                    clear_bitmap_caches();
-                                    load_save_slots(state_);
-                                    show_toast("Deleted Save Slot " + std::to_string(s));
-                                }
-                            });
-            } else {
-                draw_text(rt, "Press F5 in-game to save into this slot.", fmt_small_,
-                          D2D1::RectF(tx, cr.top + 42, cr.right - 14, cr.top + 66), pal.text_dim);
-            }
-        }
-    } else {
-        if (state_.screenshots.empty()) {
-            draw_text(rt, "No screenshots captured yet. Press F12 in-game or unlock an achievement!",
-                      fmt_h2_, D2D1::RectF(view.left + 12, view.top + 30, view.right - 12, view.top + 70), pal.text_dim);
-            media_max_scroll_ = 0.0f;
-        } else {
-            const int cols = 3;
-            const float gap = 14.0f;
-            const float cw = (w - gap * static_cast<float>(cols - 1)) / static_cast<float>(cols);
-            const float ch = 196.0f;
-            const int rows = (static_cast<int>(state_.screenshots.size()) + cols - 1) / cols;
-            media_max_scroll_ = std::max(0.0f, static_cast<float>(rows) * (ch + gap) - view_h);
-            media_scroll_ = std::clamp(media_scroll_, 0.0f, media_max_scroll_);
-
-            for (std::size_t i = 0; i < state_.screenshots.size(); ++i) {
-                const int r = static_cast<int>(i) / cols, c = static_cast<int>(i) % cols;
-                const float cx = view.left + static_cast<float>(c) * (cw + gap);
-                const float cy = view.top - media_scroll_ + static_cast<float>(r) * (ch + gap);
-                if (cy + ch < view.top - 20.0f || cy > view.bottom + 20.0f) continue;
-
-                const auto &sh = state_.screenshots[i];
-                const D2D1_RECT_F cr{cx, cy, cx + cw, cy + ch};
-                const std::string sid = "shot_" + std::to_string(i);
-                const bool hov = (hovered_id_ == sid);
-                ID2D1SolidColorBrush *b = nullptr;
-                if (SUCCEEDED(rt->CreateSolidColorBrush(hov ? pal.card_hover : pal.card_bg, &b)) && b) {
-                    rt->FillRoundedRectangle(D2D1::RoundedRect(cr, 9, 9), b);
-                    b->Release();
-                }
-                const D2D1_RECT_F ir{cr.left + 8, cr.top + 8, cr.right - 8, cr.bottom - 44};
-                if (ID2D1Bitmap *bmp = load_bitmap_cached(rt, sh.path, 340, 200)) {
-                    rt->DrawBitmap(bmp, ir, 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
-                }
-                if (SUCCEEDED(rt->CreateSolidColorBrush(hov ? pal.border_hi : pal.border, &b)) && b) {
-                    rt->DrawRoundedRectangle(D2D1::RoundedRect(cr, 9, 9), b, hov ? 1.6f : 1.0f);
-                    b->Release();
-                }
-                draw_text(rt, sh.display_name, fmt_small_, D2D1::RectF(cr.left + 10, cr.bottom - 38, cr.right - 10, cr.bottom - 20),
-                          sh.is_achievement ? pal.accent : pal.text);
-                draw_text(rt, sh.date_text, fmt_pill_, D2D1::RectF(cr.left + 10, cr.bottom - 20, cr.right - 10, cr.bottom - 4), pal.text_dim);
-                push_hit({sid, cr, [this, sh]() {
-                    lightbox_image_ = sh.path;
-                    lightbox_title_ = sh.display_name + "  (" + sh.date_text + ")";
-                }, nullptr, false});
-            }
-        }
-    }
-
-    has_clip_rect_ = false;
-    rt->PopAxisAlignedClip();
 }
 
 void LauncherApp::start_update_check() {
@@ -8382,23 +7023,30 @@ void LauncherApp::render_frame(ID2D1RenderTarget *rt, float w, float h) {
     }
     if (page_ == Page::Trilogy) {
         render_trilogy(rt, D2D1::RectF(0.0f, kTitlebarH, w, h), pal);
-    } else if (page_ == Page::Library) {
+    } else if (page_ == Page::Library && card_album_from_trilogy_) {
         render_library(rt, D2D1::RectF(0.0f, kTitlebarH, w, h), pal);
     } else if (page_ == Page::CardAlbum && card_album_from_trilogy_) {
         render_card_album(rt, D2D1::RectF(0.0f, kTitlebarH, w, h), pal);
     } else {
         render_sidebar(rt, h, pal);
         const D2D1_RECT_F content{kSidebarW, kTitlebarH, w, h};
-        switch (page_) {
-        case Page::Home: render_home(rt, content, pal); break;
-        case Page::Settings: render_settings(rt, content, pal); break;
-        case Page::Trophies: render_trophies(rt, content, pal); break;
-        case Page::CardAlbum: render_card_album(rt, content, pal); break;
-        case Page::SavesMedia: render_saves_media(rt, content, pal); break;
-        case Page::Tools: render_tools(rt, content, pal); break;
-        case Page::Coop: render_coop_lobby(rt, content, pal); break;
-        case Page::RingDojo: render_ring_dojo(rt, content, pal); break;
-        default: break;
+        if (updates_page_active_) {
+            render_updates_view(rt, content, pal);
+        } else {
+            switch (page_) {
+            case Page::Home: render_home(rt, content, pal); break;
+            case Page::Settings: render_settings(rt, content, pal); break;
+            case Page::Trophies:
+            case Page::RingDojo:
+            case Page::Library:
+            case Page::CardAlbum:
+                render_archives(rt, content, pal);
+                break;
+            case Page::SavesMedia: render_saves_media(rt, content, pal); break;
+            case Page::Tools: render_tools(rt, content, pal); break;
+            case Page::Coop: render_coop_lobby(rt, content, pal); break;
+            default: break;
+            }
         }
     }
 
