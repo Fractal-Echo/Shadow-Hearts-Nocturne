@@ -564,6 +564,7 @@
     "launcher.tooltip.setup_back": "Volver a la selección de discos.",
     "launcher.tooltip.setup_build": "Recompilar localmente tus discos a games/<slug>/game.dll y crear carpetas de mods.",
     "launcher.tooltip.setup_finish": "Volver a Crónica del Alma y lanzar tu juego recién instalado.",
-    "launcher.tooltip.setup_retry": "Volver a la selección de discos para corregir rutas y reintentar."
+    "launcher.tooltip.setup_retry": "Volver a la selección de discos para corregir rutas y reintentar.",
+    "launcher.setup.fetching_kit": "Descargando el kit de compilación abierto de Nocturne desde GitHub (solo la primera vez)..."
   }
 }

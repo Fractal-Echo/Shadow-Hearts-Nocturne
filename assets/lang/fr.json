@@ -564,6 +564,7 @@
     "launcher.tooltip.setup_back": "Revenir à la sélection des disques.",
     "launcher.tooltip.setup_build": "Recompiler localement vos disques en games/<slug>/game.dll et créer les dossiers mods.",
     "launcher.tooltip.setup_finish": "Revenir à la Chronique de l’Âme et lancer votre jeu !",
-    "launcher.tooltip.setup_retry": "Revenir à la sélection des disques pour réessayer."
+    "launcher.tooltip.setup_retry": "Revenir à la sélection des disques pour réessayer.",
+    "launcher.setup.fetching_kit": "Téléchargement du kit de compilation open-source Nocturne depuis GitHub (première fois uniquement)..."
   }
 }

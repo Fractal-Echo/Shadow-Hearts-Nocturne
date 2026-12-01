@@ -564,6 +564,7 @@
     "launcher.tooltip.setup_back": "Torna alla selezione dei dischi.",
     "launcher.tooltip.setup_build": "Ricompila localmente i dischi in games/<slug>/game.dll e crea le cartelle mod.",
     "launcher.tooltip.setup_finish": "Torna all’Hub e avvia il tuo gioco appena compilato!",
-    "launcher.tooltip.setup_retry": "Torna alla selezione dei dischi per riprovare."
+    "launcher.tooltip.setup_retry": "Torna alla selezione dei dischi per riprovare.",
+    "launcher.setup.fetching_kit": "Download del kit di compilazione open-source di Nocturne da GitHub (solo la prima volta)..."
   }
 }

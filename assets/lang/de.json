@@ -564,6 +564,7 @@
     "launcher.tooltip.setup_back": "Zurück zur Disc-Auswahl.",
     "launcher.tooltip.setup_build": "Gewählte Discs lokal zu games/<slug>/game.dll rekompilieren und Mod-Ordner anlegen.",
     "launcher.tooltip.setup_finish": "Zur Seelenchronik zurückkehren und dein neues Spiel starten!",
-    "launcher.tooltip.setup_retry": "Zurück zur Disc-Auswahl, um Pfade anzupassen und erneut zu versuchen."
+    "launcher.tooltip.setup_retry": "Zurück zur Disc-Auswahl, um Pfade anzupassen und erneut zu versuchen.",
+    "launcher.setup.fetching_kit": "Lade Nocturne Open-Source-Build-Kit von GitHub herunter (nur beim ersten Mal)..."
   }
 }

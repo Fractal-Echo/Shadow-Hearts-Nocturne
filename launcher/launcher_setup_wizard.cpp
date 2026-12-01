@@ -424,17 +424,55 @@ void LauncherApp::start_setup_build() {
         std::error_code ec;
         bool all_ok = true;
 
+        // Phase 0: Self-heal missing open-source build kit (scripts/portable.ps1, CMakeLists.txt, builders)
+        // so even a bare portable zip or standalone Shadow Hearts Nocturne.exe can build ISOs automatically.
+        const bool need_build_kit =
+            !std::filesystem::is_regular_file(sr / "scripts" / "portable.ps1", ec) ||
+            !std::filesystem::is_regular_file(sr / "CMakeLists.txt", ec) ||
+            !std::filesystem::is_regular_file(sr / "scripts" / "sh2_build.py", ec);
+        if (need_build_kit) {
+            const std::string branch_utf8 = (global_cfg_.update_channel == "nightly") ? "nightly" : "main";
+            const std::wstring branch = (global_cfg_.update_channel == "nightly") ? L"nightly" : L"main";
+            set_status(nocturne::i18n::tr("launcher.setup.fetching_kit",
+                "Downloading Nocturne open-source build kit from GitHub (first-time only)..."), 0.08f);
+            push_log("=== Downloading open-source build kit (" + branch_utf8 + ") ===");
+            const std::wstring sr_escaped = sr.wstring();
+            std::wstring ps_cmd =
+                L"powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command \""
+                L"$ErrorActionPreference='Stop'; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; "
+                L"$dst='" + sr_escaped + L"'; "
+                L"$tmp=Join-Path $env:TEMP ('nocturne_kit_' + [guid]::NewGuid().ToString('N')); "
+                L"$zip=$tmp + '.zip'; "
+                L"$url='https://github.com/NfgOdin/Shadow-Hearts-Nocturne/archive/refs/heads/" + branch + L".zip'; "
+                L"Write-Output ('Fetching ' + $url); "
+                L"Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $zip; "
+                L"Write-Output 'Extracting build kit...'; "
+                L"Expand-Archive -Path $zip -DestinationPath $tmp -Force; "
+                L"$inner=(Get-ChildItem -Directory $tmp | Select-Object -First 1).FullName; "
+                L"foreach ($item in @('CMakeLists.txt','LICENSE','scripts','runtime','psxruntime','recomp','host','launcher','assets','docs','tools')) { "
+                L"  $s=Join-Path $inner $item; if (Test-Path $s) { Copy-Item -Path $s -Destination $dst -Recurse -Force } "
+                L"} "
+                L"Remove-Item $zip -Force -ErrorAction SilentlyContinue; "
+                L"Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue; "
+                L"Write-Output '[OK] Build kit staged.'\"";
+            const int krc = run_process_streaming(sr, ps_cmd, push_log);
+            if (krc != 0 || !std::filesystem::is_regular_file(sr / "scripts" / "portable.ps1", ec)) {
+                push_log("[ERROR] Failed to download build kit from GitHub (exit code " + std::to_string(krc) + "). Check internet connection.");
+                all_ok = false;
+            }
+        }
+
         // Phase 1: Auto-bootstrap portable toolchain if not present yet
-        if (!portable_toolchain_ready(sr)) {
+        if (all_ok && !portable_toolchain_ready(sr)) {
             set_status(nocturne::i18n::tr("launcher.setup.bootstrapping",
-                "Downloading portable toolchain (Clang, Ninja, Python) into tools/portable/ (first-time only)..."), 0.12f);
+                "Downloading portable toolchain (Clang, Ninja, Python) into tools/portable/ (first-time only)..."), 0.14f);
             const std::filesystem::path ps1 = sr / "scripts" / "portable.ps1";
             if (!std::filesystem::is_regular_file(ps1, ec)) {
                 push_log("[ERROR] scripts/portable.ps1 not found — cannot bootstrap portable toolchain.");
                 all_ok = false;
             } else {
                 const std::wstring cmd = L"powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File \"" +
-                                         ps1.wstring() + L"\"";
+                                         ps1.wstring() + L"\" -SkipBusyBox";
                 const int rc = run_process_streaming(sr, cmd, push_log);
                 if (rc != 0) {
                     push_log("[ERROR] Portable toolchain bootstrap failed with exit code " + std::to_string(rc));

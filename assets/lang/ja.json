@@ -564,6 +564,7 @@
     "launcher.tooltip.setup_back": "ディスク選択画面に戻ります。",
     "launcher.tooltip.setup_build": "選択したディスクをローカルで games/<slug>/game.dll に再コンパイルし、mods フォルダを作成します。",
     "launcher.tooltip.setup_finish": "魂の年代記ハブに戻って新しいゲームを起動します！",
-    "launcher.tooltip.setup_retry": "ディスク選択に戻ってパスを確認し、再試行します。"
+    "launcher.tooltip.setup_retry": "ディスク選択に戻ってパスを確認し、再試行します。",
+    "launcher.setup.fetching_kit": "GitHub から Nocturne オープンソースビルドキットを取得中（初回のみ）..."
   }
 }

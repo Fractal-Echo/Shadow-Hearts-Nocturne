@@ -564,6 +564,7 @@
     "launcher.tooltip.setup_back": "Return to disc selection.",
     "launcher.tooltip.setup_build": "Recompile your selected retail disc(s) locally into games/<slug>/game.dll and create mods folders.",
     "launcher.tooltip.setup_finish": "Return to the Soul Chronicle Hub and launch your newly built game!",
-    "launcher.tooltip.setup_retry": "Return to disc selection to adjust paths and retry."
+    "launcher.tooltip.setup_retry": "Return to disc selection to adjust paths and retry.",
+    "launcher.setup.fetching_kit": "Downloading Nocturne open-source build kit from GitHub (first-time only)..."
   }
 }

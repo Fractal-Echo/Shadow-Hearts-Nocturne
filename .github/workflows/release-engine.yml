@@ -81,9 +81,8 @@ jobs:
           }
           if (Test-Path "scripts/nocturne_update.py") {
             New-Item -ItemType Directory -Force -Path "$stage/scripts" | Out-Null
-            foreach ($sf in @("nocturne_update.py", "nocturne_ui.py", "nocturne_setup.py", "nocturne_mods.py")) {
-              if (Test-Path "scripts/$sf") { Copy-Item "scripts/$sf" "$stage/scripts/" -Force }
-            }
+            Copy-Item "scripts/*.py" "$stage/scripts/" -Force
+            if (Test-Path "scripts/portable.ps1") { Copy-Item "scripts/portable.ps1" "$stage/scripts/" -Force }
           }
 
           $env:PATH = "$stage;$env:PATH"
