@@ -625,14 +625,32 @@ constexpr int kPsxBindCount = static_cast<int>(std::size(kPsxBindActions));
 constexpr int kPsxControlsRowCount = kPsxBindCount + 1;
 constexpr int kPsxTrophiesRowCount = 50;
 
-int psx_tab_row_count(int tab, int trophy_total = kPsxTrophiesRowCount, int mod_total = 0) noexcept {
+inline bool psx_video_row_is_beta(int orig_row) noexcept {
+    return orig_row == 2 || orig_row == 19 || orig_row == 20 || orig_row == 21 || orig_row == 22;
+}
+
+inline std::vector<int> psx_visible_video_rows(bool beta_on) {
+    std::vector<int> rows;
+    rows.reserve(kPsxVideoRowCount);
+    for (int r = 0; r < kPsxVideoRowCount; ++r) {
+        if (!beta_on && psx_video_row_is_beta(r)) continue;
+        rows.push_back(r);
+    }
+    return rows;
+}
+
+inline int psx_visible_tab_count(bool beta_on) noexcept {
+    return beta_on ? kPsxTabCount : (kPsxTabCount - 1);  // Hide MODS tab when Beta OFF
+}
+
+int psx_tab_row_count(int tab, int trophy_total = kPsxTrophiesRowCount, int mod_total = 0, bool beta_on = false) noexcept {
     switch (tab) {
-    case 0: return kPsxVideoRowCount;                   // Video / Graphics (scrollable)
+    case 0: return beta_on ? kPsxVideoRowCount : (kPsxVideoRowCount - 5);  // Hide PGXP, HDR x3, FMV Enhancer when Beta OFF
     case 1: return 5;                                   // Audio
     case 2: return 6;                                   // Save States + Photo Mode
     case 3: return kPsxControlsRowCount;                // Controls (scrollable)
     case 4: return std::max(1, trophy_total);           // Trophies (scrollable)
-    case 5: return 6;                                   // Disc & System
+    case 5: return beta_on ? 7 : 5;                     // Disc & System (+Beta toggle; Turbo rows only when Beta ON)
     case 6: return std::max(1, mod_total);              // Gameplay Mods (scrollable)
     default: return 8;
     }
@@ -642,13 +660,13 @@ bool psx_tab_is_scrollable(int tab) noexcept {
     return tab == 0 || tab == 3 || tab == 4 || tab == 6;
 }
 
-bool psx_row_is_stepper(int tab, int row) noexcept {
+bool psx_row_is_stepper(int tab, int row, bool beta_on = false) noexcept {
     if (tab == 0) return true;        // All Video rows support < / >
     if (tab == 1) return true;        // All 5 Audio rows support < / >
     if (tab == 2) return (row == 0);  // Active Save Slot
     if (tab == 3) return false;       // Controls rows capture keys / reset defaults
     if (tab == 4) return false;       // Trophies rows display trophy progress
-    if (tab == 5) return (row <= 3);  // Active Disc, Fast Disc, Turbo toggle, Turbo speed
+    if (tab == 5) return beta_on ? (row <= 4) : (row <= 2);  // Active Disc, Fast Disc, Beta toggle [, Turbo toggle, Turbo speed]
     return false;
 }
 
@@ -660,15 +678,18 @@ struct PsxMenuLayout {
     UiRect left_btn[kPsxMaxVisibleRows];
     UiRect right_btn[kPsxMaxVisibleRows];
     UiRect preview_card;
+    int tab_count = kPsxTabCount;
     int row_count = 0;      // visible row count (<= kPsxMaxVisibleRows)
     int total_rows = 0;     // total rows in this tab
     int scroll_offset = 0;  // first visible row index
 };
 
 PsxMenuLayout compute_psx_menu_layout(int sw, int sh, int tab, int scroll_offset = 0,
-                                      int trophy_total = kPsxTrophiesRowCount, int mod_total = 0) {
+                                      int trophy_total = kPsxTrophiesRowCount, int mod_total = 0,
+                                      bool beta_on = false) {
     PsxMenuLayout L{};
-    L.total_rows = psx_tab_row_count(tab, trophy_total, mod_total);
+    L.tab_count = psx_visible_tab_count(beta_on);
+    L.total_rows = psx_tab_row_count(tab, trophy_total, mod_total, beta_on);
     L.row_count = std::min(L.total_rows, kPsxMaxVisibleRows);
     const int max_scroll = std::max(0, L.total_rows - L.row_count);
     L.scroll_offset = std::clamp(scroll_offset, 0, max_scroll);
@@ -684,8 +705,8 @@ PsxMenuLayout compute_psx_menu_layout(int sw, int sh, int tab, int scroll_offset
     const int tab_h = 34;
     const int tab_gap = 6;
     const int tab_total_w = mw - 36;
-    const int tab_w = (tab_total_w - tab_gap * (kPsxTabCount - 1)) / kPsxTabCount;
-    for (int t = 0; t < kPsxTabCount; ++t) {
+    const int tab_w = (tab_total_w - tab_gap * (L.tab_count - 1)) / std::max(1, L.tab_count);
+    for (int t = 0; t < L.tab_count; ++t) {
         L.tabs[t] = {mx + 18 + t * (tab_w + tab_gap), tab_y, tab_w, tab_h};
     }
 
@@ -702,7 +723,7 @@ PsxMenuLayout compute_psx_menu_layout(int sw, int sh, int tab, int scroll_offset
         const int ry = row_y0 + i * row_h;
         L.rows[i] = {mx + 18, ry, mw - 36, row_h - 5};
         const int abs_row = L.scroll_offset + i;
-        if (psx_row_is_stepper(tab, abs_row)) {
+        if (psx_row_is_stepper(tab, abs_row, beta_on)) {
             const int rx_end = mx + mw - 24;
             L.right_btn[i] = {rx_end - btn_w, ry + 3, btn_w, row_h - 11};
             L.left_btn[i] = {rx_end - val_span, ry + 3, btn_w, row_h - 11};
@@ -729,11 +750,12 @@ void draw_quick_menu_overlay(ui_draw::Surface &surf, int tab, int cursor, int sc
     // Dark translucent Gothic backdrop
     surf.fill_rect(0, 0, sw, sh, rgba(8, 6, 12, 195));
 
+    const bool beta_on = (cfg.experimental_beta != 0);
     const bool in_mod_cfg = (tab == 6 && mod_settings_idx >= 0 && mod_settings_idx < static_cast<int>(mods.size()));
     const int mod_rows_total = in_mod_cfg
         ? (static_cast<int>(mods[static_cast<std::size_t>(mod_settings_idx)].settings.size()) + 2)
         : static_cast<int>(mods.size());
-    const PsxMenuLayout L = compute_psx_menu_layout(sw, sh, tab, scroll_offset, trophies.total_count(), mod_rows_total);
+    const PsxMenuLayout L = compute_psx_menu_layout(sw, sh, tab, scroll_offset, trophies.total_count(), mod_rows_total, beta_on);
     const int mx = L.modal.x, my = L.modal.y, mw = L.modal.w, mh = L.modal.h;
 
     surf.fill_gradient_rounded_rect(mx, my, mw, mh, 12.0f, rgba(24, 17, 28, 248), rgba(14, 10, 18, 248));
@@ -742,14 +764,21 @@ void draw_quick_menu_overlay(ui_draw::Surface &surf, int tab, int cursor, int sc
     // Gothic Header
     draw_text(surf, mx + 22, my + 12, FontStyle::Serif, 20, true,
               "KOUDELKA (1898 PREQUEL) — QUICK MENU", rgba(240, 210, 145));
-    char sub[220];
-    std::snprintf(sub, sizeof(sub), "Disc %d/4  •  %s %dx (%dx%d)  •  PGXP %s  •  Slot %d  •  Trophies %d/%d",
-                  sys.cdrom.active_disc(),
-                  gpu.is_hw_renderer_active() ? "D3D11" : "SW",
-                  gpu.scale, 320 * gpu.scale, 240 * gpu.scale,
-                  gpu.pgxp_enabled ? "ON" : "OFF",
-                  cfg.save_slot, trophies.unlocked_count(), trophies.total_count());
-    draw_text(surf, mx + 22, my + 38, FontStyle::Sans, 12, false, sub, rgba(178, 168, 188));
+    char sub[256];
+    if (beta_on) {
+        std::snprintf(sub, sizeof(sub), "Disc %d/4  •  %s %dx  •  Slot %d  •  [BETA] Experimental Mode — Use at your own risk",
+                      sys.cdrom.active_disc(),
+                      gpu.is_hw_renderer_active() ? "D3D11" : "SW",
+                      gpu.scale, cfg.save_slot);
+    } else {
+        std::snprintf(sub, sizeof(sub), "Disc %d/4  •  %s %dx (%dx%d)  •  Slot %d  •  Trophies %d/%d",
+                      sys.cdrom.active_disc(),
+                      gpu.is_hw_renderer_active() ? "D3D11" : "SW",
+                      gpu.scale, 320 * gpu.scale, 240 * gpu.scale,
+                      cfg.save_slot, trophies.unlocked_count(), trophies.total_count());
+    }
+    draw_text(surf, mx + 22, my + 38, FontStyle::Sans, 12, beta_on, sub,
+              beta_on ? rgba(245, 185, 88) : rgba(178, 168, 188));
 
     // Close / Resume clickable pill button
     surf.fill_rounded_rect(L.close_btn.x, L.close_btn.y, L.close_btn.w, L.close_btn.h, 6.0f,
@@ -762,9 +791,9 @@ void draw_quick_menu_overlay(ui_draw::Surface &surf, int tab, int cursor, int sc
 
     // Tab bar
     static constexpr const char *kTabNames[kPsxTabCount] = {
-        "GRAPHICS", "AUDIO", "SAVES", "CONTROLS", "TROPHIES", "SYSTEM", "MODS"
+        "GRAPHICS", "AUDIO", "SAVES", "CONTROLS", "TROPHIES", "SYSTEM", "[BETA] MODS"
     };
-    for (int t = 0; t < kPsxTabCount; ++t) {
+    for (int t = 0; t < L.tab_count; ++t) {
         const UiRect &tr = L.tabs[t];
         const bool active = (t == tab);
         const bool hov = (t == hover_tab);
@@ -859,11 +888,13 @@ void draw_quick_menu_overlay(ui_draw::Surface &surf, int tab, int cursor, int sc
             else all_vals[22] = nocturne::i18n::tr("qm.common.off", "Off");
         }
 
+        const auto vis_rows = psx_visible_video_rows(beta_on);
         for (int i = 0; i < L.row_count; ++i) {
-            const int abs_row = L.scroll_offset + i;
-            if (abs_row >= 0 && abs_row < kPsxVideoRowCount) {
-                labels[i] = all_labels[abs_row];
-                vals[i] = all_vals[abs_row];
+            const int vis_idx = L.scroll_offset + i;
+            if (vis_idx >= 0 && vis_idx < static_cast<int>(vis_rows.size())) {
+                const int orig_r = vis_rows[static_cast<std::size_t>(vis_idx)];
+                labels[i] = psx_video_row_is_beta(orig_r) ? ("[BETA] " + all_labels[orig_r]) : all_labels[orig_r];
+                vals[i] = all_vals[orig_r];
             }
         }
     } else if (tab == 1) {
@@ -927,20 +958,31 @@ void draw_quick_menu_overlay(ui_draw::Surface &surf, int tab, int cursor, int sc
         const int ad = sys.cdrom.active_disc();
         labels[0] = "Active Disc (1-4)";
         labels[1] = "Fast Disc Loading (8x Data)";
-        labels[2] = "Turbo / Fast-Forward (F3)";
-        labels[3] = "Turbo Speed Multiplier";
-        labels[4] = "Resume Game";
-        labels[5] = "Save Memcard & Quit";
+        labels[2] = nocturne::i18n::tr("qm.beta.toggle", "Experimental / Beta Features");
         std::snprintf(buf, sizeof buf, "Disc %d (SLUS-01%s)", ad,
                       ad == 1 ? "051" : (ad == 2 ? "100" : (ad == 3 ? "101" : "102")));
         vals[0] = buf;
         vals[1] = sys.cdrom.fast_loading() ? "On (Auto 1x/2x XA/FMV)" : "Off (1x/2x PS1 CD)";
-        vals[2] = turbo_toggle ? "On" : "Off";
-        if (cfg.turbo_speed <= 0) vals[3] = "Max";
-        else if (cfg.turbo_speed == 15) vals[3] = "1.5x";
-        else { std::snprintf(buf, sizeof buf, "%dx", std::clamp(cfg.turbo_speed, 2, 4)); vals[3] = buf; }
-        vals[4] = "F1 / Esc";
-        vals[5] = "Exit";
+        vals[2] = beta_on
+            ? nocturne::i18n::tr("qm.beta.on_val", "ON (Use at your own risk)")
+            : nocturne::i18n::tr("qm.beta.off_val", "Off (Greenlit Only)");
+        if (beta_on) {
+            labels[3] = "[BETA] Turbo / Fast-Forward (F3)";
+            labels[4] = "[BETA] Turbo Speed Multiplier";
+            labels[5] = "Resume Game";
+            labels[6] = "Save Memcard & Quit";
+            vals[3] = turbo_toggle ? "On" : "Off";
+            if (cfg.turbo_speed <= 0) vals[4] = "Max";
+            else if (cfg.turbo_speed == 15) vals[4] = "1.5x";
+            else { std::snprintf(buf, sizeof buf, "%dx", std::clamp(cfg.turbo_speed, 2, 4)); vals[4] = buf; }
+            vals[5] = "F1 / Esc";
+            vals[6] = "Exit";
+        } else {
+            labels[3] = "Resume Game";
+            labels[4] = "Save Memcard & Quit";
+            vals[3] = "F1 / Esc";
+            vals[4] = "Exit";
+        }
     } else {  // tab == 6: MODS (list or drill-in per-mod settings sub-screen)
         if (in_mod_cfg) {
             const auto &m = mods[static_cast<std::size_t>(mod_settings_idx)];
@@ -1023,7 +1065,7 @@ void draw_quick_menu_overlay(ui_draw::Surface &surf, int tab, int cursor, int sc
         draw_text(surf, rr.x + 14, ty, FontStyle::Sans, 14, sel || cap,
                   labels[i], (sel || cap) ? rgba(255, 240, 205) : rgba(218, 214, 224));
 
-        if (psx_row_is_stepper(tab, abs_row)) {
+        if (psx_row_is_stepper(tab, abs_row, beta_on)) {
             const UiRect &lb = L.left_btn[i];
             const UiRect &rb = L.right_btn[i];
             const auto btn_bg = sel ? rgba(62, 24, 36, 230) : rgba(36, 26, 44, 210);
@@ -1628,7 +1670,7 @@ int main(int argc, char **argv) {
     keymap::Config cfg = keymap::defaults();
     std::string keys_text = read_text_file(keys_path);
     if (keys_text.empty()) {
-        keys_text = keymap::default_file_text();
+        keys_text = keymap::default_file_text(true);
         write_text_file(keys_path, keys_text);
     }
     std::vector<std::string> problems;
@@ -1649,7 +1691,7 @@ int main(int argc, char **argv) {
     psx::Mdec mdec;
     psx::Spu spu;
     gpu.hw_renderer = vex.hw_renderer;
-    gpu.set_pgxp_enabled(vex.pgxp);
+    gpu.set_pgxp_enabled((cli_pgxp == 1) ? true : (cfg.experimental_beta != 0 && vex.pgxp));
     gpu.set_filter_3d(vex.filter_3d);
     gpu.set_scale(init_scale);
     spu.bgm_gain = std::clamp(cfg.bgm_volume, 0, 100) / 100.0f;
@@ -1712,8 +1754,10 @@ int main(int argc, char **argv) {
         const std::string mods_spec = (env_mods && *env_mods) ? std::string(env_mods) : cfg.active_mods;
         kdl_mod_engine.set_game_slug("koudelka");
         kdl_installed_mods = mod_engine::Engine::scan_installed_mods(game_dir, mods_spec);
-        kdl_mod_engine.load_from_game_dir(game_dir, mods_spec, true);
-        refresh_kdl_model_swap();
+        if (cfg.experimental_beta != 0 || dev_on) {
+            kdl_mod_engine.load_from_game_dir(game_dir, mods_spec, true);
+            refresh_kdl_model_swap();
+        }
         if (dev_on) {
             std::fprintf(stderr, "[koudelka][mods] DEV MODE ACTIVE (auto hot-reload ON | F9 reload | F10 inspector)\n");
         }
@@ -1738,10 +1782,10 @@ int main(int argc, char **argv) {
     gpu.cas_sharpening = (cfg.cas_sharpen != 0);
     gpu.fsr_upscale = (cfg.fsr_upscale != 0);
     gpu.vsync = vex.vsync;
-    gpu.hdr_mode = std::clamp(vex.hdr_mode, 0, 2);
+    gpu.hdr_mode = (cfg.experimental_beta != 0) ? std::clamp(vex.hdr_mode, 0, 2) : 0;
     gpu.hdr_peak_nits = std::clamp(vex.hdr_peak_nits, 400, 1600);
     gpu.hdr_paper_white = std::clamp(vex.hdr_paper_white, 80, 400);
-    gpu.fmv_upscale = std::clamp(vex.fmv_upscale, 0, 2);
+    gpu.fmv_upscale = (cfg.experimental_beta != 0) ? std::clamp(vex.fmv_upscale, 0, 2) : 0;
     gpu.bloom = std::clamp(vex.bloom, 0, 100) / 100.0f;
     gpu.fxaa = vex.fxaa;
     gpu.vignette = std::clamp(vex.vignette, 0, 75) / 100.0f;
@@ -2216,7 +2260,7 @@ int main(int argc, char **argv) {
             list_scroll = 0;
             return;
         }
-        const int total = psx_tab_row_count(menu_tab, kdl_trophies.total_count(), current_mod_tab_count());
+        const int total = psx_tab_row_count(menu_tab, kdl_trophies.total_count(), current_mod_tab_count(), cfg.experimental_beta != 0);
         const int max_s = std::max(0, total - kPsxMaxVisibleRows);
         if (menu_cursor < list_scroll) list_scroll = menu_cursor;
         else if (menu_cursor >= list_scroll + kPsxMaxVisibleRows) {
@@ -2265,18 +2309,20 @@ int main(int argc, char **argv) {
         keys_mtime = mt;
         has_keys_mtime = true;
 
+        const bool beta_on = (cfg.experimental_beta != 0);
         gpu.set_hw_renderer(vex.hw_renderer);
-        gpu.set_pgxp_enabled(vex.pgxp);
+        gpu.set_pgxp_enabled((cli_pgxp == 1) ? true : (beta_on && vex.pgxp));
         gpu.set_filter_3d(vex.filter_3d);
         gpu.set_disable_dithering(cfg.dedither != 0);
         gpu.visual_preset = std::clamp(cfg.visual_preset, 0, 4);
         gpu.cas_sharpening = (cfg.cas_sharpen != 0);
         gpu.fsr_upscale = (cfg.fsr_upscale != 0);
         gpu.vsync = vex.vsync;
-        gpu.hdr_mode = std::clamp(vex.hdr_mode, 0, 2);
+        gpu.hdr_mode = beta_on ? std::clamp(vex.hdr_mode, 0, 2) : 0;
         gpu.hdr_peak_nits = std::clamp(vex.hdr_peak_nits, 400, 1600);
         gpu.hdr_paper_white = std::clamp(vex.hdr_paper_white, 80, 400);
-        gpu.fmv_upscale = std::clamp(vex.fmv_upscale, 0, 2);
+        gpu.fmv_upscale = beta_on ? std::clamp(vex.fmv_upscale, 0, 2) : 0;
+        if (!beta_on) turbo_toggle = false;
         gpu.bloom = std::clamp(vex.bloom, 0, 100) / 100.0f;
         gpu.fxaa = vex.fxaa;
         gpu.vignette = std::clamp(vex.vignette, 0, 75) / 100.0f;
@@ -2334,6 +2380,9 @@ int main(int argc, char **argv) {
 
     auto step_menu_item = [&](int tab, int row, int dir) {
         if (tab == 0) {  // GRAPHICS
+            const auto vis_rows = psx_visible_video_rows(cfg.experimental_beta != 0);
+            if (row < 0 || row >= static_cast<int>(vis_rows.size())) return;
+            row = vis_rows[static_cast<std::size_t>(row)];
             if (row == 0) {
                 vex.hw_renderer = !gpu.is_hw_renderer_active();
                 gpu.set_hw_renderer(vex.hw_renderer);
@@ -2538,6 +2587,7 @@ int main(int argc, char **argv) {
                 invalidate_slot_preview();
             }
         } else if (tab == 5) {  // DISC & SYSTEM
+            const bool beta_on = (cfg.experimental_beta != 0);
             if (row == 0) {
                 const int nd = ((sys.cdrom.active_disc() - 1 + 4 + dir) % 4) + 1;
                 sys.cdrom.swap_disc(nd);
@@ -2549,9 +2599,27 @@ int main(int argc, char **argv) {
                 persist_keys();
                 show_toast(cfg.fast_disc ? "Fast Disc Loading (8x Data): ON" : "Fast Disc Loading: OFF (1x/2x PS1)");
             } else if (row == 2) {
+                cfg.experimental_beta = cfg.experimental_beta ? 0 : 1;
+                const bool now_beta = (cfg.experimental_beta != 0);
+                keys_text = keymap::with_setting(keys_text, "experimental_beta", now_beta ? "on" : "off");
+                persist_keys();
+                gpu.set_pgxp_enabled((cli_pgxp == 1) ? true : (now_beta && vex.pgxp));
+                gpu.hdr_mode = now_beta ? std::clamp(vex.hdr_mode, 0, 2) : 0;
+                gpu.fmv_upscale = now_beta ? std::clamp(vex.fmv_upscale, 0, 2) : 0;
+                if (!now_beta) {
+                    turbo_toggle = false;
+                    gpu.model_swap_koudelka = nullptr;
+                } else {
+                    kdl_mod_engine.load_from_game_dir(game_dir, cfg.active_mods, true);
+                    refresh_kdl_model_swap(true);
+                }
+                show_toast(now_beta
+                    ? nocturne::i18n::tr("qm.beta.toast_on", "Experimental / Beta Features: ON (Use at your own risk)")
+                    : nocturne::i18n::tr("qm.beta.toast_off", "Experimental / Beta Features: OFF (Safe Greenlit Mode)"));
+            } else if (beta_on && row == 3) {
                 turbo_toggle = !turbo_toggle;
                 show_toast(turbo_toggle ? "Turbo Mode: ON" : "Turbo Mode: OFF");
-            } else if (row == 3) {
+            } else if (beta_on && row == 4) {
                 static constexpr int kSpeeds[5] = {15, 2, 3, 4, 0};
                 int idx = 2;
                 for (int i = 0; i < 5; ++i)
@@ -2669,11 +2737,14 @@ int main(int argc, char **argv) {
                 show_toast("Restored Default Keyboard Bindings");
             }
         } else if (tab == 5) {  // DISC & SYSTEM
-            if (row <= 3) {
+            const bool beta_on = (cfg.experimental_beta != 0);
+            const int resume_row = beta_on ? 5 : 3;
+            const int quit_row = beta_on ? 6 : 4;
+            if (row < resume_row) {
                 step_menu_item(tab, row, 1);
-            } else if (row == 4) {
+            } else if (row == resume_row) {
                 set_menu_open(false);
-            } else if (row == 5) {
+            } else if (row == quit_row) {
                 sys.hw.memcards[0].save();
                 running = false;
             }
@@ -2714,7 +2785,8 @@ int main(int argc, char **argv) {
     };
 
     auto switch_menu_tab = [&](int new_tab) {
-        menu_tab = ((new_tab % kPsxTabCount) + kPsxTabCount) % kPsxTabCount;
+        const int ntabs = psx_visible_tab_count(cfg.experimental_beta != 0);
+        menu_tab = ((new_tab % ntabs) + ntabs) % ntabs;
         menu_cursor = 0;
         list_scroll = 0;
         capturing_key_row = -1;
@@ -2726,10 +2798,10 @@ int main(int argc, char **argv) {
     auto handle_menu_pointer_hover = [&](int ux, int uy) {
         int uw = 960, uh = 720;
         get_ui_size(uw, uh);
-        const PsxMenuLayout L = compute_psx_menu_layout(uw, uh, menu_tab, list_scroll, kdl_trophies.total_count(), current_mod_tab_count());
+        const PsxMenuLayout L = compute_psx_menu_layout(uw, uh, menu_tab, list_scroll, kdl_trophies.total_count(), current_mod_tab_count(), cfg.experimental_beta != 0);
         hover_close = L.close_btn.contains(ux, uy);
         hover_tab = -1;
-        for (int t = 0; t < kPsxTabCount; ++t) {
+        for (int t = 0; t < L.tab_count; ++t) {
             if (L.tabs[t].contains(ux, uy)) { hover_tab = t; break; }
         }
         hover_row = -1;
@@ -2745,12 +2817,12 @@ int main(int argc, char **argv) {
     auto handle_menu_pointer_click = [&](int ux, int uy) {
         int uw = 960, uh = 720;
         get_ui_size(uw, uh);
-        const PsxMenuLayout L = compute_psx_menu_layout(uw, uh, menu_tab, list_scroll, kdl_trophies.total_count(), current_mod_tab_count());
+        const PsxMenuLayout L = compute_psx_menu_layout(uw, uh, menu_tab, list_scroll, kdl_trophies.total_count(), current_mod_tab_count(), cfg.experimental_beta != 0);
         if (!L.modal.contains(ux, uy) || L.close_btn.contains(ux, uy)) {
             set_menu_open(false);
             return;
         }
-        for (int t = 0; t < kPsxTabCount; ++t) {
+        for (int t = 0; t < L.tab_count; ++t) {
             if (L.tabs[t].contains(ux, uy)) {
                 switch_menu_tab(t);
                 return;
@@ -2760,7 +2832,7 @@ int main(int argc, char **argv) {
             if (L.rows[i].contains(ux, uy)) {
                 const int abs_row = L.scroll_offset + i;
                 menu_cursor = abs_row;
-                if (psx_row_is_stepper(menu_tab, abs_row)) {
+                if (psx_row_is_stepper(menu_tab, abs_row, cfg.experimental_beta != 0)) {
                     if (L.left_btn[i].contains(ux, uy)) {
                         step_menu_item(menu_tab, abs_row, -1);
                         return;
@@ -2869,7 +2941,7 @@ int main(int argc, char **argv) {
             } else if (ev.type == SDL_MOUSEWHEEL && photo_mode && !menu_open) {
                 gpu.photo_zoom = std::clamp(gpu.photo_zoom + static_cast<float>(ev.wheel.y) * 0.10f, 0.50f, 3.00f);
             } else if (ev.type == SDL_MOUSEWHEEL && menu_open && capturing_key_row < 0) {
-                const int rc = psx_tab_row_count(menu_tab, kdl_trophies.total_count(), current_mod_tab_count());
+                const int rc = psx_tab_row_count(menu_tab, kdl_trophies.total_count(), current_mod_tab_count(), cfg.experimental_beta != 0);
                 if (psx_tab_is_scrollable(menu_tab)) {
                     const int max_s = std::max(0, rc - kPsxMaxVisibleRows);
                     if (ev.wheel.y > 0) {
@@ -2931,7 +3003,7 @@ int main(int argc, char **argv) {
                             show_toast("Rebind Cancelled");
                         }
                     } else {
-                        const int rc = psx_tab_row_count(menu_tab, kdl_trophies.total_count(), current_mod_tab_count());
+                        const int rc = psx_tab_row_count(menu_tab, kdl_trophies.total_count(), current_mod_tab_count(), cfg.experimental_beta != 0);
                         if (btn == SDL_CONTROLLER_BUTTON_DPAD_UP) {
                             menu_cursor = (menu_cursor + rc - 1) % rc;
                             sync_list_scroll();
@@ -3036,7 +3108,10 @@ int main(int argc, char **argv) {
                 } else if (photo_mode && !menu_open && (sym == SDLK_RETURN || sym == SDLK_KP_ENTER)) {
                     take_clean_screenshot();
                 } else if (!menu_open && sym == SDLK_F3) {
-                    turbo_toggle = !turbo_toggle;
+                    if (cfg.experimental_beta != 0) {
+                        turbo_toggle = !turbo_toggle;
+                        show_toast(turbo_toggle ? "Fast-Forward: ON" : "Fast-Forward: OFF");
+                    }
                 } else if (!menu_open && sym == SDLK_F2) {
                     cfg.scanlines = (cfg.scanlines == 0) ? 25 : 0;
                     keys_text = keymap::with_setting(keys_text, "scanlines", std::to_string(cfg.scanlines));
@@ -3108,7 +3183,7 @@ int main(int argc, char **argv) {
                 } else if (sym == SDLK_F12) {
                     take_clean_screenshot();
                 } else if (menu_open) {
-                    const int rc = psx_tab_row_count(menu_tab, kdl_trophies.total_count(), current_mod_tab_count());
+                    const int rc = psx_tab_row_count(menu_tab, kdl_trophies.total_count(), current_mod_tab_count(), cfg.experimental_beta != 0);
                     if (sym == SDLK_UP) {
                         menu_cursor = (menu_cursor + rc - 1) % rc;
                         sync_list_scroll();
@@ -3206,14 +3281,14 @@ int main(int argc, char **argv) {
         static bool prev_pad_ffw_toggle = false;
         const bool pad_ffw_toggle_now = !menu_open && !photo_mode &&
             nocturne::hotkeys::pad_chord_active(g_psx_raw_pad_mask, vex.hotkeys.ffw_toggle_pad);
-        if (pad_ffw_toggle_now && !prev_pad_ffw_toggle && !coop_session.active()) {
+        if (cfg.experimental_beta != 0 && pad_ffw_toggle_now && !prev_pad_ffw_toggle && !coop_session.active()) {
             turbo_toggle = !turbo_toggle;
             show_toast(turbo_toggle ? "Fast-Forward: ON" : "Fast-Forward: OFF");
         }
         prev_pad_ffw_toggle = pad_ffw_toggle_now;
 
         const bool pad_turbo = nocturne::hotkeys::pad_chord_active(g_psx_raw_pad_mask, vex.hotkeys.ffw_hold_pad);
-        const bool turbo_active = !coop_session.active() && !menu_open && !photo_mode && (kb[SDL_SCANCODE_TAB] || turbo_toggle || pad_turbo);
+        const bool turbo_active = (cfg.experimental_beta != 0) && !coop_session.active() && !menu_open && !photo_mode && (kb[SDL_SCANCODE_TAB] || turbo_toggle || pad_turbo);
         const int turbo_mul = (cfg.turbo_speed <= 0) ? 4 : (cfg.turbo_speed == 15 ? 15 : std::clamp(cfg.turbo_speed, 2, 4));
 
         if (photo_mode && !menu_open) {

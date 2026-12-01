@@ -66,6 +66,8 @@ struct GlobalLauncherConfig {
     // Window state & UI localization
     bool launcher_maximized = false;
     std::string ui_language = "en";
+    // Experimental / Beta Feature Gate ("Use at your own risk", default OFF)
+    bool experimental_beta = false;
 };
 
 struct UpdateCheckResult {
@@ -171,6 +173,7 @@ struct Settings {
     std::string active_mods;        // comma-separated gameplay mod order ("ModA,ModB,!DisabledMod")
 
     // Launcher preferences (stored cleanly in keys.ini)
+    bool experimental_beta = false;
     bool launcher_hide_on_play = true;
     bool launcher_chimes = true;
     bool launcher_hero_screenshot = true;

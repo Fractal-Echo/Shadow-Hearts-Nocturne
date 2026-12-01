@@ -499,6 +499,8 @@ GlobalLauncherConfig load_global_config(const std::filesystem::path &root_dir) {
                 cfg.dojo_best_perfect = std::max(0, std::atoi(v.c_str()));
             } else if (k == "ui_language" && !v.empty()) {
                 cfg.ui_language = to_lower(v);
+            } else if (k == "experimental_beta") {
+                cfg.experimental_beta = parse_bool(v, cfg.experimental_beta);
             }
         }
     }
@@ -548,6 +550,7 @@ bool save_global_config(const std::filesystem::path &root_dir, const GlobalLaunc
     text = upsert_ini_setting(text, "dojo_best_streak", std::to_string(std::max(0, cfg.dojo_best_streak)));
     text = upsert_ini_setting(text, "dojo_best_perfect", std::to_string(std::max(0, cfg.dojo_best_perfect)));
     text = upsert_ini_setting(text, "ui_language", cfg.ui_language.empty() ? "en" : cfg.ui_language);
+    text = upsert_ini_setting(text, "experimental_beta", cfg.experimental_beta ? "on" : "off");
     return write_text_atomic(path, text);
 }
 
@@ -843,6 +846,7 @@ Settings load_settings(const std::filesystem::path &keys_ini_path) {
             }
         }
         else if (k == "turbo_ring_pause") s.turbo_ring_pause = parse_bool(v, false);
+        else if (k == "experimental_beta") s.experimental_beta = parse_bool(v, false);
         else if (k == "toast_theme") s.toast_theme = achievements::catalog_parse_toast_theme(v);
         else if (k == "hd_textures") s.hd_textures = parse_bool(v, true);
         else if (k == "hd_fmv") s.hd_fmv = parse_bool(v, true);
@@ -973,6 +977,7 @@ bool save_settings(const std::filesystem::path &keys_ini_path, const Settings &s
     set("autosave", s.autosave ? "on" : "off");
     set("turbo_speed", s.turbo_speed <= 0 ? "max" : (s.turbo_speed == 15 ? "1.5x" : (std::to_string(s.turbo_speed) + "x")));
     set("turbo_ring_pause", s.turbo_ring_pause ? "on" : "off");
+    set("experimental_beta", s.experimental_beta ? "on" : "off");
     set("toast_theme", achievements::catalog_toast_theme_word(s.toast_theme));
     set("hd_textures", s.hd_textures ? "on" : "off");
     set("hd_fmv", s.hd_fmv ? "on" : "off");

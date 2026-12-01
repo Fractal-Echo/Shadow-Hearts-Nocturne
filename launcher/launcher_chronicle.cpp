@@ -538,6 +538,9 @@ void LauncherApp::render_sidebar(ID2D1RenderTarget *rt, float h, const Palette &
 
     float y = kTitlebarH + 78.0f;
     for (int i = 0; i < 5; ++i) {
+        if (!global_cfg_.experimental_beta && (nav[i].target == Page::Tools || nav[i].target == Page::Coop)) {
+            continue;
+        }
         const bool active = nav[i].active;
         const bool hov = (hovered_id_ == nav[i].id || (gamepad_nav_active_ && focused_id_ == nav[i].id));
         const D2D1_RECT_F r{10.0f, y, kSidebarW - 10.0f, y + 38.0f};

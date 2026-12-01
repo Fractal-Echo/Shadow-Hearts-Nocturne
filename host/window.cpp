@@ -6,6 +6,7 @@
 #include "debug_hud.hpp"
 #include "fmv_player.hpp"
 #include "hires_sleep.hpp"
+#include "i18n.hpp"
 #include "mod_engine.hpp"
 #include "mod_overlays.hpp"
 #include "ring_detect.hpp"
@@ -204,6 +205,7 @@ std::atomic<bool> g_pad_turbo_held{false};
 nocturne::hotkeys::HotkeyConfig g_hotkeys{};
 std::atomic<int> g_turbo_speed{3};  // 2, 3, 4, or 0 = Max
 std::atomic<bool> g_turbo_ring_pause{false};
+std::atomic<bool> g_experimental_beta{false};
 std::atomic<bool> g_ring_active{false};
 nocturne::ring::Detector g_ring_detector;
 nocturne::ring::DifferentialProbe g_ring_probe;
@@ -395,6 +397,7 @@ void queue_audio(const std::int16_t *samples, std::size_t frames);
 void menu_paint(bool show_again = true);
 
 bool turbo_active_now() {
+    if (!g_experimental_beta.load(std::memory_order_relaxed)) return false;
     return nocturne::ring::effective_turbo(
         g_turbo_toggled.load(std::memory_order_relaxed),
         g_turbo_held.load(std::memory_order_relaxed) || g_pad_turbo_held.load(std::memory_order_relaxed),
@@ -405,6 +408,7 @@ bool turbo_active_now() {
 }
 
 bool turbo_paused_for_ring_now() {
+    if (!g_experimental_beta.load(std::memory_order_relaxed)) return false;
     return nocturne::ring::turbo_paused_for_ring(
         g_turbo_toggled.load(std::memory_order_relaxed),
         g_turbo_held.load(std::memory_order_relaxed) || g_pad_turbo_held.load(std::memory_order_relaxed),
@@ -791,19 +795,22 @@ void load_keys() {
     g_aa_mode = std::clamp(config.aa_mode, 0, 2);
     g_lod_bias = std::clamp(config.lod_bias, -20, 20);
     g_color_temp = std::clamp(config.color_temp, -50, 50);
-    g_film_grain = std::clamp(config.film_grain, 0, 100);
-    g_crt_mask = std::clamp(config.crt_mask, 0, 2);
+    const bool beta_on = (config.experimental_beta != 0);
+    g_experimental_beta.store(beta_on, std::memory_order_relaxed);
+    if (!beta_on) g_turbo_toggled.store(false, std::memory_order_relaxed);
+    g_film_grain = beta_on ? std::clamp(config.film_grain, 0, 100) : 0;
+    g_crt_mask = beta_on ? std::clamp(config.crt_mask, 0, 2) : 0;
     g_title_perf = config.title_perf != 0;
     g_perf_hud = debug_hud::clamp_mode(config.perf_hud);
     g_ring_hud = config.ring_hud != 0;
     g_strict_ring = config.strict_ring_challenge != 0;
     g_turbo_speed.store((config.turbo_speed == 0 || config.turbo_speed == 15 || config.turbo_speed == 2 || config.turbo_speed == 3 || config.turbo_speed == 4) ? config.turbo_speed : 3, std::memory_order_relaxed);
-    g_turbo_ring_pause.store(config.turbo_ring_pause != 0, std::memory_order_relaxed);
+    g_turbo_ring_pause.store(beta_on && (config.turbo_ring_pause != 0), std::memory_order_relaxed);
     g_brightness = std::clamp(config.brightness, -50, 50);
     g_contrast = std::clamp(config.contrast, 50, 150);
     g_saturation = std::clamp(config.saturation, 0, 200);
     g_gamma = std::clamp(config.gamma, 50, 200);
-    g_scanlines = std::clamp(config.scanlines, 0, 100);
+    g_scanlines = beta_on ? std::clamp(config.scanlines, 0, 100) : 0;
     g_deinterlace = config.deinterlace != 0;
     g_toast_theme = std::clamp(config.toast_theme, 0, static_cast<int>(achievements::ToastTheme::Count) - 1);
     if (!config.present_mode.empty()) {
@@ -832,17 +839,17 @@ void load_keys() {
     g_slot_picker_on_quickkey = config.slot_picker_on_quickkey != 0;
     g_true_widescreen = config.true_widescreen != 0;
     g_autosave_on.store(config.autosave != 0, std::memory_order_relaxed);
-    g_ssao = std::clamp(config.ssao, 0, 100);
+    g_ssao = beta_on ? std::clamp(config.ssao, 0, 100) : 0;
     g_bloom = std::clamp(config.bloom, 0, 100);
-    g_ssgi = std::clamp(config.ssgi, 0, 100);
-    g_filmic = config.filmic != 0;
+    g_ssgi = beta_on ? std::clamp(config.ssgi, 0, 100) : 0;
+    g_filmic = beta_on && (config.filmic != 0);
     g_vignette = std::clamp(config.vignette, 0, 100);
     g_adaptive_scale = config.adaptive_scale != 0;
     g_power_save.store(config.power_save != 0, std::memory_order_relaxed);
-    g_hd_textures_on = config.hd_textures != 0;
-    g_hd_fmv_on = config.hd_fmv != 0;
-    g_tex_dump_on = config.tex_dump != 0;
-    g_fmv_dump_on = config.fmv_dump != 0;
+    g_hd_textures_on = beta_on && (config.hd_textures != 0);
+    g_hd_fmv_on = beta_on && (config.hd_fmv != 0);
+    g_tex_dump_on = beta_on && (config.tex_dump != 0);
+    g_fmv_dump_on = beta_on && (config.fmv_dump != 0);
     {
         // Resolve mods/ and dumps/ inside the active per-game directory first (games/<slug>/),
         // falling back to the executable directory or working directory.
@@ -1182,7 +1189,9 @@ void poll_port(int port) {
         // Modular unlimited-length controller chords: default L3 = FFW Toggle, R3 = FFW Hold
         const bool ffw_toggle_now = !g_menu.is_open() && nocturne::hotkeys::pad_chord_active(raw_pad, g_hotkeys.ffw_toggle_pad);
         if (ffw_toggle_now && !ffw_toggle_was[port]) {
-            if (g_coop.active()) {
+            if (!g_experimental_beta.load(std::memory_order_relaxed)) {
+                // Turbo is gated behind Experimental / Beta Features
+            } else if (g_coop.active()) {
                 g_note_text = "Turbo disabled in Co-op";
                 g_note_until = SDL_GetTicks() + 1400;
                 menu_paint(false);
@@ -1935,6 +1944,7 @@ void menu_paint(bool show_again) {
         g_gpu_binning_on = ps2::gs::gpu::gpu_binning_enabled();
 #endif
         v.gpu_binning_on = g_gpu_binning_on;
+        v.experimental_beta = g_experimental_beta.load(std::memory_order_relaxed);
         v.adaptive_scale = g_adaptive_scale;
         v.hd_textures_on = g_hd_textures_on;
         v.hd_fmv_on = g_hd_fmv_on;
@@ -3046,6 +3056,28 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
     case Command::screenshot:
         take_manual_screenshot();
         break;
+    case Command::experimental_beta: {
+        const bool next = !g_experimental_beta.load(std::memory_order_relaxed);
+        g_experimental_beta.store(next, std::memory_order_relaxed);
+        g_keys.experimental_beta = next ? 1 : 0;
+        save_setting("experimental_beta", next ? "on" : "off", "experimental beta");
+        if (!next) g_turbo_toggled.store(false, std::memory_order_relaxed);
+        g_film_grain = next ? std::clamp(g_keys.film_grain, 0, 100) : 0;
+        g_crt_mask = next ? std::clamp(g_keys.crt_mask, 0, 2) : 0;
+        g_scanlines = next ? std::clamp(g_keys.scanlines, 0, 100) : 0;
+        g_ssao = next ? std::clamp(g_keys.ssao, 0, 100) : 0;
+        g_ssgi = next ? std::clamp(g_keys.ssgi, 0, 100) : 0;
+        g_filmic = next && (g_keys.filmic != 0);
+        g_hd_textures_on = next && (g_keys.hd_textures != 0);
+        g_hd_fmv_on = next && (g_keys.hd_fmv != 0);
+        g_tex_dump_on = next && (g_keys.tex_dump != 0);
+        g_fmv_dump_on = next && (g_keys.fmv_dump != 0);
+        g_turbo_ring_pause.store(next && (g_keys.turbo_ring_pause != 0), std::memory_order_relaxed);
+        set_notice(next
+            ? nocturne::i18n::tr("qm.beta.toast_on", "Experimental / Beta Features: ON (Use at your own risk)")
+            : nocturne::i18n::tr("qm.beta.toast_off", "Experimental / Beta Features: OFF (Safe Greenlit Mode)"));
+        break;
+    }
     case Command::gfx_preset:
         if (!from_choose) {
             g_preset_index = (g_preset_index + step % 4 + 4) % 4;
@@ -4262,6 +4294,8 @@ void poll() {
                     g_note_text = msg;
                     g_note_until = SDL_GetTicks() + 2600;
                     menu_paint(false);
+                } else if (!g_experimental_beta.load(std::memory_order_relaxed)) {
+                    // Turbo is gated behind Experimental / Beta Features
                 } else if (g_coop.active()) {
                     const std::string msg = "Turbo disabled in Co-op";
                     set_notice(msg);
@@ -5482,7 +5516,9 @@ int run_window(const std::function<int()> &emulate) {
         const std::string mods_spec = env_mods.empty() ? g_keys.active_mods : env_mods;
         const std::filesystem::path gdir = ps2::os::path(ps2::g_options.game_dir);
         g_installed_mods = mod_engine::Engine::scan_installed_mods(gdir, mods_spec);
-        g_mod_engine.load_from_game_dir(gdir, mods_spec, true);
+        if (g_experimental_beta.load(std::memory_order_relaxed) || dev_on) {
+            g_mod_engine.load_from_game_dir(gdir, mods_spec, true);
+        }
 #ifdef PS2_GPU
         ps2::gs::gpu::set_mod_tex_dirs(g_mod_engine.texture_override_dirs());
 #endif

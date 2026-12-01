@@ -109,6 +109,7 @@ struct Config {
     std::string active_mods;         // comma-separated gameplay mod priority list ("ModA,ModB,!DisabledMod")
     int mod_dev_mode = 0;            // 0 = off (default), 1 = developer hot-reload + F9 reload + F10 Modder Inspector
     int allow_native_plugins = 0;    // 0 = off (default), 1 = opt-in Layer 4 native .dll mod plugins
+    int experimental_beta = 0;       // 0 = Greenlit stable only (default), 1 = unlock Experimental / Beta features
     int settings_schema = 0;         // 2 = Pure Stock 1x one-time migration completed
 };
 
@@ -151,7 +152,7 @@ Config defaults();
 void parse(const std::string &text, Config &config, std::vector<std::string> &problems);
 
 std::string input_name(int input);              // "Left Shift", "Left Mouse"
-std::string default_file_text();                // keys.ini as written on the first start
+std::string default_file_text(bool is_ps1 = false); // keys.ini as written on the first start
 std::string card_text(const Config &config);    // the lines of the key card
 // the program's own keys cannot be given to the game: F1, F2, F5, F8, F9, F11
 bool is_reserved(int input);

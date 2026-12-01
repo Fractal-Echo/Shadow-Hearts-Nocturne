@@ -13,10 +13,36 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
     const float w = area.right - area.left - pad * 2.0f;
     const float y0 = area.top + 12.0f;
 
+    const bool beta_on = global_cfg_.experimental_beta;
     const std::string title_str = is_ps1
         ? nocturne::i18n::tr("launcher.settings.title_ps1", "Koudelka — PS1 Game & Engine Settings")
         : nocturne::i18n::tr("launcher.settings.title_ps2", "PS2 Game & Engine Settings");
-    draw_text(rt, title_str, fmt_h1_, D2D1::RectF(x, y0, x + w - 20.0f, y0 + 30), pal.accent);
+    draw_text(rt, title_str, fmt_h1_, D2D1::RectF(x, y0, x + w - 270.0f, y0 + 30), pal.accent);
+
+    // Master Experimental / Beta Gate toggle pill right in the Settings header
+    {
+        const float bw = 258.0f;
+        const D2D1_RECT_F br{x + w - bw, y0 + 1.0f, x + w, y0 + 30.0f};
+        const std::string blbl = beta_on
+            ? nocturne::i18n::tr("launcher.beta.pill_on", "[BETA] Experimental: ON (Own Risk)")
+            : nocturne::i18n::tr("launcher.beta.pill_off", "Experimental / Beta: OFF");
+        draw_button(rt, "set_beta_gate", br, blbl,
+                    beta_on ? col_rgba(145, 78, 18, 0.88f) : pal.card_bg,
+                    beta_on ? col_rgba(245, 190, 82, 0.95f) : pal.border,
+                    beta_on ? col_rgba(255, 245, 214) : pal.text_dim, false, [this]() {
+                        audio_.play(SoundCue::Click);
+                        global_cfg_.experimental_beta = !global_cfg_.experimental_beta;
+                        state_.settings.experimental_beta = global_cfg_.experimental_beta;
+                        save_global_config(state_.paths.root_dir, global_cfg_);
+                        persist_settings();
+                        show_toast(global_cfg_.experimental_beta
+                            ? nocturne::i18n::tr("launcher.beta.toast_on", "Experimental / Beta Features: ON (Use at your own risk)")
+                            : nocturne::i18n::tr("launcher.beta.toast_off", "Experimental / Beta Features: OFF (Greenlit safe mode)"));
+                    });
+        register_tooltip(br, beta_on
+            ? nocturne::i18n::tr("launcher.beta.tip_on", "Experimental / Beta Mode is ON — Use at your own risk. Click to return to Greenlit safe mode (hides & disables beta features at runtime while keeping saved preferences).")
+            : nocturne::i18n::tr("launcher.beta.tip_off", "Experimental / Beta Mode is OFF (Safe Greenlit Mode). Click to unlock [BETA] features (PGXP, HDR, FMV Enhancer, heavy Post-FX, HD Packs, Turbo, Co-op, Mods)."));
+    }
 
     // 4 Clean Sub-Tabs (strictly game & engine specific — Launcher settings live on the main Soul Chronicle Hub)
     const float tab_y = y0 + 38.0f;
@@ -263,11 +289,13 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                                    persist_settings("Koudelka Renderer updated");
                                });
             cy += 56.0f;
-            draw_toggle_row(rt, "set_kdl_pgxp", rx + 6, cy, cw - 12,
-                            nocturne::i18n::tr("launcher.settings.kdl_pgxp", "PGXP Geometry Precision"),
-                            nocturne::i18n::tr("launcher.settings.kdl_pgxp_sub", "Sub-pixel vertex snapping eliminates PS1 polygon wobble"),
-                            state_.settings.pgxp, pal, [this](bool v) { state_.settings.pgxp = v; persist_settings(); });
-            cy += 48.0f;
+            if (beta_on) {
+                draw_toggle_row(rt, "set_kdl_pgxp", rx + 6, cy, cw - 12,
+                                "[BETA] " + nocturne::i18n::tr("launcher.settings.kdl_pgxp", "PGXP Geometry Precision"),
+                                nocturne::i18n::tr("launcher.settings.kdl_pgxp_sub", "Sub-pixel vertex snapping eliminates PS1 polygon wobble"),
+                                state_.settings.pgxp, pal, [this](bool v) { state_.settings.pgxp = v; persist_settings(); });
+                cy += 48.0f;
+            }
             draw_segmented_row(rt, "set_kdl_f3d", rx + 6, cy, cw - 12,
                                nocturne::i18n::tr("launcher.settings.kdl_f3d", "3D Texture Filter"),
                                {"Nearest", "Bilinear", "Sharp"}, std::clamp(state_.settings.filter_3d, 0, 2), pal, [this](int idx) {
@@ -335,74 +363,78 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                             std::to_string(state_.settings.saturation) + "%", static_cast<float>(state_.settings.saturation) / 200.0f, pal,
                             [this](float t) { state_.settings.saturation = std::clamp(static_cast<int>(t * 40.0f + 0.5f) * 5, 0, 200); persist_settings(); });
             cy += 56.0f;
-            draw_segmented_row(rt, "set_kdl_fmv_up", lx + 6, cy, cw - 12,
-                               nocturne::i18n::tr("launcher.settings.fmv_upscale", "Real-Time FMV Enhancer"),
-                               {nocturne::i18n::tr("launcher.common.off", "Off"),
-                                nocturne::i18n::tr("launcher.settings.fmv_standard", "Standard"),
-                                nocturne::i18n::tr("launcher.settings.fmv_strong", "Strong")},
-                               std::clamp(state_.settings.fmv_upscale, 0, 2), pal, [this](int idx) {
-                                   state_.settings.fmv_upscale = std::clamp(idx, 0, 2);
-                                   persist_settings("FMV Enhancer updated");
-                               });
-            register_tooltip(D2D1::RectF(lx + 6, cy, lx + cw - 6, cy + 50.0f),
-                             nocturne::i18n::tr("launcher.settings.fmv_upscale_tip",
-                                                "Real-time GPU video enhancer for built-in FMVs: 8x8 macroblock deblocking + edge-directed upscale + adaptive detail sharpening (Off by default)."));
+            if (beta_on) {
+                draw_segmented_row(rt, "set_kdl_fmv_up", lx + 6, cy, cw - 12,
+                                   "[BETA] " + nocturne::i18n::tr("launcher.settings.fmv_upscale", "Real-Time FMV Enhancer"),
+                                   {nocturne::i18n::tr("launcher.common.off", "Off"),
+                                    nocturne::i18n::tr("launcher.settings.fmv_standard", "Standard"),
+                                    nocturne::i18n::tr("launcher.settings.fmv_strong", "Strong")},
+                                   std::clamp(state_.settings.fmv_upscale, 0, 2), pal, [this](int idx) {
+                                       state_.settings.fmv_upscale = std::clamp(idx, 0, 2);
+                                       persist_settings("FMV Enhancer updated");
+                                   });
+                register_tooltip(D2D1::RectF(lx + 6, cy, lx + cw - 6, cy + 50.0f),
+                                 nocturne::i18n::tr("launcher.settings.fmv_upscale_tip",
+                                                    "Real-time GPU video enhancer for built-in FMVs: 8x8 macroblock deblocking + edge-directed upscale + adaptive detail sharpening (Off by default)."));
+            }
 
-            panel(rx, top_y, cw, 240.0f, nocturne::i18n::tr("launcher.settings.ps1_fx_hdr", "ATMOSPHERE & CRT"));
+            panel(rx, top_y, cw, beta_on ? 240.0f : 110.0f, nocturne::i18n::tr("launcher.settings.ps1_fx_hdr", "ATMOSPHERE & CRT"));
             cy = top_y + 34.0f;
             draw_slider_row(rt, "set_vig", rx + 6, cy, cw - 12, nocturne::i18n::tr("launcher.settings.vignette", "Gothic Vignette"),
                             std::to_string(state_.settings.vignette) + "%", static_cast<float>(state_.settings.vignette) / 100.0f, pal,
                             [this](float t) { state_.settings.vignette = std::clamp(static_cast<int>(t * 20.0f + 0.5f) * 5, 0, 100); persist_settings(); });
-            cy += 48.0f;
-            draw_slider_row(rt, "set_grain", rx + 6, cy, cw - 12, nocturne::i18n::tr("launcher.settings.grain", "Animated Film Grain"),
-                            std::to_string(state_.settings.film_grain) + "%", static_cast<float>(state_.settings.film_grain) / 100.0f, pal,
-                            [this](float t) { state_.settings.film_grain = std::clamp(static_cast<int>(t * 20.0f + 0.5f) * 5, 0, 100); persist_settings(); });
-            cy += 48.0f;
-            draw_segmented_row(rt, "set_crt_mask", rx + 6, cy, cw - 12,
-                               nocturne::i18n::tr("launcher.settings.crt", "CRT Phosphor Mask"),
-                               {"Off", "Aperture", "Shadow"}, std::clamp(state_.settings.crt_mask, 0, 2), pal, [this](int idx) {
-                                   state_.settings.crt_mask = idx; persist_settings();
-                               });
+            if (beta_on) {
+                cy += 48.0f;
+                draw_slider_row(rt, "set_grain", rx + 6, cy, cw - 12, "[BETA] " + nocturne::i18n::tr("launcher.settings.grain", "Animated Film Grain"),
+                                std::to_string(state_.settings.film_grain) + "%", static_cast<float>(state_.settings.film_grain) / 100.0f, pal,
+                                [this](float t) { state_.settings.film_grain = std::clamp(static_cast<int>(t * 20.0f + 0.5f) * 5, 0, 100); persist_settings(); });
+                cy += 48.0f;
+                draw_segmented_row(rt, "set_crt_mask", rx + 6, cy, cw - 12,
+                                   "[BETA] " + nocturne::i18n::tr("launcher.settings.crt", "CRT Phosphor Mask"),
+                                   {"Off", "Aperture", "Shadow"}, std::clamp(state_.settings.crt_mask, 0, 2), pal, [this](int idx) {
+                                       state_.settings.crt_mask = idx; persist_settings();
+                                   });
 
-            const float hdr_y = top_y + 252.0f;
-            panel(rx, hdr_y, cw, 200.0f, nocturne::i18n::tr("launcher.settings.kdl_hdr_out", "NATIVE HDR OUTPUT (scRGB)"));
-            cy = hdr_y + 34.0f;
-            draw_segmented_row(rt, "set_kdl_hdr_mode", rx + 6, cy, cw - 12,
-                               nocturne::i18n::tr("launcher.settings.hdr_mode", "HDR Output Mode"),
-                               {nocturne::i18n::tr("launcher.common.off", "Off"),
-                                nocturne::i18n::tr("launcher.settings.hdr_auto", "Auto"),
-                                nocturne::i18n::tr("launcher.common.on", "On")},
-                               std::clamp(state_.settings.hdr_mode, 0, 2), pal, [this](int idx) {
-                                   state_.settings.hdr_mode = std::clamp(idx, 0, 2);
-                                   persist_settings("HDR Output updated");
-                               });
-            register_tooltip(D2D1::RectF(rx + 6, cy, rx + cw - 6, cy + 50.0f),
-                             nocturne::i18n::tr("launcher.settings.hdr_mode_tip",
-                                                "Native 16-bit linear scRGB HDR on Windows HDR displays. Off: SDR. Auto: engages automatically on HDR monitors. On: requests scRGB with safe SDR fallback."));
-            cy += 56.0f;
-            draw_slider_row(rt, "set_kdl_hdr_peak", rx + 6, cy, cw - 12,
-                            nocturne::i18n::tr("launcher.settings.hdr_peak", "HDR Peak Brightness"),
-                            std::to_string(std::clamp(state_.settings.hdr_peak_nits, 400, 1600)) + " nits",
-                            static_cast<float>(std::clamp(state_.settings.hdr_peak_nits, 400, 1600) - 400) / 1200.0f, pal,
-                            [this](float t) {
-                                state_.settings.hdr_peak_nits = std::clamp(400 + static_cast<int>(t * 24.0f + 0.5f) * 50, 400, 1600);
-                                persist_settings();
-                            });
-            register_tooltip(D2D1::RectF(rx + 6, cy, rx + cw - 6, cy + 44.0f),
-                             nocturne::i18n::tr("launcher.settings.hdr_peak_tip",
-                                                "Maximum highlight luminance (400-1600 nits) for candlelight, spells, and HDR Bloom."));
-            cy += 48.0f;
-            draw_slider_row(rt, "set_kdl_hdr_pw", rx + 6, cy, cw - 12,
-                            nocturne::i18n::tr("launcher.settings.hdr_paper_white", "HDR Paper White (UI)"),
-                            std::to_string(std::clamp(state_.settings.hdr_paper_white, 80, 400)) + " nits",
-                            static_cast<float>(std::clamp(state_.settings.hdr_paper_white, 80, 400) - 80) / 320.0f, pal,
-                            [this](float t) {
-                                state_.settings.hdr_paper_white = std::clamp(80 + static_cast<int>(t * 16.0f + 0.5f) * 20, 80, 400);
-                                persist_settings();
-                            });
-            register_tooltip(D2D1::RectF(rx + 6, cy, rx + cw - 6, cy + 44.0f),
-                             nocturne::i18n::tr("launcher.settings.hdr_paper_white_tip",
-                                                "Reference brightness (80-400 nits) for normal midtones and the F1/F10 UI overlay."));
+                const float hdr_y = top_y + 252.0f;
+                panel(rx, hdr_y, cw, 200.0f, "[BETA] " + nocturne::i18n::tr("launcher.settings.kdl_hdr_out", "NATIVE HDR OUTPUT (scRGB)"));
+                cy = hdr_y + 34.0f;
+                draw_segmented_row(rt, "set_kdl_hdr_mode", rx + 6, cy, cw - 12,
+                                   "[BETA] " + nocturne::i18n::tr("launcher.settings.hdr_mode", "HDR Output Mode"),
+                                   {nocturne::i18n::tr("launcher.common.off", "Off"),
+                                    nocturne::i18n::tr("launcher.settings.hdr_auto", "Auto"),
+                                    nocturne::i18n::tr("launcher.common.on", "On")},
+                                   std::clamp(state_.settings.hdr_mode, 0, 2), pal, [this](int idx) {
+                                       state_.settings.hdr_mode = std::clamp(idx, 0, 2);
+                                       persist_settings("HDR Output updated");
+                                   });
+                register_tooltip(D2D1::RectF(rx + 6, cy, rx + cw - 6, cy + 50.0f),
+                                 nocturne::i18n::tr("launcher.settings.hdr_mode_tip",
+                                                    "Native 16-bit linear scRGB HDR on Windows HDR displays. Off: SDR. Auto: engages automatically on HDR monitors. On: requests scRGB with safe SDR fallback."));
+                cy += 56.0f;
+                draw_slider_row(rt, "set_kdl_hdr_peak", rx + 6, cy, cw - 12,
+                                "[BETA] " + nocturne::i18n::tr("launcher.settings.hdr_peak", "HDR Peak Brightness"),
+                                std::to_string(std::clamp(state_.settings.hdr_peak_nits, 400, 1600)) + " nits",
+                                static_cast<float>(std::clamp(state_.settings.hdr_peak_nits, 400, 1600) - 400) / 1200.0f, pal,
+                                [this](float t) {
+                                    state_.settings.hdr_peak_nits = std::clamp(400 + static_cast<int>(t * 24.0f + 0.5f) * 50, 400, 1600);
+                                    persist_settings();
+                                });
+                register_tooltip(D2D1::RectF(rx + 6, cy, rx + cw - 6, cy + 44.0f),
+                                 nocturne::i18n::tr("launcher.settings.hdr_peak_tip",
+                                                    "Maximum highlight luminance (400-1600 nits) for candlelight, spells, and HDR Bloom."));
+                cy += 48.0f;
+                draw_slider_row(rt, "set_kdl_hdr_pw", rx + 6, cy, cw - 12,
+                                "[BETA] " + nocturne::i18n::tr("launcher.settings.hdr_paper_white", "HDR Paper White (UI)"),
+                                std::to_string(std::clamp(state_.settings.hdr_paper_white, 80, 400)) + " nits",
+                                static_cast<float>(std::clamp(state_.settings.hdr_paper_white, 80, 400) - 80) / 320.0f, pal,
+                                [this](float t) {
+                                    state_.settings.hdr_paper_white = std::clamp(80 + static_cast<int>(t * 16.0f + 0.5f) * 20, 80, 400);
+                                    persist_settings();
+                                });
+                register_tooltip(D2D1::RectF(rx + 6, cy, rx + cw - 6, cy + 44.0f),
+                                 nocturne::i18n::tr("launcher.settings.hdr_paper_white_tip",
+                                                    "Reference brightness (80-400 nits) for normal midtones and the F1/F10 UI overlay."));
+            }
         } else {
             panel(lx, top_y, cw, 470.0f, nocturne::i18n::tr("launcher.settings.upscale_hdr", "UPSCALING, AA & FILTERING"));
             float cy = top_y + 34.0f;
@@ -442,27 +474,33 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                             nocturne::i18n::tr("launcher.settings.deint", "Interlaced Field Blend"),
                             nocturne::i18n::tr("launcher.settings.deint_sub", "Smooths 480i interlaced flicker across odd/even fields"),
                             state_.settings.deinterlace, pal, [this](bool v) { state_.settings.deinterlace = v; persist_settings(); });
-            cy += 48.0f;
-            draw_segmented_row(rt, "set_crt_mask", lx + 6, cy, cw - 12,
-                               nocturne::i18n::tr("launcher.settings.crt", "CRT Phosphor Mask"),
-                               {"Off", "Aperture", "Shadow"}, std::clamp(state_.settings.crt_mask, 0, 2), pal, [this](int idx) {
-                                   state_.settings.crt_mask = idx; persist_settings();
-                               });
+            if (beta_on) {
+                cy += 48.0f;
+                draw_segmented_row(rt, "set_crt_mask", lx + 6, cy, cw - 12,
+                                   "[BETA] " + nocturne::i18n::tr("launcher.settings.crt", "CRT Phosphor Mask"),
+                                   {"Off", "Aperture", "Shadow"}, std::clamp(state_.settings.crt_mask, 0, 2), pal, [this](int idx) {
+                                       state_.settings.crt_mask = idx; persist_settings();
+                                   });
+            }
 
-            panel(rx, top_y, cw, 640.0f, nocturne::i18n::tr("launcher.settings.lighting_hdr", "LIGHTING & COLOR GRADING"));
+            panel(rx, top_y, cw, beta_on ? 640.0f : 440.0f, nocturne::i18n::tr("launcher.settings.lighting_hdr", "LIGHTING & COLOR GRADING"));
             cy = top_y + 34.0f;
-            draw_slider_row(rt, "set_ssao", rx + 6, cy, cw - 12, nocturne::i18n::tr("launcher.settings.ssao", "SSAO Ambient Occlusion"),
-                            std::to_string(state_.settings.ssao) + "%", static_cast<float>(state_.settings.ssao) / 100.0f, pal,
-                            [this](float t) { state_.settings.ssao = std::clamp(static_cast<int>(t * 20.0f + 0.5f) * 5, 0, 100); persist_settings(); });
-            cy += 48.0f;
+            if (beta_on) {
+                draw_slider_row(rt, "set_ssao", rx + 6, cy, cw - 12, "[BETA] " + nocturne::i18n::tr("launcher.settings.ssao", "SSAO Ambient Occlusion"),
+                                std::to_string(state_.settings.ssao) + "%", static_cast<float>(state_.settings.ssao) / 100.0f, pal,
+                                [this](float t) { state_.settings.ssao = std::clamp(static_cast<int>(t * 20.0f + 0.5f) * 5, 0, 100); persist_settings(); });
+                cy += 48.0f;
+            }
             draw_slider_row(rt, "set_bloom", rx + 6, cy, cw - 12, nocturne::i18n::tr("launcher.settings.bloom", "HDR Bloom Glow"),
                             std::to_string(state_.settings.bloom) + "%", static_cast<float>(state_.settings.bloom) / 100.0f, pal,
                             [this](float t) { state_.settings.bloom = std::clamp(static_cast<int>(t * 20.0f + 0.5f) * 5, 0, 100); persist_settings(); });
             cy += 48.0f;
-            draw_slider_row(rt, "set_ssgi", rx + 6, cy, cw - 12, nocturne::i18n::tr("launcher.settings.ssgi", "SSGI Light Bounce"),
-                            std::to_string(state_.settings.ssgi) + "%", static_cast<float>(state_.settings.ssgi) / 100.0f, pal,
-                            [this](float t) { state_.settings.ssgi = std::clamp(static_cast<int>(t * 20.0f + 0.5f) * 5, 0, 100); persist_settings(); });
-            cy += 48.0f;
+            if (beta_on) {
+                draw_slider_row(rt, "set_ssgi", rx + 6, cy, cw - 12, "[BETA] " + nocturne::i18n::tr("launcher.settings.ssgi", "SSGI Light Bounce"),
+                                std::to_string(state_.settings.ssgi) + "%", static_cast<float>(state_.settings.ssgi) / 100.0f, pal,
+                                [this](float t) { state_.settings.ssgi = std::clamp(static_cast<int>(t * 20.0f + 0.5f) * 5, 0, 100); persist_settings(); });
+                cy += 48.0f;
+            }
             draw_slider_row(rt, "set_vig", rx + 6, cy, cw - 12, nocturne::i18n::tr("launcher.settings.vignette", "Gothic Vignette"),
                             std::to_string(state_.settings.vignette) + "%", static_cast<float>(state_.settings.vignette) / 100.0f, pal,
                             [this](float t) { state_.settings.vignette = std::clamp(static_cast<int>(t * 20.0f + 0.5f) * 5, 0, 100); persist_settings(); });
@@ -492,15 +530,17 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
             draw_slider_row(rt, "set_temp", rx + 6, cy, cw - 12, nocturne::i18n::tr("launcher.settings.temp", "Gothic Color Temperature"),
                             tmp_buf, static_cast<float>(state_.settings.color_temp + 50) / 100.0f, pal,
                             [this](float t) { state_.settings.color_temp = std::clamp(-50 + static_cast<int>(t * 20.0f + 0.5f) * 5, -50, 50); persist_settings(); });
-            cy += 48.0f;
-            draw_slider_row(rt, "set_grain", rx + 6, cy, cw - 12, nocturne::i18n::tr("launcher.settings.grain", "Animated Film Grain"),
-                            std::to_string(state_.settings.film_grain) + "%", static_cast<float>(state_.settings.film_grain) / 100.0f, pal,
-                            [this](float t) { state_.settings.film_grain = std::clamp(static_cast<int>(t * 20.0f + 0.5f) * 5, 0, 100); persist_settings(); });
-            cy += 48.0f;
-            draw_toggle_row(rt, "set_filmic", rx + 6, cy, cw - 12,
-                            nocturne::i18n::tr("launcher.settings.filmic", "Filmic Tone Mapping"),
-                            nocturne::i18n::tr("launcher.settings.filmic_sub", "Rich cinematic contrast curve in blit.wgsl"),
-                            state_.settings.filmic, pal, [this](bool v) { state_.settings.filmic = v; persist_settings(); });
+            if (beta_on) {
+                cy += 48.0f;
+                draw_slider_row(rt, "set_grain", rx + 6, cy, cw - 12, "[BETA] " + nocturne::i18n::tr("launcher.settings.grain", "Animated Film Grain"),
+                                std::to_string(state_.settings.film_grain) + "%", static_cast<float>(state_.settings.film_grain) / 100.0f, pal,
+                                [this](float t) { state_.settings.film_grain = std::clamp(static_cast<int>(t * 20.0f + 0.5f) * 5, 0, 100); persist_settings(); });
+                cy += 48.0f;
+                draw_toggle_row(rt, "set_filmic", rx + 6, cy, cw - 12,
+                                "[BETA] " + nocturne::i18n::tr("launcher.settings.filmic", "Filmic Tone Mapping"),
+                                nocturne::i18n::tr("launcher.settings.filmic_sub", "Rich cinematic contrast curve in blit.wgsl"),
+                                state_.settings.filmic, pal, [this](bool v) { state_.settings.filmic = v; persist_settings(); });
+            }
         }
     } else if (settings_subtab_ == 2) {
         // ---- TAB 2: GAMEPLAY & AUDIO (Per-Game only; Launcher settings live in the Soul Chronicle Gear modal!) ----
@@ -519,24 +559,26 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                         nocturne::i18n::tr("launcher.settings.autosave_sub", "Rolling safety save on new area entry (never overwrites Slots 0-9)"),
                         state_.settings.autosave, pal, [this](bool v) { state_.settings.autosave = v; persist_settings(); });
         cy += 46.0f;
-        {
-            static constexpr int kSp[5] = {15, 2, 3, 4, 0};
-            int ti = 2;
-            for (int i = 0; i < 5; ++i)
-                if (kSp[i] == state_.settings.turbo_speed) ti = i;
-            draw_segmented_row(rt, "set_turbo", lx + 6, cy, cw - 12,
-                               nocturne::i18n::tr("launcher.settings.turbo", "Turbo Speed (Tab / F3 / L3)"),
-                               {"1.5x", "2x", "3x", "4x", "Max"}, ti, pal, [this](int idx) {
-                                   state_.settings.turbo_speed = kSp[std::clamp(idx, 0, 4)]; persist_settings();
-                               });
-        }
-        cy += 56.0f;
-        if (!is_ps1) {
-            draw_toggle_row(rt, "set_turbo_ring_pause", lx + 6, cy, cw - 12,
-                            nocturne::i18n::tr("launcher.settings.turbo_ring", "Auto-Pause Turbo on Judgment Ring"),
-                            nocturne::i18n::tr("launcher.settings.turbo_ring_sub", "Suspend fast-forward during Judgment Rings and restore afterward"),
-                            state_.settings.turbo_ring_pause, pal, [this](bool v) { state_.settings.turbo_ring_pause = v; persist_settings(); });
-            cy += 46.0f;
+        if (beta_on) {
+            {
+                static constexpr int kSp[5] = {15, 2, 3, 4, 0};
+                int ti = 2;
+                for (int i = 0; i < 5; ++i)
+                    if (kSp[i] == state_.settings.turbo_speed) ti = i;
+                draw_segmented_row(rt, "set_turbo", lx + 6, cy, cw - 12,
+                                   "[BETA] " + nocturne::i18n::tr("launcher.settings.turbo", "Turbo Speed (Tab / F3 / L3)"),
+                                   {"1.5x", "2x", "3x", "4x", "Max"}, ti, pal, [this](int idx) {
+                                       state_.settings.turbo_speed = kSp[std::clamp(idx, 0, 4)]; persist_settings();
+                                   });
+            }
+            cy += 56.0f;
+            if (!is_ps1) {
+                draw_toggle_row(rt, "set_turbo_ring_pause", lx + 6, cy, cw - 12,
+                                "[BETA] " + nocturne::i18n::tr("launcher.settings.turbo_ring", "Auto-Pause Turbo on Judgment Ring"),
+                                nocturne::i18n::tr("launcher.settings.turbo_ring_sub", "Suspend fast-forward during Judgment Rings and restore afterward"),
+                                state_.settings.turbo_ring_pause, pal, [this](bool v) { state_.settings.turbo_ring_pause = v; persist_settings(); });
+                cy += 46.0f;
+            }
         }
         draw_toggle_row(rt, "set_power_save", lx + 6, cy, cw - 12,
                         nocturne::i18n::tr("launcher.settings.power_save", "Idle / Minimized Power-Save"),
@@ -748,7 +790,7 @@ void LauncherApp::render_launcher_settings_modal(ID2D1RenderTarget *rt, float w,
     }
 
     const float mw = std::min(560.0f, w - 80.0f);
-    const float mh = std::min(520.0f, h - kTitlebarH - 48.0f);
+    const float mh = std::min(574.0f, h - kTitlebarH - 36.0f);
     const D2D1_RECT_F box{(w - mw) * 0.5f, kTitlebarH + (h - kTitlebarH - mh) * 0.5f,
                           (w + mw) * 0.5f, kTitlebarH + (h - kTitlebarH + mh) * 0.5f};
 
@@ -886,6 +928,28 @@ void LauncherApp::render_launcher_settings_modal(ID2D1RenderTarget *rt, float w,
                                start_update_check();
                            }
                        });
+    cy += 58.0f;
+
+    // 8. Experimental / Beta Features Master Gate ("Use at your own risk")
+    draw_toggle_row(rt, "lset_experimental_beta", ix, cy, iw,
+                    nocturne::i18n::tr("launcher.beta.toggle", "Experimental / Beta Features"),
+                    nocturne::i18n::tr("launcher.beta.toggle_sub", "Use at your own risk — unlocks PGXP, HDR, FMV Enhancer, heavy Post-FX, HD Packs, Turbo, Co-op & Mods"),
+                    global_cfg_.experimental_beta, pal, [this](bool v) {
+                        global_cfg_.experimental_beta = v;
+                        state_.settings.experimental_beta = v;
+                        save_global_config(state_.paths.root_dir, global_cfg_);
+                        if (page_ != Page::Trilogy) persist_settings();
+                        if (!v && (page_ == Page::Tools || page_ == Page::Coop)) {
+                            page_ = Page::Home;
+                        }
+                        show_toast(v
+                            ? nocturne::i18n::tr("launcher.beta.toast_on", "Experimental / Beta Features: ON (Use at your own risk)")
+                            : nocturne::i18n::tr("launcher.beta.toast_off", "Experimental / Beta Features: OFF (Greenlit safe mode)"));
+                    });
+    register_tooltip(D2D1::RectF(ix, cy, ix + iw, cy + 44.0f),
+                     global_cfg_.experimental_beta
+                         ? nocturne::i18n::tr("launcher.beta.tip_on", "Experimental / Beta Mode is ON — Use at your own risk. Click to return to Greenlit safe mode (hides & disables beta features at runtime while keeping saved preferences).")
+                         : nocturne::i18n::tr("launcher.beta.tip_off", "Experimental / Beta Mode is OFF (Safe Greenlit Mode). Click to unlock [BETA] features (PGXP, HDR, FMV Enhancer, heavy Post-FX, HD Packs, Turbo, Co-op, Mods)."));
 }
 
 void LauncherApp::render_updates_view(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Palette &pal) {

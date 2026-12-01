@@ -25,6 +25,7 @@ enum class Command {
     // Save States Page
     slot_save, slot_load, slot_delete,
     // Graphics Tab
+    experimental_beta,
     gfx_preset, scale_pow2, scale_custom_begin, adaptive_scale, present_mode,
     look, sharp_2d, sharp_3d, anisotropy, fsr_upscale, cas_sharpen, aa_mode, lod_bias, aspect, true_widescreen, hud_anchor, brightness, contrast, saturation, color_temp, gamma,
     scanlines, crt_mask, film_grain, deinterlace, ssao, bloom, ssgi, filmic, vignette,
@@ -42,6 +43,7 @@ enum class Command {
 
 struct Values {
     // Graphics
+    bool experimental_beta = false;
     std::string look;
     int scale_now = 1;
     int scale_next = 1;
@@ -286,6 +288,7 @@ private:
     SavePickerMode save_mode_ = SavePickerMode::browse;
     bool direct_picker_ = false;  // opened straight into save_states via F5/F8 (Esc closes menu)
     SettingsTab tab_ = SettingsTab::graphics;
+    bool beta_on_ = false;
     int selected_ = 0;
     int top_ = 0;
     int main_selected_ = 0;
