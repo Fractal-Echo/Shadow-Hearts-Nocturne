@@ -628,6 +628,83 @@ struct GpuHwBackend::Impl {
     int staging_idx = 0;
     bool staging_primed = false;
 
+    // Reusable staging texture + 16x16 tile mask (64x32 = 2048 bits) tracking which VRAM tiles were HW-rendered
+    ComPtr<ID3D11Texture2D> copy_staging_tex;
+    int copy_staging_w = 0;
+    int copy_staging_h = 0;
+    std::uint64_t rt_drawn_mask[32]{};
+
+    void mark_rt_drawn(int x1, int y1, int x2, int y2) noexcept {
+        if (x2 < x1 || y2 < y1) return;
+        const int tx0 = std::clamp(x1 >> 4, 0, 63);
+        const int tx1 = std::clamp(x2 >> 4, 0, 63);
+        const int ty0 = std::clamp(y1 >> 4, 0, 31);
+        const int ty1 = std::clamp(y2 >> 4, 0, 31);
+        const std::uint64_t bits = (tx1 - tx0 >= 63) ? ~0ULL : (((1ULL << (tx1 - tx0 + 1)) - 1ULL) << tx0);
+        for (int ty = ty0; ty <= ty1; ++ty) rt_drawn_mask[ty] |= bits;
+    }
+
+    void clear_rt_drawn(int x, int y, int w, int h) noexcept {
+        if (w <= 0 || h <= 0) return;
+        if (w >= Gpu::kVramWidth && h >= Gpu::kVramHeight) {
+            std::memset(rt_drawn_mask, 0, sizeof(rt_drawn_mask));
+            return;
+        }
+        const int tx0 = std::clamp(x >> 4, 0, 63);
+        const int tx1 = std::clamp((x + w - 1) >> 4, 0, 63);
+        const int ty0 = std::clamp(y >> 4, 0, 31);
+        const int ty1 = std::clamp((y + h - 1) >> 4, 0, 31);
+        const std::uint64_t bits = (tx1 - tx0 >= 63) ? ~0ULL : (((1ULL << (tx1 - tx0 + 1)) - 1ULL) << tx0);
+        for (int ty = ty0; ty <= ty1; ++ty) rt_drawn_mask[ty] &= ~bits;
+    }
+
+    bool is_rt_drawn(int x, int y, int w, int h) const noexcept {
+        if (w <= 0 || h <= 0) return false;
+        for (int yy = 0; yy < h; yy += 16) {
+            const int ty = ((y + yy) & 511) >> 4;
+            const std::uint64_t row_bits = rt_drawn_mask[ty];
+            if (!row_bits) continue;
+            for (int xx = 0; xx < w; xx += 16) {
+                const int tx = ((x + xx) & 1023) >> 4;
+                if (row_bits & (1ULL << tx)) return true;
+            }
+            const int tx_end = ((x + w - 1) & 1023) >> 4;
+            if (row_bits & (1ULL << tx_end)) return true;
+        }
+        const int ty_end = ((y + h - 1) & 511) >> 4;
+        if (rt_drawn_mask[ty_end]) {
+            for (int xx = 0; xx < w; xx += 16) {
+                const int tx = ((x + xx) & 1023) >> 4;
+                if (rt_drawn_mask[ty_end] & (1ULL << tx)) return true;
+            }
+            const int tx_end = ((x + w - 1) & 1023) >> 4;
+            if (rt_drawn_mask[ty_end] & (1ULL << tx_end)) return true;
+        }
+        return false;
+    }
+
+    bool ensure_copy_staging(int w_px, int h_px) {
+        if (copy_staging_tex && copy_staging_w >= w_px && copy_staging_h >= h_px) return true;
+        copy_staging_tex.Reset();
+        D3D11_TEXTURE2D_DESC td{};
+        td.Width = static_cast<UINT>(w_px);
+        td.Height = static_cast<UINT>(h_px);
+        td.MipLevels = 1;
+        td.ArraySize = 1;
+        td.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        td.SampleDesc.Count = 1;
+        td.Usage = D3D11_USAGE_STAGING;
+        td.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        if (FAILED(device->CreateTexture2D(&td, nullptr, &copy_staging_tex))) {
+            copy_staging_w = 0;
+            copy_staging_h = 0;
+            return false;
+        }
+        copy_staging_w = w_px;
+        copy_staging_h = h_px;
+        return true;
+    }
+
     // Direct DXGI Flip-Model Swapchain + GPU Post-FX + UI Overlay resources (zero CPU readback!)
     ComPtr<IDXGISwapChain1> swapchain;
     ComPtr<ID3D11RenderTargetView> bb_rtv;
@@ -1151,6 +1228,7 @@ void GpuHwBackend::blit_vram_rect_to_rt(const std::uint16_t *vram_1x, int x, int
     if (impl_->batch_has_3d_textured) {
         impl_->flush_batch();
     }
+    impl_->clear_rt_drawn(x, y, w, h);
     impl_->mark_dirty_rect(x, y, w, h);
     impl_->pending_vram_ptr = vram_1x;
 
@@ -1176,6 +1254,140 @@ void GpuHwBackend::sync_full_vram(const std::uint16_t *vram_1x) {
     blit_vram_rect_to_rt(vram_1x, 0, 0, Gpu::kVramWidth, Gpu::kVramHeight);
 }
 
+bool GpuHwBackend::copy_vram_rect(std::uint16_t *vram_1x, int sx, int sy, int dx, int dy, int w, int h,
+                                  bool check_mask, std::uint16_t mask_or) {
+#ifndef _WIN32
+    (void)vram_1x; (void)sx; (void)sy; (void)dx; (void)dy; (void)w; (void)h;
+    (void)check_mask; (void)mask_or;
+    return false;
+#else
+    if (!impl_->available || !vram_1x || w <= 0 || h <= 0) return false;
+    if (!impl_->is_rt_drawn(sx, sy, w, h)) return false;
+
+    if (impl_->vram_dirty) {
+        impl_->sync_vram_texture(vram_1x);
+    }
+    impl_->flush_batch();
+
+    const int s = impl_->scale;
+    const bool src_in_bounds = (sx >= 0 && sy >= 0 && sx + w <= Gpu::kVramWidth && sy + h <= Gpu::kVramHeight);
+    if (!src_in_bounds) return false;
+
+    const int sw_px = w * s;
+    const int sh_px = h * s;
+    if (!impl_->ensure_copy_staging(sw_px, sh_px)) return false;
+
+    D3D11_BOX src_box{};
+    src_box.left = static_cast<UINT>(sx * s);
+    src_box.top = static_cast<UINT>(sy * s);
+    src_box.front = 0;
+    src_box.right = static_cast<UINT>((sx + w) * s);
+    src_box.bottom = static_cast<UINT>((sy + h) * s);
+    src_box.back = 1;
+    impl_->ctx->CopySubresourceRegion(impl_->copy_staging_tex.Get(), 0, 0, 0, 0,
+                                      impl_->rt_tex.Get(), 0, &src_box);
+
+    D3D11_MAPPED_SUBRESOURCE mapped{};
+    if (FAILED(impl_->ctx->Map(impl_->copy_staging_tex.Get(), 0, D3D11_MAP_READ, 0, &mapped))) {
+        return false;
+    }
+
+    const int half = s / 2;
+    const auto *base_ptr = static_cast<const std::uint8_t *>(mapped.pData);
+    for (int y = 0; y < h; ++y) {
+        const auto *row_ptr = base_ptr + static_cast<std::size_t>(y * s + half) * mapped.RowPitch;
+        const int ty = (dy + y) & (Gpu::kVramHeight - 1);
+        std::uint16_t *dst_row = vram_1x + static_cast<std::size_t>(ty) * Gpu::kVramWidth;
+        for (int x = 0; x < w; ++x) {
+            const int tx = (dx + x) & (Gpu::kVramWidth - 1);
+            if (check_mask && (dst_row[tx] & 0x8000u)) continue;
+            const auto *px = row_ptr + static_cast<std::size_t>(x * s + half) * 4u;
+            const std::uint16_t r5 = static_cast<std::uint16_t>(px[0] >> 3);
+            const std::uint16_t g5 = static_cast<std::uint16_t>(px[1] >> 3);
+            const std::uint16_t b5 = static_cast<std::uint16_t>(px[2] >> 3);
+            const std::uint16_t stp = (px[3] >= 128u) ? 0x8000u : 0u;
+            dst_row[tx] = static_cast<std::uint16_t>(r5 | (g5 << 5) | (b5 << 10) | stp | mask_or);
+        }
+    }
+    impl_->ctx->Unmap(impl_->copy_staging_tex.Get(), 0);
+
+    // Mark 1x CPU VRAM dirty so subsequent 15-bit textured draws (e.g. battle shatter quads) sample the live scene
+    impl_->mark_dirty_rect(dx, dy, w, h);
+
+    // Also copy high-res rt_tex -> rt_tex via copy_staging_tex (safe even for overlapping rects!)
+    const bool dst_in_bounds = (dx >= 0 && dy >= 0 && dx + w <= Gpu::kVramWidth && dy + h <= Gpu::kVramHeight);
+    if (!check_mask && dst_in_bounds) {
+        D3D11_BOX stg_box{};
+        stg_box.left = 0;
+        stg_box.top = 0;
+        stg_box.front = 0;
+        stg_box.right = static_cast<UINT>(sw_px);
+        stg_box.bottom = static_cast<UINT>(sh_px);
+        stg_box.back = 1;
+        impl_->ctx->CopySubresourceRegion(impl_->rt_tex.Get(), 0,
+                                          static_cast<UINT>(dx * s), static_cast<UINT>(dy * s), 0,
+                                          impl_->copy_staging_tex.Get(), 0, &stg_box);
+        impl_->mark_rt_drawn(dx, dy, dx + w - 1, dy + h - 1);
+    } else {
+        blit_vram_rect_to_rt(vram_1x, dx, dy, w, h);
+    }
+    return true;
+#endif
+}
+
+void GpuHwBackend::sync_rt_rect_to_vram(std::uint16_t *vram_1x, int sx, int sy, int w, int h) {
+#ifndef _WIN32
+    (void)vram_1x; (void)sx; (void)sy; (void)w; (void)h;
+#else
+    if (!impl_->available || !vram_1x || w <= 0 || h <= 0) return;
+    if (!impl_->is_rt_drawn(sx, sy, w, h)) return;
+    if (sx < 0 || sy < 0 || sx + w > Gpu::kVramWidth || sy + h > Gpu::kVramHeight) return;
+
+    if (impl_->vram_dirty) {
+        impl_->sync_vram_texture(vram_1x);
+    }
+    impl_->flush_batch();
+
+    const int s = impl_->scale;
+    const int sw_px = w * s;
+    const int sh_px = h * s;
+    if (!impl_->ensure_copy_staging(sw_px, sh_px)) return;
+
+    D3D11_BOX src_box{};
+    src_box.left = static_cast<UINT>(sx * s);
+    src_box.top = static_cast<UINT>(sy * s);
+    src_box.front = 0;
+    src_box.right = static_cast<UINT>((sx + w) * s);
+    src_box.bottom = static_cast<UINT>((sy + h) * s);
+    src_box.back = 1;
+    impl_->ctx->CopySubresourceRegion(impl_->copy_staging_tex.Get(), 0, 0, 0, 0,
+                                      impl_->rt_tex.Get(), 0, &src_box);
+
+    D3D11_MAPPED_SUBRESOURCE mapped{};
+    if (FAILED(impl_->ctx->Map(impl_->copy_staging_tex.Get(), 0, D3D11_MAP_READ, 0, &mapped))) {
+        return;
+    }
+
+    const int half = s / 2;
+    const auto *base_ptr = static_cast<const std::uint8_t *>(mapped.pData);
+    for (int y = 0; y < h; ++y) {
+        const auto *row_ptr = base_ptr + static_cast<std::size_t>(y * s + half) * mapped.RowPitch;
+        const int ty = (sy + y) & (Gpu::kVramHeight - 1);
+        std::uint16_t *dst_row = vram_1x + static_cast<std::size_t>(ty) * Gpu::kVramWidth;
+        for (int x = 0; x < w; ++x) {
+            const int tx = (sx + x) & (Gpu::kVramWidth - 1);
+            const auto *px = row_ptr + static_cast<std::size_t>(x * s + half) * 4u;
+            const std::uint16_t r5 = static_cast<std::uint16_t>(px[0] >> 3);
+            const std::uint16_t g5 = static_cast<std::uint16_t>(px[1] >> 3);
+            const std::uint16_t b5 = static_cast<std::uint16_t>(px[2] >> 3);
+            const std::uint16_t stp = (px[3] >= 128u) ? 0x8000u : 0u;
+            dst_row[tx] = static_cast<std::uint16_t>(r5 | (g5 << 5) | (b5 << 10) | stp);
+        }
+    }
+    impl_->ctx->Unmap(impl_->copy_staging_tex.Get(), 0);
+#endif
+}
+
 void GpuHwBackend::draw_triangle(const HwVertex &v0, const HwVertex &v1, const HwVertex &v2,
                                  bool semi_trans, int semi_mode,
                                  int clip_x1, int clip_y1, int clip_x2, int clip_y2,
@@ -1188,6 +1400,13 @@ void GpuHwBackend::draw_triangle(const HwVertex &v0, const HwVertex &v1, const H
     }
     if (textured) {
         impl_->batch_has_3d_textured = true;
+    }
+    {
+        const int bx0 = std::max(clip_x1, static_cast<int>(std::floor(std::min({v0.x, v1.x, v2.x}))));
+        const int by0 = std::max(clip_y1, static_cast<int>(std::floor(std::min({v0.y, v1.y, v2.y}))));
+        const int bx1 = std::min(clip_x2, static_cast<int>(std::ceil(std::max({v0.x, v1.x, v2.x}))));
+        const int by1 = std::min(clip_y2, static_cast<int>(std::ceil(std::max({v0.y, v1.y, v2.y}))));
+        impl_->mark_rt_drawn(bx0, by0, bx1, by1);
     }
 
     if (!semi_trans) {

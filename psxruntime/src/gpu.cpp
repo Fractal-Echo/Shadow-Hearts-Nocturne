@@ -1533,6 +1533,12 @@ void Gpu::execute_gp0_packet() {
         int h = static_cast<int>((((cmd_buf_[3] >> 16) - 1u) & 0x1FFu) + 1u);
         const std::uint16_t mask_or = force_set_mask ? 0x8000u : 0u;
 
+        if (is_hw_renderer_active() &&
+            hw_->copy_vram_rect(vram.data(), sx, sy, dx, dy, w, h, check_mask_before_draw, mask_or)) {
+            ms_clut_cache_n_ = 0;
+            return;
+        }
+
         std::vector<std::uint16_t> tmp(static_cast<std::size_t>(w * h));
         for (int y = 0; y < h; ++y) {
             for (int x = 0; x < w; ++x) {
@@ -1576,6 +1582,9 @@ void Gpu::execute_gp0_packet() {
         const int sy = static_cast<int>((cmd_buf_[1] >> 16) & 0x1FFu);
         const int w = static_cast<int>(((cmd_buf_[2] - 1u) & 0x3FFu) + 1u);
         const int h = static_cast<int>((((cmd_buf_[2] >> 16) - 1u) & 0x1FFu) + 1u);
+        if (is_hw_renderer_active()) {
+            hw_->sync_rt_rect_to_vram(vram.data(), sx, sy, w, h);
+        }
         read_fifo_.clear();
         read_fifo_.reserve(static_cast<std::size_t>(w * h + 1));
         for (int y = 0; y < h; ++y) {

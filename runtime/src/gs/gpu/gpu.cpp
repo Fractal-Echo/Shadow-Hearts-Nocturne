@@ -4997,20 +4997,22 @@ void draw(const State &st, const Vertex *v, int count) {
         const std::uint32_t kind = rec[1] & kKindMask;
         sroute = kind > 1 ? 0 : cache.route;
         if (sroute == 1 && g_scale > 1u && (flags & 2u) && !cache.mip_top) {
-            // 1. Upscaled bilinear 2D sprites (kind == 1, e.g. SH1 pre-rendered background & combat backdrop tiles)
-            //    must run in gs.wgsl's compute painter where lines 1664-1669 clamp UV sampling strictly inside the
-            //    sprite's native texel rect — preventing black VRAM padding seam lines at 4K/6x/8K internal scale.
-            // 2. HD Crisp-AA (PS2_SHARP_2D=3) also routes eligible flat/FST 2D UI quads to gs.wgsl.
-            bool route_to_painter = (kind == 1u) && ((flags & 16384u) != 0u || g_sharp_2d == 3u);
-            if (!route_to_painter && g_sharp_2d == 3u) {
-                bool crisp_2d = fst;
-                if (!crisp_2d && kind == 0u && count >= 3) {
+            // 1. Upscaled bilinear 2D sprites (kind == 1) and flat axis-aligned 2D quads (kind == 0 with FST or
+            //    screen-aligned constant-Z rect, e.g. SH1 pre-rendered backgrounds, combat backdrops, and HUD tiles)
+            //    must run in gs.wgsl's compute painter where 2x2 bilinear taps are clamped strictly inside the
+            //    primitive's native texel rect — eliminating black VRAM padding seam lines at 2x-8K scale.
+            // 2. HD Crisp-AA (PS2_SHARP_2D=3) also routes eligible 2D sprites and flat/FST quads to gs.wgsl.
+            const bool want_2d_painter = ((flags & 16384u) != 0u) || (g_sharp_2d == 3u);
+            bool route_to_painter = (kind == 1u) && want_2d_painter;
+            if (!route_to_painter && want_2d_painter) {
+                bool is_2d_quad = fst;
+                if (!is_2d_quad && kind == 0u && count >= 3) {
                     const bool flat = v[0].y == v[1].y || v[1].y == v[2].y || v[2].y == v[0].y;
                     const bool upright = v[0].x == v[1].x || v[1].x == v[2].x || v[2].x == v[0].x;
                     const bool level = v[0].z == v[1].z && v[1].z == v[2].z;
-                    crisp_2d = flat && upright && level;
+                    is_2d_quad = flat && upright && level;
                 }
-                route_to_painter = crisp_2d;
+                route_to_painter = is_2d_quad;
             }
             if (route_to_painter) sroute = 0;
         }

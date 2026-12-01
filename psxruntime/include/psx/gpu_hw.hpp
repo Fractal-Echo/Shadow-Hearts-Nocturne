@@ -45,6 +45,16 @@ public:
     // Blit a rectangle from 1x CPU VRAM to the scaled GPU render target (for FillRect / LoadImage / CopyVram / state load)
     void blit_vram_rect_to_rt(const std::uint16_t *vram_1x, int x, int y, int w, int h);
 
+    // Sync a hardware-rendered framebuffer rect on GP0(0x80) CopyVram:
+    // If (sx,sy,w,h) was rendered by D3D11 HW, copies high-res rt_tex -> rt_tex AND reads back 1x RGB555 into vram_1x
+    // so subsequent 15-bit textured draws (e.g. Koudelka battle-transition shatter/zoom) sample the live 3D scene.
+    // Returns false if (sx,sy,w,h) contains pure CPU-uploaded texture/CLUT data (caller uses exact 1x CPU copy).
+    bool copy_vram_rect(std::uint16_t *vram_1x, int sx, int sy, int dx, int dy, int w, int h,
+                        bool check_mask, std::uint16_t mask_or);
+
+    // Sync a hardware-rendered framebuffer rect back to 1x CPU VRAM before GP0(0xC0) VramToCpu readback.
+    void sync_rt_rect_to_vram(std::uint16_t *vram_1x, int sx, int sy, int w, int h);
+
     // Full sync of 1x VRAM to GPU render target
     void sync_full_vram(const std::uint16_t *vram_1x);
 
