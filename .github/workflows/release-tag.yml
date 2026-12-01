@@ -158,8 +158,8 @@ jobs:
             gh release upload $tag $zipName $modStudioZip --clobber
           } else {
             if ($isPre) {
-              gh release create $tag $zipName $modStudioZip --title "Shadow Hearts: Nocturne $tag" --notes-file release_notes.md --target $tag --prerelease
+              gh release create $tag $zipName $modStudioZip --title "Shadow Hearts: Nocturne $tag" --notes-file release_notes.md --target $env:GITHUB_SHA --prerelease
             } else {
-              gh release create $tag $zipName $modStudioZip --title "Shadow Hearts: Nocturne $tag" --notes-file release_notes.md --target $tag
+              gh release create $tag $zipName $modStudioZip --title "Shadow Hearts: Nocturne $tag" --notes-file release_notes.md --target $env:GITHUB_SHA
             }
           }
