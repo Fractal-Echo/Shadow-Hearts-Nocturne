@@ -1,21 +1,49 @@
 #include "launcher_internal.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <sstream>
 #include <thread>
 
 #ifdef _WIN32
 #include <commdlg.h>
 #include <shlobj.h>
+#include <shobjidl.h>
 
 namespace launcher {
 
 namespace {
 
 static std::filesystem::path browse_for_folder_win32(HWND owner, const std::wstring &title) {
+    // Prefer modern Windows 10/11 Explorer folder picker (IFileOpenDialog + FOS_PICKFOLDERS)
+    IFileOpenDialog *pfd = nullptr;
+    if (SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&pfd))) && pfd) {
+        DWORD opts = 0;
+        if (SUCCEEDED(pfd->GetOptions(&opts))) {
+            pfd->SetOptions(opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
+        }
+        pfd->SetTitle(title.c_str());
+        std::filesystem::path res;
+        if (SUCCEEDED(pfd->Show(owner))) {
+            IShellItem *psi = nullptr;
+            if (SUCCEEDED(pfd->GetResult(&psi)) && psi) {
+                PWSTR path_str = nullptr;
+                if (SUCCEEDED(psi->GetDisplayName(SIGDN_FILESYSPATH, &path_str)) && path_str) {
+                    res = std::filesystem::path(path_str);
+                    CoTaskMemFree(path_str);
+                }
+                psi->Release();
+            }
+        }
+        pfd->Release();
+        return res;
+    }
+
+    // Legacy fallback
     BROWSEINFOW bi{};
     bi.hwndOwner = owner;
     bi.lpszTitle = title.c_str();
@@ -26,6 +54,120 @@ static std::filesystem::path browse_for_folder_win32(HWND owner, const std::wstr
     const BOOL ok = SHGetPathFromIDListW(pidl, buf);
     CoTaskMemFree(pidl);
     return ok ? std::filesystem::path(buf) : std::filesystem::path{};
+}
+
+struct NativeScanResult {
+    std::string koudelka_dir;
+    std::string sh1;
+    std::string sh2_d1;
+    std::string sh2_d2;
+    std::string sh2_dc_d1;
+    std::string sh2_dc_d2;
+    std::string sh3;
+};
+
+static std::string to_lower_ascii(std::string s) {
+    for (char &c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+
+static std::string probe_disc_serial_native(const std::filesystem::path &p) {
+    // Scan first 512 KiB of .iso/.bin for PS1/PS2 SYSTEM.CNF / boot ELF serials (zero external deps)
+    std::ifstream f(p, std::ios::binary);
+    if (!f) return {};
+    std::string buf(512 * 1024, '\0');
+    f.read(buf.data(), static_cast<std::streamsize>(buf.size()));
+    const std::streamsize got = f.gcount();
+    if (got <= 0) return {};
+    buf.resize(static_cast<std::size_t>(got));
+
+    static constexpr const char *kKnownSerials[] = {
+        "SLUS_010.51", "SLUS_011.00", "SLUS_011.01", "SLUS_011.02",
+        "SLES_028.97", "SLES_128.97", "SLES_228.97", "SLES_328.97",
+        "SLUS_203.47", "SLES_508.22",
+        "SLUS_210.41", "SLUS_210.44", "SLES_530.26", "SLES_530.27",
+        "SLPS_732.14",
+        "SLUS_213.26", "SLES_543.54",
+    };
+    for (const char *ser : kKnownSerials) {
+        if (buf.find(ser) != std::string::npos) return ser;
+    }
+    return {};
+}
+
+static NativeScanResult native_scan_folder_for_discs(const std::filesystem::path &root) {
+    NativeScanResult out;
+    std::error_code ec;
+    if (!std::filesystem::is_directory(root, ec)) return out;
+
+    auto walk_dir = [&](auto &self, const std::filesystem::path &dir, int depth) -> void {
+        if (depth > 4) return;
+        std::error_code iec;
+        for (const auto &ent : std::filesystem::directory_iterator(dir, std::filesystem::directory_options::skip_permission_denied, iec)) {
+            if (iec) break;
+            const auto &p = ent.path();
+            if (ent.is_directory(iec)) {
+                const std::string dn = to_lower_ascii(p.filename().string());
+                if (!dn.empty() && dn[0] != '.' && dn != "$recycle.bin" && dn != "system volume information") {
+                    self(self, p, depth + 1);
+                }
+                continue;
+            }
+            if (!ent.is_regular_file(iec)) continue;
+            const std::string ext = to_lower_ascii(p.extension().string());
+            if (ext != ".iso" && ext != ".bin" && ext != ".cue" && ext != ".chd" && ext != ".cso") continue;
+
+            const std::string full = p.string();
+            const std::string low_name = to_lower_ascii(p.filename().string());
+            const std::string low_parent = to_lower_ascii(p.parent_path().filename().string());
+
+            // 1. Binary serial probe on uncompressed .iso / .bin
+            if (ext == ".iso" || ext == ".bin") {
+                const std::string ser = probe_disc_serial_native(p);
+                if (!ser.empty()) {
+                    if (ser.rfind("SLUS_010", 0) == 0 || ser.rfind("SLUS_011", 0) == 0 ||
+                        ser.rfind("SLES_028", 0) == 0 || ser.rfind("SLES_128", 0) == 0 ||
+                        ser.rfind("SLES_228", 0) == 0 || ser.rfind("SLES_328", 0) == 0) {
+                        if (out.koudelka_dir.empty()) out.koudelka_dir = p.parent_path().string();
+                        continue;
+                    }
+                    if (ser == "SLUS_203.47" || ser == "SLES_508.22") { if (out.sh1.empty()) out.sh1 = full; continue; }
+                    if (ser == "SLUS_210.41" || ser == "SLES_530.26") { if (out.sh2_d1.empty()) out.sh2_d1 = full; continue; }
+                    if (ser == "SLUS_210.44" || ser == "SLES_530.27") { if (out.sh2_d2.empty()) out.sh2_d2 = full; continue; }
+                    if (ser == "SLUS_213.26" || ser == "SLES_543.54") { if (out.sh3.empty()) out.sh3 = full; continue; }
+                    if (ser == "SLPS_732.14") {
+                        if (low_name.find("disc 2") != std::string::npos || low_name.find("disc2") != std::string::npos || low_name.find("d2") != std::string::npos) {
+                            if (out.sh2_dc_d2.empty()) out.sh2_dc_d2 = full;
+                        } else {
+                            if (out.sh2_dc_d1.empty()) out.sh2_dc_d1 = full;
+                        }
+                        continue;
+                    }
+                }
+            }
+
+            // 2. Smart filename fallback (for .chd / .cso or patched discs)
+            if (low_name.find("koudelka") != std::string::npos || low_parent.find("koudelka") != std::string::npos) {
+                if (out.koudelka_dir.empty()) out.koudelka_dir = p.parent_path().string();
+            } else if (low_name.find("new world") != std::string::npos || low_name.find("ftnw") != std::string::npos || low_name.find("shadow hearts 3") != std::string::npos) {
+                if (out.sh3.empty()) out.sh3 = full;
+            } else if (low_name.find("covenant") != std::string::npos || low_name.find("shadow hearts 2") != std::string::npos || low_name.find("shadow hearts ii") != std::string::npos) {
+                const bool is_d2 = (low_name.find("disc 2") != std::string::npos || low_name.find("disc2") != std::string::npos || low_name.find("(2)") != std::string::npos);
+                const bool is_jp_dc = (low_name.find("director") != std::string::npos && (low_name.find("japan") != std::string::npos || low_name.find("(jp)") != std::string::npos));
+                if (is_jp_dc) {
+                    if (is_d2) { if (out.sh2_dc_d2.empty()) out.sh2_dc_d2 = full; }
+                    else { if (out.sh2_dc_d1.empty()) out.sh2_dc_d1 = full; }
+                } else {
+                    if (is_d2) { if (out.sh2_d2.empty()) out.sh2_d2 = full; }
+                    else { if (out.sh2_d1.empty()) out.sh2_d1 = full; }
+                }
+            } else if (low_name.find("shadow hearts") != std::string::npos) {
+                if (out.sh1.empty()) out.sh1 = full;
+            }
+        }
+    };
+    walk_dir(walk_dir, root, 0);
+    return out;
 }
 
 static std::filesystem::path browse_for_disc_win32(HWND owner, const std::wstring &title) {
@@ -162,12 +304,20 @@ void LauncherApp::start_setup_rom_scan(const std::filesystem::path &folder) {
     setup_thread_ = std::thread([this, sr, setup_py, folder, target_hwnd]() {
         std::error_code ec;
         std::string scan_json;
+        // Strip trailing backslash on drive roots (e.g. "D:\" -> "D:.") so Windows CommandLineToArgvW
+        // doesn't treat \" as an escaped literal quote.
+        std::wstring clean_folder = folder.wstring();
+        while (clean_folder.size() > 1 && (clean_folder.back() == L'\\' || clean_folder.back() == L'/')) {
+            if (clean_folder.size() == 3 && clean_folder[1] == L':') {
+                clean_folder += L'.';
+                break;
+            }
+            clean_folder.pop_back();
+        }
         const std::filesystem::path portable_py = sr / "tools" / "portable" / "python" / "python.exe";
-        const bool have_py = std::filesystem::is_regular_file(portable_py, ec);
-        if (std::filesystem::is_regular_file(setup_py, ec)) {
-            const std::wstring py_exe = have_py ? portable_py.wstring() : L"python.exe";
-            const std::wstring cmd = L"\"" + py_exe + L"\" \"" + setup_py.wstring() +
-                                     L"\" --scan-json \"" + folder.wstring() + L"\"";
+        if (std::filesystem::is_regular_file(portable_py, ec) && std::filesystem::is_regular_file(setup_py, ec)) {
+            const std::wstring cmd = L"\"" + portable_py.wstring() + L"\" \"" + setup_py.wstring() +
+                                     L"\" --scan-json \"" + clean_folder + L"\"";
             run_process_streaming(sr, cmd, [&](const std::string &line) {
                 const std::string prefix = "NOCTURNE_SCAN_JSON:";
                 if (line.rfind(prefix, 0) == 0) {
@@ -176,30 +326,35 @@ void LauncherApp::start_setup_rom_scan(const std::filesystem::path &folder) {
             });
         }
 
+        // Always fall back to our zero-dependency native C++ disc scanner if Python isn't installed yet
+        // (fresh portable release unzip) or returned nothing.
+        NativeScanResult native_res;
+        if (scan_json.empty()) {
+            native_res = native_scan_folder_for_discs(folder);
+        }
+
         int found_games = 0;
         {
             std::lock_guard<std::mutex> lk(setup_mu_);
-            if (!scan_json.empty()) {
-                const std::string kdir = json_extract_str_field(scan_json, "koudelka_dir");
-                const std::string sh1 = json_extract_str_field(scan_json, "sh1");
-                const std::string sh2_d1 = json_extract_str_field(scan_json, "sh2_d1");
-                const std::string sh2_d2 = json_extract_str_field(scan_json, "sh2_d2");
-                const std::string sh2_dc1 = json_extract_str_field(scan_json, "sh2_dc_d1");
-                const std::string sh2_dc2 = json_extract_str_field(scan_json, "sh2_dc_d2");
-                const std::string sh3 = json_extract_str_field(scan_json, "sh3");
+            const std::string kdir   = !scan_json.empty() ? json_extract_str_field(scan_json, "koudelka_dir") : native_res.koudelka_dir;
+            const std::string sh1    = !scan_json.empty() ? json_extract_str_field(scan_json, "sh1")          : native_res.sh1;
+            const std::string sh2_d1 = !scan_json.empty() ? json_extract_str_field(scan_json, "sh2_d1")       : native_res.sh2_d1;
+            const std::string sh2_d2 = !scan_json.empty() ? json_extract_str_field(scan_json, "sh2_d2")       : native_res.sh2_d2;
+            const std::string sh2_dc1= !scan_json.empty() ? json_extract_str_field(scan_json, "sh2_dc_d1")    : native_res.sh2_dc_d1;
+            const std::string sh2_dc2= !scan_json.empty() ? json_extract_str_field(scan_json, "sh2_dc_d2")    : native_res.sh2_dc_d2;
+            const std::string sh3    = !scan_json.empty() ? json_extract_str_field(scan_json, "sh3")          : native_res.sh3;
 
-                if (!kdir.empty()) { setup_disc1_[0] = kdir; setup_selected_[0] = true; ++found_games; }
-                if (!sh1.empty())  { setup_disc1_[1] = sh1;  setup_selected_[1] = true; ++found_games; }
-                if (!sh2_d1.empty()) {
-                    setup_disc1_[2] = sh2_d1;
-                    if (!sh2_d2.empty()) setup_disc2_[2] = sh2_d2;
-                    setup_selected_[2] = true;
-                    ++found_games;
-                }
-                if (!sh2_dc1.empty()) setup_dc_d1_ = sh2_dc1;
-                if (!sh2_dc2.empty()) setup_dc_d2_ = sh2_dc2;
-                if (!sh3.empty())  { setup_disc1_[3] = sh3;  setup_selected_[3] = true; ++found_games; }
+            if (!kdir.empty()) { setup_disc1_[0] = kdir; setup_selected_[0] = true; ++found_games; }
+            if (!sh1.empty())  { setup_disc1_[1] = sh1;  setup_selected_[1] = true; ++found_games; }
+            if (!sh2_d1.empty()) {
+                setup_disc1_[2] = sh2_d1;
+                if (!sh2_d2.empty()) setup_disc2_[2] = sh2_d2;
+                setup_selected_[2] = true;
+                ++found_games;
             }
+            if (!sh2_dc1.empty()) setup_dc_d1_ = sh2_dc1;
+            if (!sh2_dc2.empty()) setup_dc_d2_ = sh2_dc2;
+            if (!sh3.empty())  { setup_disc1_[3] = sh3;  setup_selected_[3] = true; ++found_games; }
             if (found_games > 0) {
                 setup_scan_summary_ = nocturne::i18n::tr_fmt("launcher.setup.scan_found",
                     "Auto-detected {0} game(s) in selected folder! Review below and click Continue.",
