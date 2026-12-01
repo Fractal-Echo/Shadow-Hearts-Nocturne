@@ -491,6 +491,24 @@
     "qm.tab.postfx": "ポストFX",
     "qm.tab.packs": "HDパック",
     "qm.tab.audio_short": "オーディオ",
-    "qm.tab.controls_short": "操作"
+    "qm.tab.controls_short": "操作",
+    "launcher.links.title": "リンク",
+    "launcher.links.section_project": "プロジェクト",
+    "launcher.links.open": "開く",
+    "launcher.links.github_title": "GitHub リポジトリ",
+    "launcher.links.github_sub_main": "NfgOdin/Shadow-Hearts-Nocturne (main): ソースコード・課題・ビルド",
+    "launcher.links.github_sub_nightly": "NfgOdin/Shadow-Hearts-Nocturne (nightly): ソースコード・課題・ビルド",
+    "launcher.links.issues_title": "バグ報告・Issues",
+    "launcher.links.issues_sub": "github.com/NfgOdin/Shadow-Hearts-Nocturne/issues • 不具合報告やご意見",
+    "launcher.links.releases_title": "リリース・ポータブル版",
+    "launcher.links.releases_sub": "github.com/NfgOdin/Shadow-Hearts-Nocturne/releases • ポータブル .zip と更新履歴",
+    "launcher.links.paypal_title": "PayPal で寄付する",
+    "launcher.links.paypal_sub": "paypal.com/donate • 開発と協力プレイリレーサーバー維持への任意支援",
+    "launcher.links.donate_note": "寄付は開発および協力プレイ用リレーサーバー維持のための任意のご支援です。購入ではなく追加ビルドや特典を解放するものではありません — Shadow Hearts: Nocturne は今後も無料かつオープンソースであり続けます。",
+    "launcher.tooltip.links": "GitHub リポジトリ、バグ報告、ポータブル版リリース、任意の PayPal 支援。",
+    "launcher.tooltip.links_github": "Shadow Hearts: Nocturne の GitHub リポジトリをブラウザで開きます。",
+    "launcher.tooltip.links_issues": "GitHub Issues でバグ・クラッシュ報告やフィードバックを送信します。",
+    "launcher.tooltip.links_releases": "公式の Windows ポータブル .zip リリースと更新履歴を確認します。",
+    "launcher.tooltip.links_paypal": "協力プレイ用リレーサーバー維持のための任意の PayPal 寄付ページを開きます。"
   }
 }

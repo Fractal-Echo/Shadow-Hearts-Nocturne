@@ -47,7 +47,8 @@ enum class Page : int {
     RingDojo = 6,
     Library = 7,
     CardAlbum = 8,
-    Count = 9
+    Links = 9,
+    Count = 10
 };
 
 class LauncherApp {
@@ -158,6 +159,7 @@ private:
     void render_screenshots_gallery(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Palette &pal);
     void render_archives(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Palette &pal);
     void render_updates_view(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Palette &pal);
+    void render_links(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Palette &pal);
     void render_tools(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Palette &pal);
     void render_coop_lobby(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Palette &pal);
     void render_ring_dojo(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Palette &pal);

@@ -346,6 +346,173 @@ void LauncherApp::render_archives(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
     }
 }
 
+void LauncherApp::render_links(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Palette &pal) {
+    const float pad = 30.0f;
+    const float max_w = std::min(920.0f, (area.right - area.left) - pad * 2.0f);
+    const float x0 = area.left + ((area.right - area.left) - max_w) * 0.5f;
+    const float x1 = x0 + max_w;
+    float y = area.top + 22.0f;
+
+    // Header row: optional Back-to-Timeline button (when opened from Soul Chronicle Hub) + "Links" title
+    if (card_album_from_trilogy_) {
+        const D2D1_RECT_F back_r{x0, y + 2.0f, x0 + 132.0f, y + 36.0f};
+        draw_button(rt, "links_back", back_r,
+                    std::string("◀ ") + nocturne::i18n::tr("launcher.nav.timeline", "Timeline"),
+                    pal.card_bg, pal.border, pal.accent, false, [this]() {
+                        audio_.play(SoundCue::TabSwitch);
+                        page_ = Page::Trilogy;
+                    });
+        register_tooltip(back_r, nocturne::i18n::tr("launcher.tooltip.nav_timeline",
+            "Return to the 1898-1929 Soul Chronicle Hub to switch games."));
+        draw_text(rt, nocturne::i18n::tr("launcher.links.title", "Links"), fmt_h1_,
+                  D2D1::RectF(back_r.right + 16.0f, y, x1, y + 38.0f), pal.text,
+                  DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+    } else {
+        draw_text(rt, nocturne::i18n::tr("launcher.links.title", "Links"), fmt_h1_,
+                  D2D1::RectF(x0, y, x1, y + 38.0f), pal.text,
+                  DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+    }
+    y += 54.0f;
+
+    // Section heading ("PROJECT")
+    draw_text(rt, nocturne::i18n::tr("launcher.links.section_project", "PROJECT"), fmt_pill_,
+              D2D1::RectF(x0 + 2.0f, y, x1, y + 20.0f), pal.text_dim);
+    y += 28.0f;
+
+    const bool is_nightly = (global_cfg_.update_channel == "nightly");
+    const std::wstring gh_url = is_nightly
+        ? L"https://github.com/NfgOdin/Shadow-Hearts-Nocturne/tree/nightly"
+        : L"https://github.com/NfgOdin/Shadow-Hearts-Nocturne/tree/main";
+    const std::string gh_sub = is_nightly
+        ? nocturne::i18n::tr("launcher.links.github_sub_nightly", "NfgOdin/Shadow-Hearts-Nocturne (nightly): source, issues and builds")
+        : nocturne::i18n::tr("launcher.links.github_sub_main", "NfgOdin/Shadow-Hearts-Nocturne (main): source, issues and builds");
+
+    struct LinkRow {
+        const char *id;
+        const char *icon_glyph;
+        std::string title;
+        std::string subtitle;
+        std::string tooltip;
+        std::wstring url;
+        bool highlight_donate;
+    };
+    const LinkRow rows[4] = {
+        {
+            "link_github_repo", "⌘",
+            nocturne::i18n::tr("launcher.links.github_title", "GitHub Repository"),
+            gh_sub,
+            nocturne::i18n::tr("launcher.tooltip.links_github", "Open the Shadow Hearts: Nocturne GitHub repository in your browser."),
+            gh_url,
+            false
+        },
+        {
+            "link_github_issues", "⚑",
+            nocturne::i18n::tr("launcher.links.issues_title", "Bug Reports & Issues"),
+            nocturne::i18n::tr("launcher.links.issues_sub", "github.com/NfgOdin/Shadow-Hearts-Nocturne/issues • report bugs & feedback"),
+            nocturne::i18n::tr("launcher.tooltip.links_issues", "Report bugs, crashes, or share feedback on GitHub Issues."),
+            L"https://github.com/NfgOdin/Shadow-Hearts-Nocturne/issues",
+            false
+        },
+        {
+            "link_github_releases", "⬇",
+            nocturne::i18n::tr("launcher.links.releases_title", "Releases & Portable Builds"),
+            nocturne::i18n::tr("launcher.links.releases_sub", "github.com/NfgOdin/Shadow-Hearts-Nocturne/releases • portable .zip bundles & changelogs"),
+            nocturne::i18n::tr("launcher.tooltip.links_releases", "Browse official portable Windows .zip releases and changelogs."),
+            L"https://github.com/NfgOdin/Shadow-Hearts-Nocturne/releases",
+            false
+        },
+        {
+            "link_donate_paypal", "♥",
+            nocturne::i18n::tr("launcher.links.paypal_title", "Donate on PayPal"),
+            nocturne::i18n::tr("launcher.links.paypal_sub", "paypal.com/donate • voluntary support for development & Co-op relay hosting"),
+            nocturne::i18n::tr("launcher.tooltip.links_paypal", "Optional voluntary donation via PayPal to help keep Co-op relay servers running."),
+            L"https://www.paypal.com/donate/?hosted_button_id=JDKMLHCTTYAGE",
+            true
+        },
+    };
+
+    const std::string open_label = nocturne::i18n::tr("launcher.links.open", "Open");
+    const float card_h = 74.0f;
+    const float card_gap = 12.0f;
+
+    for (int i = 0; i < 4; ++i) {
+        const auto &row = rows[i];
+        const D2D1_RECT_F cr{x0, y, x1, y + card_h};
+        const D2D1_ROUNDED_RECT crr = D2D1::RoundedRect(cr, 10.0f, 10.0f);
+        const bool hov = (hovered_id_ == row.id || (gamepad_nav_active_ && focused_id_ == row.id));
+
+        if (row.highlight_donate) {
+            fill_hgrad_rounded(rt, crr,
+                               hov ? with_a(pal.accent_crimson, 0.36f) : with_a(pal.accent_crimson, 0.20f),
+                               hov ? pal.card_hover : pal.card_bg);
+        } else if (ID2D1SolidColorBrush *bg = solid_brush(rt, hov ? pal.card_hover : pal.card_bg)) {
+            rt->FillRoundedRectangle(crr, bg);
+        }
+        if (ID2D1SolidColorBrush *bd = solid_brush(rt, hov ? pal.border_hi
+                                                           : (row.highlight_donate ? with_a(pal.accent, 0.65f) : with_a(pal.border, 0.65f)))) {
+            rt->DrawRoundedRectangle(crr, bd, hov ? 1.5f : 1.0f);
+        }
+
+        // Left icon badge
+        const D2D1_RECT_F icon_r{cr.left + 16.0f, cr.top + 17.0f, cr.left + 56.0f, cr.bottom - 17.0f};
+        if (ID2D1SolidColorBrush *ibg = solid_brush(rt, row.highlight_donate
+                                                            ? with_a(pal.accent_crimson, 0.45f)
+                                                            : col_rgba(24, 22, 36, 0.90f))) {
+            rt->FillRoundedRectangle(D2D1::RoundedRect(icon_r, 8.0f, 8.0f), ibg);
+        }
+        if (ID2D1SolidColorBrush *ibd = solid_brush(rt, with_a(row.highlight_donate ? pal.accent : pal.border, 0.65f))) {
+            rt->DrawRoundedRectangle(D2D1::RoundedRect(icon_r, 8.0f, 8.0f), ibd, 1.0f);
+        }
+        draw_text(rt, row.icon_glyph, fmt_card_title_, icon_r,
+                  row.highlight_donate ? col_rgba(255, 224, 178) : pal.accent,
+                  DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+
+        // Title + subtitle
+        const float tx0 = icon_r.right + 16.0f;
+        const float btn_w = 88.0f;
+        const float tx1 = cr.right - btn_w - 28.0f;
+        draw_text(rt, row.title, fmt_card_title_, D2D1::RectF(tx0, cr.top + 13.0f, tx1, cr.top + 37.0f),
+                  hov ? col_rgba(255, 250, 236) : pal.text);
+        draw_text(rt, row.subtitle, fmt_small_, D2D1::RectF(tx0, cr.top + 39.0f, tx1, cr.bottom - 12.0f),
+                  pal.text_dim);
+
+        // Right-aligned "Open" pill
+        const D2D1_RECT_F open_r{cr.right - btn_w - 16.0f, cr.top + 20.0f, cr.right - 16.0f, cr.bottom - 20.0f};
+        if (ID2D1SolidColorBrush *obg = solid_brush(rt, hov ? with_a(pal.accent, 0.24f) : col_rgba(20, 18, 32, 0.80f))) {
+            rt->FillRoundedRectangle(D2D1::RoundedRect(open_r, 7.0f, 7.0f), obg);
+        }
+        if (ID2D1SolidColorBrush *obd = solid_brush(rt, hov ? pal.border_hi : with_a(pal.border, 0.55f))) {
+            rt->DrawRoundedRectangle(D2D1::RoundedRect(open_r, 7.0f, 7.0f), obd, 1.0f);
+        }
+        draw_text(rt, open_label, fmt_body_, open_r, hov ? col_rgba(255, 250, 236) : pal.text,
+                  DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+
+        const std::wstring target_url = row.url;
+        hits_.push_back({row.id, cr, [this, target_url]() {
+            audio_.play(SoundCue::Click);
+            ShellExecuteW(nullptr, L"open", target_url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        }, nullptr, false});
+        register_tooltip(cr, row.tooltip);
+
+        y += card_h + card_gap;
+    }
+
+    // Subtle open-source voluntary-donation note below the cards
+    y += 8.0f;
+    const D2D1_RECT_F note_r{x0, y, x1, y + 72.0f};
+    if (ID2D1SolidColorBrush *nbg = solid_brush(rt, with_a(pal.card_bg, 0.72f))) {
+        rt->FillRoundedRectangle(D2D1::RoundedRect(note_r, 9.0f, 9.0f), nbg);
+    }
+    if (ID2D1SolidColorBrush *nbd = solid_brush(rt, with_a(pal.border, 0.45f))) {
+        rt->DrawRoundedRectangle(D2D1::RoundedRect(note_r, 9.0f, 9.0f), nbd, 1.0f);
+    }
+    draw_text(rt, nocturne::i18n::tr("launcher.links.donate_note",
+                                     "Donations are voluntary gifts that support development time and Co-op relay server hosting. "
+                                     "They are not a purchase and unlock no extra builds or perks — Shadow Hearts: Nocturne is and will remain free and open-source."),
+              fmt_small_, D2D1::RectF(note_r.left + 16.0f, note_r.top + 12.0f, note_r.right - 16.0f, note_r.bottom - 12.0f),
+              pal.text_dim);
+}
+
 }  // namespace launcher
 
 #endif

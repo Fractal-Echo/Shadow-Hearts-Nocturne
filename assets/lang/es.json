@@ -491,6 +491,24 @@
     "qm.tab.postfx": "Post-FX",
     "qm.tab.packs": "Packs HD",
     "qm.tab.audio_short": "Audio",
-    "qm.tab.controls_short": "Controles"
+    "qm.tab.controls_short": "Controles",
+    "launcher.links.title": "Enlaces",
+    "launcher.links.section_project": "PROYECTO",
+    "launcher.links.open": "Abrir",
+    "launcher.links.github_title": "Repositorio de GitHub",
+    "launcher.links.github_sub_main": "NfgOdin/Shadow-Hearts-Nocturne (main): código fuente, incidencias y compilaciones",
+    "launcher.links.github_sub_nightly": "NfgOdin/Shadow-Hearts-Nocturne (nightly): código fuente, incidencias y compilaciones",
+    "launcher.links.issues_title": "Reportar errores e incidencias",
+    "launcher.links.issues_sub": "github.com/NfgOdin/Shadow-Hearts-Nocturne/issues • reporta errores y sugerencias",
+    "launcher.links.releases_title": "Versiones y paquetes portátiles",
+    "launcher.links.releases_sub": "github.com/NfgOdin/Shadow-Hearts-Nocturne/releases • archivos .zip portátiles y notas",
+    "launcher.links.paypal_title": "Donar en PayPal",
+    "launcher.links.paypal_sub": "paypal.com/donate • apoyo voluntario al desarrollo y al servidor Co-op",
+    "launcher.links.donate_note": "Las donaciones son aportes voluntarios para apoyar el desarrollo y el servidor de retransmisión Co-op. No son una compra ni desbloquean versiones o ventajas adicionales — Shadow Hearts: Nocturne es y seguirá siendo gratuito y de código abierto.",
+    "launcher.tooltip.links": "Repositorio de GitHub, reporte de errores, versiones portátiles y apoyo opcional por PayPal.",
+    "launcher.tooltip.links_github": "Abrir el repositorio de GitHub de Shadow Hearts: Nocturne en el navegador.",
+    "launcher.tooltip.links_issues": "Reportar errores, cierres inesperados o enviar comentarios en GitHub Issues.",
+    "launcher.tooltip.links_releases": "Ver las versiones portátiles oficiales en .zip para Windows y sus cambios.",
+    "launcher.tooltip.links_paypal": "Donación voluntaria opcional por PayPal para ayudar a mantener activos los servidores Co-op."
   }
 }

@@ -4,6 +4,38 @@
 
 namespace launcher {
 
+// Crisp Direct2D community / links icon (two silhouettes, matching the Links page sidebar motif).
+static void draw_links_icon(ID2D1RenderTarget *rt, D2D1_RECT_F r, D2D1_COLOR_F fg) {
+    const float w = r.right - r.left;
+    const float h = r.bottom - r.top;
+    const float cx = (r.left + r.right) * 0.5f;
+    const float cy = (r.top + r.bottom) * 0.5f;
+    const float s = std::min(w, h) * 0.44f;
+
+    ID2D1SolidColorBrush *br = nullptr;
+    if (FAILED(rt->CreateSolidColorBrush(fg, &br)) || !br) return;
+
+    // Primary person (slightly left)
+    const float p1x = cx - s * 0.24f;
+    const float head_r = s * 0.30f;
+    rt->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(p1x, cy - s * 0.32f), head_r, head_r), br, 1.7f);
+    rt->DrawRoundedRectangle(
+        D2D1::RoundedRect(D2D1::RectF(p1x - s * 0.52f, cy + s * 0.14f, p1x + s * 0.52f, cy + s * 0.78f),
+                          s * 0.42f, s * 0.42f),
+        br, 1.7f);
+
+    // Secondary person (slightly right & smaller)
+    const float p2x = cx + s * 0.42f;
+    const float head2_r = s * 0.23f;
+    rt->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(p2x, cy - s * 0.24f), head2_r, head2_r), br, 1.5f);
+    rt->DrawLine(D2D1::Point2F(p2x + s * 0.02f, cy + s * 0.16f),
+                 D2D1::Point2F(p2x + s * 0.42f, cy + s * 0.32f), br, 1.5f);
+    rt->DrawLine(D2D1::Point2F(p2x + s * 0.42f, cy + s * 0.32f),
+                 D2D1::Point2F(p2x + s * 0.42f, cy + s * 0.72f), br, 1.5f);
+
+    br->Release();
+}
+
 void LauncherApp::render_trilogy(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Palette &pal) {
     constexpr std::size_t kCount = static_cast<std::size_t>(GameId::Count);
     static constexpr GameId kOrder[4] = {
@@ -334,15 +366,15 @@ void LauncherApp::render_trilogy(ID2D1RenderTarget *rt, D2D1_RECT_F area, const 
     rt->PopAxisAlignedClip();
 
     // Pinned bottom utility bar on the left rail:
-    //   [Update Available banner — ONLY shown above the 3 icons when an update exists]
-    //   [Library Icon]  [Card Binder Icon]  [Settings Gear Icon]  (zero text — full tooltips on hover!)
+    //   [Update Available banner — ONLY shown above the icons when an update exists]
+    //   [Library]  [Card Binder]  [Links]  [Settings Gear]  (zero text — full tooltips on hover!)
     {
         const float icon_h = 46.0f;
         const float icon_y = rail_rect.bottom - icon_h - 14.0f;
         const float bar_x0 = rail_rect.left + 14.0f;
         const float bar_w = rail_rect.right - rail_rect.left - 28.0f;
-        const float gap3 = 10.0f;
-        const float iw = (bar_w - gap3 * 2.0f) / 3.0f;
+        const float gap4 = 8.0f;
+        const float iw = (bar_w - gap4 * 3.0f) / 4.0f;
 
         if (has_upd) {
             const D2D1_RECT_F r_upd{bar_x0, icon_y - 44.0f, bar_x0 + bar_w, icon_y - 8.0f};
@@ -360,8 +392,9 @@ void LauncherApp::render_trilogy(ID2D1RenderTarget *rt, D2D1_RECT_F area, const 
         }
 
         const D2D1_RECT_F r_lib{bar_x0, icon_y, bar_x0 + iw, icon_y + icon_h};
-        const D2D1_RECT_F r_cards{r_lib.right + gap3, icon_y, r_lib.right + gap3 + iw, icon_y + icon_h};
-        const D2D1_RECT_F r_gear{r_cards.right + gap3, icon_y, bar_x0 + bar_w, icon_y + icon_h};
+        const D2D1_RECT_F r_cards{r_lib.right + gap4, icon_y, r_lib.right + gap4 + iw, icon_y + icon_h};
+        const D2D1_RECT_F r_links{r_cards.right + gap4, icon_y, r_cards.right + gap4 + iw, icon_y + icon_h};
+        const D2D1_RECT_F r_gear{r_links.right + gap4, icon_y, bar_x0 + bar_w, icon_y + icon_h};
 
         auto draw_icon_tile = [&](const char *id, D2D1_RECT_F r, bool active, std::function<void()> on_click) {
             const bool hov = (hovered_id_ == id || (gamepad_nav_active_ && focused_id_ == id));
@@ -377,18 +410,18 @@ void LauncherApp::render_trilogy(ID2D1RenderTarget *rt, D2D1_RECT_F area, const 
             return hov || active;
         };
 
-        // 1. Left: Library Icon (zero text)
+        // 1. Library Icon (zero text)
         const bool lib_hi = draw_icon_tile("quad_archives", r_lib, false, [this]() {
             audio_.play(SoundCue::TabSwitch);
             card_album_from_trilogy_ = true;
             page_ = Page::Library;
         });
-        draw_library_icon(rt, D2D1::RectF(r_lib.left + 12.0f, r_lib.top + 6.0f, r_lib.right - 12.0f, r_lib.bottom - 6.0f),
+        draw_library_icon(rt, D2D1::RectF(r_lib.left + 8.0f, r_lib.top + 6.0f, r_lib.right - 8.0f, r_lib.bottom - 6.0f),
                           lib_hi ? col_rgba(255, 250, 236) : pal.accent, pal.border_hi);
         register_tooltip(r_lib, nocturne::i18n::tr("launcher.hub.grimoire", "Grimoire Library") + "\n" +
             nocturne::i18n::tr("launcher.tooltip.grimoire", "Open the Grimoire Archives: manuals, lore compendiums, and strategy guides."));
 
-        // 2. Center: 3-Ring Card Binder Icon (zero text)
+        // 2. 3-Ring Card Binder Icon (zero text)
         const bool card_hi = draw_icon_tile("quad_cards", r_cards, false, [this]() {
             audio_.play(SoundCue::TabSwitch);
             card_collection_.reload_if_changed();
@@ -397,13 +430,26 @@ void LauncherApp::render_trilogy(ID2D1RenderTarget *rt, D2D1_RECT_F area, const 
             card_inspect_id_.clear();
             page_ = Page::CardAlbum;
         });
-        draw_card_binder_icon(rt, D2D1::RectF(r_cards.left + 12.0f, r_cards.top + 6.0f, r_cards.right - 12.0f, r_cards.bottom - 6.0f),
+        draw_card_binder_icon(rt, D2D1::RectF(r_cards.left + 8.0f, r_cards.top + 6.0f, r_cards.right - 8.0f, r_cards.bottom - 6.0f),
                               card_hi ? col_rgba(255, 250, 236) : pal.accent, with_a(pal.accent_crimson, 0.85f));
         register_tooltip(r_cards, nocturne::i18n::tr("launcher.hub.cards", "Card Album") + " (" +
             std::to_string(card_collection_.unique_cards_owned()) + "/" + std::to_string(cards::catalog().size()) + ")\n" +
             nocturne::i18n::tr("launcher.tooltip.cards", "Open your Collectible Card Binder, Deck Builder, and Judgment Ring Duel."));
 
-        // 3. Right: Launcher Settings Gear Icon (zero text)
+        // 3. Project Links & Support Icon (zero text)
+        const bool links_hi = draw_icon_tile("quad_links", r_links, false, [this]() {
+            audio_.play(SoundCue::TabSwitch);
+            launcher_settings_open_ = false;
+            lang_popup_open_ = false;
+            card_album_from_trilogy_ = true;
+            page_ = Page::Links;
+        });
+        draw_links_icon(rt, D2D1::RectF(r_links.left + 8.0f, r_links.top + 6.0f, r_links.right - 8.0f, r_links.bottom - 6.0f),
+                        links_hi ? col_rgba(255, 250, 236) : pal.accent);
+        register_tooltip(r_links, nocturne::i18n::tr("launcher.links.title", "Links") + "\n" +
+            nocturne::i18n::tr("launcher.tooltip.links", "GitHub repository, bug reports, portable releases, and optional PayPal support."));
+
+        // 4. Launcher Settings Gear Icon (zero text)
         const bool gear_hi = draw_icon_tile("quad_launcher_settings", r_gear, launcher_settings_open_, [this]() {
             audio_.play(SoundCue::TabSwitch);
             lang_popup_open_ = false;
@@ -554,11 +600,13 @@ void LauncherApp::render_sidebar(ID2D1RenderTarget *rt, float h, const Palette &
                   pal.text_dim, DWRITE_TEXT_ALIGNMENT_CENTER);
     }
 
-    // 4. Bottom-Left Compact Icon Utility Bar: [↻ Updates]  [⚙ Settings]
+    // 4. Bottom-Left Compact Icon Utility Bar: [↻ Updates]  [Links]  [⚙ Settings]
     const float util_y = h - 56.0f;
-    const float util_w = (kSidebarW - 28.0f) * 0.5f;
+    const float util_gap = 6.0f;
+    const float util_w = (kSidebarW - 20.0f - util_gap * 2.0f) / 3.0f;
     const D2D1_RECT_F r_upd{10.0f, util_y, 10.0f + util_w, util_y + 42.0f};
-    const D2D1_RECT_F r_set{r_upd.right + 8.0f, util_y, kSidebarW - 10.0f, util_y + 42.0f};
+    const D2D1_RECT_F r_lnk{r_upd.right + util_gap, util_y, r_upd.right + util_gap + util_w, util_y + 42.0f};
+    const D2D1_RECT_F r_set{r_lnk.right + util_gap, util_y, kSidebarW - 10.0f, util_y + 42.0f};
 
     bool has_update_badge = false;
     {
@@ -584,6 +632,29 @@ void LauncherApp::render_sidebar(ID2D1RenderTarget *rt, float h, const Palette &
     register_tooltip(r_upd, has_update_badge
         ? nocturne::i18n::tr("launcher.tooltip.nav_updates_avail", "Updates Available! Click to view channel status and Quick Update.")
         : nocturne::i18n::tr("launcher.tooltip.nav_updates", "Updates & Setup: switch Stable/Nightly channel, check GitHub, or run Setup Wizard."));
+
+    const bool lnk_active = (!updates_page_active_ && page_ == Page::Links);
+    const bool lnk_hov = (hovered_id_ == "nav_links_icon" || (gamepad_nav_active_ && focused_id_ == "nav_links_icon"));
+    {
+        const D2D1_ROUNDED_RECT rr = D2D1::RoundedRect(r_lnk, 8.0f, 8.0f);
+        if (ID2D1SolidColorBrush *bg = solid_brush(rt, lnk_active ? with_a(pal.accent_crimson, 0.72f)
+                                                                  : (lnk_hov ? pal.card_hover : pal.card_bg))) {
+            rt->FillRoundedRectangle(rr, bg);
+        }
+        if (ID2D1SolidColorBrush *bd = solid_brush(rt, (lnk_active || lnk_hov) ? pal.border_hi : pal.border)) {
+            rt->DrawRoundedRectangle(rr, bd, (lnk_active || lnk_hov) ? 1.4f : 1.0f);
+        }
+        draw_links_icon(rt, D2D1::RectF(r_lnk.left + 8.0f, r_lnk.top + 7.0f, r_lnk.right - 8.0f, r_lnk.bottom - 7.0f),
+                        (lnk_active || lnk_hov) ? col_rgba(255, 250, 236) : pal.accent);
+        hits_.push_back({"nav_links_icon", r_lnk, [this]() {
+            audio_.play(SoundCue::TabSwitch);
+            updates_page_active_ = false;
+            card_album_from_trilogy_ = false;
+            page_ = Page::Links;
+        }, nullptr, false});
+    }
+    register_tooltip(r_lnk, nocturne::i18n::tr("launcher.links.title", "Links") + "\n" +
+        nocturne::i18n::tr("launcher.tooltip.links", "GitHub repository, bug reports, portable releases, and optional PayPal support."));
 
     const bool set_active = (!updates_page_active_ && page_ == Page::Settings);
     draw_button(rt, "nav_settings_gear", r_set, "⚙",

@@ -1790,6 +1790,8 @@ void LauncherApp::render_frame(ID2D1RenderTarget *rt, float w, float h) {
         render_library(rt, D2D1::RectF(0.0f, kTitlebarH, w, h), pal);
     } else if (page_ == Page::CardAlbum && card_album_from_trilogy_) {
         render_card_album(rt, D2D1::RectF(0.0f, kTitlebarH, w, h), pal);
+    } else if (page_ == Page::Links && card_album_from_trilogy_) {
+        render_links(rt, D2D1::RectF(0.0f, kTitlebarH, w, h), pal);
     } else {
         render_sidebar(rt, h, pal);
         const D2D1_RECT_F content{kSidebarW, kTitlebarH, w, h};
@@ -1808,6 +1810,7 @@ void LauncherApp::render_frame(ID2D1RenderTarget *rt, float w, float h) {
             case Page::SavesMedia: render_saves_media(rt, content, pal); break;
             case Page::Tools: render_tools(rt, content, pal); break;
             case Page::Coop: render_coop_lobby(rt, content, pal); break;
+            case Page::Links: render_links(rt, content, pal); break;
             default: break;
             }
         }
@@ -2182,6 +2185,11 @@ void LauncherApp::gamepad_back() {
     if (page_ == Page::CardAlbum && card_album_from_trilogy_) {
         page_ = Page::Trilogy;
         sync_card_music();
+        audio_.play(SoundCue::TabSwitch);
+        return;
+    }
+    if (page_ == Page::Links && card_album_from_trilogy_) {
+        page_ = Page::Trilogy;
         audio_.play(SoundCue::TabSwitch);
         return;
     }

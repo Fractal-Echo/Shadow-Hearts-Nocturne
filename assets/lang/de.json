@@ -491,6 +491,24 @@
     "qm.tab.postfx": "Post-FX",
     "qm.tab.packs": "HD-Pakete",
     "qm.tab.audio_short": "Audio",
-    "qm.tab.controls_short": "Steuerung"
+    "qm.tab.controls_short": "Steuerung",
+    "launcher.links.title": "Links",
+    "launcher.links.section_project": "PROJEKT",
+    "launcher.links.open": "Öffnen",
+    "launcher.links.github_title": "GitHub-Repository",
+    "launcher.links.github_sub_main": "NfgOdin/Shadow-Hearts-Nocturne (main): Quellcode, Issues und Builds",
+    "launcher.links.github_sub_nightly": "NfgOdin/Shadow-Hearts-Nocturne (nightly): Quellcode, Issues und Builds",
+    "launcher.links.issues_title": "Fehlerberichte & Issues",
+    "launcher.links.issues_sub": "github.com/NfgOdin/Shadow-Hearts-Nocturne/issues • Fehler melden & Feedback",
+    "launcher.links.releases_title": "Releases & Portable Builds",
+    "launcher.links.releases_sub": "github.com/NfgOdin/Shadow-Hearts-Nocturne/releases • portable .zip-Pakete & Changelogs",
+    "launcher.links.paypal_title": "Über PayPal spenden",
+    "launcher.links.paypal_sub": "paypal.com/donate • freiwillige Unterstützung für Entwicklung & Koop-Relay-Server",
+    "launcher.links.donate_note": "Spenden sind freiwillige Zuwendungen zur Unterstützung der Entwicklung und des Koop-Relay-Servers. Sie sind kein Kauf und schalten keine zusätzlichen Builds oder Vorteile frei — Shadow Hearts: Nocturne ist und bleibt kostenlos und Open Source.",
+    "launcher.tooltip.links": "GitHub-Repository, Fehlerberichte, portable Releases und optionale PayPal-Unterstützung.",
+    "launcher.tooltip.links_github": "Das Shadow Hearts: Nocturne GitHub-Repository im Browser öffnen.",
+    "launcher.tooltip.links_issues": "Fehler, Abstürze oder Feedback auf GitHub Issues melden.",
+    "launcher.tooltip.links_releases": "Offizielle portable Windows-.zip-Releases und Changelogs durchsuchen.",
+    "launcher.tooltip.links_paypal": "Optionale freiwillige Spende über PayPal für den Betrieb der Koop-Relay-Server."
   }
 }
