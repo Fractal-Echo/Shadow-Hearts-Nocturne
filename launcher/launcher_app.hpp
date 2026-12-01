@@ -217,6 +217,8 @@ private:
     void draw_segmented_row(ID2D1RenderTarget *rt, const std::string &id_prefix, float x, float y, float w,
                             const std::string &label, const std::vector<std::string> &opts, int active_idx,
                             const Palette &pal, std::function<void(int)> on_change);
+    void draw_spinner(ID2D1RenderTarget *rt, float cx, float cy, float radius, const Palette &pal, float thickness = 2.4f);
+    void draw_activity_bar(ID2D1RenderTarget *rt, D2D1_RECT_F rect, float progress, bool active, bool ok, const Palette &pal);
 
     // Actions & Win32 message handling
     void launch_game(int load_slot = -1);
@@ -468,7 +470,9 @@ private:
     bool setup_build_done_ = false;
     bool setup_build_ok_ = false;
     float setup_progress_ = 0.0f;
+    std::uint64_t setup_build_start_ms_ = 0;
     std::string setup_status_line_;
+    std::string setup_active_detail_;
     std::string setup_scan_summary_;
     std::vector<std::string> setup_log_lines_;
     std::mutex setup_mu_;

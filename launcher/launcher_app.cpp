@@ -845,6 +845,97 @@ void LauncherApp::draw_segmented_row(ID2D1RenderTarget *rt, const std::string &i
     }
 }
 
+void LauncherApp::draw_spinner(ID2D1RenderTarget *rt, float cx, float cy, float radius, const Palette &pal, float thickness) {
+    // Subtle gothic Judgement Ring track
+    if (ID2D1SolidColorBrush *trk = solid_brush(rt, with_a(pal.border, 0.30f))) {
+        rt->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), radius, radius), trk, std::max(1.0f, thickness * 0.55f));
+    }
+    // Smooth 12-segment tapered glowing comet arc rotating clockwise
+    constexpr int kSegs = 12;
+    constexpr float kTwoPi = 6.2831853f;
+    const float head = std::fmod(time_sec_ * 4.4f, kTwoPi);
+    const float arc_span = 4.2f;  // ~240 deg
+    for (int i = 0; i < kSegs; ++i) {
+        const float t0 = static_cast<float>(i) / static_cast<float>(kSegs);
+        const float t1 = static_cast<float>(i + 1) / static_cast<float>(kSegs);
+        const float a0 = head - (1.0f - t0) * arc_span;
+        const float a1 = head - (1.0f - t1) * arc_span;
+        const D2D1_COLOR_F seg_col = with_a(lerp_col(pal.accent_crimson, pal.accent, t1), 0.14f + 0.86f * t1 * t1);
+        if (ID2D1SolidColorBrush *sb = solid_brush(rt, seg_col)) {
+            rt->DrawLine(D2D1::Point2F(cx + std::cos(a0) * radius, cy + std::sin(a0) * radius),
+                         D2D1::Point2F(cx + std::cos(a1) * radius, cy + std::sin(a1) * radius),
+                         sb, thickness * (0.65f + 0.45f * t1));
+        }
+    }
+    // Bright orbiting tip jewel
+    if (ID2D1SolidColorBrush *tip = solid_brush(rt, col_rgba(255, 246, 210, 0.95f))) {
+        rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx + std::cos(head) * radius, cy + std::sin(head) * radius),
+                                      thickness * 0.68f, thickness * 0.68f), tip);
+    }
+}
+
+void LauncherApp::draw_activity_bar(ID2D1RenderTarget *rt, D2D1_RECT_F rect, float progress, bool active, bool ok, const Palette &pal) {
+    const float w = std::max(1.0f, rect.right - rect.left);
+    const float h = std::max(4.0f, rect.bottom - rect.top);
+    const float rad = h * 0.5f;
+
+    // Dark recessed track + subtle border
+    if (ID2D1SolidColorBrush *bg = solid_brush(rt, col_rgba(20, 18, 34, 0.96f))) {
+        rt->FillRoundedRectangle(D2D1::RoundedRect(rect, rad, rad), bg);
+    }
+    if (ID2D1SolidColorBrush *bd = solid_brush(rt, with_a(pal.border, 0.45f))) {
+        rt->DrawRoundedRectangle(D2D1::RoundedRect(rect, rad, rad), bd, 1.0f);
+    }
+
+    rt->PushAxisAlignedClip(rect, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    if (progress < 0.0f) {
+        // Indeterminate sweeping comet pill (for network checks, folder scans, catalog fetches)
+        const float pill_w = std::max(44.0f, w * 0.28f);
+        const float phase = std::fmod(time_sec_ * 0.72f, 1.0f);
+        const float px = rect.left - pill_w + phase * (w + pill_w);
+        const D2D1_RECT_F pill{px, rect.top, px + pill_w, rect.bottom};
+        fill_hgrad_rounded(rt, D2D1::RoundedRect(pill, rad, rad),
+                           with_a(pal.accent_crimson, 0.85f), pal.accent);
+        // Leading bright glint
+        if (ID2D1SolidColorBrush *glint = solid_brush(rt, col_rgba(255, 248, 220, 0.42f))) {
+            const D2D1_RECT_F tip{pill.right - pill_w * 0.28f, rect.top + 1.0f, pill.right - 2.0f, rect.bottom - 1.0f};
+            rt->FillRoundedRectangle(D2D1::RoundedRect(tip, rad, rad), glint);
+        }
+    } else {
+        const float clamped = std::clamp(progress, 0.0f, 1.0f);
+        const float fw = std::max(h, w * clamped);
+        const D2D1_RECT_F fill_r{rect.left, rect.top, rect.left + fw, rect.bottom};
+        fill_hgrad_rounded(rt, D2D1::RoundedRect(fill_r, rad, rad),
+                           ok ? pal.good : pal.accent_crimson, pal.accent);
+        if (active) {
+            // Sweeping shimmer highlight gliding across the filled bar so it visibly pulses while working
+            const float shim_w = std::max(36.0f, fw * 0.32f);
+            const float phase = std::fmod(time_sec_ * 0.95f, 1.0f);
+            const float sx = rect.left - shim_w + phase * (fw + shim_w);
+            const D2D1_RECT_F shim{std::max(rect.left, sx), rect.top, std::min(fill_r.right, sx + shim_w), rect.bottom};
+            if (shim.right > shim.left + 2.0f) {
+                if (ID2D1SolidColorBrush *sb = solid_brush(rt, col_rgba(255, 248, 215, 0.34f))) {
+                    rt->FillRoundedRectangle(D2D1::RoundedRect(shim, rad, rad), sb);
+                }
+            }
+            // Also sweep a subtle ghost pulse along the remaining track so long steps feel alive
+            const float track_w = std::max(0.0f, rect.right - fill_r.right);
+            if (track_w > 24.0f) {
+                const float g_w = std::min(72.0f, track_w * 0.4f);
+                const float g_phase = std::fmod(time_sec_ * 0.55f, 1.0f);
+                const float gx = fill_r.right - g_w + g_phase * (track_w + g_w);
+                const D2D1_RECT_F ghost{std::max(fill_r.right, gx), rect.top + 2.0f, std::min(rect.right, gx + g_w), rect.bottom - 2.0f};
+                if (ghost.right > ghost.left + 2.0f) {
+                    if (ID2D1SolidColorBrush *gb = solid_brush(rt, with_a(pal.accent, 0.22f))) {
+                        rt->FillRoundedRectangle(D2D1::RoundedRect(ghost, rad, rad), gb);
+                    }
+                }
+            }
+        }
+    }
+    rt->PopAxisAlignedClip();
+}
+
 void LauncherApp::draw_medallion_d2d(ID2D1RenderTarget *rt, float cx, float cy, float r, int tier_index,
                                      D2D1_COLOR_F gl, D2D1_COLOR_F gr, D2D1_COLOR_F bdr, D2D1_COLOR_F acc,
                                      bool unlocked, bool masked) {
@@ -2774,7 +2865,9 @@ LRESULT LauncherApp::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             const bool foreground = (GetForegroundWindow() == hwnd);
             poll_gamepad();
             poll_coop_lobby();
-            if (!foreground && page_ != Page::RingDojo && page_ != Page::Coop) {
+            const bool busy_anim = (page_ == Page::SetupWizard && (setup_building_ || setup_scanning_)) ||
+                                   updates_page_active_ || page_ == Page::RingDojo || page_ == Page::Coop;
+            if (!foreground && !busy_anim) {
                 return 0;  // Pause 60 Hz background repaints when unfocused to save GPU/CPU
             }
             time_sec_ += 0.016f;

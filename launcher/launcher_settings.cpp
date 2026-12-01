@@ -904,9 +904,18 @@ void LauncherApp::render_updates_view(ID2D1RenderTarget *rt, D2D1_RECT_F area, c
         status_text = nocturne::i18n::tr_fmt("launcher.updates.uptodate_status", "UP TO DATE on {0} ({1})", {uinfo.channel, uinfo.local_short});
         status_col = pal.good;
     }
+    float status_tx = sbox.left + 14.0f;
+    if (uinfo.checking) {
+        draw_spinner(rt, sbox.left + 23.0f, sbox.top + 23.0f, 8.0f, pal, 2.0f);
+        status_tx = sbox.left + 38.0f;
+    }
     draw_text(rt, status_text, fmt_card_title_,
-              D2D1::RectF(sbox.left + 14, sbox.top + 12, sbox.right - 14, sbox.top + 48), status_col,
+              D2D1::RectF(status_tx, sbox.top + 12, sbox.right - 14, sbox.top + 48), status_col,
               DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_NEAR, false);
+    if (uinfo.checking) {
+        draw_activity_bar(rt, D2D1::RectF(sbox.left + 14, sbox.bottom - 14, sbox.right - 14, sbox.bottom - 6),
+                          -1.0f, true, false, pal);
+    }
 
     const std::string loc_str = uinfo.local_short.empty()
         ? nocturne::i18n::tr("launcher.updates.installed_none", "Installed Build: —")

@@ -280,8 +280,17 @@ void LauncherApp::render_tools(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pa
             status_text = "UP TO DATE on " + uinfo.channel + " (" + uinfo.local_short + ")";
             status_col = pal.good;
         }
+        float st_tx = sbox.left + 14.0f;
+        if (uinfo.checking) {
+            draw_spinner(rt, sbox.left + 23.0f, sbox.top + 23.0f, 8.0f, pal, 2.0f);
+            st_tx = sbox.left + 38.0f;
+        }
         draw_text(rt, status_text, fmt_card_title_,
-                  D2D1::RectF(sbox.left + 14, sbox.top + 12, sbox.right - 14, sbox.top + 36), status_col);
+                  D2D1::RectF(st_tx, sbox.top + 12, sbox.right - 14, sbox.top + 36), status_col);
+        if (uinfo.checking) {
+            draw_activity_bar(rt, D2D1::RectF(sbox.left + 14, sbox.bottom - 14, sbox.right - 14, sbox.bottom - 6),
+                              -1.0f, true, false, pal);
+        }
 
         const std::string loc_str = uinfo.local_short.empty()
                                         ? "Installed Build: (click Check for Updates)"
@@ -468,7 +477,16 @@ void LauncherApp::render_tools(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pa
                                       : (!cat_snap.ok && !cat_snap.error.empty()) ? cat_snap.error
                                       : ("Source: " + (cat_snap.source.empty() ? std::string("local") : cat_snap.source) +
                                          "  |  " + std::to_string(cat_snap.mods.size()) + " mod(s) for " + game_profile(active_game_).short_name);
-            draw_text(rt, src_lbl, fmt_small_, D2D1::RectF(pc.left + 14, pc.top + 48, pc.right - 106, pc.top + 70), pal.text_dim);
+            float cat_tx = pc.left + 14.0f;
+            if (cat_snap.loading) {
+                draw_spinner(rt, pc.left + 21.0f, pc.top + 58.0f, 6.5f, pal, 1.8f);
+                cat_tx = pc.left + 34.0f;
+            }
+            draw_text(rt, src_lbl, fmt_small_, D2D1::RectF(cat_tx, pc.top + 48, pc.right - 106, pc.top + 70), pal.text_dim);
+            if (cat_snap.loading) {
+                draw_activity_bar(rt, D2D1::RectF(pc.left + 14, pc.top + 70, pc.right - 106, pc.top + 75),
+                                  -1.0f, true, false, pal);
+            }
             draw_button(rt, "cat_refresh", D2D1::RectF(pc.right - 98, pc.top + 44, pc.right - 12, pc.top + 72),
                         "Refresh", pal.card_hover, pal.border, pal.text, false, [this]() {
                             start_mod_catalog_fetch();
@@ -521,6 +539,10 @@ void LauncherApp::render_tools(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pa
                                 D2D1::RectF(rr.right - 112, rr.top + 20, rr.right - 10, rr.top + 54),
                                 btn_lbl, btn_bg, is_inst ? pal.border : pal.accent, pal.text, false,
                                 [this, mid]() { start_mod_catalog_install(mid); });
+                    if (is_busy) {
+                        draw_activity_bar(rt, D2D1::RectF(rr.left + 10, rr.bottom - 6, rr.right - 10, rr.bottom - 2),
+                                          -1.0f, true, false, pal);
+                    }
                 }
                 py += row_pitch;
             }
