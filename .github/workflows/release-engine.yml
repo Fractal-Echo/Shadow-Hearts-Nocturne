@@ -90,8 +90,7 @@ jobs:
           $psxAbi = (& "$stage/engine/nocturne_psx.exe" --print-abi | Out-String).Trim() | ConvertFrom-Json
 
           Compress-Archive -Path "$stage/*" -DestinationPath "nocturne-engine-win64.zip" -Force
-          $shortSha = "${{ github.sha }}".Substring(0, 7)
-          $quiverZip = "Nocturne-${{ github.ref_name }}-$shortSha-Win.zip"
+          $quiverZip = "Nocturne-${{ github.ref_name }}-Win.zip"
           Copy-Item "nocturne-engine-win64.zip" $quiverZip -Force
           $zipSha = (Get-FileHash -Algorithm SHA256 "nocturne-engine-win64.zip").Hash.ToLowerInvariant()
 
@@ -130,11 +129,20 @@ jobs:
           # GitHub's "Latest" badge from actual player-facing versioned releases.
           $isPre = "--prerelease"
 
-          $quiverZip = "Nocturne-$channel-$shortSha-Win.zip"
+          $quiverZip = "Nocturne-$channel-Win.zip"
+          $keepAssets = @("nocturne-engine-win64.zip", $quiverZip, "engine-manifest.json")
           gh release view $tag 2>$null
           if ($LASTEXITCODE -eq 0) {
             gh release edit $tag --title $title --notes $notes --target "${{ github.sha }}" --prerelease
             gh release upload $tag nocturne-engine-win64.zip $quiverZip engine-manifest.json --clobber
+            # Prune any obsolete/stale SHA-named zips so only the 3 current valid assets remain
+            $existingAssets = (gh release view $tag --json assets --jq '.assets[].name' 2>$null) -split "`r?`n" | Where-Object { $_ }
+            foreach ($old in $existingAssets) {
+              if ($keepAssets -notcontains $old) {
+                Write-Host "Pruning stale release asset: $old"
+                gh release delete-asset $tag $old -y 2>$null
+              }
+            }
           } else {
             gh release create $tag nocturne-engine-win64.zip $quiverZip engine-manifest.json --title $title --notes $notes --target "${{ github.sha }}" --prerelease
           }
