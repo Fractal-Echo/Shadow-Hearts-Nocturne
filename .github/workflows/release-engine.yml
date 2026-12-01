@@ -79,12 +79,21 @@ jobs:
             New-Item -ItemType Directory -Force -Path "$stage/assets/lang" | Out-Null
             Copy-Item "assets/lang/*.json" "$stage/assets/lang/" -Force
           }
+          if (Test-Path "scripts/nocturne_update.py") {
+            New-Item -ItemType Directory -Force -Path "$stage/scripts" | Out-Null
+            foreach ($sf in @("nocturne_update.py", "nocturne_ui.py", "nocturne_setup.py", "nocturne_mods.py")) {
+              if (Test-Path "scripts/$sf") { Copy-Item "scripts/$sf" "$stage/scripts/" -Force }
+            }
+          }
 
           $env:PATH = "$stage;$env:PATH"
           $ps2Abi = (& "$stage/engine/nocturne_ps2.exe" --print-abi | Out-String).Trim() | ConvertFrom-Json
           $psxAbi = (& "$stage/engine/nocturne_psx.exe" --print-abi | Out-String).Trim() | ConvertFrom-Json
 
           Compress-Archive -Path "$stage/*" -DestinationPath "nocturne-engine-win64.zip" -Force
+          $shortSha = "${{ github.sha }}".Substring(0, 7)
+          $quiverZip = "Nocturne-${{ github.ref_name }}-$shortSha-Win.zip"
+          Copy-Item "nocturne-engine-win64.zip" $quiverZip -Force
           $zipSha = (Get-FileHash -Algorithm SHA256 "nocturne-engine-win64.zip").Hash.ToLowerInvariant()
 
           $manifest = [ordered]@{
@@ -122,10 +131,11 @@ jobs:
           # GitHub's "Latest" badge from actual player-facing versioned releases.
           $isPre = "--prerelease"
 
+          $quiverZip = "Nocturne-$channel-$shortSha-Win.zip"
           gh release view $tag 2>$null
           if ($LASTEXITCODE -eq 0) {
             gh release edit $tag --title $title --notes $notes --target "${{ github.sha }}" --prerelease
-            gh release upload $tag nocturne-engine-win64.zip engine-manifest.json --clobber
+            gh release upload $tag nocturne-engine-win64.zip $quiverZip engine-manifest.json --clobber
           } else {
-            gh release create $tag nocturne-engine-win64.zip engine-manifest.json --title $title --notes $notes --target "${{ github.sha }}" --prerelease
+            gh release create $tag nocturne-engine-win64.zip $quiverZip engine-manifest.json --title $title --notes $notes --target "${{ github.sha }}" --prerelease
           }

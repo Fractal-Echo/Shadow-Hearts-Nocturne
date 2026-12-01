@@ -378,7 +378,7 @@ LauncherPaths resolve_paths(const std::filesystem::path &root_dir, GameId game) 
     p.states_dir = p.game_dir / "states";
     p.logs_dir = p.game_dir / "logs";
     p.backups_dir = p.game_dir / "backups";
-    p.screenshots_dir = default_screenshots_folder(game);
+    p.screenshots_dir = p.game_dir / "screenshots";
     p.texture_packs_dir = p.game_dir / "texture_packs";
     p.video_packs_dir = p.game_dir / "video_packs";
     p.mods_dir = p.game_dir / "mods";

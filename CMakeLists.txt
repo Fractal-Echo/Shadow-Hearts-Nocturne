@@ -705,9 +705,14 @@ if(PS2_GENERATED)
             target_link_libraries(ps2achievementstest PRIVATE shell32 ole32 gdi32 windowscodecs uuid synchronization)
             set(NOCTURNE_LAUNCHER_CORE_SOURCES
                 launcher/launcher_app.cpp
-                launcher/launcher_animus.cpp
+                launcher/launcher_chronicle.cpp
                 launcher/launcher_settings.cpp
                 launcher/launcher_pages.cpp
+                launcher/launcher_trophies.cpp
+                launcher/launcher_mods.cpp
+                launcher/launcher_library.cpp
+                launcher/launcher_cards.cpp
+                launcher/launcher_coop.cpp
                 launcher/launcher_data.cpp
                 launcher/launcher_audio.cpp
                 host/coop_net.cpp
@@ -797,9 +802,14 @@ if(PSX_GENERATED AND NOT EMSCRIPTEN)
             if(WIN32 AND NOT TARGET sh2launcher)
                 set(NOCTURNE_LAUNCHER_CORE_SOURCES
                     launcher/launcher_app.cpp
-                    launcher/launcher_animus.cpp
+                    launcher/launcher_chronicle.cpp
                     launcher/launcher_settings.cpp
                     launcher/launcher_pages.cpp
+                    launcher/launcher_trophies.cpp
+                    launcher/launcher_mods.cpp
+                    launcher/launcher_library.cpp
+                    launcher/launcher_cards.cpp
+                    launcher/launcher_coop.cpp
                     launcher/launcher_data.cpp
                     launcher/launcher_audio.cpp
                     host/coop_net.cpp
@@ -847,9 +857,14 @@ if(NOT EMSCRIPTEN)
     if(WIN32 AND NOT TARGET sh2launcher)
         set(NOCTURNE_LAUNCHER_CORE_SOURCES
             launcher/launcher_app.cpp
-            launcher/launcher_animus.cpp
+            launcher/launcher_chronicle.cpp
             launcher/launcher_settings.cpp
             launcher/launcher_pages.cpp
+            launcher/launcher_trophies.cpp
+            launcher/launcher_mods.cpp
+            launcher/launcher_library.cpp
+            launcher/launcher_cards.cpp
+            launcher/launcher_coop.cpp
             launcher/launcher_data.cpp
             launcher/launcher_audio.cpp
             host/coop_net.cpp

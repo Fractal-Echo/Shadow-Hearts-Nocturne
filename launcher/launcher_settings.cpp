@@ -18,7 +18,7 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
         : nocturne::i18n::tr("launcher.settings.title_ps2", "PS2 Game & Engine Settings");
     draw_text(rt, title_str, fmt_h1_, D2D1::RectF(x, y0, x + w - 20.0f, y0 + 30), pal.accent);
 
-    // 4 Clean Sub-Tabs (strictly game & engine specific — Launcher settings live on the main Animus Hub)
+    // 4 Clean Sub-Tabs (strictly game & engine specific — Launcher settings live on the main Soul Chronicle Hub)
     const float tab_y = y0 + 38.0f;
     struct SetTab {
         const char *id;
@@ -433,7 +433,7 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                             state_.settings.filmic, pal, [this](bool v) { state_.settings.filmic = v; persist_settings(); });
         }
     } else if (settings_subtab_ == 2) {
-        // ---- TAB 2: GAMEPLAY & AUDIO (Per-Game only; Launcher settings live in the Animus Gear modal!) ----
+        // ---- TAB 2: GAMEPLAY & AUDIO (Per-Game only; Launcher settings live in the Soul Chronicle Gear modal!) ----
         panel(lx, top_y, cw, is_ps1 ? 260.0f : 310.0f,
               nocturne::i18n::tr("launcher.settings.game_behav_hdr", "TURBO, AUTOSAVE & DISC BEHAVIOR"));
         float cy = top_y + 34.0f;
@@ -776,7 +776,7 @@ void LauncherApp::render_launcher_settings_modal(ID2D1RenderTarget *rt, float w,
     // 4. Auto-Enter Last Game on Startup
     draw_toggle_row(rt, "set_auto_enter", ix, cy, iw,
                     nocturne::i18n::tr("launcher.settings.auto_enter", "Auto-Enter Last Game on Startup"),
-                    nocturne::i18n::tr("launcher.settings.auto_enter_sub", "OFF always greets you with the Animus Timeline Hub"),
+                    nocturne::i18n::tr("launcher.settings.auto_enter_sub", "OFF always greets you with the Soul Chronicle Hub"),
                     global_cfg_.auto_enter_last_game, pal, [this](bool v) {
                         global_cfg_.auto_enter_last_game = v;
                         save_global_config(state_.paths.root_dir, global_cfg_);

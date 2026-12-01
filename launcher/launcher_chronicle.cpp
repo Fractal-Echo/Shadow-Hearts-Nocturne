@@ -39,7 +39,7 @@ void LauncherApp::render_trilogy(ID2D1RenderTarget *rt, D2D1_RECT_F area, const 
     const float hh = hero_rect.bottom - hero_rect.top;
 
     // =========================================================================
-    // 1. RIGHT SIDE (Full-Bleed Animus Hero Showcase + Play / Continue)
+    // 1. RIGHT SIDE (Full-Bleed Soul Chronicle Hero Showcase + Play / Continue)
     // =========================================================================
     rt->PushAxisAlignedClip(hero_rect, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
     const std::filesystem::path &bg_path = !sel_sum.cover_image.empty() ? sel_sum.cover_image : sel_sum.hero_screenshot;
@@ -447,7 +447,7 @@ void LauncherApp::render_sidebar(ID2D1RenderTarget *rt, float h, const Palette &
             return_to_trilogy();
         }, nullptr, false});
         register_tooltip(tr, nocturne::i18n::tr("launcher.tooltip.nav_timeline",
-            "Return to the 1898-1929 Animus Timeline Hub to switch games."));
+            "Return to the 1898-1929 Soul Chronicle Hub to switch games."));
     }
 
     // Compact game badge
