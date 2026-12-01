@@ -73,6 +73,9 @@ public:
         bool cas_sharpening = false;
         bool fsr_upscale = false;
         bool vsync = false;
+        int hdr_mode = 0;           // 0=Off, 1=Auto, 2=On
+        float hdr_peak_nits = 800.0f;
+        float hdr_paper_white = 200.0f;
         float bloom = 0.0f;         // 0.0 .. 1.0 (Gothic Candlelight HDR Bloom)
         bool fxaa = false;          // Fast edge anti-aliasing
         float vignette = 0.0f;      // 0.0 .. 1.0 (Filmic Gothic Vignette)
@@ -81,6 +84,8 @@ public:
 
     bool init_swapchain(void *hwnd, int win_w, int win_h);
     bool swapchain_active() const noexcept;
+    bool hdr_active() const noexcept;
+    bool hdr_display_supported() const noexcept;
     bool present_direct(const std::uint16_t *vram_1x, const PresentParams &p,
                         const std::uint32_t *ui_rgba, int ui_w, int ui_h, int ui_dst_h, bool ui_dirty);
     bool present_sw_direct(const std::uint32_t *rgba, int w, int h, const PresentParams &p,

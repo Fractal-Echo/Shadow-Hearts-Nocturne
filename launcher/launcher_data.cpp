@@ -742,6 +742,16 @@ Settings load_settings(const std::filesystem::path &keys_ini_path) {
             if (vl == "fifo") s.present_mode = "Fifo";
             else if (vl == "immediate") s.present_mode = "Immediate";
             else s.present_mode = "Mailbox";
+        } else if (k == "vsync") {
+            s.psx_vsync = parse_bool(v, false);
+        } else if (k == "hdr_mode") {
+            if (vl == "auto" || vl == "1") s.hdr_mode = 1;
+            else if (vl == "on" || vl == "2" || vl == "true") s.hdr_mode = 2;
+            else s.hdr_mode = 0;
+        } else if (k == "hdr_peak_nits") {
+            s.hdr_peak_nits = std::clamp(std::atoi(v.c_str()), 400, 1600);
+        } else if (k == "hdr_paper_white") {
+            s.hdr_paper_white = std::clamp(std::atoi(v.c_str()), 80, 400);
         } else if (k == "look") s.look = v;
         else if (k == "sharp_2d") {
             if (vl == "soft" || vl == "0") s.sharp_2d = "soft";
@@ -921,6 +931,13 @@ bool save_settings(const std::filesystem::path &keys_ini_path, const Settings &s
     set("fps_speed_sync", "on");
     set("gpu_api", s.gpu_api);
     set("present_mode", s.present_mode);
+    set("vsync", s.psx_vsync ? "on" : "off");
+    {
+        static const char *const kHdrKeys[3] = {"off", "auto", "on"};
+        set("hdr_mode", kHdrKeys[std::clamp(s.hdr_mode, 0, 2)]);
+    }
+    set("hdr_peak_nits", std::to_string(std::clamp(s.hdr_peak_nits, 400, 1600)));
+    set("hdr_paper_white", std::to_string(std::clamp(s.hdr_paper_white, 80, 400)));
     set("look", s.look);
     set("sharp_2d", s.sharp_2d);
     set("sharp_3d", s.sharp_3d ? "on" : "off");

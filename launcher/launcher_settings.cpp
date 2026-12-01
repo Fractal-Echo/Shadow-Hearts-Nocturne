@@ -206,15 +206,32 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                                });
             cy += 56.0f;
         }
-        int pm_i = state_.settings.present_mode == "Fifo" ? 1 : (state_.settings.present_mode == "Immediate" ? 2 : 0);
-        draw_segmented_row(rt, "set_pm", lx + 6, cy, cw - 12,
-                           nocturne::i18n::tr("launcher.settings.vsync", "VSync / Present Mode"),
-                           {"Mailbox", "Fifo", "Immediate"}, pm_i, pal, [this](int idx) {
-                               static const char *const kPM[3] = {"Mailbox", "Fifo", "Immediate"};
-                               state_.settings.present_mode = kPM[idx];
-                               persist_settings("Present mode updated");
-                           });
-        cy += 56.0f;
+        if (is_ps1) {
+            draw_toggle_row(rt, "set_kdl_vsync", lx + 6, cy, cw - 12,
+                            nocturne::i18n::tr("launcher.settings.kdl_vsync", "VSync (Sync to Display)"),
+                            nocturne::i18n::tr("launcher.settings.kdl_vsync_sub", "Off minimizes input lag & supports G-Sync/VRR; On eliminates screen tearing"),
+                            state_.settings.psx_vsync, pal, [this](bool v) {
+                                state_.settings.psx_vsync = v;
+                                persist_settings("VSync updated");
+                            });
+            cy += 48.0f;
+        } else {
+            int pm_i = state_.settings.present_mode == "Fifo" ? 1 : (state_.settings.present_mode == "Immediate" ? 2 : 0);
+            draw_segmented_row(rt, "set_pm", lx + 6, cy, cw - 12,
+                               nocturne::i18n::tr("launcher.settings.vsync", "VSync / Present Mode"),
+                               {nocturne::i18n::tr("launcher.settings.vsync_fast", "Fast VSync"),
+                                nocturne::i18n::tr("launcher.settings.vsync_on", "VSync On"),
+                                nocturne::i18n::tr("launcher.settings.vsync_off", "VSync Off")},
+                               pm_i, pal, [this](int idx) {
+                                   static const char *const kPM[3] = {"Mailbox", "Fifo", "Immediate"};
+                                   state_.settings.present_mode = kPM[idx];
+                                   persist_settings("Present mode updated");
+                               });
+            register_tooltip(D2D1::RectF(lx + 6, cy, lx + cw - 6, cy + 50.0f),
+                             nocturne::i18n::tr("launcher.settings.vsync_tip",
+                                                "Fast VSync (Mailbox): tear-free low latency. VSync On (Fifo): strict display sync. VSync Off (Immediate): lowest input lag."));
+            cy += 56.0f;
+        }
         if (!is_ps1) {
             draw_toggle_row(rt, "set_bin", lx + 6, cy, cw - 12,
                             nocturne::i18n::tr("launcher.settings.binning", "GPU Tile Binning"),
@@ -333,6 +350,46 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                                {"Off", "Aperture", "Shadow"}, std::clamp(state_.settings.crt_mask, 0, 2), pal, [this](int idx) {
                                    state_.settings.crt_mask = idx; persist_settings();
                                });
+
+            const float hdr_y = top_y + 252.0f;
+            panel(rx, hdr_y, cw, 200.0f, nocturne::i18n::tr("launcher.settings.kdl_hdr_out", "NATIVE HDR OUTPUT (scRGB)"));
+            cy = hdr_y + 34.0f;
+            draw_segmented_row(rt, "set_kdl_hdr_mode", rx + 6, cy, cw - 12,
+                               nocturne::i18n::tr("launcher.settings.hdr_mode", "HDR Output Mode"),
+                               {nocturne::i18n::tr("launcher.common.off", "Off"),
+                                nocturne::i18n::tr("launcher.settings.hdr_auto", "Auto"),
+                                nocturne::i18n::tr("launcher.common.on", "On")},
+                               std::clamp(state_.settings.hdr_mode, 0, 2), pal, [this](int idx) {
+                                   state_.settings.hdr_mode = std::clamp(idx, 0, 2);
+                                   persist_settings("HDR Output updated");
+                               });
+            register_tooltip(D2D1::RectF(rx + 6, cy, rx + cw - 6, cy + 50.0f),
+                             nocturne::i18n::tr("launcher.settings.hdr_mode_tip",
+                                                "Native 16-bit linear scRGB HDR on Windows HDR displays. Off: SDR. Auto: engages automatically on HDR monitors. On: requests scRGB with safe SDR fallback."));
+            cy += 56.0f;
+            draw_slider_row(rt, "set_kdl_hdr_peak", rx + 6, cy, cw - 12,
+                            nocturne::i18n::tr("launcher.settings.hdr_peak", "HDR Peak Brightness"),
+                            std::to_string(std::clamp(state_.settings.hdr_peak_nits, 400, 1600)) + " nits",
+                            static_cast<float>(std::clamp(state_.settings.hdr_peak_nits, 400, 1600) - 400) / 1200.0f, pal,
+                            [this](float t) {
+                                state_.settings.hdr_peak_nits = std::clamp(400 + static_cast<int>(t * 24.0f + 0.5f) * 50, 400, 1600);
+                                persist_settings();
+                            });
+            register_tooltip(D2D1::RectF(rx + 6, cy, rx + cw - 6, cy + 44.0f),
+                             nocturne::i18n::tr("launcher.settings.hdr_peak_tip",
+                                                "Maximum highlight luminance (400-1600 nits) for candlelight, spells, and HDR Bloom."));
+            cy += 48.0f;
+            draw_slider_row(rt, "set_kdl_hdr_pw", rx + 6, cy, cw - 12,
+                            nocturne::i18n::tr("launcher.settings.hdr_paper_white", "HDR Paper White (UI)"),
+                            std::to_string(std::clamp(state_.settings.hdr_paper_white, 80, 400)) + " nits",
+                            static_cast<float>(std::clamp(state_.settings.hdr_paper_white, 80, 400) - 80) / 320.0f, pal,
+                            [this](float t) {
+                                state_.settings.hdr_paper_white = std::clamp(80 + static_cast<int>(t * 16.0f + 0.5f) * 20, 80, 400);
+                                persist_settings();
+                            });
+            register_tooltip(D2D1::RectF(rx + 6, cy, rx + cw - 6, cy + 44.0f),
+                             nocturne::i18n::tr("launcher.settings.hdr_paper_white_tip",
+                                                "Reference brightness (80-400 nits) for normal midtones and the F1/F10 UI overlay."));
         } else {
             panel(lx, top_y, cw, 470.0f, nocturne::i18n::tr("launcher.settings.upscale_hdr", "UPSCALING, AA & FILTERING"));
             float cy = top_y + 34.0f;

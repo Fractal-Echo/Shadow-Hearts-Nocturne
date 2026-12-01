@@ -1904,6 +1904,14 @@ bool Gpu::direct_present_active() const noexcept {
     return hw_ && hw_->swapchain_active();
 }
 
+bool Gpu::is_hdr_active() const noexcept {
+    return hw_ && hw_->hdr_active();
+}
+
+bool Gpu::is_hdr_display_supported() const noexcept {
+    return hw_ && hw_->hdr_display_supported();
+}
+
 bool Gpu::present_direct(int dst_x, int dst_y, int dst_w, int dst_h, int win_w, int win_h,
                          bool linear_filter, float brightness, float contrast, float scanlines,
                          const std::uint32_t *ui_rgba, int ui_w, int ui_h, int ui_dst_h, bool ui_dirty) const {
@@ -1945,6 +1953,9 @@ bool Gpu::present_direct(int dst_x, int dst_y, int dst_w, int dst_h, int win_w, 
     p.cas_sharpening = cas_sharpening;
     p.fsr_upscale = fsr_upscale;
     p.vsync = vsync;
+    p.hdr_mode = std::clamp(hdr_mode, 0, 2);
+    p.hdr_peak_nits = static_cast<float>(std::clamp(hdr_peak_nits, 400, 1600));
+    p.hdr_paper_white = static_cast<float>(std::clamp(hdr_paper_white, 80, 400));
     p.bloom = bloom;
     p.fxaa = fxaa;
     p.vignette = vignette;

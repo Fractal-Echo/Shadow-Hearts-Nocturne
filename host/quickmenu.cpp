@@ -347,12 +347,19 @@ SettingRowInfo describe_setting_row(SettingsTab tab, int i, const Values &v, boo
             r.badge = v.adaptive_scale ? "auto 4x->3x" : "";
             r.help = "Temporarily trims 4x scale to 3x during heavy multi-spell battles to keep 60 FPS locked.";
             return r;
-        case Command::present_mode:
+        case Command::present_mode: {
             r.label = "VSync / Present Mode";
             r.kind = WidgetKind::selector;
-            r.value = v.present_mode;
-            r.help = "Mailbox gives tear-free low latency; Fifo enforces strict VSync; Immediate minimizes input lag.";
+            std::string pm_low = v.present_mode;
+            for (char &ch : pm_low) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+            if (pm_low == "mailbox") r.value = nocturne::i18n::tr("qm.graphics.vsync_fast", "Fast VSync (Mailbox)");
+            else if (pm_low == "fifo") r.value = nocturne::i18n::tr("qm.graphics.vsync_on", "VSync On (Fifo)");
+            else if (pm_low == "immediate") r.value = nocturne::i18n::tr("qm.graphics.vsync_off", "VSync Off (Immediate)");
+            else if (pm_low == "fiforelaxed" || pm_low == "relaxed") r.value = nocturne::i18n::tr("qm.graphics.vsync_relaxed", "Adaptive VSync (Relaxed)");
+            else r.value = v.present_mode;
+            r.help = "Fast VSync (Mailbox) gives tear-free low latency; VSync On (Fifo) enforces strict sync; VSync Off (Immediate) minimizes input lag.";
             return r;
+        }
         case Command::look:
             r.label = "Picture Filter / Look";
             r.kind = WidgetKind::selector;

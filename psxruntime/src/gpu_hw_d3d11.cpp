@@ -17,7 +17,7 @@
 #include <windows.h>
 #include <d3d11.h>
 #include <d3dcompiler.h>
-#include <dxgi1_5.h>
+#include <dxgi1_6.h>
 #include <wrl/client.h>
 #endif
 
@@ -246,6 +246,7 @@ cbuffer PresentCB : register(b0) {
     float4 u_extra;       // x=visual_preset, y=cas_on, z=inv_tex_w, w=inv_tex_h
     float4 u_fsr;         // x=fsr_on, y=tex_w, z=tex_h, w=0
     float4 u_remaster;    // x=bloom, y=fxaa_on, z=vignette, w=0
+    float4 u_hdr;         // x=hdr_active, y=paper_white/80, z=peak_nits/80, w=0
 };
 Texture2D<float4> g_src : register(t0);
 SamplerState g_samp : register(s0);
@@ -379,6 +380,7 @@ float4 ps_present(VsOut i) : SV_Target {
     }
 
     // 3. Gothic Candlelight HDR Bloom (fast 8-tap dual-ring gather with warm amber highlight tint)
+    float3 hdr_glow = float3(0.0f, 0.0f, 0.0f);
     if (u_remaster.x > 0.001f) {
         float2 r1 = u_uv_rect.zw * float2(0.0085f, 0.0115f);
         float2 r2 = u_uv_rect.zw * float2(0.0190f, 0.0255f);
@@ -393,8 +395,11 @@ float4 ps_present(VsOut i) : SV_Target {
             float b2 = max(0.0f, fsr_luma(s2) - 0.56f);
             glow += s2 * (b2 * b2) * 0.35f;
         }
-        // Subtle warm candlelight tint so monastery torches & glints feel rich and atmospheric
-        c = saturate(c + glow * float3(1.08f, 0.96f, 0.84f) * (u_remaster.x * 1.15f));
+        hdr_glow = glow * float3(1.08f, 0.96f, 0.84f) * (u_remaster.x * 1.15f);
+        if (u_hdr.x < 0.5f) {
+            // SDR path: composite warm candlelight bloom directly in SDR space
+            c = saturate(c + hdr_glow);
+        }
     }
 
     // 4. Visual Presets (0=Raw, 1=Gothic Noir, 2=Crisp Classic, 3=Vibrant HD, 4=1898 Candlelight)
@@ -433,11 +438,44 @@ float4 ps_present(VsOut i) : SV_Target {
             c *= (1.0f - u_post.z * 0.45f);
         }
     }
+
+    // 7. Native scRGB HDR Output (faithful Paper-White midtones + smooth highlight expansion + linear HDR Bloom)
+    if (u_hdr.x > 0.5f) {
+        float3 s = max(c, float3(0.0f, 0.0f, 0.0f));
+        float3 lin = lerp(s / 12.92f, pow(max((s + 0.055f) / 1.055f, float3(0.0f, 0.0f, 0.0f)), 2.4f), step(0.04045f, s));
+        float pw = max(u_hdr.y, 1.0f);
+        float pk = max(u_hdr.z, pw);
+        float headroom = max(0.0f, (pk / pw) - 1.0f);
+        float y_lin = dot(lin, float3(0.2126f, 0.7152f, 0.0722f));
+        float knee = saturate((y_lin - 0.45f) / 0.55f);
+        float boost = 1.0f + (knee * knee) * headroom * 0.65f;
+        float3 out_lin = lin * (pw * boost);
+        if (u_remaster.x > 0.001f) {
+            float3 g = max(hdr_glow, float3(0.0f, 0.0f, 0.0f));
+            float3 g_lin = lerp(g / 12.92f, pow(max((g + 0.055f) / 1.055f, float3(0.0f, 0.0f, 0.0f)), 2.4f), step(0.04045f, g));
+            out_lin += g_lin * (pw * (1.0f + headroom * 0.45f));
+        }
+        // Soft shoulder near peak luminance so highlights never hard-clip
+        float max_ch = max(out_lin.r, max(out_lin.g, out_lin.b));
+        if (max_ch > pk * 0.85f) {
+            float over = max_ch - pk * 0.85f;
+            float soft = pk * 0.85f + (over * (pk * 0.15f)) / (over + pk * 0.15f);
+            out_lin *= (soft / max(max_ch, 1e-5f));
+        }
+        return float4(out_lin, 1.0f);
+    }
+
     return float4(c, 1.0f);
 }
 
 float4 ps_ui(VsOut i) : SV_Target {
-    return g_src.Sample(g_samp, i.uv);
+    float4 u = g_src.Sample(g_samp, i.uv);
+    if (u_hdr.x > 0.5f) {
+        float3 s = max(u.rgb, float3(0.0f, 0.0f, 0.0f));
+        float3 lin = lerp(s / 12.92f, pow(max((s + 0.055f) / 1.055f, float3(0.0f, 0.0f, 0.0f)), 2.4f), step(0.04045f, s));
+        u.rgb = lin * max(u_hdr.y, 1.0f);
+    }
+    return u;
 }
 )HLSL";
 
@@ -447,6 +485,7 @@ struct PresentCbData {
     float extra[4];
     float fsr[4];
     float remaster[4];
+    float hdr[4];
 };
 
 bool compile_or_load_dxbc(const char *src, const char *tag, const char *entry, const char *target,
@@ -530,9 +569,15 @@ struct GpuHwBackend::Impl {
     // Direct DXGI Flip-Model Swapchain + GPU Post-FX + UI Overlay resources (zero CPU readback!)
     ComPtr<IDXGISwapChain1> swapchain;
     ComPtr<ID3D11RenderTargetView> bb_rtv;
+    HWND sc_hwnd = nullptr;
     int sc_w = 0, sc_h = 0;
     bool allow_tearing = false;
     UINT swap_flags = 0;
+    bool hdr_active = false;
+    bool hdr_display_supported = false;
+    float hdr_display_max_nits = 800.0f;
+    int last_hdr_mode_req = 0;
+    int hdr_probe_counter = 0;
     ComPtr<ID3D11VertexShader> vs_pres;
     ComPtr<ID3D11PixelShader> ps_pres;
     ComPtr<ID3D11PixelShader> ps_ui;
@@ -1201,20 +1246,56 @@ bool GpuHwBackend::read_display_rgba8888(const std::uint16_t *vram_1x,
 #endif
 }
 
-bool GpuHwBackend::init_swapchain(void *hwnd_ptr, int win_w, int win_h) {
-#ifndef _WIN32
-    (void)hwnd_ptr; (void)win_w; (void)win_h;
-    return false;
-#else
-    if (!impl_->available || !hwnd_ptr || win_w <= 0 || win_h <= 0) return false;
-    HWND hwnd = static_cast<HWND>(hwnd_ptr);
+#ifdef _WIN32
+namespace {
+
+void probe_monitor_hdr(IDXGIFactory2 *factory, HWND hwnd, bool &out_supported, float &out_max_nits) {
+    out_supported = false;
+    out_max_nits = 800.0f;
+    if (!factory || !hwnd) return;
+    HMONITOR hmon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+    if (!hmon) return;
+    for (UINT ai = 0;; ++ai) {
+        ComPtr<IDXGIAdapter1> ad;
+        if (factory->EnumAdapters1(ai, &ad) == DXGI_ERROR_NOT_FOUND) break;
+        for (UINT oi = 0;; ++oi) {
+            ComPtr<IDXGIOutput> out;
+            if (ad->EnumOutputs(oi, &out) == DXGI_ERROR_NOT_FOUND) break;
+            DXGI_OUTPUT_DESC od{};
+            if (SUCCEEDED(out->GetDesc(&od)) && od.Monitor == hmon) {
+                ComPtr<IDXGIOutput6> out6;
+                if (SUCCEEDED(out.As(&out6))) {
+                    DXGI_OUTPUT_DESC1 od1{};
+                    if (SUCCEEDED(out6->GetDesc1(&od1))) {
+                        if (od1.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020) {
+                            out_supported = true;
+                            if (od1.MaxLuminance > 100.0f && od1.MaxLuminance <= 10000.0f) {
+                                out_max_nits = od1.MaxLuminance;
+                            }
+                        }
+                    }
+                }
+                return;
+            }
+        }
+    }
+}
+
+bool create_swapchain_for_mode(ID3D11Device *device, ID3D11DeviceContext *ctx, HWND hwnd, int win_w, int win_h,
+                               bool want_hdr,
+                               ComPtr<IDXGISwapChain1> &io_sc, ComPtr<ID3D11RenderTargetView> &io_rtv,
+                               int &io_w, int &io_h, bool &out_tearing, UINT &out_flags, bool &out_hdr_active,
+                               bool &out_hdr_supported, float &out_max_nits) {
+    if (!device || !ctx || !hwnd || win_w <= 0 || win_h <= 0) return false;
 
     ComPtr<IDXGIDevice> dxgi_dev;
-    if (FAILED(impl_->device.As(&dxgi_dev))) return false;
+    if (FAILED(device->QueryInterface(__uuidof(IDXGIDevice), reinterpret_cast<void **>(dxgi_dev.GetAddressOf())))) return false;
     ComPtr<IDXGIAdapter> adapter;
     if (FAILED(dxgi_dev->GetAdapter(&adapter))) return false;
     ComPtr<IDXGIFactory2> factory;
     if (FAILED(adapter->GetParent(__uuidof(IDXGIFactory2), &factory))) return false;
+
+    probe_monitor_hdr(factory.Get(), hwnd, out_hdr_supported, out_max_nits);
 
     BOOL tearing_supported = FALSE;
     ComPtr<IDXGIFactory5> factory5;
@@ -1225,46 +1306,126 @@ bool GpuHwBackend::init_swapchain(void *hwnd_ptr, int win_w, int win_h) {
         }
     }
 
-    DXGI_SWAP_CHAIN_DESC1 sd{};
-    sd.Width = static_cast<UINT>(win_w);
-    sd.Height = static_cast<UINT>(win_h);
-    sd.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-    sd.SampleDesc.Count = 1;
-    sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-    sd.BufferCount = 2;
-    sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
-    sd.Scaling = DXGI_SCALING_STRETCH;
-    sd.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
-    sd.Flags = tearing_supported ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0u;
+    // Release previous swapchain cleanly before creating a new one on the same HWND
+    ctx->OMSetRenderTargets(0, nullptr, nullptr);
+    io_rtv.Reset();
+    io_sc.Reset();
+    ctx->Flush();
 
+    bool actual_hdr = false;
     bool allow_tearing = (tearing_supported != FALSE);
-    UINT swap_flags = sd.Flags;
-
+    UINT swap_flags = allow_tearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0u;
     ComPtr<IDXGISwapChain1> sc;
-    HRESULT hr = factory->CreateSwapChainForHwnd(impl_->device.Get(), hwnd, &sd, nullptr, nullptr, &sc);
-    if (FAILED(hr) && allow_tearing) {
-        sd.Flags = 0u;
-        allow_tearing = false;
-        swap_flags = 0u;
-        hr = factory->CreateSwapChainForHwnd(impl_->device.Get(), hwnd, &sd, nullptr, nullptr, &sc);
+
+    if (want_hdr) {
+        DXGI_SWAP_CHAIN_DESC1 sd{};
+        sd.Width = static_cast<UINT>(win_w);
+        sd.Height = static_cast<UINT>(win_h);
+        sd.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
+        sd.SampleDesc.Count = 1;
+        sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+        sd.BufferCount = 2;
+        sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+        sd.Scaling = DXGI_SCALING_STRETCH;
+        sd.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
+        sd.Flags = swap_flags;
+
+        HRESULT hr = factory->CreateSwapChainForHwnd(device, hwnd, &sd, nullptr, nullptr, &sc);
+        if (FAILED(hr) && allow_tearing) {
+            sd.Flags = 0u;
+            allow_tearing = false;
+            swap_flags = 0u;
+            hr = factory->CreateSwapChainForHwnd(device, hwnd, &sd, nullptr, nullptr, &sc);
+        }
+        if (SUCCEEDED(hr) && sc) {
+            ComPtr<IDXGISwapChain3> sc3;
+            UINT cs_support = 0;
+            if (SUCCEEDED(sc.As(&sc3)) &&
+                SUCCEEDED(sc3->CheckColorSpaceSupport(DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709, &cs_support)) &&
+                (cs_support & DXGI_SWAP_CHAIN_COLOR_SPACE_SUPPORT_FLAG_PRESENT) != 0 &&
+                SUCCEEDED(sc3->SetColorSpace1(DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709))) {
+                actual_hdr = true;
+            } else {
+                std::fprintf(stderr, "[psx-gpu-hw] scRGB HDR color space unsupported by swapchain; falling back to SDR\n");
+                sc.Reset();
+            }
+        } else {
+            std::fprintf(stderr, "[psx-gpu-hw] R16G16B16A16_FLOAT swapchain unavailable (0x%08lX); falling back to SDR\n",
+                         static_cast<unsigned long>(hr));
+        }
     }
-    if (FAILED(hr)) {
-        sd.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
-        sd.Scaling = DXGI_SCALING_NONE;
-        sd.Flags = 0u;
-        allow_tearing = false;
-        swap_flags = 0u;
-        hr = factory->CreateSwapChainForHwnd(impl_->device.Get(), hwnd, &sd, nullptr, nullptr, &sc);
-        if (FAILED(hr)) return false;
+
+    if (!sc) {
+        allow_tearing = (tearing_supported != FALSE);
+        swap_flags = allow_tearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0u;
+        DXGI_SWAP_CHAIN_DESC1 sd{};
+        sd.Width = static_cast<UINT>(win_w);
+        sd.Height = static_cast<UINT>(win_h);
+        sd.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        sd.SampleDesc.Count = 1;
+        sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+        sd.BufferCount = 2;
+        sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+        sd.Scaling = DXGI_SCALING_STRETCH;
+        sd.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
+        sd.Flags = swap_flags;
+
+        HRESULT hr = factory->CreateSwapChainForHwnd(device, hwnd, &sd, nullptr, nullptr, &sc);
+        if (FAILED(hr) && allow_tearing) {
+            sd.Flags = 0u;
+            allow_tearing = false;
+            swap_flags = 0u;
+            hr = factory->CreateSwapChainForHwnd(device, hwnd, &sd, nullptr, nullptr, &sc);
+        }
+        if (FAILED(hr)) {
+            sd.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
+            sd.Scaling = DXGI_SCALING_NONE;
+            sd.Flags = 0u;
+            allow_tearing = false;
+            swap_flags = 0u;
+            hr = factory->CreateSwapChainForHwnd(device, hwnd, &sd, nullptr, nullptr, &sc);
+            if (FAILED(hr)) return false;
+        }
     }
+
     factory->MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER);
-    impl_->allow_tearing = allow_tearing;
-    impl_->swap_flags = swap_flags;
 
     ComPtr<ID3D11Texture2D> bb;
     if (FAILED(sc->GetBuffer(0, __uuidof(ID3D11Texture2D), &bb))) return false;
     ComPtr<ID3D11RenderTargetView> rtv;
-    if (FAILED(impl_->device->CreateRenderTargetView(bb.Get(), nullptr, &rtv))) return false;
+    if (FAILED(device->CreateRenderTargetView(bb.Get(), nullptr, &rtv))) return false;
+
+    io_sc = std::move(sc);
+    io_rtv = std::move(rtv);
+    io_w = win_w;
+    io_h = win_h;
+    out_tearing = allow_tearing;
+    out_flags = swap_flags;
+    out_hdr_active = actual_hdr;
+    std::fprintf(stderr, "[psx-gpu-hw] Swapchain active: %s (%dx%d, hdr_display=%d, max_nits=%.0f)\n",
+                 actual_hdr ? "scRGB HDR (R16G16B16A16_FLOAT)" : "SDR (R8G8B8A8_UNORM)",
+                 win_w, win_h, out_hdr_supported ? 1 : 0, out_max_nits);
+    return true;
+}
+
+}  // namespace
+#endif
+
+bool GpuHwBackend::init_swapchain(void *hwnd_ptr, int win_w, int win_h) {
+#ifndef _WIN32
+    (void)hwnd_ptr; (void)win_w; (void)win_h;
+    return false;
+#else
+    if (!impl_->available || !hwnd_ptr || win_w <= 0 || win_h <= 0) return false;
+    HWND hwnd = static_cast<HWND>(hwnd_ptr);
+    impl_->sc_hwnd = hwnd;
+
+    if (!create_swapchain_for_mode(impl_->device.Get(), impl_->ctx.Get(), hwnd, win_w, win_h,
+                                   false, impl_->swapchain, impl_->bb_rtv, impl_->sc_w, impl_->sc_h,
+                                   impl_->allow_tearing, impl_->swap_flags, impl_->hdr_active,
+                                   impl_->hdr_display_supported, impl_->hdr_display_max_nits)) {
+        return false;
+    }
 
     std::vector<std::uint8_t> vs_bc, ps_bc, ui_bc;
     if (!compile_or_load_dxbc(kPresentHlsl, "psx_pres", "vs_present", "vs_4_0", vs_bc)) return false;
@@ -1303,10 +1464,8 @@ bool GpuHwBackend::init_swapchain(void *hwnd_ptr, int win_w, int win_h) {
     ubd.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
     if (FAILED(impl_->device->CreateBlendState(&ubd, &impl_->blend_ui_alpha))) return false;
 
-    impl_->swapchain = std::move(sc);
-    impl_->bb_rtv = std::move(rtv);
-    impl_->sc_w = win_w;
-    impl_->sc_h = win_h;
+    impl_->last_hdr_mode_req = 0;
+    impl_->hdr_probe_counter = 0;
     return true;
 #endif
 }
@@ -1319,11 +1478,27 @@ bool GpuHwBackend::swapchain_active() const noexcept {
 #endif
 }
 
+bool GpuHwBackend::hdr_active() const noexcept {
+#ifdef _WIN32
+    return impl_->available && impl_->swapchain != nullptr && impl_->hdr_active;
+#else
+    return false;
+#endif
+}
+
+bool GpuHwBackend::hdr_display_supported() const noexcept {
+#ifdef _WIN32
+    return impl_->hdr_display_supported;
+#else
+    return false;
+#endif
+}
+
 #ifdef _WIN32
 namespace {
 bool present_composite_impl(ID3D11Device *dev, ID3D11DeviceContext *ctx,
                             IDXGISwapChain1 *sc, ComPtr<ID3D11RenderTargetView> &bb_rtv, int &sc_w, int &sc_h,
-                            bool allow_tearing, UINT swap_flags,
+                            bool allow_tearing, UINT swap_flags, bool hdr_active,
                             ID3D11VertexShader *vs_pres, ID3D11PixelShader *ps_pres, ID3D11PixelShader *ps_ui,
                             ID3D11Buffer *pres_cbo, ID3D11SamplerState *samp_pt, ID3D11SamplerState *samp_lin,
                             ID3D11RasterizerState *rs, ID3D11BlendState *blend_opaque, ID3D11BlendState *blend_ui,
@@ -1389,6 +1564,10 @@ bool present_composite_impl(ID3D11Device *dev, ID3D11DeviceContext *ctx,
         cb.remaster[1] = p.fxaa ? 1.0f : 0.0f;
         cb.remaster[2] = p.vignette;
         cb.remaster[3] = 0.0f;
+        cb.hdr[0] = hdr_active ? 1.0f : 0.0f;
+        cb.hdr[1] = std::clamp(p.hdr_paper_white, 80.0f, 400.0f) / 80.0f;
+        cb.hdr[2] = std::clamp(p.hdr_peak_nits, 400.0f, 1600.0f) / 80.0f;
+        cb.hdr[3] = 0.0f;
         ctx->UpdateSubresource(pres_cbo, 0, nullptr, &cb, 0, 0);
 
         ctx->OMSetBlendState(blend_opaque, nullptr, 0xFFFFFFFFu);
@@ -1429,6 +1608,10 @@ bool present_composite_impl(ID3D11Device *dev, ID3D11DeviceContext *ctx,
             ctx->RSSetViewports(1, &uvp);
             PresentCbData ucb{};
             ucb.uv_rect[0] = 0.0f; ucb.uv_rect[1] = 0.0f; ucb.uv_rect[2] = 1.0f; ucb.uv_rect[3] = 1.0f;
+            ucb.hdr[0] = hdr_active ? 1.0f : 0.0f;
+            ucb.hdr[1] = std::clamp(p.hdr_paper_white, 80.0f, 400.0f) / 80.0f;
+            ucb.hdr[2] = std::clamp(p.hdr_peak_nits, 400.0f, 1600.0f) / 80.0f;
+            ucb.hdr[3] = 0.0f;
             ctx->UpdateSubresource(pres_cbo, 0, nullptr, &ucb, 0, 0);
             ctx->OMSetBlendState(blend_ui, nullptr, 0xFFFFFFFFu);
             ctx->PSSetShader(ps_ui, nullptr, 0);
@@ -1455,6 +1638,50 @@ bool present_composite_impl(ID3D11Device *dev, ID3D11DeviceContext *ctx,
     }
     return true;
 }
+
+void sync_swapchain_hdr_mode(ID3D11Device *device, ID3D11DeviceContext *ctx, HWND hwnd,
+                             const GpuHwBackend::PresentParams &p,
+                             ComPtr<IDXGISwapChain1> &io_sc, ComPtr<ID3D11RenderTargetView> &io_rtv,
+                             int &io_w, int &io_h, bool &io_tearing, UINT &io_flags,
+                             bool &io_hdr_active, bool &io_hdr_supported, float &io_max_nits,
+                             int &io_last_req, int &io_probe_counter) {
+    if (!device || !ctx || !hwnd) return;
+    const int req = std::clamp(p.hdr_mode, 0, 2);
+    const bool mode_changed = (req != io_last_req);
+
+    // Re-probe monitor HDR capability when mode changes or periodically in Auto mode (monitor drag / Windows HDR toggle)
+    bool need_probe = mode_changed;
+    if (req == 1 && (++io_probe_counter >= 120)) {
+        io_probe_counter = 0;
+        need_probe = true;
+    }
+    if (need_probe) {
+        ComPtr<IDXGIDevice> dxgi_dev;
+        ComPtr<IDXGIAdapter> adapter;
+        ComPtr<IDXGIFactory2> factory;
+        if (SUCCEEDED(device->QueryInterface(__uuidof(IDXGIDevice), reinterpret_cast<void **>(dxgi_dev.GetAddressOf()))) &&
+            SUCCEEDED(dxgi_dev->GetAdapter(&adapter)) &&
+            SUCCEEDED(adapter->GetParent(__uuidof(IDXGIFactory2), &factory))) {
+            probe_monitor_hdr(factory.Get(), hwnd, io_hdr_supported, io_max_nits);
+        }
+    }
+
+    const bool want_hdr = (req == 2) || (req == 1 && io_hdr_supported);
+    if (want_hdr == io_hdr_active) {
+        io_last_req = req;
+        return;
+    }
+    // Avoid thrashing every frame if forced HDR ('On') was rejected by DXGI and fell back to SDR
+    if (!mode_changed && req == 2 && !io_hdr_active) {
+        return;
+    }
+    io_last_req = req;
+    const int target_w = (p.win_w > 0) ? p.win_w : std::max(io_w, 1);
+    const int target_h = (p.win_h > 0) ? p.win_h : std::max(io_h, 1);
+    create_swapchain_for_mode(device, ctx, hwnd, target_w, target_h, want_hdr,
+                              io_sc, io_rtv, io_w, io_h, io_tearing, io_flags,
+                              io_hdr_active, io_hdr_supported, io_max_nits);
+}
 }  // namespace
 #endif
 
@@ -1465,6 +1692,12 @@ bool GpuHwBackend::present_direct(const std::uint16_t *vram_1x, const PresentPar
     return false;
 #else
     if (!swapchain_active() || !impl_->rt_srv) return false;
+    sync_swapchain_hdr_mode(impl_->device.Get(), impl_->ctx.Get(), impl_->sc_hwnd, p,
+                            impl_->swapchain, impl_->bb_rtv, impl_->sc_w, impl_->sc_h,
+                            impl_->allow_tearing, impl_->swap_flags, impl_->hdr_active,
+                            impl_->hdr_display_supported, impl_->hdr_display_max_nits,
+                            impl_->last_hdr_mode_req, impl_->hdr_probe_counter);
+    if (!swapchain_active()) return false;
     if (impl_->vram_dirty && vram_1x) impl_->sync_vram_texture(vram_1x);
     impl_->flush_batch();
 
@@ -1477,7 +1710,7 @@ bool GpuHwBackend::present_direct(const std::uint16_t *vram_1x, const PresentPar
     const float dv = static_cast<float>(p.base_h * s) / rt_h;
     const bool ok = present_composite_impl(impl_->device.Get(), impl_->ctx.Get(),
                            impl_->swapchain.Get(), impl_->bb_rtv, impl_->sc_w, impl_->sc_h,
-                           impl_->allow_tearing, impl_->swap_flags,
+                           impl_->allow_tearing, impl_->swap_flags, impl_->hdr_active,
                            impl_->vs_pres.Get(), impl_->ps_pres.Get(), impl_->ps_ui.Get(),
                            impl_->pres_cbo.Get(), impl_->samp_point.Get(), impl_->samp_linear.Get(),
                            impl_->rs.Get(), impl_->blend_opaque.Get(), impl_->blend_ui_alpha.Get(),
@@ -1500,6 +1733,12 @@ bool GpuHwBackend::present_sw_direct(const std::uint32_t *rgba, int w, int h, co
     (void)rgba; (void)w; (void)h; (void)p; (void)ui_rgba; (void)ui_w; (void)ui_h; (void)ui_dst_h; (void)ui_dirty;
     return false;
 #else
+    if (!swapchain_active()) return false;
+    sync_swapchain_hdr_mode(impl_->device.Get(), impl_->ctx.Get(), impl_->sc_hwnd, p,
+                            impl_->swapchain, impl_->bb_rtv, impl_->sc_w, impl_->sc_h,
+                            impl_->allow_tearing, impl_->swap_flags, impl_->hdr_active,
+                            impl_->hdr_display_supported, impl_->hdr_display_max_nits,
+                            impl_->last_hdr_mode_req, impl_->hdr_probe_counter);
     if (!swapchain_active()) return false;
     ID3D11ShaderResourceView *srv = nullptr;
     if (rgba && w > 0 && h > 0) {
@@ -1531,7 +1770,7 @@ bool GpuHwBackend::present_sw_direct(const std::uint32_t *rgba, int w, int h, co
     const float inv_h = (h > 0) ? (1.0f / static_cast<float>(h)) : 0.0f;
     const bool ok = present_composite_impl(impl_->device.Get(), impl_->ctx.Get(),
                            impl_->swapchain.Get(), impl_->bb_rtv, impl_->sc_w, impl_->sc_h,
-                           impl_->allow_tearing, impl_->swap_flags,
+                           impl_->allow_tearing, impl_->swap_flags, impl_->hdr_active,
                            impl_->vs_pres.Get(), impl_->ps_pres.Get(), impl_->ps_ui.Get(),
                            impl_->pres_cbo.Get(), impl_->samp_point.Get(), impl_->samp_linear.Get(),
                            impl_->rs.Get(), impl_->blend_opaque.Get(), impl_->blend_ui_alpha.Get(),
