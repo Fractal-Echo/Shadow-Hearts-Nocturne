@@ -117,16 +117,25 @@ jobs:
           $channel = "${{ github.ref_name }}"
           $tag = "engine-$channel"
           $shortSha = "${{ github.sha }}".Substring(0, 7)
-          $title = "Nocturne Shared Engine ($channel — $shortSha) [Auto-Updater Feed — Optional]"
+          $title = "Nocturne Portable ($channel — $shortSha) [Pre-Release]"
           $notes = @(
-            "> **Note: You do NOT need to download this manually (Optional / Automatic Background Feed).**",
+            "## Shadow Hearts: Nocturne — Portable Windows x64 ($channel · ``$shortSha``)",
             "",
-            "### Why this release exists",
-            "This is an automated prebuilt Windows x64 shared engine bundle (``Shadow Hearts Nocturne.exe``, ``engine/nocturne_ps2.exe``, ``engine/nocturne_psx.exe``) used automatically in the background by the Launcher's **Quick Update** button so players get ~3–5 second updates without having to compile C++ locally.",
+            "> **Created by the NfgBro's — NfgOdin & NfgAnarchy**",
+            "> **100% Portable & Bring Your Own Discs (BYOD):** Contains zero copyrighted game code, BIOS files, or disc images. All saves, states, screenshots, mods, and configs stay strictly inside the extracted folder — compatible with **Quiver** and other recompilation launchers.",
             "",
-            "- **New players:** Use the main tagged release or clone the repo and run ``Install Shadow Hearts Nocturne.cmd`` (or ``Shadow Hearts Nocturne Setup.cmd``) instead.",
-            "- **Existing players:** Just click **Quick Update** inside the Launcher — it pulls this automatically (or you can build locally from source instead).",
-            "- **Build info:** Commit ``$shortSha`` on ``$channel`` — contains zero copyrighted game code or assets."
+            "### Quick Start (New Players)",
+            "1. Download and unzip **``Nocturne-$channel-Win.zip``** anywhere on your PC.",
+            "2. Double-click **``Shadow Hearts Nocturne.exe``** — the built-in **3-Step Setup Walkthrough** opens automatically on first run.",
+            "3. Click **Scan ROM Folder...** (or pick your discs manually), click **Install & Build Games**, and play!",
+            "   *(First-time installs automatically download the open-source build kit and portable toolchain inside the folder — no Git, Python, or Visual Studio required.)*",
+            "",
+            "### Existing Players (3–5 Second Quick Update)",
+            "- Open **Shadow Hearts Nocturne.exe → Updates → Quick Update** — the Launcher automatically pulls ``nocturne-engine-win64.zip`` and ``engine-manifest.json`` with SHA-256 & ABI verification.",
+            "",
+            "### What's Inside This Feed",
+            "- **``Nocturne-$channel-Win.zip``** — Full portable download for new players & Quiver.",
+            "- **``nocturne-engine-win64.zip`` & ``engine-manifest.json``** — Used automatically by the in-Launcher Quick Updater."
           ) -join "`n"
           # Always mark rolling engine-* auto-updater feeds as prerelease so they never steal
           # GitHub's "Latest" badge from actual player-facing versioned releases.
