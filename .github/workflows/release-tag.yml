@@ -80,6 +80,11 @@ jobs:
           Copy-Item "build/engine/nocturne_psx.exe" "$stage/engine/nocturne_psx.exe"
           Copy-Item "Shadow Hearts Nocturne Setup.cmd" "$stage/"
           Copy-Item "Install Shadow Hearts Nocturne.cmd" "$stage/"
+          if (Test-Path "Launch Mod Studio.cmd") { Copy-Item "Launch Mod Studio.cmd" "$stage/" }
+          if (Test-Path "docs/MODDING_GUIDE.md") {
+            New-Item -ItemType Directory -Force -Path "$stage/docs" | Out-Null
+            Copy-Item "docs/MODDING_GUIDE.md" "$stage/docs/" -Force
+          }
           if (Test-Path "LICENSE") { Copy-Item "LICENSE" "$stage/" }
 
           if (Test-Path "third_party/sdl2/bin/SDL2.dll") { Copy-Item "third_party/sdl2/bin/SDL2.dll" "$stage/" }
@@ -101,15 +106,30 @@ jobs:
 
           Compress-Archive -Path "$stage/*" -DestinationPath $zipName -Force
 
+          # Package standalone Nocturne Mod Studio (Beta) zip for modders
+          $modStudioZip = "Nocturne-Mod-Studio-Beta-$tag.zip"
+          $msStage = Join-Path $env:RUNNER_TEMP "nocturne_mod_studio_stage"
+          if (Test-Path $msStage) { Remove-Item $msStage -Recurse -Force }
+          New-Item -ItemType Directory -Force -Path "$msStage/scripts", "$msStage/docs" | Out-Null
+          if (Test-Path "Launch Mod Studio.cmd") { Copy-Item "Launch Mod Studio.cmd" "$msStage/" }
+          if (Test-Path "scripts/nocturne_mod_studio.py") { Copy-Item "scripts/nocturne_mod_studio.py" "$msStage/scripts/" }
+          if (Test-Path "docs/MODDING_GUIDE.md") { Copy-Item "docs/MODDING_GUIDE.md" "$msStage/docs/" }
+          if (Test-Path "LICENSE") { Copy-Item "LICENSE" "$msStage/" }
+          Compress-Archive -Path "$msStage/*" -DestinationPath $modStudioZip -Force
+
           $notes = @(
             "## Shadow Hearts: Nocturne — Portable Windows x64 Release (``$tag``)",
             "",
+            "> **Created by the NfgBro's — NfgOdin & NfgAnarchy**",
             "> **100% Portable & Bring Your Own Discs (BYOD):** Zero copyrighted game files included. All saves, states, screenshots, mods, and configs stay strictly inside the extracted folder (nothing written to Documents, Pictures, AppData, or ProgramData). Compatible with **Quiver** and other recompilation launchers.",
             "",
             "### Quick Start",
             "1. Download and unzip **``$zipName``** anywhere on your PC.",
             "2. Run **``Shadow Hearts Nocturne.exe``** (or double-click **``Shadow Hearts Nocturne Setup.cmd``** to scan your retail discs and build your local ``game.dll`` modules).",
-            "3. Play **Koudelka (1898)**, **Shadow Hearts (1913)**, **Covenant (1915)**, and **From the New World (1929)** from the unified Soul Chronicle Hub!"
+            "3. Play **Koudelka (1898)**, **Shadow Hearts (1913)**, **Covenant (1915)**, and **From the New World (1929)** from the unified Soul Chronicle Hub!",
+            "",
+            "### Modders — Nocturne Mod Studio (Beta)",
+            "- Download **``$modStudioZip``** (or run **``Launch Mod Studio.cmd``** inside the main portable bundle) to start creating, validating, and hot-reloading Lua/PNACH/C++ mods for all 4 games."
           ) -join "`n"
           Set-Content -Encoding UTF8 "release_notes.md" $notes
 
@@ -120,11 +140,11 @@ jobs:
             } else {
               gh release edit $tag --title "Shadow Hearts: Nocturne $tag" --notes-file release_notes.md
             }
-            gh release upload $tag $zipName --clobber
+            gh release upload $tag $zipName $modStudioZip --clobber
           } else {
             if ($isPre) {
-              gh release create $tag $zipName --title "Shadow Hearts: Nocturne $tag" --notes-file release_notes.md --target $tag --prerelease
+              gh release create $tag $zipName $modStudioZip --title "Shadow Hearts: Nocturne $tag" --notes-file release_notes.md --target $tag --prerelease
             } else {
-              gh release create $tag $zipName --title "Shadow Hearts: Nocturne $tag" --notes-file release_notes.md --target $tag
+              gh release create $tag $zipName $modStudioZip --title "Shadow Hearts: Nocturne $tag" --notes-file release_notes.md --target $tag
             }
           }

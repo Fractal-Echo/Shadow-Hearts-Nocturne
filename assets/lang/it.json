@@ -509,6 +509,10 @@
     "launcher.tooltip.links_github": "Apri il repository GitHub di Shadow Hearts: Nocturne nel browser.",
     "launcher.tooltip.links_issues": "Segnala bug, crash o condividi feedback su GitHub Issues.",
     "launcher.tooltip.links_releases": "Sfoglia i rilasci ufficiali portatili Windows .zip e i changelog.",
-    "launcher.tooltip.links_paypal": "Donazione volontaria opzionale tramite PayPal per mantenere attivi i server Co-op."
+    "launcher.tooltip.links_paypal": "Donazione volontaria opzionale tramite PayPal per mantenere attivi i server Co-op.",
+    "launcher.links.page_title": "Info e Collegamenti",
+    "launcher.links.section_about": "INFORMAZIONI",
+    "launcher.links.creators": "Creato dagli NfgBro's — NfgOdin e NfgAnarchy",
+    "launcher.links.about_desc": "Collezione nativa C++20 per PC di Koudelka e della Quadrilogia Shadow Hearts — realizzata dai fan per mantenere vivi questi classici, 100% gratuita e open-source."
   }
 }

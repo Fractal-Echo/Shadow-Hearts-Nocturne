@@ -509,6 +509,10 @@
     "launcher.tooltip.links_github": "Open the Shadow Hearts: Nocturne GitHub repository in your browser.",
     "launcher.tooltip.links_issues": "Report bugs, crashes, or share feedback on GitHub Issues.",
     "launcher.tooltip.links_releases": "Browse official portable Windows .zip releases and changelogs.",
-    "launcher.tooltip.links_paypal": "Optional voluntary donation via PayPal to help keep Co-op relay servers running."
+    "launcher.tooltip.links_paypal": "Optional voluntary donation via PayPal to help keep Co-op relay servers running.",
+    "launcher.links.page_title": "About & Links",
+    "launcher.links.section_about": "ABOUT",
+    "launcher.links.creators": "Created by the NfgBro's — NfgOdin & NfgAnarchy",
+    "launcher.links.about_desc": "Native C++20 PC port collection of Koudelka & the Shadow Hearts Quadrilogy — built by fans to keep these classics alive, 100% free & open-source."
   }
 }

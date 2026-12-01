@@ -509,6 +509,10 @@
     "launcher.tooltip.links_github": "Shadow Hearts: Nocturne の GitHub リポジトリをブラウザで開きます。",
     "launcher.tooltip.links_issues": "GitHub Issues でバグ・クラッシュ報告やフィードバックを送信します。",
     "launcher.tooltip.links_releases": "公式の Windows ポータブル .zip リリースと更新履歴を確認します。",
-    "launcher.tooltip.links_paypal": "協力プレイ用リレーサーバー維持のための任意の PayPal 寄付ページを開きます。"
+    "launcher.tooltip.links_paypal": "協力プレイ用リレーサーバー維持のための任意の PayPal 寄付ページを開きます。",
+    "launcher.links.page_title": "概要・リンク",
+    "launcher.links.section_about": "概要",
+    "launcher.links.creators": "制作: NfgBro's — NfgOdin & NfgAnarchy",
+    "launcher.links.about_desc": "クーデルカ＆シャドウハーツ四部作のネイティブ C++20 PC 移植コレクション — 名作を未来へ残すためにファンが制作した、完全無料・オープンソースのプロジェクトです。"
   }
 }

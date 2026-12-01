@@ -353,9 +353,10 @@ void LauncherApp::render_links(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pa
     const float x1 = x0 + max_w;
     float y = area.top + 22.0f;
 
-    // Header row: optional Back-to-Timeline button (when opened from Soul Chronicle Hub) + "Links" title
+    // Header row: optional Back-to-Timeline button (when opened from Soul Chronicle Hub) + "About & Links" title
+    const std::string page_heading = nocturne::i18n::tr("launcher.links.page_title", "About & Links");
     if (card_album_from_trilogy_) {
-        const D2D1_RECT_F back_r{x0, y + 2.0f, x0 + 132.0f, y + 36.0f};
+        const D2D1_RECT_F back_r{x0, y + 2.0f, x0 + 132.0f, y + 34.0f};
         draw_button(rt, "links_back", back_r,
                     std::string("◀ ") + nocturne::i18n::tr("launcher.nav.timeline", "Timeline"),
                     pal.card_bg, pal.border, pal.accent, false, [this]() {
@@ -364,20 +365,44 @@ void LauncherApp::render_links(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pa
                     });
         register_tooltip(back_r, nocturne::i18n::tr("launcher.tooltip.nav_timeline",
             "Return to the 1898-1929 Soul Chronicle Hub to switch games."));
-        draw_text(rt, nocturne::i18n::tr("launcher.links.title", "Links"), fmt_h1_,
-                  D2D1::RectF(back_r.right + 16.0f, y, x1, y + 38.0f), pal.text,
+        draw_text(rt, page_heading, fmt_h1_,
+                  D2D1::RectF(back_r.right + 16.0f, y, x1, y + 36.0f), pal.text,
                   DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
     } else {
-        draw_text(rt, nocturne::i18n::tr("launcher.links.title", "Links"), fmt_h1_,
-                  D2D1::RectF(x0, y, x1, y + 38.0f), pal.text,
+        draw_text(rt, page_heading, fmt_h1_,
+                  D2D1::RectF(x0, y, x1, y + 36.0f), pal.text,
                   DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
     }
-    y += 54.0f;
+    y += 46.0f;
+
+    // ABOUT / CREATORS card
+    draw_text(rt, nocturne::i18n::tr("launcher.links.section_about", "ABOUT"), fmt_pill_,
+              D2D1::RectF(x0 + 2.0f, y, x1, y + 18.0f), pal.text_dim);
+    y += 24.0f;
+    {
+        const D2D1_RECT_F ab{x0, y, x1, y + 86.0f};
+        const D2D1_ROUNDED_RECT abrr = D2D1::RoundedRect(ab, 10.0f, 10.0f);
+        fill_hgrad_rounded(rt, abrr, with_a(pal.accent_crimson, 0.28f), with_a(pal.card_bg, 0.94f));
+        if (ID2D1SolidColorBrush *bd = solid_brush(rt, with_a(pal.accent, 0.60f))) {
+            rt->DrawRoundedRectangle(abrr, bd, 1.2f);
+        }
+        draw_text(rt, "Shadow Hearts: Nocturne", fmt_card_title_,
+                  D2D1::RectF(ab.left + 18.0f, ab.top + 10.0f, ab.right - 18.0f, ab.top + 32.0f),
+                  col_rgba(255, 250, 236));
+        draw_text(rt, nocturne::i18n::tr("launcher.links.creators", "Created by the NfgBro's — NfgOdin & NfgAnarchy"),
+                  fmt_body_, D2D1::RectF(ab.left + 18.0f, ab.top + 33.0f, ab.right - 18.0f, ab.top + 53.0f),
+                  pal.accent);
+        draw_text(rt, nocturne::i18n::tr("launcher.links.about_desc",
+                                         "Native C++20 PC port collection of Koudelka & the Shadow Hearts Quadrilogy — built by fans to keep these classics alive, 100% free & open-source."),
+                  fmt_small_, D2D1::RectF(ab.left + 18.0f, ab.top + 55.0f, ab.right - 18.0f, ab.bottom - 8.0f),
+                  pal.text_dim);
+    }
+    y += 100.0f;
 
     // Section heading ("PROJECT")
     draw_text(rt, nocturne::i18n::tr("launcher.links.section_project", "PROJECT"), fmt_pill_,
-              D2D1::RectF(x0 + 2.0f, y, x1, y + 20.0f), pal.text_dim);
-    y += 28.0f;
+              D2D1::RectF(x0 + 2.0f, y, x1, y + 18.0f), pal.text_dim);
+    y += 24.0f;
 
     const bool is_nightly = (global_cfg_.update_channel == "nightly");
     const std::wstring gh_url = is_nightly
@@ -432,8 +457,8 @@ void LauncherApp::render_links(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pa
     };
 
     const std::string open_label = nocturne::i18n::tr("launcher.links.open", "Open");
-    const float card_h = 74.0f;
-    const float card_gap = 12.0f;
+    const float card_h = 64.0f;
+    const float card_gap = 10.0f;
 
     for (int i = 0; i < 4; ++i) {
         const auto &row = rows[i];
@@ -454,7 +479,7 @@ void LauncherApp::render_links(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pa
         }
 
         // Left icon badge
-        const D2D1_RECT_F icon_r{cr.left + 16.0f, cr.top + 17.0f, cr.left + 56.0f, cr.bottom - 17.0f};
+        const D2D1_RECT_F icon_r{cr.left + 14.0f, cr.top + 13.0f, cr.left + 52.0f, cr.bottom - 13.0f};
         if (ID2D1SolidColorBrush *ibg = solid_brush(rt, row.highlight_donate
                                                             ? with_a(pal.accent_crimson, 0.45f)
                                                             : col_rgba(24, 22, 36, 0.90f))) {
@@ -468,16 +493,16 @@ void LauncherApp::render_links(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pa
                   DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
 
         // Title + subtitle
-        const float tx0 = icon_r.right + 16.0f;
-        const float btn_w = 88.0f;
-        const float tx1 = cr.right - btn_w - 28.0f;
-        draw_text(rt, row.title, fmt_card_title_, D2D1::RectF(tx0, cr.top + 13.0f, tx1, cr.top + 37.0f),
+        const float tx0 = icon_r.right + 14.0f;
+        const float btn_w = 84.0f;
+        const float tx1 = cr.right - btn_w - 26.0f;
+        draw_text(rt, row.title, fmt_card_title_, D2D1::RectF(tx0, cr.top + 10.0f, tx1, cr.top + 32.0f),
                   hov ? col_rgba(255, 250, 236) : pal.text);
-        draw_text(rt, row.subtitle, fmt_small_, D2D1::RectF(tx0, cr.top + 39.0f, tx1, cr.bottom - 12.0f),
+        draw_text(rt, row.subtitle, fmt_small_, D2D1::RectF(tx0, cr.top + 34.0f, tx1, cr.bottom - 9.0f),
                   pal.text_dim);
 
         // Right-aligned "Open" pill
-        const D2D1_RECT_F open_r{cr.right - btn_w - 16.0f, cr.top + 20.0f, cr.right - 16.0f, cr.bottom - 20.0f};
+        const D2D1_RECT_F open_r{cr.right - btn_w - 14.0f, cr.top + 16.0f, cr.right - 14.0f, cr.bottom - 16.0f};
         if (ID2D1SolidColorBrush *obg = solid_brush(rt, hov ? with_a(pal.accent, 0.24f) : col_rgba(20, 18, 32, 0.80f))) {
             rt->FillRoundedRectangle(D2D1::RoundedRect(open_r, 7.0f, 7.0f), obg);
         }
@@ -498,8 +523,8 @@ void LauncherApp::render_links(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pa
     }
 
     // Subtle open-source voluntary-donation note below the cards
-    y += 8.0f;
-    const D2D1_RECT_F note_r{x0, y, x1, y + 72.0f};
+    y += 4.0f;
+    const D2D1_RECT_F note_r{x0, y, x1, y + 58.0f};
     if (ID2D1SolidColorBrush *nbg = solid_brush(rt, with_a(pal.card_bg, 0.72f))) {
         rt->FillRoundedRectangle(D2D1::RoundedRect(note_r, 9.0f, 9.0f), nbg);
     }
