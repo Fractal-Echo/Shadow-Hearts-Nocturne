@@ -395,15 +395,23 @@ void Gpu::draw_triangle(const Vertex &v0, const Vertex &v1, const Vertex &v2,
                std::fabs(v.fx - static_cast<float>(v.x)) <= 1.05f &&
                std::fabs(v.fy - static_cast<float>(v.y)) <= 1.05f;
     };
-    bool use_pgxp = pgxp_enabled && pgxp_vert_ok(v0) && pgxp_vert_ok(v1) && pgxp_vert_ok(v2);
-    if (use_pgxp) {
+    const bool use_pgxp = pgxp_enabled && pgxp_vert_ok(v0) && pgxp_vert_ok(v1) && pgxp_vert_ok(v2);
+    // Perspective-correct 1/w UVs require stricter coherence than subpixel (fx, fy):
+    // all 3 vertices must share the same GTE transform slot and have a physically sane
+    // depth ratio for their screen span, otherwise raw_xy collisions across bones/planes
+    // warp UVs and make character skin textures crawl.
+    bool use_persp = use_pgxp;
+    if (use_persp) {
+        const bool same_slot = (v0.gte_slot != 0xFFFFu) &&
+                               (v0.gte_slot == v1.gte_slot) &&
+                               (v0.gte_slot == v2.gte_slot);
         const float min_fz = std::min({v0.fz, v1.fz, v2.fz});
         const float max_fz = std::max({v0.fz, v1.fz, v2.fz});
         const int max_span = std::max(max_vx - min_vx, max_vy - min_vy);
-        // Tight depth-ratio check for character/prop triangles (<= 64px span) to reject stale
-        // raw_xy collisions across bones or depth planes that tear perspective-correct UVs.
-        const float max_z_ratio = (max_span <= 64) ? 1.65f : 3.0f;
-        if (max_fz > min_fz * max_z_ratio) use_pgxp = false;
+        const float max_z_ratio = (max_span <= 24) ? 1.12f : ((max_span <= 64) ? 1.25f : 2.50f);
+        if (!same_slot || max_fz > min_fz * max_z_ratio) {
+            use_persp = false;
+        }
     }
     const bool use_hw = is_hw_renderer_active();
 
@@ -423,7 +431,7 @@ void Gpu::draw_triangle(const Vertex &v0, const Vertex &v1, const Vertex &v2,
             HwVertex hv{};
             hv.x = use_pgxp ? v.fx : static_cast<float>(v.x);
             hv.y = use_pgxp ? v.fy : static_cast<float>(v.y);
-            hv.z = use_pgxp ? std::max(1.0f, v.fz) : 1.0f;
+            hv.z = use_persp ? std::max(1.0f, v.fz) : 1.0f;
             hv.r = static_cast<float>(shaded ? v.r : v0.r) / 255.0f;
             hv.g = static_cast<float>(shaded ? v.g : v0.g) / 255.0f;
             hv.b = static_cast<float>(shaded ? v.b : v0.b) / 255.0f;
@@ -676,9 +684,9 @@ void Gpu::draw_triangle(const Vertex &v0, const Vertex &v1, const Vertex &v2,
 
         const float inv_area = 1.0f / area;
         const std::uint16_t mask_or = force_set_mask ? 0x8000u : 0u;
-        const float inv_z0 = use_pgxp ? (1.0f / std::max(1.0f, v0.fz)) : 1.0f;
-        const float inv_z1 = use_pgxp ? (1.0f / std::max(1.0f, v1.fz)) : 1.0f;
-        const float inv_z2 = use_pgxp ? (1.0f / std::max(1.0f, v2.fz)) : 1.0f;
+        const float inv_z0 = use_persp ? (1.0f / std::max(1.0f, v0.fz)) : 1.0f;
+        const float inv_z1 = use_persp ? (1.0f / std::max(1.0f, v1.fz)) : 1.0f;
+        const float inv_z2 = use_persp ? (1.0f / std::max(1.0f, v2.fz)) : 1.0f;
         const float sign = (area > 0.0f) ? 1.0f : -1.0f;
         const float dw0_dx = (y1 - y2) * sign;
         const float dw1_dx = (y2 - y0) * sign;
@@ -801,9 +809,9 @@ void Gpu::draw_triangle(const Vertex &v0, const Vertex &v1, const Vertex &v2,
 
     const float inv_area = 1.0f / area;
     const std::uint16_t mask_or = force_set_mask ? 0x8000u : 0u;
-    const float inv_z0 = use_pgxp ? (1.0f / std::max(1.0f, v0.fz)) : 1.0f;
-    const float inv_z1 = use_pgxp ? (1.0f / std::max(1.0f, v1.fz)) : 1.0f;
-    const float inv_z2 = use_pgxp ? (1.0f / std::max(1.0f, v2.fz)) : 1.0f;
+    const float inv_z0 = use_persp ? (1.0f / std::max(1.0f, v0.fz)) : 1.0f;
+    const float inv_z1 = use_persp ? (1.0f / std::max(1.0f, v1.fz)) : 1.0f;
+    const float inv_z2 = use_persp ? (1.0f / std::max(1.0f, v2.fz)) : 1.0f;
     const int eff_filter = use_hw ? 0 : ((filter_3d > 0) ? filter_3d : (sharp_3d ? 2 : 0));
 
     for (int py = by0; py <= by1; ++py) {
@@ -1381,9 +1389,10 @@ void Gpu::execute_gp0_packet() {
         }
 
         // Strict polygon-wide PGXP consistency: validate every vertex of a triangle or quad
-        // together (including subpixel deviation and Z-ratio) so we never mix PGXP & non-PGXP
-        // across a quad's shared diagonal.
+        // together so we never mix PGXP & non-PGXP (or perspective & affine) across a quad's
+        // shared diagonal.
         bool poly_pgxp = pgxp_enabled;
+        bool poly_same_slot = true;
         float min_fz = 1e30f;
         float max_fz = 0.0f;
         int poly_min_x = 32767, poly_max_x = -32768;
@@ -1396,6 +1405,9 @@ void Gpu::execute_gp0_packet() {
                 poly_pgxp = false;
                 break;
             }
+            if (v[i].gte_slot == 0xFFFFu || v[i].gte_slot != v[0].gte_slot) {
+                poly_same_slot = false;
+            }
             if (v[i].fz < min_fz) min_fz = v[i].fz;
             if (v[i].fz > max_fz) max_fz = v[i].fz;
             if (v[i].x < poly_min_x) poly_min_x = v[i].x;
@@ -1405,9 +1417,13 @@ void Gpu::execute_gp0_packet() {
         }
         if (poly_pgxp) {
             const int poly_span = std::max(poly_max_x - poly_min_x, poly_max_y - poly_min_y);
-            const float max_z_ratio = (poly_span <= 64) ? 1.65f : 3.0f;
-            if (max_fz > min_fz * max_z_ratio) {
-                poly_pgxp = false;
+            const float max_z_ratio = (poly_span <= 24) ? 1.12f : ((poly_span <= 64) ? 1.25f : 2.50f);
+            if (!poly_same_slot || max_fz > min_fz * max_z_ratio) {
+                // Keep subpixel (fx, fy) stability, but flatten fz=1.0 across the whole quad
+                // so neither triangle gets warped 1/w perspective UVs across bone/depth seams.
+                for (int i = 0; i < nverts; ++i) {
+                    v[i].fz = 1.0f;
+                }
             }
         }
         if (!poly_pgxp) {
