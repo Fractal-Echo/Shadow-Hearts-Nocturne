@@ -4561,7 +4561,8 @@ void pace() {
     }
     const bool idle_unfocused = psave_on && !g_win_focused.load(std::memory_order_relaxed);
     if (g_turbo_ring_pause.load(std::memory_order_relaxed)) {
-        const bool raw_ring = nocturne::ring::probe_ram(nocturne::active_ps2_game(), ps2::g_ram, ps2::kRamSize);
+        static nocturne::ring::Sh1Tracker s_sh1_tracker;
+        const bool raw_ring = nocturne::ring::probe_ram(nocturne::active_ps2_game(), ps2::g_ram, ps2::kRamSize, &s_sh1_tracker);
         g_ring_active.store(g_ring_detector.update(raw_ring), std::memory_order_relaxed);
     }
     const double base_hz = ps2::g_options.pal ? 50.0 : 60.0;

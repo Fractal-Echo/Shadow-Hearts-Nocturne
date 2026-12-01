@@ -1751,34 +1751,80 @@ void test_turbo_ring_pause() {
     check(!launcher::load_settings(ini).turbo_ring_pause, "load_settings round-trips turbo_ring_pause = off");
     std::filesystem::remove_all(tmp, ec);
 
-    // 4. Per-game EE RAM probe verification (SH1 / SH2: Covenant / SH3: FTNW)
-    std::vector<std::uint8_t> ram(0x00600000u, 0u);
+    // 4. Per-game EE RAM probe verification (SH1 / SH2: Covenant / SH3: FTNW — Issue #19 regression coverage)
+    std::vector<std::uint8_t> ram(0x00C00000u, 0u);
     auto wr32 = [&](std::uint32_t addr, std::uint32_t v) { std::memcpy(ram.data() + addr, &v, 4u); };
     auto wrf = [&](std::uint32_t addr, float v) { std::memcpy(ram.data() + addr, &v, 4u); };
 
-    // SH1: "Changchun" @ 0x004CAE40 + f32 spin timer @ 0x004D6BC8
+    // SH1: "Changchun" @ 0x004CAE40 + live CRing object (vtable 0x004D4A60 @ 0x00AEBD60)
     ram[0x004CAE40u] = 'C'; ram[0x004CAE41u] = 'h';
-    check(!nocturne::ring::probe_ram(nocturne::Ps2GameProfile::Sh1, ram.data(), ram.size()), "SH1 ring OFF at 0.0f");
-    wrf(0x004D6BC8u, 1.835f);
-    check(nocturne::ring::probe_ram(nocturne::Ps2GameProfile::Sh1, ram.data(), ram.size()), "SH1 ring ON when spin timer > 0");
-    wrf(0x004D6BC8u, 0.0f);
-    check(!nocturne::ring::probe_ram(nocturne::Ps2GameProfile::Sh1, ram.data(), ram.size()), "SH1 ring returns OFF at 0.0f");
+    wrf(0x004D6BC8u, 1.835f);  // Non-zero BSS float outside battle MUST NOT trigger ring pause (Issue #19)
+    check(!nocturne::ring::probe_ram(nocturne::Ps2GameProfile::Sh1, ram.data(), ram.size()),
+          "SH1 ring OFF outside battle even when 0x004D6BC8 > 0");
+    {
+        constexpr std::uint32_t kObj = 0x00AEBD60u;
+        wr32(kObj, 0x004D4A60u);          // CRing vtable
+        wrf(kObj + 0x070u, 1.6f);         // rev_cur
+        wrf(kObj + 0x074u, 45.0f);        // needle angle
+        wrf(kObj + 0x42F0u + 0x04u, 90.0f);  // sector 0 start
+        wrf(kObj + 0x42F0u + 0x08u, 135.0f); // sector 0 end
+        nocturne::ring::Sh1Tracker sh1_tr;
+        check(nocturne::ring::probe_ram(nocturne::Ps2GameProfile::Sh1, ram.data(), ram.size(), &sh1_tr),
+              "SH1 ring ON when live CRing spinning with active sector");
+        // Frozen needle for 10+ consecutive frames MUST release (ended/idle CRing)
+        bool still_on = true;
+        for (int f = 0; f < 12; ++f) {
+            still_on = nocturne::ring::probe_ram(nocturne::Ps2GameProfile::Sh1, ram.data(), ram.size(), &sh1_tr);
+        }
+        check(!still_on, "SH1 ring returns OFF when needle is frozen >= 10 frames");
+        wrf(kObj + 0x074u, 0.0f);
+        check(!nocturne::ring::probe_ram(nocturne::Ps2GameProfile::Sh1, ram.data(), ram.size(), &sh1_tr),
+              "SH1 ring OFF when needle == 0.0f");
+    }
 
-    // SH2: "BTL0" @ 0x00100120 + CRing* pair @ 0x0043FD38 / 0x0043FD3C
+    // SH2: "BTL0" @ 0x00100120 + CRing* pair @ 0x0043FD38 / 0x0043FD3C + state (+0x046) + count (+0x0FC)
     wr32(0x00100120u, 0x304C5442u);
     check(!nocturne::ring::probe_ram(nocturne::Ps2GameProfile::Sh2, ram.data(), ram.size()), "SH2 ring OFF when NULL");
-    wr32(0x0043FD38u, 0x01124350u); wr32(0x0043FD3Cu, 0x01124350u);
-    check(nocturne::ring::probe_ram(nocturne::Ps2GameProfile::Sh2, ram.data(), ram.size()), "SH2 ring ON when CRing* pair valid");
-    wr32(0x0043FD38u, 0u); wr32(0x0043FD3Cu, 0u);
-    check(!nocturne::ring::probe_ram(nocturne::Ps2GameProfile::Sh2, ram.data(), ram.size()), "SH2 ring returns OFF when NULL");
+    {
+        constexpr std::uint32_t kSh2Obj = 0x00600000u;
+        wr32(0x0043FD38u, kSh2Obj); wr32(0x0043FD3Cu, kSh2Obj);
+        ram[kSh2Obj + 0x046u] = 0u;  // Options/tutorial idle state
+        wr32(kSh2Obj + 0x0FCu, 2u);
+        check(!nocturne::ring::probe_ram(nocturne::Ps2GameProfile::Sh2, ram.data(), ram.size()),
+              "SH2 ring OFF during menu/tutorial idle state (state=0)");
+        ram[kSh2Obj + 0x046u] = 6u;  // Ended state
+        check(!nocturne::ring::probe_ram(nocturne::Ps2GameProfile::Sh2, ram.data(), ram.size()),
+              "SH2 ring OFF when ended (state=6)");
+        ram[kSh2Obj + 0x046u] = 4u;  // Spinning
+        wr32(kSh2Obj + 0x0FCu, 0u);  // No active sectors
+        check(!nocturne::ring::probe_ram(nocturne::Ps2GameProfile::Sh2, ram.data(), ram.size()),
+              "SH2 ring OFF when sector count == 0");
+        wr32(kSh2Obj + 0x0FCu, 3u);
+        check(nocturne::ring::probe_ram(nocturne::Ps2GameProfile::Sh2, ram.data(), ram.size()),
+              "SH2 ring ON when state=4 (spinning) and count=3");
+        ram[kSh2Obj + 0x046u] = 3u;  // Intro
+        check(nocturne::ring::probe_ram(nocturne::Ps2GameProfile::Sh2, ram.data(), ram.size()),
+              "SH2 ring ON when state=3 (intro) and count=3");
+        wr32(0x0043FD38u, 0u); wr32(0x0043FD3Cu, 0u);
+        check(!nocturne::ring::probe_ram(nocturne::Ps2GameProfile::Sh2, ram.data(), ram.size()), "SH2 ring returns OFF when NULL");
+    }
 
-    // SH3: "BTL " @ 0x00100D40 + CRing* pair @ 0x003C868C / 0x003C8690
+    // SH3: "BTL " @ 0x00100D40 + CRing* pair @ 0x003C868C / 0x003C8690 + state (+0x045) + count (+0x158)
     wr32(0x00100D40u, 0x204C5442u);
     check(!nocturne::ring::probe_ram(nocturne::Ps2GameProfile::Sh3, ram.data(), ram.size()), "SH3 ring OFF when NULL");
-    wr32(0x003C868Cu, 0x00A442D0u); wr32(0x003C8690u, 0x00A442D0u);
-    check(nocturne::ring::probe_ram(nocturne::Ps2GameProfile::Sh3, ram.data(), ram.size()), "SH3 ring ON when CRing* pair valid");
-    wr32(0x003C868Cu, 0u); wr32(0x003C8690u, 0u);
-    check(!nocturne::ring::probe_ram(nocturne::Ps2GameProfile::Sh3, ram.data(), ram.size()), "SH3 ring returns OFF when NULL");
+    {
+        constexpr std::uint32_t kSh3Obj = 0x00610000u;
+        wr32(0x003C868Cu, kSh3Obj); wr32(0x003C8690u, kSh3Obj);
+        ram[kSh3Obj + 0x045u] = 0u;
+        wr32(kSh3Obj + 0x158u, 2u);
+        check(!nocturne::ring::probe_ram(nocturne::Ps2GameProfile::Sh3, ram.data(), ram.size()),
+              "SH3 ring OFF during menu/idle state (state=0)");
+        ram[kSh3Obj + 0x045u] = 4u;
+        check(nocturne::ring::probe_ram(nocturne::Ps2GameProfile::Sh3, ram.data(), ram.size()),
+              "SH3 ring ON when state=4 (spinning) and count=2");
+        wr32(0x003C868Cu, 0u); wr32(0x003C8690u, 0u);
+        check(!nocturne::ring::probe_ram(nocturne::Ps2GameProfile::Sh3, ram.data(), ram.size()), "SH3 ring returns OFF when NULL");
+    }
 }
 
 }  // namespace
