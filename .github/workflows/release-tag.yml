@@ -139,8 +139,9 @@ jobs:
             "",
             "### Quick Start",
             "1. Download and unzip **``$zipName``** anywhere on your PC.",
-            "2. Run **``Shadow Hearts Nocturne.exe``** (or double-click **``Shadow Hearts Nocturne Setup.cmd``** to scan your retail discs and build your local ``game.dll`` modules).",
-            "3. Play **Koudelka (1898)**, **Shadow Hearts (1913)**, **Covenant (1915)**, and **From the New World (1929)** from the unified Soul Chronicle Hub!",
+            "2. Double-click **``Shadow Hearts Nocturne.exe``** — the built-in **3-Step Setup Walkthrough** opens automatically on first run.",
+            "3. Click **Scan ROM Folder...** (or pick your retail discs manually), click **Install & Build Games**, and play **Koudelka (1898)**, **Shadow Hearts (1913)**, **Covenant (1915)**, and **From the New World (1929)** from the Soul Chronicle Hub!",
+            "   *(First-time installs automatically download the portable toolchain inside the folder — no Git, Python, or Visual Studio required.)*",
             "",
             "### Modders — Nocturne Mod Studio (Beta)",
             "- Download **``$modStudioZip``** (or run **``Launch Mod Studio.cmd``** inside the main portable bundle) to start creating, validating, and hot-reloading Lua/PNACH/C++ mods for all 4 games."
