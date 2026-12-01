@@ -313,7 +313,7 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
     } else if (settings_subtab_ == 1) {
         // ---- TAB 1: POST-FX & IMAGE ----
         if (is_ps1) {
-            panel(lx, top_y, cw, 310.0f, nocturne::i18n::tr("launcher.settings.ps1_color_hdr", "PS1 IMAGE & COLOR GRADING"));
+            panel(lx, top_y, cw, 355.0f, nocturne::i18n::tr("launcher.settings.ps1_color_hdr", "PS1 IMAGE & COLOR GRADING"));
             float cy = top_y + 34.0f;
             char brt_buf[16];
             std::snprintf(brt_buf, sizeof(brt_buf), "%+d", state_.settings.brightness);
@@ -334,6 +334,19 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
             draw_slider_row(rt, "set_sat", lx + 6, cy, cw - 12, nocturne::i18n::tr("launcher.settings.saturation", "Color Saturation"),
                             std::to_string(state_.settings.saturation) + "%", static_cast<float>(state_.settings.saturation) / 200.0f, pal,
                             [this](float t) { state_.settings.saturation = std::clamp(static_cast<int>(t * 40.0f + 0.5f) * 5, 0, 200); persist_settings(); });
+            cy += 56.0f;
+            draw_segmented_row(rt, "set_kdl_fmv_up", lx + 6, cy, cw - 12,
+                               nocturne::i18n::tr("launcher.settings.fmv_upscale", "Real-Time FMV Enhancer"),
+                               {nocturne::i18n::tr("launcher.common.off", "Off"),
+                                nocturne::i18n::tr("launcher.settings.fmv_standard", "Standard"),
+                                nocturne::i18n::tr("launcher.settings.fmv_strong", "Strong")},
+                               std::clamp(state_.settings.fmv_upscale, 0, 2), pal, [this](int idx) {
+                                   state_.settings.fmv_upscale = std::clamp(idx, 0, 2);
+                                   persist_settings("FMV Enhancer updated");
+                               });
+            register_tooltip(D2D1::RectF(lx + 6, cy, lx + cw - 6, cy + 50.0f),
+                             nocturne::i18n::tr("launcher.settings.fmv_upscale_tip",
+                                                "Real-time GPU video enhancer for built-in FMVs: 8x8 macroblock deblocking + edge-directed upscale + adaptive detail sharpening (Off by default)."));
 
             panel(rx, top_y, cw, 240.0f, nocturne::i18n::tr("launcher.settings.ps1_fx_hdr", "ATMOSPHERE & CRT"));
             cy = top_y + 34.0f;

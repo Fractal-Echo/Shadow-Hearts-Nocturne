@@ -1984,6 +1984,8 @@ bool Gpu::present_direct(int dst_x, int dst_y, int dst_w, int dst_h, int win_w, 
     p.hdr_mode = std::clamp(hdr_mode, 0, 2);
     p.hdr_peak_nits = static_cast<float>(std::clamp(hdr_peak_nits, 400, 1600));
     p.hdr_paper_white = static_cast<float>(std::clamp(hdr_paper_white, 80, 400));
+    p.fmv_upscale = std::clamp(fmv_upscale, 0, 2);
+    p.is_fmv_24bit = is_24bit;
     p.bloom = bloom;
     p.fxaa = fxaa;
     p.vignette = vignette;

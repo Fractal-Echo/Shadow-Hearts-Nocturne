@@ -592,7 +592,14 @@
     "qm.graphics.vsync_fast": "VSync rápido (Mailbox)",
     "qm.graphics.vsync_on": "VSync Lig. (Fifo)",
     "qm.graphics.vsync_off": "VSync Desl. (Immediate)",
-    "qm.graphics.vsync_relaxed": "VSync adaptativo (Relaxed)"
+    "qm.graphics.vsync_relaxed": "VSync adaptativo (Relaxed)",
+    "launcher.settings.fmv_upscale": "Aprimorador FMV em tempo real",
+    "launcher.settings.fmv_standard": "Padrão",
+    "launcher.settings.fmv_strong": "Forte",
+    "launcher.settings.fmv_upscale_tip": "Aprimorador de vídeo GPU em tempo real para FMVs nativos: deblocking 8x8 + upscale por bordas + nitidez adaptativa (Desligado por padrão).",
+    "qm.graphics.fmv_upscale": "Aprimorador FMV em tempo real",
+    "qm.graphics.fmv_standard": "Padrão (Deblock + Upscale)",
+    "qm.graphics.fmv_strong": "Forte (Deblock forte + Nitidez)"
   },
   "qm.graphics.debug_hud": "HUD de Depuração e Desempenho (F10)",
   "qm.graphics.debug_hud_compact": "Compacto",

@@ -752,6 +752,10 @@ Settings load_settings(const std::filesystem::path &keys_ini_path) {
             s.hdr_peak_nits = std::clamp(std::atoi(v.c_str()), 400, 1600);
         } else if (k == "hdr_paper_white") {
             s.hdr_paper_white = std::clamp(std::atoi(v.c_str()), 80, 400);
+        } else if (k == "fmv_upscale") {
+            if (vl == "standard" || vl == "1" || vl == "on" || vl == "true") s.fmv_upscale = 1;
+            else if (vl == "strong" || vl == "2" || vl == "high") s.fmv_upscale = 2;
+            else s.fmv_upscale = 0;
         } else if (k == "look") s.look = v;
         else if (k == "sharp_2d") {
             if (vl == "soft" || vl == "0") s.sharp_2d = "soft";
@@ -938,6 +942,10 @@ bool save_settings(const std::filesystem::path &keys_ini_path, const Settings &s
     }
     set("hdr_peak_nits", std::to_string(std::clamp(s.hdr_peak_nits, 400, 1600)));
     set("hdr_paper_white", std::to_string(std::clamp(s.hdr_paper_white, 80, 400)));
+    {
+        static const char *const kFmvKeys[3] = {"off", "standard", "strong"};
+        set("fmv_upscale", kFmvKeys[std::clamp(s.fmv_upscale, 0, 2)]);
+    }
     set("look", s.look);
     set("sharp_2d", s.sharp_2d);
     set("sharp_3d", s.sharp_3d ? "on" : "off");

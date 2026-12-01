@@ -475,9 +475,10 @@ struct UiRect {
 
 constexpr int kPsxTabCount = 7;
 constexpr int kPsxMaxVisibleRows = 8;
-constexpr int kPsxVideoRowCount = 22;
+constexpr int kPsxVideoRowCount = 23;
 
 constexpr const char *kPsxHdrModeKeys[3] = { "off", "auto", "on" };
+constexpr const char *kPsxFmvUpscaleKeys[3] = { "off", "standard", "strong" };
 
 constexpr const char *kPsxVisualPresetLabels[5] = {
     "Raw PS1 (Original)", "Gothic Noir", "Crisp Classic", "Vibrant HD", "1898 Candlelight"
@@ -493,6 +494,7 @@ struct PsxVideoExtras {
     int hdr_mode = 0;     // 0=Off, 1=Auto (Windows HDR), 2=On (scRGB R16G16B16A16F)
     int hdr_peak_nits = 800;    // 400..1600 peak luminance in nits
     int hdr_paper_white = 200;  // 80..400 paper-white / UI brightness in nits
+    int fmv_upscale = 0;        // 0=Off, 1=Standard, 2=Strong (real-time FMV deblock+upscale)
     int filter_3d = 0;    // 0=Nearest (stock), 1=Bilinear, 2=Sharp-3D
     int aspect_mode = 1;  // 0=Auto, 1=4:3 (stock), 2=16:10, 3=16:9, 4=21:9, 5=32:9, 6=Stretch
     int scale = 1;        // 1..8 (1 = Native 1x stock)
@@ -537,6 +539,7 @@ inline void parse_psx_video_extras(const std::string &text, const keymap::Config
     vex.hdr_mode = 0;
     vex.hdr_peak_nits = 800;
     vex.hdr_paper_white = 200;
+    vex.fmv_upscale = 0;
     vex.bloom = 0;
     vex.fxaa = false;
     vex.vignette = 0;
@@ -577,6 +580,10 @@ inline void parse_psx_video_extras(const std::string &text, const keymap::Config
             vex.hdr_peak_nits = std::clamp(std::atoi(v.c_str()), 400, 1600);
         } else if (k == "hdr_paper_white") {
             vex.hdr_paper_white = std::clamp(std::atoi(v.c_str()), 80, 400);
+        } else if (k == "fmv_upscale") {
+            if (v == "standard" || v == "1" || v == "on" || v == "true") vex.fmv_upscale = 1;
+            else if (v == "strong" || v == "2" || v == "high") vex.fmv_upscale = 2;
+            else vex.fmv_upscale = 0;
         } else if (k == "psx_bloom" || k == "bloom") {
             vex.bloom = std::clamp(std::atoi(v.c_str()), 0, 100);
         } else if (k == "psx_fxaa" || k == "fxaa") {
@@ -801,6 +808,7 @@ void draw_quick_menu_overlay(ui_draw::Surface &surf, int tab, int cursor, int sc
         all_labels[19] = nocturne::i18n::tr("qm.graphics.hdr_mode", "Native HDR Output (scRGB)");
         all_labels[20] = nocturne::i18n::tr("qm.graphics.hdr_peak", "HDR Peak Brightness");
         all_labels[21] = nocturne::i18n::tr("qm.graphics.hdr_paper_white", "HDR Paper White (UI)");
+        all_labels[22] = nocturne::i18n::tr("qm.graphics.fmv_upscale", "Real-Time FMV Enhancer");
 
         all_vals[0] = gpu.is_hw_renderer_active() ? "Direct3D 11 (Hardware GPU)" : "Software (CPU Rasterizer)";
         std::snprintf(buf, sizeof buf, "%dx (%dx%d)", gpu.scale, 320 * gpu.scale, 240 * gpu.scale);
@@ -844,6 +852,12 @@ void draw_quick_menu_overlay(ui_draw::Surface &surf, int tab, int cursor, int sc
         }
         all_vals[20] = std::to_string(std::clamp(vex.hdr_peak_nits, 400, 1600)) + " nits";
         all_vals[21] = std::to_string(std::clamp(vex.hdr_paper_white, 80, 400)) + " nits";
+        {
+            const int fm = std::clamp(vex.fmv_upscale, 0, 2);
+            if (fm == 1) all_vals[22] = nocturne::i18n::tr("qm.graphics.fmv_standard", "Standard (Deblock + Upscale)");
+            else if (fm == 2) all_vals[22] = nocturne::i18n::tr("qm.graphics.fmv_strong", "Strong (Deep Deblock + Sharp)");
+            else all_vals[22] = nocturne::i18n::tr("qm.common.off", "Off");
+        }
 
         for (int i = 0; i < L.row_count; ++i) {
             const int abs_row = L.scroll_offset + i;
@@ -1727,6 +1741,7 @@ int main(int argc, char **argv) {
     gpu.hdr_mode = std::clamp(vex.hdr_mode, 0, 2);
     gpu.hdr_peak_nits = std::clamp(vex.hdr_peak_nits, 400, 1600);
     gpu.hdr_paper_white = std::clamp(vex.hdr_paper_white, 80, 400);
+    gpu.fmv_upscale = std::clamp(vex.fmv_upscale, 0, 2);
     gpu.bloom = std::clamp(vex.bloom, 0, 100) / 100.0f;
     gpu.fxaa = vex.fxaa;
     gpu.vignette = std::clamp(vex.vignette, 0, 75) / 100.0f;
@@ -2261,6 +2276,7 @@ int main(int argc, char **argv) {
         gpu.hdr_mode = std::clamp(vex.hdr_mode, 0, 2);
         gpu.hdr_peak_nits = std::clamp(vex.hdr_peak_nits, 400, 1600);
         gpu.hdr_paper_white = std::clamp(vex.hdr_paper_white, 80, 400);
+        gpu.fmv_upscale = std::clamp(vex.fmv_upscale, 0, 2);
         gpu.bloom = std::clamp(vex.bloom, 0, 100) / 100.0f;
         gpu.fxaa = vex.fxaa;
         gpu.vignette = std::clamp(vex.vignette, 0, 75) / 100.0f;
@@ -2473,6 +2489,17 @@ int main(int argc, char **argv) {
                 keys_text = keymap::with_setting(keys_text, "hdr_paper_white", std::to_string(vex.hdr_paper_white));
                 persist_keys();
                 show_toast("HDR Paper White (UI): " + std::to_string(vex.hdr_paper_white) + " nits");
+            } else if (row == 22) {
+                vex.fmv_upscale = (vex.fmv_upscale + 3 + dir) % 3;
+                gpu.fmv_upscale = vex.fmv_upscale;
+                keys_text = keymap::with_setting(keys_text, "fmv_upscale", kPsxFmvUpscaleKeys[vex.fmv_upscale]);
+                persist_keys();
+                static constexpr const char *kFmvToast[3] = {
+                    "Real-Time FMV Enhancer: OFF",
+                    "Real-Time FMV Enhancer: STANDARD (Deblock + Upscale)",
+                    "Real-Time FMV Enhancer: STRONG (Deep Deblock + Sharp)"
+                };
+                show_toast(kFmvToast[vex.fmv_upscale]);
             }
         } else if (tab == 1) {  // AUDIO
             if (row == 0) {

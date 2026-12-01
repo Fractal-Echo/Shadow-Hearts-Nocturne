@@ -77,6 +77,8 @@ public:
         int hdr_mode = 0;           // 0=Off, 1=Auto, 2=On
         float hdr_peak_nits = 800.0f;
         float hdr_paper_white = 200.0f;
+        int fmv_upscale = 0;        // 0=Off, 1=Standard, 2=Strong (applied only when is_fmv_24bit == true)
+        bool is_fmv_24bit = false;  // true while PS1 24-bit MDEC FMV is active
         float bloom = 0.0f;         // 0.0 .. 1.0 (Gothic Candlelight HDR Bloom)
         bool fxaa = false;          // Fast edge anti-aliasing
         float vignette = 0.0f;      // 0.0 .. 1.0 (Filmic Gothic Vignette)

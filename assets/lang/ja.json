@@ -592,7 +592,14 @@
     "qm.graphics.vsync_fast": "高速VSync (Mailbox)",
     "qm.graphics.vsync_on": "VSync オン (Fifo)",
     "qm.graphics.vsync_off": "VSync オフ (Immediate)",
-    "qm.graphics.vsync_relaxed": "適応VSync (Relaxed)"
+    "qm.graphics.vsync_relaxed": "適応VSync (Relaxed)",
+    "launcher.settings.fmv_upscale": "リアルタイム FMV 高画質化",
+    "launcher.settings.fmv_standard": "標準",
+    "launcher.settings.fmv_strong": "強",
+    "launcher.settings.fmv_upscale_tip": "内蔵FMV向けのリアルタイムGPU動画補正：8x8ブロックノイズ除去＋エッジ補間アップスケール＋適応シャープ化（初期設定：オフ）。",
+    "qm.graphics.fmv_upscale": "リアルタイム FMV 高画質化",
+    "qm.graphics.fmv_standard": "標準 (デブロック + アップスケーリング)",
+    "qm.graphics.fmv_strong": "強 (強力デブロック + シャープ)"
   },
   "qm.graphics.debug_hud": "デバッグ＆パフォーマンスHUD (F10)",
   "qm.graphics.debug_hud_compact": "コンパクト",

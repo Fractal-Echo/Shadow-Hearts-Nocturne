@@ -38,6 +38,7 @@ public:
     int hdr_mode = 0;                    // 0 = Off, 1 = Auto (Windows HDR display), 2 = On (scRGB R16G16B16A16F)
     int hdr_peak_nits = 800;             // 400 .. 1600 peak HDR luminance in nits
     int hdr_paper_white = 200;           // 80 .. 400 SDR/UI paper-white luminance in nits
+    int fmv_upscale = 0;                 // 0 = Off, 1 = Standard, 2 = Strong (real-time 24-bit MDEC FMV deblock+upscale)
     float bloom = 0.0f;                  // 0.0 .. 1.0 Gothic Candlelight HDR Bloom (D3D11)
     bool fxaa = false;                   // Fast edge anti-aliasing (D3D11)
     float item_glow_strength = 0.0f;         // Mod-driven item glow base strength (0 = off, up to 1.5)

@@ -265,7 +265,7 @@ cbuffer PresentCB : register(b0) {
     float4 u_uv_rect;     // x=u0, y=v0, z=du, w=dv
     float4 u_post;        // x=brightness, y=contrast, z=scanlines, w=disp_h
     float4 u_extra;       // x=visual_preset, y=cas_on, z=inv_tex_w, w=inv_tex_h
-    float4 u_fsr;         // x=fsr_on, y=tex_w, z=tex_h, w=0
+    float4 u_fsr;         // x=fsr_on, y=tex_w, z=tex_h, w=fmv_enhance (0=off, 1=standard, 2=strong)
     float4 u_remaster;    // x=bloom, y=fxaa_on, z=vignette, w=0
     float4 u_hdr;         // x=hdr_active, y=paper_white/80, z=peak_nits/80, w=0
 };
@@ -359,10 +359,44 @@ float4 ps_present(VsOut i) : SV_Target {
     float2 inv = u_extra.zw;
     float2 uv_min = u_uv_rect.xy + 0.5f * inv;
     float2 uv_max = u_uv_rect.xy + u_uv_rect.zw - 0.5f * inv;
-    float3 c = (u_fsr.x > 0.5f) ? sample_fsr_easu(i.uv) : g_src.Sample(g_samp, i.uv).rgb;
+    bool fmv_enh = (u_fsr.w > 0.5f);
+    float3 c = (u_fsr.x > 0.5f || fmv_enh) ? sample_fsr_easu(i.uv) : g_src.Sample(g_samp, i.uv).rgb;
+
+    // 0. Real-Time FMV Enhancer (24-bit MDEC only: 8x8 macroblock deblocking + edge-preserving de-ring + RCAS detail)
+    if (fmv_enh) {
+        bool strong = (u_fsr.w > 1.5f);
+        float2 tpos = i.uv * max(u_fsr.yz, float2(1.0f, 1.0f));
+        float bx = frac(tpos.x * 0.125f) * 8.0f;
+        float by = frac(tpos.y * 0.125f) * 8.0f;
+        float seam_x = max(smoothstep(1.6f, 0.0f, bx), smoothstep(6.4f, 8.0f, bx));
+        float seam_y = max(smoothstep(1.6f, 0.0f, by), smoothstep(6.4f, 8.0f, by));
+        float seam = max(seam_x, seam_y);
+
+        float3 n = g_src.SampleLevel(g_samp, clamp(i.uv + float2( 0.0f, -inv.y), uv_min, uv_max), 0).rgb;
+        float3 s = g_src.SampleLevel(g_samp, clamp(i.uv + float2( 0.0f,  inv.y), uv_min, uv_max), 0).rgb;
+        float3 w = g_src.SampleLevel(g_samp, clamp(i.uv + float2(-inv.x,  0.0f), uv_min, uv_max), 0).rgb;
+        float3 e = g_src.SampleLevel(g_samp, clamp(i.uv + float2( inv.x,  0.0f), uv_min, uv_max), 0).rgb;
+
+        // Edge-preserving bilateral deblocking: melts 8x8 DCT block seams & mosquito noise, preserves real edges
+        float sigma = strong ? 0.135f : 0.095f;
+        float inv_2s2 = 0.5f / (sigma * sigma);
+        float base_w = (strong ? 0.55f : 0.35f) + seam * (strong ? 0.75f : 0.55f);
+        float wn = exp(-dot(n - c, n - c) * inv_2s2) * base_w;
+        float ws = exp(-dot(s - c, s - c) * inv_2s2) * base_w;
+        float ww = exp(-dot(w - c, w - c) * inv_2s2) * base_w;
+        float we = exp(-dot(e - c, e - c) * inv_2s2) * base_w;
+        float3 deblocked = (c + n * wn + s * ws + w * ww + e * we) / (1.0f + wn + ws + ww + we);
+
+        // Post-deblock adaptive RCAS detail sharpening (clamped to local min/max -> zero haloing)
+        float3 mn = min(deblocked, min(min(n, s), min(w, e)));
+        float3 mx = max(deblocked, max(max(n, s), max(w, e)));
+        float3 avg = (n + s + w + e) * 0.25f;
+        float sharp_amt = strong ? 0.42f : 0.26f;
+        c = clamp(deblocked + (deblocked - avg) * sharp_amt, mn, mx);
+    }
 
     // 1. FXAA 3.11-Lite Edge Anti-Aliasing (smooths jagged 3D silhouettes, leaves low-contrast 2D text crisp)
-    if (u_remaster.y > 0.5f) {
+    if (!fmv_enh && u_remaster.y > 0.5f) {
         float3 nw = g_src.SampleLevel(g_samp, clamp(i.uv + float2(-inv.x, -inv.y), uv_min, uv_max), 0).rgb;
         float3 ne = g_src.SampleLevel(g_samp, clamp(i.uv + float2( inv.x, -inv.y), uv_min, uv_max), 0).rgb;
         float3 sw = g_src.SampleLevel(g_samp, clamp(i.uv + float2(-inv.x,  inv.y), uv_min, uv_max), 0).rgb;
@@ -392,7 +426,7 @@ float4 ps_present(VsOut i) : SV_Target {
     }
 
     // 2. CAS Contrast-Adaptive Sharpening (clamped to uv_min..uv_max so adjacent VRAM atlas pixels never bleed in)
-    if (u_extra.y > 0.5f) {
+    if (!fmv_enh && u_extra.y > 0.5f) {
         float2 dx = float2(inv.x, 0.0f);
         float2 dy = float2(0.0f, inv.y);
         float3 n = g_src.SampleLevel(g_samp, clamp(i.uv - dy, uv_min, uv_max), 0).rgb;
@@ -1588,7 +1622,7 @@ bool present_composite_impl(ID3D11Device *dev, ID3D11DeviceContext *ctx,
         cb.fsr[0] = p.fsr_upscale ? 1.0f : 0.0f;
         cb.fsr[1] = (inv_tex_w > 0.0f) ? (1.0f / inv_tex_w) : 1.0f;
         cb.fsr[2] = (inv_tex_h > 0.0f) ? (1.0f / inv_tex_h) : 1.0f;
-        cb.fsr[3] = 0.0f;
+        cb.fsr[3] = (p.is_fmv_24bit && p.fmv_upscale > 0) ? static_cast<float>(std::clamp(p.fmv_upscale, 0, 2)) : 0.0f;
         cb.remaster[0] = p.bloom;
         cb.remaster[1] = p.fxaa ? 1.0f : 0.0f;
         cb.remaster[2] = p.vignette;
