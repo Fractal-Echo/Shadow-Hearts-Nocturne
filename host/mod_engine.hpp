@@ -1743,26 +1743,32 @@ public:
     }
 
     void on_frame(std::uint8_t *ram, std::size_t ram_size) noexcept {
-        ++frame_counter_;
-        canvas_cmds_.clear();
-        pad_inject_ = 0;
-        pad_block_ = 0;
-        if (dev_mode_ && (frame_counter_ % 30u) == 0u) {
-            poll_hot_reload(ram, ram_size);
+        try {
+            ++frame_counter_;
+            canvas_cmds_.clear();
+            pad_inject_ = 0;
+            pad_block_ = 0;
+            if (dev_mode_ && (frame_counter_ % 30u) == 0u) {
+                poll_hot_reload(ram, ram_size);
+            }
+            if (!coop_gameplay_paused_ && !patches_.empty()) apply_patches(ram, ram_size, /*boot_pass=*/false);
+            if (has_on_hotkey_hook_ && (keys_pressed_ != 0u || pad_pressed_ != 0u)) {
+                dispatch_hotkeys(ram, ram_size);
+            }
+            if (has_on_frame_hook_) {
+                run_script_event(ScriptHookEvent::OnFrame, ram, ram_size);
+            }
+            if (!coop_gameplay_paused_ && !native_plugins_.empty()) dispatch_native_frame(ram, ram_size);
+            if ((has_semantic_hooks_ || !native_plugins_.empty()) && ram && ram_size > 0 && (frame_counter_ % 6u) == 0u) {
+                poll_semantic_events(ram, ram_size);
+            }
+            keys_pressed_ = 0;
+            pad_pressed_ = 0;
+        } catch (const std::exception &e) {
+            std::fprintf(stderr, "[mod] exception in on_frame: %s\n", e.what());
+        } catch (...) {
+            std::fprintf(stderr, "[mod] unknown exception in on_frame\n");
         }
-        if (!coop_gameplay_paused_ && !patches_.empty()) apply_patches(ram, ram_size, /*boot_pass=*/false);
-        if (has_on_hotkey_hook_ && (keys_pressed_ != 0u || pad_pressed_ != 0u)) {
-            dispatch_hotkeys(ram, ram_size);
-        }
-        if (has_on_frame_hook_) {
-            run_script_event(ScriptHookEvent::OnFrame, ram, ram_size);
-        }
-        if (!coop_gameplay_paused_ && !native_plugins_.empty()) dispatch_native_frame(ram, ram_size);
-        if ((has_semantic_hooks_ || !native_plugins_.empty()) && ram && ram_size > 0 && (frame_counter_ % 6u) == 0u) {
-            poll_semantic_events(ram, ram_size);
-        }
-        keys_pressed_ = 0;
-        pad_pressed_ = 0;
     }
 
     LiveInspectorSnapshot capture_inspector_snapshot(const std::uint8_t *ram, std::size_t ram_size) const {
@@ -2340,6 +2346,10 @@ private:
             }
             if (fields.size() < 5) continue;
 
+            // Only apply EE (or PS1) RAM patches; skip IOP/other targets so they never corrupt EE RAM.
+            const std::string target = to_lower_str(fields[1]);
+            if (!target.empty() && target != "ee" && target != "ps1" && target != "psx") continue;
+
             PnachPatch pp{};
             pp.on_boot_only = (fields[0] == "0");
             pp.addr = static_cast<std::uint32_t>(std::strtoul(fields[2].c_str(), nullptr, 16));
@@ -2350,8 +2360,9 @@ private:
             else if (wtype == "extended") {
                 const std::uint8_t hi = static_cast<std::uint8_t>((pp.addr >> 24) & 0xFFu);
                 if (hi == 0x00u) pp.width = PatchWidth::Byte;
-                else if (hi == 0x01u) pp.width = PatchWidth::Short;
-                else pp.width = PatchWidth::Word;
+                else if (hi == 0x10u) pp.width = PatchWidth::Short;
+                else if (hi == 0x20u) pp.width = PatchWidth::Word;
+                else continue;  // Multi-line/conditional extended opcodes belong in cheat_engine
                 pp.addr &= 0x01FFFFFFu;
             } else {
                 pp.width = PatchWidth::Word;

@@ -746,19 +746,29 @@ namespace {
 // run ends while the game is in the middle of a save, or something went wrong) is still written, since it is what the game has,
 // but only after the file it replaces was copied, whatever the time since the last copy: so a whole card is never replaced by a
 // broken one without a copy, and the next run finds the file damaged and goes back to that copy.
-bool write_card_snapshot(const std::string &file, const std::vector<std::uint8_t> &bytes, Card &c, bool hurry) {
+std::atomic<std::uint64_t> g_card_next_gen{1};
+std::uint64_t g_card_written_gen = 0;  // guarded by g_card_io_lock
+
+bool write_card_snapshot(const std::string &file, const std::vector<std::uint8_t> &bytes, Card &c, bool hurry,
+                         std::uint64_t gen = 0) {
     std::lock_guard<std::mutex> io_lk(g_card_io_lock);
+    if (gen != 0 && gen < g_card_written_gen) {
+        return true;  // A newer snapshot (e.g. hurried shutdown flush) already superseded this queued write
+    }
     const std::string problem = card_problem(bytes.data(), bytes.size());
     static std::atomic<bool> said{false};
     if (!problem.empty() && !said.exchange(true, std::memory_order_relaxed)) {
         std::fprintf(stderr, "[mc] warning: the card the game has now fails the check (%s); the card file is copied before it is replaced\n", problem.c_str());
     }
     if (!hurry || !problem.empty()) back_up(file, c, !problem.empty());
-    return os::replace_file(file, bytes.data(), bytes.size());
+    const bool ok = os::replace_file(file, bytes.data(), bytes.size());
+    if (ok && gen > g_card_written_gen) g_card_written_gen = gen;
+    return ok;
 }
 
 bool write_card_file(Card &c, bool hurry) {
-    return write_card_snapshot(c.file, c.data, c, hurry);
+    const std::uint64_t gen = g_card_next_gen.fetch_add(1, std::memory_order_acq_rel);
+    return write_card_snapshot(c.file, c.data, c, hurry, gen);
 }
 
 #ifndef __EMSCRIPTEN__
@@ -772,6 +782,8 @@ struct AsyncMcWriter {
     bool stop = false;
     std::string file;
     std::vector<std::uint8_t> data;
+    std::uint64_t gen = 0;
+    std::atomic<int> pending_count{0};
     std::thread worker;
 
     void start_locked() {
@@ -780,16 +792,18 @@ struct AsyncMcWriter {
             for (;;) {
                 std::string f;
                 std::vector<std::uint8_t> snap;
+                std::uint64_t job_gen = 0;
                 {
                     std::unique_lock<std::mutex> lk(mtx);
                     cv.wait(lk, [this] { return stop || has_job; });
                     if (stop && !has_job) return;
                     f = std::move(file);
                     snap = std::move(data);
+                    job_gen = gen;
                     has_job = false;
                     writing = true;
                 }
-                const bool ok = write_card_snapshot(f, snap, g_card, false);
+                const bool ok = write_card_snapshot(f, snap, g_card, false, job_gen);
                 if (ok) {
                     std::fprintf(stderr, "[mc] card file written (async): %s\n", f.c_str());
                     if (g_options.on_memcard_saved) g_options.on_memcard_saved();
@@ -802,7 +816,7 @@ struct AsyncMcWriter {
                 {
                     std::lock_guard<std::mutex> lk(mtx);
                     writing = false;
-                    if (!has_job) {
+                    if (pending_count.fetch_sub(1, std::memory_order_acq_rel) <= 1 && !has_job) {
                         g_card.in_flight.store(false, std::memory_order_release);
                         done_cv.notify_all();
                     }
@@ -811,12 +825,18 @@ struct AsyncMcWriter {
         });
     }
 
-    void enqueue(const std::string &f, std::vector<std::uint8_t> &&snap) {
+    void enqueue(const std::string &f, std::vector<std::uint8_t> &&snap, std::uint64_t job_gen) {
         std::lock_guard<std::mutex> lk(mtx);
         start_locked();
+        if (has_job) {
+            // Superseding an unstarted queued snapshot; drop its pending_count ticket.
+            pending_count.fetch_sub(1, std::memory_order_acq_rel);
+        }
         file = f;
         data = std::move(snap);
+        gen = job_gen;
         has_job = true;
+        g_card.in_flight.store(true, std::memory_order_release);
         cv.notify_one();
     }
 
@@ -910,16 +930,19 @@ void flush_cards() {
     if (!c.present || c.file.empty()) return;
     std::vector<std::uint8_t> snap;
     std::string target_file;
+    std::uint64_t job_gen = 0;
     {
         std::unique_lock<std::mutex> hold(c.lock, std::try_to_lock);
         if (!hold.owns_lock()) return;  // try again next frame if card command is mid-page
         if (!c.dirty.exchange(false)) return;
+        job_gen = g_card_next_gen.fetch_add(1, std::memory_order_acq_rel);
+        async_mc_writer().pending_count.fetch_add(1, std::memory_order_acq_rel);
         c.in_flight.store(true, std::memory_order_release);
         c.quiet = 0;
         snap = c.data;
         target_file = c.file;
     }
-    async_mc_writer().enqueue(target_file, std::move(snap));
+    async_mc_writer().enqueue(target_file, std::move(snap), job_gen);
 #else
     write_card(false);
 #endif

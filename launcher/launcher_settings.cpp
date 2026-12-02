@@ -163,13 +163,14 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
             const float bw = (full_w - 28.0f - pgap * 3.0f) * 0.25f;
             auto apply_preset = [this](int idx) {
                 auto &s = state_.settings;
-                s.gpu_api = "vulkan";
+                const bool beta = global_cfg_.experimental_beta;
+                s.gpu_api = "auto";
                 s.gpu_binning = true;
                 if (idx == 0) {
                     s.present_mode = "Immediate"; s.scale = 4; s.aspect = 1; s.true_widescreen = true;
                     s.look = "sharp_edges"; s.sharp_2d = "sharpest"; s.sharp_3d = false;
                     s.fsr_upscale = 1; s.cas_sharpen = 35; s.aa_mode = 1; s.lod_bias = -5;
-                    s.ssao = 20; s.bloom = 0; s.filmic = false; s.vignette = 0; s.saturation = 110;
+                    s.ssao = beta ? 20 : 0; s.bloom = 0; s.filmic = false; s.vignette = 0; s.saturation = 110;
                     s.adaptive_scale = true; s.perf_hud = true;
                     persist_settings("Applied preset: Nocturne Turbo");
                 } else if (idx == 1) {
@@ -190,7 +191,7 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                     s.present_mode = "Mailbox"; s.scale = 6; s.aspect = 1; s.true_widescreen = true;
                     s.look = "sharp_edges"; s.sharp_2d = "sharpest"; s.sharp_3d = true;
                     s.fsr_upscale = 2; s.cas_sharpen = 40; s.aa_mode = 2; s.lod_bias = -8;
-                    s.ssao = 30; s.bloom = 20; s.filmic = true; s.vignette = 15; s.saturation = 105;
+                    s.ssao = beta ? 30 : 0; s.bloom = 20; s.filmic = beta; s.vignette = 15; s.saturation = 105;
                     s.adaptive_scale = true; s.perf_hud = false;
                     persist_settings("Applied preset: 4K Ultra");
                 }
@@ -693,13 +694,15 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
     } else {
         // ---- TAB 3: ADVANCED & MAINTENANCE (Strictly PS1 vs PS2) ----
         if (!is_ps1) {
-            panel(lx, top_y, cw, 370.0f, nocturne::i18n::tr("launcher.settings.adv_hdr", "ADVANCED PS2 ENGINE & GPU CONTROLS"));
+            panel(lx, top_y, cw, beta_on ? 370.0f : 324.0f, nocturne::i18n::tr("launcher.settings.adv_hdr", "ADVANCED PS2 ENGINE & GPU CONTROLS"));
             float cy = top_y + 34.0f;
-            draw_toggle_row(rt, "set_hw_rast", lx + 6, cy, cw - 12,
-                            nocturne::i18n::tr("launcher.settings.hw_rast", "Hardware Rasterizer (PS2_GPU_HW)"),
-                            nocturne::i18n::tr("launcher.settings.hw_rast_sub", "GPU-accelerated triangle rasterizer (OFF falls back to compute)"),
-                            state_.settings.hw_rasterizer, pal, [this](bool v) { state_.settings.hw_rasterizer = v; persist_settings(); });
-            cy += 46.0f;
+            if (beta_on) {
+                draw_toggle_row(rt, "set_hw_rast", lx + 6, cy, cw - 12,
+                                "[BETA] " + nocturne::i18n::tr("launcher.settings.hw_rast", "Hardware Rasterizer (PS2_GPU_HW)"),
+                                nocturne::i18n::tr("launcher.settings.hw_rast_sub", "Experimental 1x hardware triangle path (OFF uses primary compute renderer)"),
+                                state_.settings.hw_rasterizer, pal, [this](bool v) { state_.settings.hw_rasterizer = v; persist_settings(); });
+                cy += 46.0f;
+            }
             draw_toggle_row(rt, "set_dual_blend", lx + 6, cy, cw - 12,
                             nocturne::i18n::tr("launcher.settings.dual_blend", "Dual-Source Alpha Blending"),
                             nocturne::i18n::tr("launcher.settings.dual_blend_sub", "Exact PS2 GS alpha-blend math on supporting Vulkan/DX12 GPUs"),

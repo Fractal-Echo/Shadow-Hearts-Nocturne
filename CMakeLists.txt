@@ -1048,7 +1048,7 @@ if(NOT EMSCRIPTEN)
 endif()
 
 # Native multi-threaded PCSX2 (.dds/.png) -> Nocturne HD Texture Pack Converter
-if(NOT EMSCRIPTEN)
+if(NOT EMSCRIPTEN AND EXISTS "${CMAKE_SOURCE_DIR}/tools/nocturne_texconv.cpp")
     add_executable(nocturne_texconv
         tools/nocturne_texconv.cpp
         runtime/src/dds_codec.cpp

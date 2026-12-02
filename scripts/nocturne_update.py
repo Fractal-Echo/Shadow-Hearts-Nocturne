@@ -308,6 +308,9 @@ def _apply_staged_extract(extract_dir: str, install_dir: str) -> bool:
             return False
     for rel_src, dst in expected:
         _atomic_replace_with_retry(os.path.join(extract_dir, rel_src), dst)
+    opt_texconv = os.path.join(extract_dir, "engine", "nocturne_texconv.exe")
+    if os.path.isfile(opt_texconv):
+        _atomic_replace_with_retry(opt_texconv, os.path.join(install_dir, "engine", "nocturne_texconv.exe"))
     for fn in os.listdir(extract_dir):
         if fn.lower().endswith(".dll"):
             ui.copy_dll_if_needed(os.path.join(extract_dir, fn), os.path.join(install_dir, fn))
@@ -318,6 +321,17 @@ def _apply_staged_extract(extract_dir: str, install_dir: str) -> bool:
         for fn in os.listdir(zip_lang_dir):
             if fn.lower().endswith(".json"):
                 _atomic_replace_with_retry(os.path.join(zip_lang_dir, fn), os.path.join(dst_lang_dir, fn))
+    zip_credits = os.path.join(extract_dir, "assets", "credits.json")
+    if os.path.isfile(zip_credits):
+        os.makedirs(os.path.join(install_dir, "assets"), exist_ok=True)
+        _atomic_replace_with_retry(zip_credits, os.path.join(install_dir, "assets", "credits.json"))
+    zip_scripts = os.path.join(extract_dir, "scripts")
+    if os.path.isdir(zip_scripts):
+        dst_scripts = os.path.join(install_dir, "scripts")
+        os.makedirs(dst_scripts, exist_ok=True)
+        for fn in os.listdir(zip_scripts):
+            if fn.lower().endswith((".py", ".ps1")):
+                _atomic_replace_with_retry(os.path.join(zip_scripts, fn), os.path.join(dst_scripts, fn))
     return True
 
 
@@ -578,12 +592,18 @@ def sync_bundled_mods(install_dir: Path, installed_games: list[str]) -> None:
         _upgrade_pair(shared_src, dst_root)
 
 
-def plan_game_dll_updates(install_dir: str, installed_games: list[str], force: bool = False) -> list[tuple[str, str]]:
+def plan_game_dll_updates(
+    install_dir: str,
+    installed_games: list[str],
+    force: bool = False,
+    engine_root: str | None = None,
+) -> list[tuple[str, str]]:
     """Return [(game_id, reason), ...] for installed games whose game.dll needs (re)building."""
-    ps2_eng = os.path.join(install_dir, "engine", "nocturne_ps2.exe")
-    psx_eng = os.path.join(install_dir, "engine", "nocturne_psx.exe")
-    ps2_abi = ui.probe_engine_abi(ps2_eng, install_dir=install_dir)
-    psx_abi = ui.probe_engine_abi(psx_eng, install_dir=install_dir)
+    eng_base = engine_root or install_dir
+    ps2_eng = os.path.join(eng_base, "engine", "nocturne_ps2.exe")
+    psx_eng = os.path.join(eng_base, "engine", "nocturne_psx.exe")
+    ps2_abi = ui.probe_engine_abi(ps2_eng, install_dir=eng_base)
+    psx_abi = ui.probe_engine_abi(psx_eng, install_dir=eng_base)
 
     game_by_id = {g["id"]: g for g in setup.GAMES}
     needs: list[tuple[str, str]] = []
@@ -889,12 +909,17 @@ def run_stage_update(channel_override: str | None, stage_dir: str) -> int:
     try:
         emit(5, "check", f"Checking GitHub ({channel}) for latest build...")
         remote = fetch_github_latest(channel)
-        emit(14, "source", f"Syncing repository scripts & assets ({remote['short']})...")
+        short_sha = remote.get("short_sha") or str(remote.get("sha") or "")[:7]
+        emit(14, "source", f"Syncing repository scripts & assets ({short_sha})...")
         update_repo_source(channel)
 
         prebuilt_ok, note = _stage_prebuilt_engine(channel, remote["sha"], extract_dir, emit=emit)
         installed_games = detect_installed_games(install_dir)
-        needs_game_build = plan_game_dll_updates(install_dir, installed_games, force=False) if prebuilt_ok else [("engine", note)]
+        needs_game_build = (
+            plan_game_dll_updates(install_dir, installed_games, force=False, engine_root=extract_dir)
+            if prebuilt_ok
+            else [("engine", note)]
+        )
 
         meta = {
             "channel": channel,
@@ -910,7 +935,7 @@ def run_stage_update(channel_override: str | None, stage_dir: str) -> int:
         if meta["needs_console"]:
             emit(95, "fallback", "Local compile / ABI rebuild needed — opening build console...")
         else:
-            emit(95, "ready", f"Verified {remote['short']}! Applying files & restarting Launcher...")
+            emit(95, "ready", f"Verified {short_sha}! Applying files & restarting Launcher...")
         return 0
     except Exception as exc:
         emit(-1, "error", str(exc))

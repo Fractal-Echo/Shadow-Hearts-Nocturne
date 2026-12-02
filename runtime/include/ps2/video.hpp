@@ -61,6 +61,7 @@ float effective_target_aspect(const VideoParams &params, float fallback_window_a
 float effective_present_aspect(const VideoParams &params, float fallback_window_aspect = 16.0f / 9.0f);
 float effective_hud_pillar_scale(const VideoParams &params, float fallback_window_aspect = 16.0f / 9.0f);
 void set_video_params(const VideoParams &params);
+void set_video_skip_present(bool skip);
 VideoParams video_params();
 bool true_widescreen_active();
 std::uint32_t true_widescreen_scale_bits();

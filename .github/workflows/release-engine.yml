@@ -7,7 +7,7 @@ name: release-engine
 
 on:
   push:
-    branches: [main, nightly, coop-tuning]
+    branches: [main, nightly]
     paths-ignore: ['**.md', 'docs/**']
   workflow_dispatch:
 
@@ -58,7 +58,7 @@ jobs:
             -DCMAKE_CXX_COMPILER=clang++ `
             -DPS2_WGPU_DIR="$PWD/third_party/wgpu-native" `
             -DCMAKE_PREFIX_PATH="$PWD/third_party/sdl2"
-          ninja -C build/engine sh2launcher nocturne_ps2 nocturne_psx nocturne_texconv
+          ninja -j 2 -C build/engine sh2launcher nocturne_ps2 nocturne_psx nocturne_texconv
 
       - name: Package nocturne-engine-win64.zip & engine-manifest.json
         shell: pwsh
@@ -79,6 +79,10 @@ jobs:
           if (Test-Path "assets/lang") {
             New-Item -ItemType Directory -Force -Path "$stage/assets/lang" | Out-Null
             Copy-Item "assets/lang/*.json" "$stage/assets/lang/" -Force
+          }
+          if (Test-Path "assets/credits.json") {
+            New-Item -ItemType Directory -Force -Path "$stage/assets" | Out-Null
+            Copy-Item "assets/credits.json" "$stage/assets/credits.json" -Force
           }
           if (Test-Path "scripts/nocturne_update.py") {
             New-Item -ItemType Directory -Force -Path "$stage/scripts" | Out-Null

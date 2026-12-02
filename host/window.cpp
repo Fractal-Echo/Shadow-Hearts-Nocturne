@@ -351,13 +351,26 @@ achievements::ToastPicture g_toast_picture;
 SDL_Texture *g_toast_texture = nullptr;
 int g_toast_texture_w = 0, g_toast_texture_h = 0;
 
+std::mutex g_emu_notice_mutex;
+std::vector<std::string> g_emu_notice_queue;
+std::atomic<bool> g_ring_reset_pending{false};
+std::atomic<bool> g_mod_reload_pending{false};
+
+void set_notice(const std::string &text);
+
+void queue_emu_notice(std::string text) {
+    std::lock_guard<std::mutex> lk(g_emu_notice_mutex);
+    if (g_emu_notice_queue.size() < 8) g_emu_notice_queue.push_back(std::move(text));
+}
+
 void apply_video_params(bool skip_present = false) {
+    const bool beta_on = g_experimental_beta.load(std::memory_order_relaxed);
     ps2::VideoParams vp;
     vp.brightness = static_cast<float>(g_brightness) / 100.0f;
     vp.contrast = static_cast<float>(g_contrast) / 100.0f;
     vp.saturation = static_cast<float>(g_saturation) / 100.0f;
     vp.gamma = static_cast<float>(g_gamma) / 100.0f;
-    vp.scanlines = static_cast<float>(g_scanlines) / 100.0f;
+    vp.scanlines = beta_on ? (static_cast<float>(g_scanlines) / 100.0f) : 0.0f;
     vp.aspect_mode = g_aspect_mode;
     if (g_window) {
         int ww = 0, wh = 0;
@@ -365,23 +378,23 @@ void apply_video_params(bool skip_present = false) {
         if (ww > 0 && wh > 0) vp.window_aspect = static_cast<float>(ww) / static_cast<float>(wh);
     }
     vp.true_widescreen = g_true_widescreen;
-    vp.fmv_keep_43 = g_fmv_keep_43;
+    vp.fmv_keep_43 = beta_on && g_fmv_keep_43;
     vp.hud_anchor_mode = g_hud_anchor_mode;
     vp.deinterlace = g_deinterlace;
-    vp.ssao = static_cast<float>(g_ssao) / 100.0f;
+    vp.ssao = beta_on ? (static_cast<float>(g_ssao) / 100.0f) : 0.0f;
     vp.bloom = static_cast<float>(g_bloom) / 100.0f;
-    vp.ssgi = static_cast<float>(g_ssgi) / 100.0f;
-    vp.filmic = g_filmic;
+    vp.ssgi = beta_on ? (static_cast<float>(g_ssgi) / 100.0f) : 0.0f;
+    vp.filmic = beta_on && g_filmic;
     vp.vignette = static_cast<float>(g_vignette) / 100.0f;
     vp.anisotropic_filtering = g_anisotropy;
-    vp.force_bilinear_3d = g_force_bilinear_3d;
-    vp.ssaa_downsample = g_ssaa_downsample;
+    vp.force_bilinear_3d = beta_on && g_force_bilinear_3d;
+    vp.ssaa_downsample = beta_on && g_ssaa_downsample;
     vp.fsr_upscale = g_fsr_upscale;
     vp.cas_sharpen = static_cast<float>(g_cas_sharpen) / 100.0f;
     vp.aa_mode = g_aa_mode;
     vp.color_temp = static_cast<float>(g_color_temp) / 50.0f;
-    vp.film_grain = static_cast<float>(g_film_grain) / 100.0f;
-    vp.crt_mask = g_crt_mask;
+    vp.film_grain = beta_on ? (static_cast<float>(g_film_grain) / 100.0f) : 0.0f;
+    vp.crt_mask = beta_on ? g_crt_mask : 0;
     vp.lod_bias = static_cast<float>(g_lod_bias) * 0.1f;
     vp.skip_present = skip_present;
     vp.photo_mode = g_photo_mode;
@@ -1342,6 +1355,17 @@ void poll_port(int port) {
             last_dev_paint_ms = now_ms;
             menu_paint(false);
         }
+    }
+    if (port == 0) {
+        std::string emu_notice;
+        {
+            std::lock_guard<std::mutex> nlk(g_emu_notice_mutex);
+            if (!g_emu_notice_queue.empty()) {
+                emu_notice = std::move(g_emu_notice_queue.front());
+                g_emu_notice_queue.erase(g_emu_notice_queue.begin());
+            }
+        }
+        if (!emu_notice.empty()) set_notice(emu_notice);
     }
     if (port == 0 && g_coop.active()) {
         coop::PadSample local_pad;
@@ -2528,9 +2552,6 @@ void poll_achievements_emulation() {
 
             const bool tarot_beta_on = g_experimental_beta.load(std::memory_order_relaxed);
             for (const auto &u : newly_unlocked) {
-                if (g_coop.active()) {
-                    g_coop.share_trophy_unlock(u.first, u.second);
-                }
                 if (tarot_beta_on && ensure_ps2_cards()) {
                     s_ps2_cards.reload_if_changed();
                     const int cat = ((ps2::frames_run() & 1u) == 0u)
@@ -2538,7 +2559,7 @@ void poll_achievements_emulation() {
                         : static_cast<int>(cards::CardCategory::Npc);
                     const auto drop = s_ps2_cards.roll_single_card(sg, 1, "Trophy: " + u.second, {}, cat, false);
                     if (const auto *def = cards::find_card_def(drop.card_id)) {
-                        set_notice("Soul Tarot Earned! [" + cards::variant_label(drop.rarity, drop.foil) + "] " + def->name);
+                        queue_emu_notice("Soul Tarot Earned! [" + cards::variant_label(drop.rarity, drop.foil) + "] " + def->name);
                     }
                 }
             }
@@ -2575,7 +2596,7 @@ void poll_achievements_emulation() {
                             : static_cast<int>(cards::CardCategory::Beast);
                         const auto drop = s_ps2_cards.roll_single_card(sg, 0, "Battle Drop", {}, bcat, false);
                         if (const auto *def = cards::find_card_def(drop.card_id)) {
-                            set_notice("Soul Tarot Drop! [" + cards::variant_label(drop.rarity, drop.foil) + "] " + def->name);
+                            queue_emu_notice("Soul Tarot Drop! [" + cards::variant_label(drop.rarity, drop.foil) + "] " + def->name);
                         }
                     }
                 } else if (cur_bw < s_ps2_prev_bw) {
@@ -2895,12 +2916,13 @@ void apply_graphics_preset(int idx) {
         bool perf_hud;
     };
     static constexpr PresetDef kPresets[4] = {
-        {"Nocturne Turbo", "vulkan", "Immediate", 4, 1, true,  5, 2, false, 20,  0, 0, false,  0, 110, true,  true},
-        {"Balanced 1080p", "vulkan", "Mailbox",   3, 1, true,  5, 2, false,  0,  0, 0, false,  0, 100, true,  false},
-        {"Authentic PS2",  "vulkan", "Mailbox",   1, 0, false, 2, 0, false,  0,  0, 0, false,  0, 100, false, false},
-        {"4K Ultra",       "vulkan", "Mailbox",   6, 1, true,  5, 2, true,  30, 20, 0, true,  15, 105, true,  false},
+        {"Nocturne Turbo", "auto", "Immediate", 4, 1, true,  5, 2, false, 20,  0, 0, false,  0, 110, true,  true},
+        {"Balanced 1080p", "auto", "Mailbox",   3, 1, true,  5, 2, false,  0,  0, 0, false,  0, 100, true,  false},
+        {"Authentic PS2",  "auto", "Mailbox",   1, 0, false, 2, 0, false,  0,  0, 0, false,  0, 100, false, false},
+        {"4K Ultra",       "auto", "Mailbox",   6, 1, true,  5, 2, true,  30, 20, 0, true,  15, 105, true,  false},
     };
     const PresetDef &p = kPresets[idx];
+    const bool beta_on = g_experimental_beta.load(std::memory_order_relaxed);
     const int target_scale = std::clamp(p.scale, 1, max_scale_limit());
     if (!g_scale_locked) {
         g_scale_next = target_scale;
@@ -2941,10 +2963,10 @@ void apply_graphics_preset(int idx) {
     }
     g_sharp_3d_next = p.sharp_3d;
     g_keys.sharp_3d = g_sharp_3d_next ? 1 : 0;
-    g_ssao = p.ssao;
+    g_ssao = beta_on ? p.ssao : 0;
     g_bloom = p.bloom;
-    g_ssgi = p.ssgi;
-    g_filmic = p.filmic;
+    g_ssgi = beta_on ? p.ssgi : 0;
+    g_filmic = beta_on && p.filmic;
     g_vignette = p.vignette;
     g_saturation = p.saturation;
     g_brightness = 0;
@@ -3745,7 +3767,7 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
         g_turbo_ring_pause.store(next, std::memory_order_relaxed);
         g_keys.turbo_ring_pause = next ? 1 : 0;
         if (!next) {
-            g_ring_detector.reset();
+            g_ring_reset_pending.store(true, std::memory_order_release);
             g_ring_active.store(false, std::memory_order_relaxed);
         }
         save_setting("turbo_ring_pause", next ? "on" : "off", "auto-pause turbo on Judgment Ring");
@@ -4626,12 +4648,12 @@ void poll() {
                 {
                     std::lock_guard<std::mutex> mlk(g_mod_mutex);
                     if (g_mod_engine.dev_mode()) {
-                        g_mod_engine.manual_reload(ps2::g_ram, ps2::kRamSize, false);
+                        g_mod_reload_pending.store(true, std::memory_order_release);
                         handled_dev = true;
                     }
                 }
                 if (handled_dev) {
-                    set_notice("Mod Dev: Reloaded all active mods (F9)");
+                    set_notice("Mod Dev: Reloading active mods (F9)...");
                     menu_paint(false);
                 } else {
                     ps2::quick_request(ps2::QuickKey::report);
@@ -4854,10 +4876,19 @@ void pace() {
         return;
     }
     const bool idle_unfocused = psave_on && !g_win_focused.load(std::memory_order_relaxed);
-    if (g_turbo_ring_pause.load(std::memory_order_relaxed)) {
+    if (g_ring_reset_pending.exchange(false, std::memory_order_acquire)) {
+        g_ring_detector.reset();
+        g_ring_active.store(false, std::memory_order_relaxed);
+    }
+    if (g_experimental_beta.load(std::memory_order_relaxed) &&
+        g_turbo_toggled.load(std::memory_order_relaxed) &&
+        g_turbo_ring_pause.load(std::memory_order_relaxed)) {
         static nocturne::ring::Sh1Tracker s_sh1_tracker;
         const bool raw_ring = nocturne::ring::probe_ram(nocturne::active_ps2_game(), ps2::g_ram, ps2::kRamSize, &s_sh1_tracker);
         g_ring_active.store(g_ring_detector.update(raw_ring), std::memory_order_relaxed);
+    } else if (g_ring_active.load(std::memory_order_relaxed)) {
+        g_ring_detector.reset();
+        g_ring_active.store(false, std::memory_order_relaxed);
     }
     const double base_hz = ps2::g_options.pal ? 50.0 : 60.0;
     double target_hz = idle_unfocused ? 15.0 : base_hz;
@@ -5193,9 +5224,7 @@ void set_turbo_skip_flag(bool skip) {
     static bool last_skip = false;
     if (skip == last_skip) return;
     last_skip = skip;
-    ps2::VideoParams vp = ps2::video_params();
-    vp.skip_present = skip;
-    ps2::set_video_params(vp);
+    ps2::set_video_skip_present(skip);
 }
 
 void apply_gameplay_60fps_vblank() {
@@ -5206,6 +5235,14 @@ void apply_gameplay_60fps_vblank() {
     ps2::set_gameplay_60fps_active(want60 && !fmv_now_global);
 
     if (nocturne::active_ps2_game() != nocturne::Ps2GameProfile::Sh3) return;
+    // Guard NTSC-U SLUS-21326 RAM signature ("BTL " @ 0x00100D40 & "FLDa" @ 0x00100100) so PAL SLES-54711
+    // and early pre-ELF boot RAM are never corrupted by NTSC-U 60 FPS addresses.
+    auto rd32_ram = [](std::uint32_t a) -> std::uint32_t {
+        std::uint32_t v = 0;
+        if (a + 4u <= ps2::kRamSize) std::memcpy(&v, ps2::g_ram + a, 4);
+        return v;
+    };
+    if (rd32_ram(0x00100D40u) != 0x204C5442u || rd32_ram(0x00100100u) != 0x61444C46u) return;
     constexpr std::uint32_t kSh3DivisorAddr = 0x003C842Cu;
     constexpr std::uint32_t kSh3FmvFlagAddr = 0x003C85B4u;
     constexpr std::uint32_t kSh3JohnnyFixAddr = 0x00B4A2D0u;
@@ -5228,6 +5265,13 @@ void apply_gameplay_60fps_vblank() {
 
 void on_vblank() {
     g_emu_cpu_ms.store(ps2::hitch::thread_cpu_ms(), std::memory_order_relaxed);
+    if (g_mod_reload_pending.exchange(false, std::memory_order_acquire)) {
+        std::lock_guard<std::mutex> mlk(g_mod_mutex);
+        if (g_mod_engine.dev_mode()) {
+            g_mod_engine.manual_reload(ps2::g_ram, ps2::kRamSize, false);
+            queue_emu_notice("Mod Dev: Reloaded all active mods (F9)");
+        }
+    }
     apply_gameplay_60fps_vblank();
     poll_achievements_emulation();
     show_speed();

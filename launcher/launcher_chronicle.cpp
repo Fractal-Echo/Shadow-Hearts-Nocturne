@@ -179,7 +179,11 @@ void LauncherApp::render_trilogy(ID2D1RenderTarget *rt, D2D1_RECT_F area, const 
                         launch_game(-1);
                     } else {
                         audio_.play(SoundCue::TabSwitch);
-                        open_setup_wizard(static_cast<int>(sel_id));
+                        // Setup Wizard uses chronological order: 0=Koudelka, 1=SH1, 2=Covenant, 3=FTNW
+                        const int wiz_idx = (sel_id == GameId::Koudelka) ? 0
+                                          : (sel_id == GameId::ShadowHearts1) ? 1
+                                          : (sel_id == GameId::Covenant) ? 2 : 3;
+                        open_setup_wizard(wiz_idx);
                     }
                 });
     register_tooltip(r_play, sel_sum.ready_to_play

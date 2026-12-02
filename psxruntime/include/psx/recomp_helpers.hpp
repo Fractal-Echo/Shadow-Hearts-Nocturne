@@ -77,6 +77,7 @@ inline void cop0_rfe(System &sys) {
 }
 
 // Tail jump out of an AOT function (either to a BIOS vector, another AOT function, or interpreter).
+// Trampolines in O(1) host stack space by returning to run_interpreter() instead of recursing.
 inline void tail_jump(System &sys, std::uint32_t target_pc) {
     const std::uint32_t masked = target_pc & 0x1FFFFFFFu;
     if (masked == 0xA0u || masked == 0xB0u || masked == 0xC0u) {
@@ -85,9 +86,6 @@ inline void tail_jump(System &sys, std::uint32_t target_pc) {
     }
     sys.cpu.pc = target_pc;
     sys.cpu.npc = target_pc + 4u;
-    if (!sys.should_yield()) {
-        dispatch(sys, target_pc);
-    }
 }
 
 // Call a subroutine from AOT code (direct AOT or dispatch fallback).

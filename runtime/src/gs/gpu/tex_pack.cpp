@@ -287,6 +287,8 @@ struct TexPackManager::Impl {
 
         State state = State::Unloaded;
         std::uint32_t cached_dec = 0xFFFFFFFFu;
+        std::uint32_t resident_orig_w = 0;
+        std::uint32_t resident_orig_h = 0;
         std::uint32_t pool_order = 0;
         std::uint64_t disk_mtime_sec = 0;
         std::uint64_t disk_size = 0;
@@ -308,6 +310,7 @@ struct TexPackManager::Impl {
         std::uint32_t png_h = 0;
         std::uint32_t hd_shift = 0;
         std::uint64_t generation = 0;
+        bool dim_mismatch = false;
         bool ok = false;
         std::vector<std::uint32_t> words;
     };
@@ -427,6 +430,8 @@ struct TexPackManager::Impl {
                     res.hd_shift = shift;
                     res.words = std::move(words);
                     res.ok = true;
+                } else {
+                    res.dim_mismatch = true;
                 }
             }
 
@@ -755,8 +760,13 @@ std::uint32_t TexPackManager::resolve_or_enqueue(TexPackKey key, std::uint32_t o
             return 0xFFFFFFFFu;
         }
         if (e.state == Impl::State::Resident && e.cached_dec != 0xFFFFFFFFu) {
-            impl_->pool.touch(matched_key, current_submit);
-            return e.cached_dec;
+            if (e.resident_orig_w == orig_w && e.resident_orig_h == orig_h) {
+                impl_->pool.touch(matched_key, current_submit);
+                return e.cached_dec;
+            }
+            // Different draw dimensions sharing the same untagged hash: do not reuse an
+            // incompatible hd_shift/stride (would OOB-read the decoded storage buffer).
+            return 0xFFFFFFFFu;
         }
         if (e.state == Impl::State::Loading || e.state == Impl::State::Failed) return 0xFFFFFFFFu;
         e.state = Impl::State::Loading;
@@ -791,7 +801,9 @@ std::size_t TexPackManager::drain_ready_uploads(std::uint64_t current_submit, co
             if (it == impl_->index.end()) continue;
             Impl::Entry &e = it->second;
             if (!res.ok || res.words.empty()) {
-                e.state = Impl::State::Failed;
+                // Dimension mismatch on an untagged hash should NOT poison the entry permanently:
+                // another draw with the matching original dimensions can still decode and use it.
+                e.state = res.dim_mismatch ? Impl::State::Unloaded : Impl::State::Failed;
                 continue;
             }
             const std::uint32_t words_n = static_cast<std::uint32_t>(res.words.size());
@@ -811,6 +823,8 @@ std::size_t TexPackManager::drain_ready_uploads(std::uint64_t current_submit, co
                 if (eit != impl_->index.end()) {
                     eit->second.state = Impl::State::Unloaded;
                     eit->second.cached_dec = 0xFFFFFFFFu;
+                    eit->second.resident_orig_w = 0;
+                    eit->second.resident_orig_h = 0;
                 }
             }
             up.key = res.key;
@@ -822,6 +836,8 @@ std::size_t TexPackManager::drain_ready_uploads(std::uint64_t current_submit, co
             up.png_h = res.png_h;
             up.words = std::move(res.words);
             e.cached_dec = (impl_->base_offset_words + pool_off) | (res.hd_shift << 28);
+            e.resident_orig_w = res.orig_w;
+            e.resident_orig_h = res.orig_h;
             e.pool_order = order;
             e.state = Impl::State::Resident;
             do_upload = true;

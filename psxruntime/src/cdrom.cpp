@@ -443,6 +443,35 @@ bool Cdrom::load_manifest(const std::string &disc_files_root, std::string *err_o
             continue;
         }
 
+        // koudelka_prepare.py FILL format: FILL  disc  start_lba  sectors  size_bytes  F1  iso_path  fill_hex
+        if (cols[0] == "FILL" && cols.size() >= 8) {
+            const int dnum = std::atoi(cols[1].c_str());
+            if (dnum <= 0) continue;
+            DiscImage *img = nullptr;
+            for (auto &d : discs_) {
+                if (d.disc_num == dnum) { img = &d; break; }
+            }
+            if (!img) {
+                DiscImage created;
+                created.disc_num = dnum;
+                add_disc(std::move(created));
+                for (auto &d : discs_) {
+                    if (d.disc_num == dnum) { img = &d; break; }
+                }
+            }
+            Entry e;
+            e.start_lba = static_cast<std::uint32_t>(std::strtoul(cols[2].c_str(), nullptr, 10));
+            const std::uint32_t sectors = static_cast<std::uint32_t>(std::strtoul(cols[3].c_str(), nullptr, 10));
+            e.end_lba = e.start_lba + sectors;
+            e.size_bytes = static_cast<std::uint32_t>(std::strtoul(cols[4].c_str(), nullptr, 10));
+            e.kind = StorageKind::Fill;
+            e.iso_path = cols[6];
+            e.fill_byte = static_cast<std::uint8_t>(std::strtoul(cols[7].c_str(), nullptr, 16));
+            if (e.end_lba > img->total_sectors) img->total_sectors = e.end_lba;
+            img->entries.push_back(std::move(e));
+            continue;
+        }
+
         // Synthetic 7-column format: disc  start_lba  end_lba  size_bytes  kind  iso_path  rel_path_or_fill
         if (cols.size() >= 7) {
             const int dnum = std::atoi(cols[0].c_str());

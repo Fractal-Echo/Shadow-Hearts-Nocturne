@@ -1243,14 +1243,20 @@ void Gpu::write_gp0(std::uint32_t word) {
     }
 
     if (phase_ == Phase::PolyLine) {
-        if ((word & 0xF000F000u) == 0x50005000u && !polyline_expect_color_) {
+        // PS1 GP0 polyline terminator (0x50005000..0x5FFF5FFF, typically 0x55555555):
+        //  - Flat polyline (0x48..0x4F): cmd+color, xy0, xy1, ..., 0x55555555 (always in vertex slot, expect_color == false)
+        //  - Shaded polyline (0x58..0x5F): cmd+c0, xy0, c1, xy1, ..., 0x55555555 (terminator arrives in color slot after a vertex, expect_color == true)
+        const bool can_term = polyline_shaded_ ? polyline_expect_color_ : !polyline_expect_color_;
+        if ((word & 0xF000F000u) == 0x50005000u && can_term) {
             execute_gp0_packet();
             phase_ = Phase::Command;
             cmd_buf_.clear();
             cmd_pgxp_.clear();
             return;
         }
-        push_cmd_word(word);
+        if (cmd_buf_.size() < 4096u) {
+            push_cmd_word(word);
+        }
         if (polyline_shaded_) polyline_expect_color_ = !polyline_expect_color_;
         return;
     }

@@ -15,7 +15,9 @@ struct PsxBinary {
     std::vector<std::uint8_t> bytes;  // raw code/data bytes loaded at load_addr
 
     bool contains(std::uint32_t va) const noexcept {
-        return va >= load_addr && va + 4u <= load_addr + text_size;
+        if (va < load_addr) return false;
+        const std::uint32_t off = va - load_addr;
+        return off <= text_size && (text_size - off) >= 4u && (off + 4u) <= bytes.size();
     }
 
     std::uint32_t word_at(std::uint32_t va) const noexcept {

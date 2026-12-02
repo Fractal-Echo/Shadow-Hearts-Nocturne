@@ -121,7 +121,7 @@ struct Settings {
     // Wave G: Expert Engine & GPU Controls (persisted in keys.ini & exported to PS2_* env vars)
     int vram_budget = 0;            // 0 = Auto, 512, 1024, 2048, 4096 MB
     bool vram_guard = true;         // PS2_VRAM_GUARD
-    bool hw_rasterizer = true;      // PS2_GPU_HW
+    bool hw_rasterizer = false;     // PS2_GPU_HW ([BETA] off by default)
     bool dual_source_blend = true;  // PS2_GPU_HW_DUAL
     bool tex_hot_reload = false;    // PS2_TEX_HOT_RELOAD
     std::string fps_cap = "60";     // Locked native 60 FPS (50 Hz PAL); legacy keys.ini values normalized
@@ -168,10 +168,10 @@ struct Settings {
     bool turbo_ring_pause = false;  // Issue #13: auto-suspend F3/L3 fast-forward during Judgment Rings
     int toast_theme = 0;            // 0..3 (achievements::ToastTheme)
 
-    // HD Texture Packs, Video Packs, Gameplay Mods & Runtime Dumpers
-    bool hd_textures = true;
+    // HD Texture Packs, Video Packs, Gameplay Mods & Runtime Dumpers ([BETA] default OFF)
+    bool hd_textures = false;
     bool hd_fmv = false;
-    bool mods_enabled = true;
+    bool mods_enabled = false;
     bool tex_dump = false;
     bool fmv_dump = false;
     std::string texture_packs;      // comma-separated pack order ("PackA,PackB,!DisabledPack")

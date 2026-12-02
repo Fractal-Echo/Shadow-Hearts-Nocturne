@@ -603,8 +603,42 @@ struct GpuHwBackend::Impl {
     int filter_mode = 0;
     bool disable_dithering = true;
     bool available = false;
+    bool init_attempted = false;
 
 #ifdef _WIN32
+    void reset_device_resources() {
+        available = false;
+        swapchain.Reset();
+        bb_rtv.Reset();
+        sc_w = 0; sc_h = 0;
+        hdr_active = false;
+        vs_pres.Reset(); ps_pres.Reset(); ps_ui.Reset(); pres_cbo.Reset();
+        samp_point.Reset(); samp_linear.Reset(); blend_ui_alpha.Reset();
+        ui_srv.Reset(); ui_tex.Reset(); ui_tex_w = 0; ui_tex_h = 0;
+        sw_srv.Reset(); sw_tex.Reset(); sw_tex_w = 0; sw_tex_h = 0;
+        glb_cache.clear();
+        vs_glb.Reset(); ps_glb.Reset(); layout_glb.Reset();
+        glb_cbo.Reset(); glb_bones_cbo.Reset();
+        glb_dsv.Reset(); glb_depth_tex.Reset(); glb_ds_state.Reset(); glb_rs.Reset();
+        glb_white_srv.Reset(); glb_white_tex.Reset();
+        glb_flat_nrm_srv.Reset(); glb_flat_nrm_tex.Reset();
+        glb_dsv_w = 0; glb_dsv_h = 0;
+        glb_pipeline_init_attempted = false;
+        glb_pipeline_ready = false;
+        copy_staging_tex.Reset(); copy_staging_w = 0; copy_staging_h = 0;
+        staging_tex[0].Reset(); staging_tex[1].Reset();
+        staging_w = 0; staging_h = 0; staging_primed = false;
+        rt_srv.Reset(); rt_rtv.Reset(); rt_tex.Reset();
+        vram_srv.Reset(); vram_tex.Reset();
+        blend_opaque.Reset();
+        for (auto &b : blend_semi) b.Reset();
+        rs.Reset(); cbo.Reset(); vbo.Reset(); layout.Reset(); ps.Reset(); vs.Reset();
+        ctx.Reset(); device.Reset();
+        batch.clear();
+        invalidate_draw_state();
+        std::memset(rt_drawn_mask, 0, sizeof(rt_drawn_mask));
+        vram_dirty = true;
+    }
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> ctx;
     ComPtr<ID3D11VertexShader> vs;
@@ -1034,6 +1068,9 @@ bool GpuHwBackend::init(int initial_scale) {
     return false;
 #else
     if (impl_->available) return true;
+    if (impl_->init_attempted) return false;
+    impl_->init_attempted = true;
+    impl_->reset_device_resources();
 
     UINT flags = D3D11_CREATE_DEVICE_SINGLETHREADED;
     D3D_FEATURE_LEVEL fl_out{};
@@ -1738,20 +1775,29 @@ bool GpuHwBackend::init_swapchain(void *hwnd_ptr, int win_w, int win_h) {
         return false;
     }
 
-    std::vector<std::uint8_t> vs_bc, ps_bc, ui_bc;
-    if (!compile_or_load_dxbc(kPresentHlsl, "psx_pres", "vs_present", "vs_4_0", vs_bc)) return false;
-    if (!compile_or_load_dxbc(kPresentHlsl, "psx_pres", "ps_present", "ps_4_0", ps_bc)) return false;
-    if (!compile_or_load_dxbc(kPresentHlsl, "psx_pres", "ps_ui", "ps_4_0", ui_bc)) return false;
+    auto rollback_sc = [&]() -> bool {
+        impl_->bb_rtv.Reset();
+        impl_->swapchain.Reset();
+        impl_->sc_w = 0;
+        impl_->sc_h = 0;
+        impl_->hdr_active = false;
+        return false;
+    };
 
-    if (FAILED(impl_->device->CreateVertexShader(vs_bc.data(), vs_bc.size(), nullptr, &impl_->vs_pres))) return false;
-    if (FAILED(impl_->device->CreatePixelShader(ps_bc.data(), ps_bc.size(), nullptr, &impl_->ps_pres))) return false;
-    if (FAILED(impl_->device->CreatePixelShader(ui_bc.data(), ui_bc.size(), nullptr, &impl_->ps_ui))) return false;
+    std::vector<std::uint8_t> vs_bc, ps_bc, ui_bc;
+    if (!compile_or_load_dxbc(kPresentHlsl, "psx_pres", "vs_present", "vs_4_0", vs_bc)) return rollback_sc();
+    if (!compile_or_load_dxbc(kPresentHlsl, "psx_pres", "ps_present", "ps_4_0", ps_bc)) return rollback_sc();
+    if (!compile_or_load_dxbc(kPresentHlsl, "psx_pres", "ps_ui", "ps_4_0", ui_bc)) return rollback_sc();
+
+    if (FAILED(impl_->device->CreateVertexShader(vs_bc.data(), vs_bc.size(), nullptr, &impl_->vs_pres))) return rollback_sc();
+    if (FAILED(impl_->device->CreatePixelShader(ps_bc.data(), ps_bc.size(), nullptr, &impl_->ps_pres))) return rollback_sc();
+    if (FAILED(impl_->device->CreatePixelShader(ui_bc.data(), ui_bc.size(), nullptr, &impl_->ps_ui))) return rollback_sc();
 
     D3D11_BUFFER_DESC cbd{};
     cbd.ByteWidth = sizeof(PresentCbData);
     cbd.Usage = D3D11_USAGE_DEFAULT;
     cbd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
-    if (FAILED(impl_->device->CreateBuffer(&cbd, nullptr, &impl_->pres_cbo))) return false;
+    if (FAILED(impl_->device->CreateBuffer(&cbd, nullptr, &impl_->pres_cbo))) return rollback_sc();
 
     D3D11_SAMPLER_DESC samp{};
     samp.AddressU = D3D11_TEXTURE_ADDRESS_CLAMP;
@@ -1760,9 +1806,9 @@ bool GpuHwBackend::init_swapchain(void *hwnd_ptr, int win_w, int win_h) {
     samp.ComparisonFunc = D3D11_COMPARISON_NEVER;
     samp.MaxLOD = D3D11_FLOAT32_MAX;
     samp.Filter = D3D11_FILTER_MIN_MAG_MIP_POINT;
-    if (FAILED(impl_->device->CreateSamplerState(&samp, &impl_->samp_point))) return false;
+    if (FAILED(impl_->device->CreateSamplerState(&samp, &impl_->samp_point))) return rollback_sc();
     samp.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
-    if (FAILED(impl_->device->CreateSamplerState(&samp, &impl_->samp_linear))) return false;
+    if (FAILED(impl_->device->CreateSamplerState(&samp, &impl_->samp_linear))) return rollback_sc();
 
     D3D11_BLEND_DESC ubd{};
     ubd.RenderTarget[0].BlendEnable = TRUE;
@@ -1773,7 +1819,7 @@ bool GpuHwBackend::init_swapchain(void *hwnd_ptr, int win_w, int win_h) {
     ubd.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA;
     ubd.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
     ubd.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
-    if (FAILED(impl_->device->CreateBlendState(&ubd, &impl_->blend_ui_alpha))) return false;
+    if (FAILED(impl_->device->CreateBlendState(&ubd, &impl_->blend_ui_alpha))) return rollback_sc();
 
     impl_->last_hdr_mode_req = 0;
     impl_->last_hdr_monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
@@ -1825,8 +1871,8 @@ bool present_composite_impl(ID3D11Device *dev, ID3D11DeviceContext *ctx,
         if (SUCCEEDED(sc->ResizeBuffers(0, static_cast<UINT>(p.win_w), static_cast<UINT>(p.win_h),
                                         DXGI_FORMAT_UNKNOWN, swap_flags))) {
             ComPtr<ID3D11Texture2D> bb;
-            if (SUCCEEDED(sc->GetBuffer(0, __uuidof(ID3D11Texture2D), &bb))) {
-                dev->CreateRenderTargetView(bb.Get(), nullptr, &bb_rtv);
+            if (SUCCEEDED(sc->GetBuffer(0, __uuidof(ID3D11Texture2D), &bb)) &&
+                SUCCEEDED(dev->CreateRenderTargetView(bb.Get(), nullptr, &bb_rtv))) {
                 sc_w = p.win_w;
                 sc_h = p.win_h;
             }
@@ -2035,9 +2081,7 @@ bool GpuHwBackend::present_direct(const std::uint16_t *vram_1x, const PresentPar
                            ui_rgba, ui_w, ui_h, ui_dst_h, ui_dirty);
     impl_->invalidate_draw_state();
     if (!ok) {
-        impl_->swapchain.Reset();
-        impl_->bb_rtv.Reset();
-        impl_->available = false;
+        impl_->reset_device_resources();
     }
     return ok;
 #endif
@@ -2095,9 +2139,7 @@ bool GpuHwBackend::present_sw_direct(const std::uint32_t *rgba, int w, int h, co
                            ui_rgba, ui_w, ui_h, ui_dst_h, ui_dirty);
     impl_->invalidate_draw_state();
     if (!ok) {
-        impl_->swapchain.Reset();
-        impl_->bb_rtv.Reset();
-        impl_->available = false;
+        impl_->reset_device_resources();
     }
     return ok;
 #endif

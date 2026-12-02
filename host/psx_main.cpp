@@ -1800,7 +1800,7 @@ int main(int argc, char **argv) {
         }
         kdl_cheat_boot_done = false;
         kdl_cheat_engine.load(game_dir, /*is_ps1=*/true, cfg.active_cheats,
-                              (cfg.experimental_beta != 0) && !coop_session.active());
+                              (cfg.experimental_beta != 0) && !coop_cfg.enabled);
         if (kdl_cheat_engine.active_cheat_count() > 0) {
             std::fprintf(stderr, "[koudelka][cheats] loaded %zu active cheat(s) (%s) — trophies paused\n",
                          kdl_cheat_engine.active_cheat_count(), kdl_cheat_engine.active_summary().c_str());
@@ -3603,12 +3603,6 @@ int main(int argc, char **argv) {
                     }
                     kdl_mod_engine.set_coop_gameplay_paused(coop_session.active() && coop_session.mod_mismatch());
                     kdl_mod_engine.on_frame(sys.mem.ram, psx::kRamSize);
-                    if (kdl_cheat_engine.active_cheat_count() > 0) {
-                        kdl_cheat_engine.set_coop_paused(coop_session.active());
-                        const bool cboot = !kdl_cheat_boot_done;
-                        kdl_cheat_boot_done = true;
-                        kdl_cheat_engine.apply(sys.mem.ram, psx::kRamSize, cboot);
-                    }
                     if (gpu.model_swap_koudelka && gpu.model_swap_koudelka->valid()) {
                         // Feed live Koudelka GTE 1898 room ambient + directional light into .glb renderer
                         const auto &gte = sys.gte;
@@ -3673,6 +3667,12 @@ int main(int argc, char **argv) {
                     }
                 } else {
                     gpu.item_glow_strength = 0.0f;
+                }
+                if (kdl_cheat_engine.active_cheat_count() > 0) {
+                    kdl_cheat_engine.set_coop_paused(coop_session.active());
+                    const bool cboot = !kdl_cheat_boot_done;
+                    kdl_cheat_boot_done = true;
+                    kdl_cheat_engine.apply(sys.mem.ram, psx::kRamSize, cboot);
                 }
                 sys.run_frame();
             }

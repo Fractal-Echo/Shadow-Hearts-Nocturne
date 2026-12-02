@@ -129,6 +129,7 @@ public:
             std::fabs(eff_target - current_->pts_sec) > 2.5 && !seek_pending_.load(std::memory_order_relaxed)) {
             last_seek_time_ = now;
             pts_offset_ = 0.0;
+            seek_gen_.fetch_add(1u, std::memory_order_acq_rel);
             seek_target_sec_.store(std::max(0.0, target_sec), std::memory_order_relaxed);
             seek_pending_.store(true, std::memory_order_release);
             for (auto &f : queue_) recycle_locked(std::move(f));
@@ -248,6 +249,9 @@ private:
                             reader->SetCurrentPosition(GUID_NULL, pv);
                             PropVariantClear(&pv);
                             eos_.store(false, std::memory_order_relaxed);
+                            std::lock_guard<std::mutex> lk(mtx_);
+                            for (auto &qf : queue_) recycle_locked(std::move(qf));
+                            queue_.clear();
                         }
 
                         {
@@ -261,6 +265,7 @@ private:
                             if (seek_pending_.load(std::memory_order_relaxed)) continue;
                         }
 
+                        const std::uint64_t read_gen = seek_gen_.load(std::memory_order_acquire);
                         DWORD stream_idx = 0, flags = 0;
                         LONGLONG ts = 0;
                         IMFSample *sample = nullptr;
@@ -321,7 +326,12 @@ private:
                                         }
                                     }
                                     std::lock_guard<std::mutex> lk(mtx_);
-                                    queue_.push_back(std::move(f));
+                                    if (read_gen == seek_gen_.load(std::memory_order_acquire) &&
+                                        !seek_pending_.load(std::memory_order_acquire)) {
+                                        queue_.push_back(std::move(f));
+                                    } else {
+                                        recycle_locked(std::move(f));
+                                    }
                                 }
                                 buf->Unlock();
                             }
@@ -348,6 +358,7 @@ private:
     std::atomic<bool> eos_{false};
     std::atomic<bool> failed_{false};
     std::atomic<bool> seek_pending_{false};
+    std::atomic<std::uint64_t> seek_gen_{0};
     std::atomic<double> seek_target_sec_{0.0};
     std::mutex mtx_;
     std::condition_variable cv_;

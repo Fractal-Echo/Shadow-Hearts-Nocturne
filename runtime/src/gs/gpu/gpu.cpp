@@ -2115,8 +2115,14 @@ void plan_decodes(std::uint32_t prims) {
             if (tk.tex_hash == 0ull) continue;
 
             if (ov_on) {
-                const std::uint32_t ov = g_tex_pack.resolve_or_enqueue(tk, base_w, base_h, g_submit_serial);
-                if (ov != 0xFFFFFFFFu) w[24] = ov;
+                const std::uint32_t mu = (w[7] >> 24) & 3u, mv = (w[7] >> 26) & 3u;
+                const auto inside_ov = [](std::uint32_t mode, std::uint32_t region, std::uint32_t size) {
+                    return mode < 2 || ((region & 0x3FFu) < (1u << size) && (region >> 16) < (1u << size));
+                };
+                if (inside_ov(mu, w[18], tw) && inside_ov(mv, w[19], th)) {
+                    const std::uint32_t ov = g_tex_pack.resolve_or_enqueue(tk, base_w, base_h, g_submit_serial);
+                    if (ov != 0xFFFFFFFFu) w[24] = ov;
+                }
             }
             if (dump_on && !ps2::fmv_active()) {
                 const std::uint32_t dbp = w[12] & 0x3FFFu;

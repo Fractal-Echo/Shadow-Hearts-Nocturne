@@ -58,7 +58,7 @@ jobs:
             -DCMAKE_CXX_COMPILER=clang++ `
             -DPS2_WGPU_DIR="$PWD/third_party/wgpu-native" `
             -DCMAKE_PREFIX_PATH="$PWD/third_party/sdl2"
-          ninja -C build/engine sh2launcher nocturne_ps2 nocturne_psx nocturne_texconv eerecomp psxrecomp vurecomp chdunpack
+          ninja -j 2 -C build/engine sh2launcher nocturne_ps2 nocturne_psx nocturne_texconv eerecomp psxrecomp vurecomp chdunpack
 
       - name: Package Portable Quiver-Compatible ZIP & Publish Release
         shell: pwsh
@@ -99,6 +99,8 @@ jobs:
           }
 
           if (Test-Path "assets/lang") { Copy-Item "assets/lang/*.json" "$stage/assets/lang/" -Force }
+          if (Test-Path "assets/credits.json") { Copy-Item "assets/credits.json" "$stage/assets/credits.json" -Force }
+          if (Test-Path "assets/icons") { Copy-Item "assets/icons" "$stage/assets/icons" -Recurse -Force }
           if (Test-Path "assets/mods/catalog.json") {
             New-Item -ItemType Directory -Force -Path "$stage/assets/mods" | Out-Null
             Copy-Item "assets/mods/catalog.json" "$stage/assets/mods/" -Force
@@ -108,6 +110,22 @@ jobs:
           if (Test-Path "scripts/fetch_sdl2.sh") { Copy-Item "scripts/fetch_sdl2.sh" "$stage/scripts/" -Force }
           if (Test-Path "scripts/fetch_wgpu.sh") { Copy-Item "scripts/fetch_wgpu.sh" "$stage/scripts/" -Force }
           if (Test-Path "CMakeLists.txt") { Copy-Item "CMakeLists.txt" "$stage/" -Force }
+          if (Test-Path "cmake") { Copy-Item "cmake" "$stage/cmake" -Recurse -Force }
+          if (Test-Path "sdk") { Copy-Item "sdk" "$stage/sdk" -Recurse -Force }
+          if (Test-Path "tools/nocturne_texconv.cpp") {
+            New-Item -ItemType Directory -Force -Path "$stage/tools" | Out-Null
+            Copy-Item "tools/nocturne_texconv.cpp" "$stage/tools/nocturne_texconv.cpp" -Force
+          }
+          if (Test-Path "tools/mod_studio") {
+            New-Item -ItemType Directory -Force -Path "$stage/tools/mod_studio" | Out-Null
+            Copy-Item "tools/mod_studio/*" "$stage/tools/mod_studio/" -Recurse -Force
+          }
+          foreach ($tp in @("cgltf", "stb", "lua")) {
+            if (Test-Path "third_party/$tp") {
+              New-Item -ItemType Directory -Force -Path "$stage/third_party" | Out-Null
+              Copy-Item "third_party/$tp" "$stage/third_party/$tp" -Recurse -Force
+            }
+          }
           New-Item -ItemType Directory -Force -Path "$stage/build/engine" | Out-Null
           foreach ($tool in @("eerecomp.exe", "psxrecomp.exe", "vurecomp.exe", "chdunpack.exe")) {
             if (Test-Path "build/engine/$tool") { Copy-Item "build/engine/$tool" "$stage/build/engine/" -Force }

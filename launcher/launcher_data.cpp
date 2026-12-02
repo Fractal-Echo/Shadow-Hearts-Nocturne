@@ -839,7 +839,7 @@ Settings load_settings(const std::filesystem::path &keys_ini_path) {
             else s.filter_3d = 2;
         } else if (k == "vram_budget") s.vram_budget = std::clamp(std::atoi(v.c_str()), 0, 8192);
         else if (k == "vram_guard") s.vram_guard = parse_bool(v, true);
-        else if (k == "hw_rasterizer") s.hw_rasterizer = parse_bool(v, true);
+        else if (k == "hw_rasterizer") s.hw_rasterizer = parse_bool(v, false);
         else if (k == "dual_source_blend") s.dual_source_blend = parse_bool(v, true);
         else if (k == "tex_hot_reload") s.tex_hot_reload = parse_bool(v, false);
         else if (k == "autosave") s.autosave = parse_bool(v, true);
@@ -854,9 +854,9 @@ Settings load_settings(const std::filesystem::path &keys_ini_path) {
         else if (k == "turbo_ring_pause") s.turbo_ring_pause = parse_bool(v, false);
         else if (k == "experimental_beta") s.experimental_beta = parse_bool(v, false);
         else if (k == "toast_theme") s.toast_theme = achievements::catalog_parse_toast_theme(v);
-        else if (k == "hd_textures") s.hd_textures = parse_bool(v, true);
+        else if (k == "hd_textures") s.hd_textures = parse_bool(v, false);
         else if (k == "hd_fmv") s.hd_fmv = parse_bool(v, false);
-        else if (k == "mods_enabled") s.mods_enabled = parse_bool(v, true);
+        else if (k == "mods_enabled") s.mods_enabled = parse_bool(v, false);
         else if (k == "tex_dump") s.tex_dump = parse_bool(v, false);
         else if (k == "fmv_dump") s.fmv_dump = parse_bool(v, false);
         else if (k == "texture_packs") s.texture_packs = v;

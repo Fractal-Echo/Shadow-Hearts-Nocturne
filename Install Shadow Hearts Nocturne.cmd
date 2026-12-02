@@ -211,7 +211,8 @@ try {
 
         Write-Host '  [Extract] Unpacking repository files...' -NoNewline
         $tarExe = Join-Path $env:SystemRoot 'System32\tar.exe'
-        if (Test-Path -LiteralPath $tarExe) {
+        $asciiSafe = ($zipFile -match '^[\x20-\x7E]+$') -and ($extractDir -match '^[\x20-\x7E]+$')
+        if ($asciiSafe -and (Test-Path -LiteralPath $tarExe)) {
             & $tarExe -xf $zipFile -C $extractDir
             if ($LASTEXITCODE -ne 0) { throw "tar.exe extraction failed (exit $LASTEXITCODE)" }
         } else {

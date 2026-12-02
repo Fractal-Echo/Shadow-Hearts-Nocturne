@@ -2098,7 +2098,8 @@ void LauncherApp::launch_game_with_args(int load_slot, const std::string &extra_
     SetEnvironmentVariableW(L"PS2_SCREENSHOT_PREFIX", utf8_to_wide(prof.screenshot_prefix).c_str());
     SetEnvironmentVariableW(L"PS2_ACTIVE_MODS",
         global_cfg_.experimental_beta ? utf8_to_wide(state_.settings.active_mods).c_str() : L"");
-    SetEnvironmentVariableW(L"PS2_GPU_HW", state_.settings.hw_rasterizer ? L"1" : L"0");
+    SetEnvironmentVariableW(L"PS2_GPU_HW",
+        (global_cfg_.experimental_beta && state_.settings.hw_rasterizer) ? L"1" : L"0");
     SetEnvironmentVariableW(L"PS2_GPU_HW_DUAL", state_.settings.dual_source_blend ? L"1" : L"0");
     SetEnvironmentVariableW(L"PS2_VRAM_GUARD", state_.settings.vram_guard ? L"1" : L"0");
     SetEnvironmentVariableW(L"PS2_TEX_HOT_RELOAD", state_.settings.tex_hot_reload ? L"1" : L"0");

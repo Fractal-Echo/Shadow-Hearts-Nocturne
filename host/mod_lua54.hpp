@@ -43,7 +43,9 @@ struct Lua54Script {
     std::unordered_map<std::string, double> settings_store;
     std::unordered_map<std::string, std::string> string_settings_store;
     std::unordered_map<std::string, bool> hook_cache;
+    std::vector<std::string> loading_modules_;
     bool top_level_ran = false;
+    bool timed_out_ = false;
 
     static constexpr int kInstructionCap = 50000;
 
@@ -144,6 +146,11 @@ struct Lua54Script {
     }
 
     static void instruction_hook(lua_State *ls, lua_Debug *) {
+        if (auto *self = self_from(ls)) {
+            self->timed_out_ = true;
+            // Re-arm hook on every single VM instruction so pcall/xpcall loops cannot escape the budget
+            lua_sethook(ls, &Lua54Script::instruction_hook, LUA_MASKCOUNT, 1);
+        }
         luaL_error(ls, "script instruction budget exceeded (%d ops)", kInstructionCap);
     }
 
@@ -245,6 +252,12 @@ struct Lua54Script {
         if (target.empty()) {
             return luaL_error(ls, "require('%s'): module not found inside mod folder", name);
         }
+        // Reject circular require() cycles (a -> b -> a) before overflowing the host C stack
+        for (const auto &cur : self->loading_modules_) {
+            if (cur == name) {
+                return luaL_error(ls, "require('%s'): circular module dependency detected", name);
+            }
+        }
         std::ifstream ifs(target);
         if (!ifs) return luaL_error(ls, "require('%s'): failed to open file", name);
         std::ostringstream oss;
@@ -254,7 +267,12 @@ struct Lua54Script {
         if (luaL_loadbufferx(ls, src.data(), src.size(), chunk_name.c_str(), "t") != LUA_OK) {
             return lua_error(ls);
         }
-        lua_call(ls, 0, 1);
+        self->loading_modules_.push_back(name);
+        const int call_rc = lua_pcall(ls, 0, 1, 0);
+        if (!self->loading_modules_.empty()) self->loading_modules_.pop_back();
+        if (call_rc != LUA_OK) {
+            return lua_error(ls);
+        }
         if (lua_isnil(ls, -1)) {
             lua_pop(ls, 1);
             lua_pushboolean(ls, 1);
@@ -1044,6 +1062,7 @@ struct Lua54Script {
             return false;
         }
         // Execute top-level definitions (functions & initializers) under instruction cap
+        timed_out_ = false;
         lua_sethook(L, instruction_hook, LUA_MASKCOUNT, kInstructionCap);
         const int st = lua_pcall(L, 0, 0, 0);
         lua_sethook(L, nullptr, 0, 0);
@@ -1082,6 +1101,7 @@ struct Lua54Script {
             else if (a.is_str) lua_pushlstring(L, a.str.data(), a.str.size());
             else push_smart_number(L, a.num);
         }
+        timed_out_ = false;
         lua_sethook(L, instruction_hook, LUA_MASKCOUNT, kInstructionCap);
         const int st = lua_pcall(L, static_cast<int>(args.size()), 0, 0);
         lua_sethook(L, nullptr, 0, 0);

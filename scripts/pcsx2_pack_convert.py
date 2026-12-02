@@ -70,21 +70,29 @@ def ensure_reference_pkb_dump(install_dir: Path, game_slug: str, progress_cb=Non
     if not extractor.is_file():
         return ref_dir
 
-    disc_dirs = []
-    for sub in ("disc_files", "disc1_files", "disc2_files"):
-        p = game_dir / sub
-        if p.is_dir():
-            disc_dirs.append(p)
-    if not disc_dirs:
+    layer0_primary: Path | None = None
+    layer0_disc2: Path | None = None
+    for sub in ("disc_files", "disc1_files"):
+        cand = game_dir / sub / "layer0"
+        if cand.is_dir():
+            layer0_primary = cand
+            break
+    cand2 = game_dir / "disc2_files" / "layer0"
+    if cand2.is_dir():
+        layer0_disc2 = cand2
+    if layer0_primary is None:
         return ref_dir
 
     ref_dir.mkdir(parents=True, exist_ok=True)
     if progress_cb:
         progress_cb(f"[1/3] Extracting original {game_slug} reference textures (one-time)...")
-    cmd = [sys.executable, str(extractor), "--game-dir", str(game_dir), "--out-dir", str(ref_dir)]
+    cmd = [sys.executable, str(extractor), "--disc", str(layer0_primary), "--extract-tex", str(ref_dir)]
+    if game_slug == "sh2-covenant" and layer0_disc2 is not None:
+        cmd += ["--disc2", str(layer0_disc2)]
     proc = subprocess.run(cmd, cwd=str(REPO_ROOT), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
     if proc.returncode != 0 and progress_cb:
-        progress_cb(f"[warn] Reference extractor returned {proc.returncode}; continuing with available dumps.")
+        tail = (proc.stdout or "").strip().splitlines()[-3:]
+        progress_cb(f"[warn] Reference extractor returned {proc.returncode}: {' | '.join(tail)}")
     return ref_dir
 
 

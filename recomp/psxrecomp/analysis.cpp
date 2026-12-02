@@ -206,7 +206,11 @@ AnalysisResult analyze_binary(const PsxBinary &bin, const std::string &tag) {
 
                 if (is_branch_or_jump(w)) {
                     // Delay slot must be valid and included in function extent
-                    if (pc + 4u < hard_limit) {
+                    if (pc + 4u >= hard_limit) {
+                        valid_fn = false;
+                        break;
+                    }
+                    {
                         const std::uint32_t dw = bin.word_at(pc + 4u);
                         if (!is_valid_r3000a(dw)) {
                             valid_fn = false;

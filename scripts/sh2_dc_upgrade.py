@@ -293,15 +293,25 @@ class DiscReader:
         else:
             self._fp = open(self.path, "rb")
             self._fp.seek(0, 2)
-            self.total_sectors = self._fp.tell() // SECTOR
-            self._fp.seek(16 * SECTOR)
-            pvd = self._fp.read(SECTOR)
+            file_sz = self._fp.tell()
+            self._raw_sector_size = SECTOR
+            self._raw_data_offset = 0
+            pvd = b""
+            for sec_sz, data_off in ((2048, 0), (2352, 24), (2352, 16)):
+                if file_sz >= 17 * sec_sz:
+                    self._fp.seek(16 * sec_sz + data_off)
+                    cand = self._fp.read(SECTOR)
+                    if len(cand) == SECTOR and cand[1:6] == b"CD001":
+                        self._raw_sector_size = sec_sz
+                        self._raw_data_offset = data_off
+                        pvd = cand
+                        break
             if len(pvd) < SECTOR or pvd[1:6] != b"CD001":
                 raise ValueError(f"Not a valid ISO9660 image: {self.path}")
+            self.total_sectors = file_sz // self._raw_sector_size
             root_lba = struct.unpack_from("<I", pvd, 158)[0]
             root_sz = struct.unpack_from("<I", pvd, 166)[0]
-            self._fp.seek(root_lba * SECTOR)
-            raw_dir = self._fp.read(root_sz)
+            raw_dir = self._read_iso_bytes(root_lba, 0, root_sz)
             pos = 0
             while pos < len(raw_dir):
                 rec_len = raw_dir[pos]
@@ -319,6 +329,27 @@ class DiscReader:
         self.pkf_raw = pkf_raw
         self.pkf = PkfTable(pkf_raw)
         self.files = self.pkf.list_files()
+
+    def _read_iso_bytes(self, start_lba: int, byte_off: int, sz: int) -> bytes:
+        assert self._fp is not None
+        if self._raw_sector_size == SECTOR and self._raw_data_offset == 0:
+            self._fp.seek(start_lba * SECTOR + byte_off)
+            return self._fp.read(sz)
+        out = bytearray()
+        cur_lba = start_lba + (byte_off // SECTOR)
+        in_sec = byte_off % SECTOR
+        rem = sz
+        while rem > 0:
+            self._fp.seek(cur_lba * self._raw_sector_size + self._raw_data_offset + in_sec)
+            take = min(rem, SECTOR - in_sec)
+            chunk = self._fp.read(take)
+            if not chunk:
+                break
+            out.extend(chunk)
+            rem -= len(chunk)
+            cur_lba += 1
+            in_sec = 0
+        return bytes(out)
 
     def close(self) -> None:
         if self._fp is not None:
@@ -344,8 +375,7 @@ class DiscReader:
             with open(fp, "rb") as f:
                 return f.read()
         assert self._fp is not None
-        self._fp.seek(lba * SECTOR)
-        return self._fp.read(sz)
+        return self._read_iso_bytes(lba, 0, sz)
 
     def read(self, path: str) -> bytes:
         rpkb, off16, sz = self.files[path.upper()]
@@ -362,8 +392,7 @@ class DiscReader:
                 raise IOError(f"Short read for {path} from {fp}: {len(data)} != {sz}")
             return data
         assert self._fp is not None
-        self._fp.seek(lba * SECTOR + byte_off)
-        data = self._fp.read(sz)
+        data = self._read_iso_bytes(lba, byte_off, sz)
         if len(data) != sz:
             raise IOError(f"Short read for {path} from {self.path}: {len(data)} != {sz}")
         return data
@@ -1494,6 +1523,18 @@ def main(argv: Optional[List[str]] = None) -> int:
         actual_ser = ns.probe_ps2_iso_serial(dc1) or "unknown"
         print(ui.paint(f"  [ERROR] Selected Disc 1 ISO is not JP Director's Cut SLPS_732.14 (detected: {actual_ser}): {dc1}", ui.Style.CRIMSON))
         return _finish(1)
+    elif dn1 != 1:
+        print(ui.paint(f"  [ERROR] Selected Disc 1 ISO appears to be Director's Cut Disc {dn1}, not Disc 1: {dc1}", ui.Style.CRIMSON))
+        return _finish(1)
+    if dc2:
+        if dn2 is None:
+            import nocturne_setup as ns
+            actual_ser2 = ns.probe_ps2_iso_serial(dc2) or "unknown"
+            print(ui.paint(f"  [ERROR] Selected Disc 2 ISO is not JP Director's Cut SLPS_732.14 (detected: {actual_ser2}): {dc2}", ui.Style.CRIMSON))
+            return _finish(1)
+        if dn2 != 2:
+            print(ui.paint(f"  [ERROR] Selected Disc 2 ISO appears to be Director's Cut Disc {dn2}, not Disc 2: {dc2}", ui.Style.CRIMSON))
+            return _finish(1)
 
     print(f"  {ui.paint('[OK]', ui.Style.GREEN)} JP Director's Cut Disc 1 : {dc1}")
     if dc2:
@@ -1525,9 +1566,13 @@ def main(argv: Optional[List[str]] = None) -> int:
             return _finish(ui.EXIT_USER_CANCELLED)
 
     # 3. Apply virtual-disc upgrade
-    meta = apply_dc_upgrade_to_virtual_discs(
-        game_dir, dc1, dc2, edition=edition, allow_online_translate=not args.no_translate
-    )
+    try:
+        meta = apply_dc_upgrade_to_virtual_discs(
+            game_dir, dc1, dc2, edition=edition, allow_online_translate=not args.no_translate
+        )
+    except Exception as exc:
+        print(ui.paint(f"\n  [ERROR] Director's Cut upgrade failed: {exc}", ui.Style.CRIMSON))
+        return _finish(1)
 
     # 4. Fast incremental game.dll rebuild (compiles only the updated FIELD.BIN overlay!)
     if not args.skip_dll_rebuild:

@@ -645,6 +645,11 @@ std::int32_t lod_bias_fixed() {
     return g_lod_bias_fixed.load(std::memory_order_relaxed);
 }
 
+void set_video_skip_present(bool skip) {
+    std::lock_guard<std::mutex> lock(g_video_params_mutex);
+    g_video_params.skip_present = skip;
+}
+
 VideoParams video_params() {
     std::lock_guard<std::mutex> lock(g_video_params_mutex);
     return g_video_params;
@@ -694,7 +699,7 @@ bool fmv_dump_enabled() { return ipu::fmv_dump_enabled(); }
 namespace {
 
 constexpr char kStateMagic[8] = {'P', 'S', '2', 'S', 'T', 'A', 'T', 'E'};
-constexpr std::uint32_t kStateVersion = 11;
+constexpr std::uint32_t kStateVersion = 12;
 
 std::function<void()> event_action(int id, std::uint64_t at) {
     if (id == hw::kEventVblank) return vblank;

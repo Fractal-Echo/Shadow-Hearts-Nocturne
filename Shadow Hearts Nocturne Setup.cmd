@@ -356,9 +356,9 @@ exit /b 0
 call :refresh_install_dir
 set "PATH=%INSTALL_DIR%;%ROOT%tools\portable\llvm-mingw\bin;%PATH%"
 set "PS2_WINDOW_TITLE=Shadow Hearts"
-set "PS2_SCREENSHOTS_DIR=%USERPROFILE%\Pictures\Shadow Hearts Nocturne\Shadow Hearts"
-set "PS2_SCREENSHOT_PREFIX=ShadowHearts"
 set "GAME_DIR=%INSTALL_DIR%\games\sh1"
+set "PS2_SCREENSHOTS_DIR=%GAME_DIR%\screenshots"
+set "PS2_SCREENSHOT_PREFIX=ShadowHearts"
 set "DISC1=%GAME_DIR%\disc_files"
 if not exist "%DISC1%\disc_manifest.tsv" set "DISC1=%GAME_DIR%\disc.iso"
 if exist "%GAME_DIR%\game.dll" if exist "%INSTALL_DIR%\engine\nocturne_ps2.exe" (
@@ -380,9 +380,9 @@ exit /b 0
 call :refresh_install_dir
 set "PATH=%INSTALL_DIR%;%ROOT%tools\portable\llvm-mingw\bin;%PATH%"
 set "PS2_WINDOW_TITLE=Shadow Hearts: Covenant"
-set "PS2_SCREENSHOTS_DIR=%USERPROFILE%\Pictures\Shadow Hearts Nocturne\Covenant"
-set "PS2_SCREENSHOT_PREFIX=ShadowHeartsCovenant"
 set "GAME_DIR=%INSTALL_DIR%\games\sh2-covenant"
+set "PS2_SCREENSHOTS_DIR=%GAME_DIR%\screenshots"
+set "PS2_SCREENSHOT_PREFIX=ShadowHeartsCovenant"
 set "DISC1=%GAME_DIR%\disc1_files"
 if not exist "%DISC1%\disc_manifest.tsv" set "DISC1=%GAME_DIR%\disc.iso"
 set "DISC2="
@@ -415,9 +415,9 @@ exit /b 0
 call :refresh_install_dir
 set "PATH=%INSTALL_DIR%;%ROOT%tools\portable\llvm-mingw\bin;%PATH%"
 set "PS2_WINDOW_TITLE=Shadow Hearts: From the New World"
-set "PS2_SCREENSHOTS_DIR=%USERPROFILE%\Pictures\Shadow Hearts Nocturne\From the New World"
-set "PS2_SCREENSHOT_PREFIX=ShadowHeartsNewWorld"
 set "GAME_DIR=%INSTALL_DIR%\games\sh3-ftnw"
+set "PS2_SCREENSHOTS_DIR=%GAME_DIR%\screenshots"
+set "PS2_SCREENSHOT_PREFIX=ShadowHeartsNewWorld"
 set "DISC1=%GAME_DIR%\disc_files"
 if not exist "%DISC1%\disc_manifest.tsv" set "DISC1=%GAME_DIR%\disc.iso"
 if exist "%GAME_DIR%\game.dll" if exist "%INSTALL_DIR%\engine\nocturne_ps2.exe" (
@@ -473,12 +473,12 @@ echo.
 set "PK_CH="
 set /p "PK_CH=Select operation [0-9]: "
 if "%PK_CH%"=="1" ("%ROOT%tools\portable\python\python.exe" -u "%ROOT%scripts\sh1_extract_pkb.py" --disc "%INSTALL_DIR%\games\sh1\disc_files\layer0" --extract-tex "%INSTALL_DIR%\games\sh1\dumps\textures" --clean & pause)
-if "%PK_CH%"=="2" ("%ROOT%tools\portable\python\python.exe" -u "%ROOT%scripts\sh1_extract_pkb.py" --disc "%INSTALL_DIR%\games\sh1\disc_files\layer0" --extract-tex "%INSTALL_DIR%\games\sh1\dumps\textures" --clean --upscale --output "%INSTALL_DIR%\games\sh1\mods\textures\SH1_HD_Pack" --scale 4 & pause)
+if "%PK_CH%"=="2" ("%ROOT%tools\portable\python\python.exe" -u "%ROOT%scripts\sh1_extract_pkb.py" --disc "%INSTALL_DIR%\games\sh1\disc_files\layer0" --extract-tex "%INSTALL_DIR%\games\sh1\dumps\textures" --clean --upscale --output "%INSTALL_DIR%\games\sh1\texture_packs\SH1_HD_Pack" --scale 4 & pause)
 if "%PK_CH%"=="3" ("%ROOT%tools\portable\python\python.exe" -u "%ROOT%scripts\sh1_extract_pkb.py" --disc "%INSTALL_DIR%\games\sh1\disc_files\layer0" --extract-fmv "%INSTALL_DIR%\games\sh1\dumps\fmv" --clean & pause)
 if "%PK_CH%"=="4" ("%ROOT%tools\portable\python\python.exe" -u "%ROOT%scripts\sh2_extract_pkb.py" --disc "%INSTALL_DIR%\games\sh2-covenant\disc1_files\layer0" --extract-tex "%INSTALL_DIR%\games\sh2-covenant\dumps\textures" --clean & pause)
-if "%PK_CH%"=="5" ("%ROOT%tools\portable\python\python.exe" -u "%ROOT%scripts\sh2_extract_pkb.py" --disc "%INSTALL_DIR%\games\sh2-covenant\disc1_files\layer0" --extract-tex "%INSTALL_DIR%\games\sh2-covenant\dumps\textures" --clean --upscale --output "%INSTALL_DIR%\games\sh2-covenant\mods\textures\SH2_HD_Pack" --scale 4 & pause)
+if "%PK_CH%"=="5" ("%ROOT%tools\portable\python\python.exe" -u "%ROOT%scripts\sh2_extract_pkb.py" --disc "%INSTALL_DIR%\games\sh2-covenant\disc1_files\layer0" --extract-tex "%INSTALL_DIR%\games\sh2-covenant\dumps\textures" --clean --upscale --output "%INSTALL_DIR%\games\sh2-covenant\texture_packs\SH2_HD_Pack" --scale 4 & pause)
 if "%PK_CH%"=="6" ("%ROOT%tools\portable\python\python.exe" -u "%ROOT%scripts\sh2_extract_pkb.py" --disc "%INSTALL_DIR%\games\sh2-covenant\disc1_files\layer0" --extract-fmv "%INSTALL_DIR%\games\sh2-covenant\dumps\fmv" --clean & pause)
 if "%PK_CH%"=="7" ("%ROOT%tools\portable\python\python.exe" -u "%ROOT%scripts\sh3_extract_pkb.py" --disc "%INSTALL_DIR%\games\sh3-ftnw\disc_files\layer0" --extract-tex "%INSTALL_DIR%\games\sh3-ftnw\dumps\textures" --clean & pause)
-if "%PK_CH%"=="8" ("%ROOT%tools\portable\python\python.exe" -u "%ROOT%scripts\sh3_extract_pkb.py" --disc "%INSTALL_DIR%\games\sh3-ftnw\disc_files\layer0" --extract-tex "%INSTALL_DIR%\games\sh3-ftnw\dumps\textures" --clean --upscale --output "%INSTALL_DIR%\games\sh3-ftnw\mods\textures\SH3_HD_Pack" --scale 4 & pause)
+if "%PK_CH%"=="8" ("%ROOT%tools\portable\python\python.exe" -u "%ROOT%scripts\sh3_extract_pkb.py" --disc "%INSTALL_DIR%\games\sh3-ftnw\disc_files\layer0" --extract-tex "%INSTALL_DIR%\games\sh3-ftnw\dumps\textures" --clean --upscale --output "%INSTALL_DIR%\games\sh3-ftnw\texture_packs\SH3_HD_Pack" --scale 4 & pause)
 if "%PK_CH%"=="9" ("%ROOT%tools\portable\python\python.exe" -u "%ROOT%scripts\sh3_extract_pkb.py" --disc "%INSTALL_DIR%\games\sh3-ftnw\disc_files\layer0" --extract-fmv "%INSTALL_DIR%\games\sh3-ftnw\dumps\fmv" --clean & pause)
 exit /b 0

@@ -47,7 +47,7 @@ jobs:
             -DCMAKE_MAKE_PROGRAM="$REPO/tools/portable/ninja/ninja.exe" `
             -DCMAKE_CXX_COMPILER="$REPO/tools/portable/llvm-mingw/bin/clang++.exe"
           & "$REPO/tools/portable/ninja/ninja.exe" -j 2 -C build/ci `
-            eerecomp vurecomp psxrecomp chdunpack ps2runtime psxruntime sh2launcher `
+            eerecomp vurecomp psxrecomp chdunpack ps2runtime psxruntime sh2launcher nocturne_texconv `
             ps2thbasetest ps2sifcmdtest ps2savetest ps2discinputtest ps2iopboundstest `
             ps2vuregtest ps2queuestresstest ps2vucleanuptest ps2decodecachetest `
             ps2drawsetuptest ps2tilelisttest ps2trustedtest ps2pacetest ps2displaylinestest `
@@ -70,11 +70,15 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $PY tests/chd_check.py --chdunpack build/ci/chdunpack.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & $PY tests/nocturne_update_test.py
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & $PY tests/sh2_dc_test.py
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & $PY tests/fan_translation_test.py
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($pt in @("nocturne_update_test","sh2_dc_test","fan_translation_test","mod_studio_test","nocturne_mods_test","setup_installer_test","sync_credits_test","psx_disc_unpack_test")) {
+            if (Test-Path "tests/$pt.py") {
+              & $PY "tests/$pt.py"
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
+          }
+          if (Test-Path "tests/texconv_test.py") {
+            & $PY tests/texconv_test.py --texconv build/ci/nocturne_texconv.exe
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
           & $PY scripts/check_lang.py --strict
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

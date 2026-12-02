@@ -963,6 +963,9 @@ void state(ps2::state::Stream &s) {
     s.vec(g_out);
     s.size(g_out_pos);
     if (s.loading()) {
+        if (g_bit > g_in.size() * 8u) {
+            throw std::runtime_error("state file ipu bit offset out of range");
+        }
         if (g_out_pos > g_out.size()) g_out_pos = g_out.size();
         g_dump_pos = 0;
         g_skip_dump = g_after_bclr = false;
@@ -985,7 +988,7 @@ void state(ps2::state::Stream &s) {
     s.pod(g_th0);
     s.pod(g_th1);
     s.pod(g_dc);
-    on_fmv_idle();
+    if (s.loading()) on_fmv_idle();
 }
 
 namespace {

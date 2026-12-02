@@ -3,9 +3,11 @@
 #include "psx/system.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #ifdef _WIN32
 #define NOMINMAX
@@ -62,8 +64,22 @@ bool Memcard::load(const std::string &mcr_path) {
     }
     ifs.read(reinterpret_cast<char *>(data.data()), kMemcardSize);
     if (ifs.gcount() != static_cast<std::streamsize>(kMemcardSize) || data[0] != 'M' || data[1] != 'C') {
+        ifs.close();
+        // Never overwrite an existing user memory card on short/corrupt read without a timestamped backup first.
+        std::error_code ec;
+        const std::filesystem::path src_p(mcr_path);
+        const std::filesystem::path bak_dir = src_p.parent_path() / "backups";
+        std::filesystem::create_directories(bak_dir, ec);
+        const auto now = std::chrono::system_clock::now().time_since_epoch();
+        const auto secs = std::chrono::duration_cast<std::chrono::seconds>(now).count();
+        const std::filesystem::path bak_p = bak_dir / ("memcard_corrupt_" + std::to_string(secs) + ".mcr");
+        std::filesystem::copy_file(src_p, bak_p, std::filesystem::copy_options::overwrite_existing, ec);
         format_empty();
-        save();
+        if (!ec) {
+            save();
+        } else {
+            std::fprintf(stderr, "[psx-mc] warning: failed to back up unreadable %s; keeping in-memory card only\n", mcr_path.c_str());
+        }
         return false;
     }
     flag_fresh = false;
