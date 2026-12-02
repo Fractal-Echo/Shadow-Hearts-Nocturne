@@ -864,8 +864,11 @@ void LauncherApp::render_launcher_settings_modal(ID2D1RenderTarget *rt, float w,
     const D2D1_RECT_F box{(w - mw) * 0.5f, kTitlebarH + (h - kTitlebarH - mh) * 0.5f,
                           (w + mw) * 0.5f, kTitlebarH + (h - kTitlebarH + mh) * 0.5f};
 
-    // Modal clicks shouldn't leak to underlying widgets
+    // Modal clicks & tooltips shouldn't leak to underlying widgets
     hits_.clear();
+    hover_tooltip_text_.clear();
+    hover_credit_active_ = false;
+    has_clip_rect_ = false;
     hits_.push_back({"lset_backdrop", D2D1::RectF(0, kTitlebarH, w, h), [this]() {
         launcher_settings_open_ = false;
     }, nullptr, false});
@@ -1381,8 +1384,11 @@ void LauncherApp::render_quick_update_modal(ID2D1RenderTarget *rt, float w, floa
     if (ID2D1SolidColorBrush *scrim = solid_brush(rt, col_rgba(5, 4, 10, 0.76f))) {
         rt->FillRectangle(D2D1::RectF(0, 0, w, h), scrim);
     }
-    // Register full-screen modal blocker so clicks behind the modal cannot trigger background buttons
+    // Register full-screen modal blocker so clicks & tooltips behind the modal cannot leak through
     hits_.clear();
+    hover_tooltip_text_.clear();
+    hover_credit_active_ = false;
+    has_clip_rect_ = false;
 
     const float mw = std::min(560.0f, w - 64.0f);
     const float mh = failed ? 256.0f : 224.0f;

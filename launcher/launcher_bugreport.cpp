@@ -831,6 +831,9 @@ void LauncherApp::render_bug_report_modal(ID2D1RenderTarget *rt, float w, float 
     if (!open) return;
 
     hits_.clear();
+    hover_tooltip_text_.clear();
+    hover_credit_active_ = false;
+    has_clip_rect_ = false;
     if (ID2D1SolidColorBrush *dim = solid_brush(rt, col_rgba(4, 4, 8, 0.78f))) {
         rt->FillRectangle(D2D1::RectF(0, 0, w, h), dim);
     }
@@ -840,6 +843,15 @@ void LauncherApp::render_bug_report_modal(ID2D1RenderTarget *rt, float w, float 
     const float mx = (w - mw) * 0.5f;
     const float my = (h - mh) * 0.5f;
     const D2D1_RECT_F card{mx, my, mx + mw, my + mh};
+    if (!running) {
+        hits_.push_back({"bug_backdrop", D2D1::RectF(0.0f, 0.0f, w, h), [this]() {
+            std::lock_guard<std::mutex> lk(bug_mu_);
+            bug_modal_open_ = false;
+        }, nullptr, false});
+    } else {
+        hits_.push_back({"bug_backdrop", D2D1::RectF(0.0f, 0.0f, w, h), []() {}, nullptr, false});
+    }
+    hits_.push_back({"bug_body", card, []() {}, nullptr, false});
 
     if (ID2D1SolidColorBrush *bg = solid_brush(rt, col_rgba(15, 14, 24, 0.98f))) {
         rt->FillRoundedRectangle(D2D1::RoundedRect(card, 12.0f, 12.0f), bg);

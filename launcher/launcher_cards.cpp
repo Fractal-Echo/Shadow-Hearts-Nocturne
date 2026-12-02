@@ -2824,10 +2824,8 @@ void LauncherApp::render_card_inspector(ID2D1RenderTarget *rt, float w, float h,
 void LauncherApp::render_card_rules_modal(ID2D1RenderTarget *rt, float w, float h, const Palette &pal) {
     if (!card_rules_open_) return;
 
-    ID2D1SolidColorBrush *br = nullptr;
-    if (SUCCEEDED(rt->CreateSolidColorBrush(col_rgba(5, 4, 10, 0.90f), &br)) && br) {
+    if (ID2D1SolidColorBrush *br = solid_brush(rt, col_rgba(5, 4, 10, 0.90f))) {
         rt->FillRectangle(D2D1::RectF(0, 0, w, h), br);
-        br->Release();
     }
 
     const float mw = std::min(960.0f, w - 56.0f);
@@ -2837,9 +2835,8 @@ void LauncherApp::render_card_rules_modal(ID2D1RenderTarget *rt, float w, float 
     const D2D1_RECT_F modal{mx, my, mx + mw, my + mh};
     const D2D1_ROUNDED_RECT mrr = D2D1::RoundedRect(modal, 14.0f, 14.0f);
     fill_hgrad_rounded(rt, mrr, col_rgba(26, 18, 38, 0.99f), col_rgba(13, 10, 22, 0.99f));
-    if (SUCCEEDED(rt->CreateSolidColorBrush(pal.border_hi, &br)) && br) {
+    if (ID2D1SolidColorBrush *br = solid_brush(rt, pal.border_hi)) {
         rt->DrawRoundedRectangle(mrr, br, 1.8f);
-        br->Release();
     }
 
     auto dismiss = [this]() {
@@ -2851,6 +2848,9 @@ void LauncherApp::render_card_rules_modal(ID2D1RenderTarget *rt, float w, float 
     };
 
     hits_.clear();
+    hover_tooltip_text_.clear();
+    hover_credit_active_ = false;
+    has_clip_rect_ = false;
     hits_.push_back({"rules_bg", D2D1::RectF(0, 0, w, h), dismiss, nullptr, false});
     hits_.push_back({"rules_modal", modal, []() {}, nullptr, false});
 
@@ -2899,9 +2899,8 @@ void LauncherApp::render_card_rules_modal(ID2D1RenderTarget *rt, float w, float 
         const D2D1_RECT_F pr{x, y, x + pw, y + ph};
         fill_hgrad_rounded(rt, D2D1::RoundedRect(pr, 10.0f, 10.0f),
                            col_rgba(20, 15, 32, 0.94f), col_rgba(14, 11, 24, 0.96f));
-        if (SUCCEEDED(rt->CreateSolidColorBrush(with_a(panels[i].accent, 0.65f), &br)) && br) {
-            rt->DrawRoundedRectangle(D2D1::RoundedRect(pr, 10.0f, 10.0f), br, 1.3f);
-            br->Release();
+        if (ID2D1SolidColorBrush *pbr = solid_brush(rt, with_a(panels[i].accent, 0.65f))) {
+            rt->DrawRoundedRectangle(D2D1::RoundedRect(pr, 10.0f, 10.0f), pbr, 1.3f);
         }
         draw_text(rt, panels[i].badge, fmt_pill_, D2D1::RectF(x + 12, y + 8, x + pw - 12, y + 24), panels[i].accent);
         draw_text(rt, panels[i].title, fmt_card_title_, D2D1::RectF(x + 12, y + 24, x + pw - 12, y + 44), pal.text);
@@ -2909,6 +2908,7 @@ void LauncherApp::render_card_rules_modal(ID2D1RenderTarget *rt, float w, float 
         draw_text(rt, panels[i].body, fmt_small_, D2D1::RectF(x + 12, y + 46, x + pw - 12, y + ph - 8),
                   col_rgba(218, 214, 206), DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_NEAR, false);
         if (fmt_small_) fmt_small_->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+        register_tooltip(pr, std::string(panels[i].badge) + " — " + panels[i].title + "\n" + panels[i].body);
     }
 
     // Bottom CTA button
