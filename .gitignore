@@ -23,6 +23,7 @@ __pycache__/
 /third_party/llvm-mingw/
 /third_party/sdl2/
 /third_party/dxc/
+/third_party/nvidia/
 
 # Disc images and anything taken from a game never go into this repo.
 /isos/

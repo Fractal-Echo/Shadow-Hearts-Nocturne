@@ -1080,3 +1080,28 @@ if(NOT EMSCRIPTEN AND NOCTURNE_HAS_TESTS)
     endif()
 endif()
 
+# Native D3D12 + DXR 1.1 + NVIDIA Streamline / NRD / RTXDI subsystem (NVIDIA-only R&D branch)
+option(NOCTURNE_RTX "Build native D3D12 + NVIDIA RTX / Streamline / DXR subsystem" ON)
+if(WIN32 AND NOT EMSCRIPTEN AND NOCTURNE_RTX)
+    add_library(nocturne_rtx STATIC
+        rtx/src/rtx_device.cpp
+        rtx/src/streamline_host.cpp)
+    target_include_directories(nocturne_rtx PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/rtx/include")
+    target_compile_options(nocturne_rtx PRIVATE -Wall -Wextra)
+    target_link_libraries(nocturne_rtx PUBLIC d3d12 dxgi dxguid)
+
+    set(NOCTURNE_NVIDIA_DIR "${CMAKE_SOURCE_DIR}/third_party/nvidia" CACHE PATH "Folder containing NVIDIA Streamline/NRD/RTXDI SDKs")
+    if(EXISTS "${NOCTURNE_NVIDIA_DIR}/streamline/include/sl.h")
+        target_include_directories(nocturne_rtx PRIVATE "${NOCTURNE_NVIDIA_DIR}/streamline/include")
+        target_compile_definitions(nocturne_rtx PRIVATE NOCTURNE_HAS_STREAMLINE_HEADERS=1)
+        message(STATUS "Nocturne RTX: NVIDIA Streamline headers enabled (${NOCTURNE_NVIDIA_DIR}/streamline/include)")
+    else()
+        message(STATUS "Nocturne RTX: Streamline headers not found yet (run scripts/fetch_nvidia_sdks.py)")
+    endif()
+
+    if(NOCTURNE_HAS_TESTS)
+        add_executable(rtx_probe_test EXCLUDE_FROM_ALL tests/rtx_probe_test.cpp)
+        target_link_libraries(rtx_probe_test PRIVATE nocturne_rtx)
+        target_compile_options(rtx_probe_test PRIVATE -Wall -Wextra)
+    endif()
+endif()
