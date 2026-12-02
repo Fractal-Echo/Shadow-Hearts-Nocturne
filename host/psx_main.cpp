@@ -3277,14 +3277,26 @@ int main(int argc, char **argv) {
                         persist_keys();
                         show_toast(cfg.scanlines ? "CRT Scanlines: ON (25%)" : "CRT Scanlines: OFF");
                     }
-                } else if (!menu_open && !photo_mode && sym == SDLK_F5) {
+                } else if (!menu_open && !photo_mode &&
+                           (!vex.hotkeys.quicksave_kb.empty() || !vex.hotkeys.quickload_kb.empty()) &&
+                           nocturne::hotkeys::kb_chord_matches(
+                               vex.hotkeys.quicksave_kb, SDL_GetScancodeName(ev.key.keysym.scancode),
+                               (ev.key.keysym.mod & KMOD_CTRL) != 0,
+                               (ev.key.keysym.mod & KMOD_SHIFT) != 0,
+                               (ev.key.keysym.mod & KMOD_ALT) != 0)) {
                     if (save_koudelka_slot(states_dir, cfg.save_slot, sys, gpu, mdec, spu)) {
                         invalidate_slot_preview();
                         show_toast("Quick Saved to Slot " + std::to_string(cfg.save_slot));
                     } else {
                         show_toast("Save State Failed");
                     }
-                } else if (!menu_open && !photo_mode && sym == SDLK_F8) {
+                } else if (!menu_open && !photo_mode &&
+                           !vex.hotkeys.quickload_kb.empty() &&
+                           nocturne::hotkeys::kb_chord_matches(
+                               vex.hotkeys.quickload_kb, SDL_GetScancodeName(ev.key.keysym.scancode),
+                               (ev.key.keysym.mod & KMOD_CTRL) != 0,
+                               (ev.key.keysym.mod & KMOD_SHIFT) != 0,
+                               (ev.key.keysym.mod & KMOD_ALT) != 0)) {
                     if (psx::load_state_file(slot_path(cfg.save_slot), sys, gpu, mdec, spu)) {
                         sound_pipe.flush();
                         if (coop_session.active() && coop_session.has_authority()) {
@@ -3476,6 +3488,35 @@ int main(int argc, char **argv) {
             show_toast(turbo_toggle ? "Fast-Forward: ON" : "Fast-Forward: OFF");
         }
         prev_pad_ffw_toggle = pad_ffw_toggle_now;
+
+        // Custom Quick Save / Quick Load controller chords (default unbound = 0)
+        static bool prev_pad_qs = false, prev_pad_ql = false;
+        const bool pad_qs_now = !menu_open && !photo_mode &&
+            nocturne::hotkeys::pad_chord_active(g_psx_raw_pad_mask, vex.hotkeys.quicksave_pad);
+        if (pad_qs_now && !prev_pad_qs) {
+            if (save_koudelka_slot(states_dir, cfg.save_slot, sys, gpu, mdec, spu)) {
+                invalidate_slot_preview();
+                show_toast("Quick Saved to Slot " + std::to_string(cfg.save_slot));
+            } else {
+                show_toast("Save State Failed");
+            }
+        }
+        prev_pad_qs = pad_qs_now;
+
+        const bool pad_ql_now = !menu_open && !photo_mode &&
+            nocturne::hotkeys::pad_chord_active(g_psx_raw_pad_mask, vex.hotkeys.quickload_pad);
+        if (pad_ql_now && !prev_pad_ql) {
+            if (psx::load_state_file(slot_path(cfg.save_slot), sys, gpu, mdec, spu)) {
+                sound_pipe.flush();
+                if (coop_session.active() && coop_session.has_authority()) {
+                    coop_session.broadcast_checkpoint(true);
+                }
+                show_toast("Loaded State from Slot " + std::to_string(cfg.save_slot));
+            } else {
+                show_toast("Slot " + std::to_string(cfg.save_slot) + " is Empty");
+            }
+        }
+        prev_pad_ql = pad_ql_now;
 
         const bool pad_turbo = nocturne::hotkeys::pad_chord_active(g_psx_raw_pad_mask, vex.hotkeys.ffw_hold_pad);
         const bool turbo_active = (cfg.experimental_beta != 0) && !coop_session.active() && !menu_open && !photo_mode && (kb[SDL_SCANCODE_TAB] || turbo_toggle || pad_turbo);

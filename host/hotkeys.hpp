@@ -47,11 +47,13 @@ struct HotkeyConfig {
     std::uint16_t screenshot_pad = 0u;
 
     // Keyboard chords (human-readable chord strings, e.g. "F1", "F3", "Tab", "Ctrl+Shift+A", "" = unbound)
+    // Note: F5-F8 are reserved for Lua Mods & Co-op; built-in direct-slot quick-save/load uses Ctrl/Shift+Numpad 0-9.
+    // Custom Quick Save / Quick Load hotkeys default to unbound ("") until configured by the player.
     std::string menu_kb       = "F1";
     std::string ffw_toggle_kb = "F3";
     std::string ffw_hold_kb   = "Tab";
-    std::string quicksave_kb  = "F5";
-    std::string quickload_kb  = "F7";
+    std::string quicksave_kb;
+    std::string quickload_kb;
     std::string photo_kb      = "F4";
     std::string screenshot_kb = "F12";
 };
@@ -209,6 +211,32 @@ struct PadChordCapture {
         prev_mask = currently_held;
     }
 };
+
+// Match a human-readable keyboard chord string (e.g. "F5", "Ctrl+S", "Alt+F8")
+// against the pressed SDL key name and active modifier flags. Empty chord never matches.
+inline bool kb_chord_matches(std::string_view chord_str, std::string_view pressed_key_name,
+                             bool ctrl_held, bool shift_held, bool alt_held) {
+    const std::string trimmed = detail::trim_ascii(chord_str);
+    if (trimmed.empty() || pressed_key_name.empty()) return false;
+    bool need_ctrl = false, need_shift = false, need_alt = false;
+    std::string main_key;
+    std::size_t pos = 0;
+    while (pos < trimmed.size()) {
+        const std::size_t plus = trimmed.find('+', pos);
+        const std::string tok = detail::to_lower_ascii(detail::trim_ascii(
+            (plus == std::string::npos) ? std::string_view(trimmed).substr(pos)
+                                        : std::string_view(trimmed).substr(pos, plus - pos)));
+        if (tok == "ctrl" || tok == "control") need_ctrl = true;
+        else if (tok == "shift") need_shift = true;
+        else if (tok == "alt") need_alt = true;
+        else if (!tok.empty()) main_key = tok;
+        if (plus == std::string::npos) break;
+        pos = plus + 1;
+    }
+    if (main_key.empty()) return false;
+    if (need_ctrl != ctrl_held || need_shift != shift_held || need_alt != alt_held) return false;
+    return detail::to_lower_ascii(detail::trim_ascii(pressed_key_name)) == main_key;
+}
 
 // Parse HotkeyConfig overrides from keys.ini key/value pairs.
 inline void apply_ini_setting(HotkeyConfig &cfg, std::string_view key_raw, std::string_view val_raw) {

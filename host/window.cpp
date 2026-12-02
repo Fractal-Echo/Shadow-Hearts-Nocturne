@@ -1194,6 +1194,8 @@ void read_keyboard(std::uint16_t &pressed, std::uint8_t &lx, std::uint8_t &ly, s
 
 void open_menu(const char *why);
 void close_menu(const char *why);
+void do_slot_save(int slot, bool from_menu);
+void do_slot_load(int slot, bool from_menu);
 
 void poll_port(int port) {
     static bool plugged[2] = {};
@@ -1256,6 +1258,24 @@ void poll_port(int port) {
         const bool ffw_hold_now = !g_menu.is_open() && !g_coop.active() && nocturne::hotkeys::pad_chord_active(raw_pad, g_hotkeys.ffw_hold_pad);
         if (port == 0) g_pad_turbo_held.store(ffw_hold_now, std::memory_order_relaxed);
         if (ffw_hold_now) suppressed_mask |= g_hotkeys.ffw_hold_pad;
+
+        // Custom Quick Save / Quick Load controller chords (default unbound = 0)
+        static bool qs_pad_was[2] = {false, false};
+        static bool ql_pad_was[2] = {false, false};
+        if (port == 0 && !g_menu.is_open() && !g_photo_mode) {
+            if (g_hotkeys.quicksave_pad != 0u) {
+                const bool now_qs = nocturne::hotkeys::pad_chord_active(raw_pad, g_hotkeys.quicksave_pad);
+                if (now_qs && !qs_pad_was[port]) do_slot_save(g_save_slot, false);
+                qs_pad_was[port] = now_qs;
+                if (now_qs) suppressed_mask |= g_hotkeys.quicksave_pad;
+            }
+            if (g_hotkeys.quickload_pad != 0u) {
+                const bool now_ql = nocturne::hotkeys::pad_chord_active(raw_pad, g_hotkeys.quickload_pad);
+                if (now_ql && !ql_pad_was[port]) do_slot_load(g_save_slot, false);
+                ql_pad_was[port] = now_ql;
+                if (now_ql) suppressed_mask |= g_hotkeys.quickload_pad;
+            }
+        }
 
         // Custom Quick Menu chord (when changed from default Start+Select)
         if (g_hotkeys.menu_pad != 0u && !default_menu_chord) {
@@ -4615,6 +4635,20 @@ void poll() {
         if (e.type == SDL_KEYDOWN && !e.key.repeat) {
             if (is_help_key(e.key.keysym.scancode))
                 show_key_card((std::string("key ") + SDL_GetScancodeName(e.key.keysym.scancode) + " went down").c_str());
+            // Custom Quick Save / Quick Load keyboard chords (default unbound; configured via keys.ini / Hotkeys)
+            if (!g_hotkeys.quicksave_kb.empty() || !g_hotkeys.quickload_kb.empty()) {
+                const char *kname = SDL_GetScancodeName(e.key.keysym.scancode);
+                const bool kc = (e.key.keysym.mod & KMOD_CTRL) != 0;
+                const bool ks = (e.key.keysym.mod & KMOD_SHIFT) != 0;
+                const bool ka = (e.key.keysym.mod & KMOD_ALT) != 0;
+                if (kname && *kname) {
+                    if (nocturne::hotkeys::kb_chord_matches(g_hotkeys.quicksave_kb, kname, kc, ks, ka)) {
+                        do_slot_save(g_save_slot, false);
+                    } else if (nocturne::hotkeys::kb_chord_matches(g_hotkeys.quickload_kb, kname, kc, ks, ka)) {
+                        do_slot_load(g_save_slot, false);
+                    }
+                }
+            }
             if (e.key.keysym.scancode == SDL_SCANCODE_F2) cycle_look();
             if (e.key.keysym.scancode == SDL_SCANCODE_F3) {
                 if ((e.key.keysym.mod & KMOD_CTRL) && nocturne::ring::probe_enabled()) {

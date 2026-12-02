@@ -14,14 +14,26 @@
 int main() {
     using namespace nocturne::hotkeys;
 
-    // 1. Defaults (L3 = FFW Toggle, R3 = FFW Hold, Start+Select = Menu)
+    // 1. Defaults (L3 = FFW Toggle, R3 = FFW Hold, Start+Select = Menu, QuickSave/Load = Unbound)
     HotkeyConfig cfg;
     CHECK(cfg.menu_pad == (kStart | kSelect));
     CHECK(cfg.ffw_toggle_pad == kL3);
     CHECK(cfg.ffw_hold_pad == kR3);
+    CHECK(cfg.quicksave_pad == 0u);
+    CHECK(cfg.quickload_pad == 0u);
+    CHECK(cfg.quicksave_kb.empty());
+    CHECK(cfg.quickload_kb.empty());
     CHECK(format_pad_chord(cfg.menu_pad) == "Start+Select");
     CHECK(format_pad_chord(cfg.ffw_toggle_pad) == "L3");
     CHECK(format_pad_chord(cfg.ffw_hold_pad) == "R3");
+
+    // 1b. Keyboard chord matcher (empty = unbound never matches; modifiers must match strictly)
+    CHECK(!kb_chord_matches("", "F5", false, false, false));
+    CHECK(kb_chord_matches("F5", "F5", false, false, false));
+    CHECK(!kb_chord_matches("F5", "F5", true, false, false));
+    CHECK(kb_chord_matches("Ctrl+S", "S", true, false, false));
+    CHECK(!kb_chord_matches("Ctrl+S", "S", false, false, false));
+    CHECK(kb_chord_matches("Ctrl+Shift+F8", "f8", true, true, false));
 
     // 2. Arbitrary multi-button chord parsing & formatting (2, 3, and 6 buttons!)
     const std::uint16_t c2 = parse_pad_chord("L2+R2");
