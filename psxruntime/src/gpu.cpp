@@ -2081,7 +2081,7 @@ void Gpu::flush_pending_item_glow() const {
             HwVertex v2 = build_v(gt, 2, cx + (gt.x[2] - cx) * expand_x, cy + (gt.y[2] - cy) * expand_y, rim_r, rim_g, rim_b);
             hw_->draw_triangle(v0, v1, v2, true, 1,
                                pending_glow_clip_x1_, pending_glow_clip_y1_,
-                               pending_glow_clip_x2_, pending_glow_clip_y2_, vram.data());
+                               pending_glow_clip_x2_, pending_glow_clip_y2_, const_cast<std::uint16_t *>(vram.data()));
         }
 
         // Pass 2: Exact-silhouette additive shimmer + synchronized diagonal glint sweep
@@ -2104,7 +2104,7 @@ void Gpu::flush_pending_item_glow() const {
             }
             hw_->draw_triangle(vv[0], vv[1], vv[2], true, 1,
                                pending_glow_clip_x1_, pending_glow_clip_y1_,
-                               pending_glow_clip_x2_, pending_glow_clip_y2_, vram.data());
+                               pending_glow_clip_x2_, pending_glow_clip_y2_, const_cast<std::uint16_t *>(vram.data()));
         }
     }
     pending_glow_count_ = 0;
@@ -2315,7 +2315,7 @@ void Gpu::flush_model_swap() const {
                 wv[k].flags = wt.flags;
             }
             hw_->draw_triangle(wv[0], wv[1], wv[2], false, 0,
-                               wt.clip_x1, wt.clip_y1, wt.clip_x2, wt.clip_y2, vram.data());
+                               wt.clip_x1, wt.clip_y1, wt.clip_x2, wt.clip_y2, const_cast<std::uint16_t *>(vram.data()));
         }
         ms_fg_weap_count_ = 0;
         return;
@@ -2435,7 +2435,7 @@ void Gpu::flush_model_swap() const {
             wv[k].flags = wt.flags;
         }
         hw_->draw_triangle(wv[0], wv[1], wv[2], false, 0,
-                           wt.clip_x1, wt.clip_y1, wt.clip_x2, wt.clip_y2, vram.data());
+                           wt.clip_x1, wt.clip_y1, wt.clip_x2, wt.clip_y2, const_cast<std::uint16_t *>(vram.data()));
     }
     ms_fg_weap_count_ = 0;
 }

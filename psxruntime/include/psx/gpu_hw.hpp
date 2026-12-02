@@ -58,11 +58,11 @@ public:
     // Full sync of 1x VRAM to GPU render target
     void sync_full_vram(const std::uint16_t *vram_1x);
 
-    // Queue a triangle on the hardware GPU
+    // Queue a triangle on the hardware GPU (vram_1x is non-const so 15-bit RTT draws can sync live rt_tex tiles)
     void draw_triangle(const HwVertex &v0, const HwVertex &v1, const HwVertex &v2,
                        bool semi_trans, int semi_mode,
                        int clip_x1, int clip_y1, int clip_x2, int clip_y2,
-                       const std::uint16_t *vram_1x);
+                       std::uint16_t *vram_1x);
 
     // Flush queued draws and extract display region as packed RGBA8888 (width = base_w * scale, height = base_h * scale).
     // Pass sync_now=true for one-off captures (F5 thumbnails, F12 screenshots, --dump-frame) to avoid stale-frame readback.

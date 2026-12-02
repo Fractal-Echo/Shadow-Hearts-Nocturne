@@ -1371,11 +1371,14 @@ void GpuHwBackend::sync_rt_rect_to_vram(std::uint16_t *vram_1x, int sx, int sy, 
     const int half = s / 2;
     const auto *base_ptr = static_cast<const std::uint8_t *>(mapped.pData);
     for (int y = 0; y < h; ++y) {
-        const auto *row_ptr = base_ptr + static_cast<std::size_t>(y * s + half) * mapped.RowPitch;
         const int ty = (sy + y) & (Gpu::kVramHeight - 1);
+        const std::uint64_t row_mask = impl_->rt_drawn_mask[ty >> 4];
+        if (!row_mask) continue;
+        const auto *row_ptr = base_ptr + static_cast<std::size_t>(y * s + half) * mapped.RowPitch;
         std::uint16_t *dst_row = vram_1x + static_cast<std::size_t>(ty) * Gpu::kVramWidth;
         for (int x = 0; x < w; ++x) {
             const int tx = (sx + x) & (Gpu::kVramWidth - 1);
+            if ((row_mask & (1ULL << (tx >> 4))) == 0ULL) continue;
             const auto *px = row_ptr + static_cast<std::size_t>(x * s + half) * 4u;
             const std::uint16_t r5 = static_cast<std::uint16_t>(px[0] >> 3);
             const std::uint16_t g5 = static_cast<std::uint16_t>(px[1] >> 3);
@@ -1385,16 +1388,42 @@ void GpuHwBackend::sync_rt_rect_to_vram(std::uint16_t *vram_1x, int sx, int sy, 
         }
     }
     impl_->ctx->Unmap(impl_->copy_staging_tex.Get(), 0);
+    impl_->clear_rt_drawn(sx, sy, w, h);
+    impl_->mark_dirty_rect(sx, sy, w, h);
 #endif
 }
 
 void GpuHwBackend::draw_triangle(const HwVertex &v0, const HwVertex &v1, const HwVertex &v2,
                                  bool semi_trans, int semi_mode,
                                  int clip_x1, int clip_y1, int clip_x2, int clip_y2,
-                                 const std::uint16_t *vram_1x) {
+                                 std::uint16_t *vram_1x) {
 #ifdef _WIN32
     if (!impl_->available) return;
     const bool textured = (v0.flags & 1u) != 0u;
+    if (textured && v0.tex_depth == 2u && vram_1x) {
+        // 15-bit direct Render-to-Texture feedback (e.g. Koudelka battle transition zoom/swirl):
+        // If the sampled VRAM region contains live hardware-rendered pixels in rt_tex, sync the
+        // overlapping rt_drawn tiles of that texture page back to vram_1x once before sampling!
+        const int u_min = std::clamp(static_cast<int>(std::floor(std::min({v0.u, v1.u, v2.u}))), 0, 255);
+        const int u_max = std::clamp(static_cast<int>(std::ceil(std::max({v0.u, v1.u, v2.u}))), 0, 255);
+        const int v_min = std::clamp(static_cast<int>(std::floor(std::min({v0.v, v1.v, v2.v}))), 0, 255);
+        const int v_max = std::clamp(static_cast<int>(std::ceil(std::max({v0.v, v1.v, v2.v}))), 0, 255);
+        const int src_x = static_cast<int>(v0.texpage_x) + u_min;
+        const int src_y = static_cast<int>(v0.texpage_y) + v_min;
+        const int src_w = std::max(1, u_max - u_min + 1);
+        const int src_h = std::max(1, v_max - v_min + 1);
+        if (src_x >= 0 && src_y >= 0 && src_x < Gpu::kVramWidth && src_y < Gpu::kVramHeight) {
+            const int cw = std::min(src_w, Gpu::kVramWidth - src_x);
+            const int ch = std::min(src_h, Gpu::kVramHeight - src_y);
+            if (impl_->is_rt_drawn(src_x, src_y, cw, ch)) {
+                const int px = static_cast<int>(v0.texpage_x);
+                const int py = static_cast<int>(v0.texpage_y);
+                const int pw = std::min(256, Gpu::kVramWidth - px);
+                const int ph = std::min(256, Gpu::kVramHeight - py);
+                sync_rt_rect_to_vram(vram_1x, px, py, pw, ph);
+            }
+        }
+    }
     if (textured && impl_->vram_dirty) {
         impl_->sync_vram_texture(vram_1x);
     }
