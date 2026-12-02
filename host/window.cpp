@@ -3478,10 +3478,13 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
         g_gameplay_60fps.store(next60, std::memory_order_relaxed);
         g_keys.gameplay_60fps = next60 ? 1 : 0;
         save_setting("gameplay_60fps", next60 ? "on" : "off", "60 FPS gameplay [BETA]");
-        if (nocturne::active_ps2_game() == nocturne::Ps2GameProfile::Sh3) {
-            set_notice(std::string("[BETA] 60 FPS Gameplay: ") + (next60 ? "ON (FMV-safe 30 FPS guard active)" : "OFF (Stock 30 FPS)"));
+        const auto prof = nocturne::active_ps2_game();
+        if (prof == nocturne::Ps2GameProfile::Sh3) {
+            set_notice(std::string("[BETA] 60 FPS Gameplay: ") + (next60 ? "ON (From the New World — FMV-safe)" : "OFF (Stock 30 FPS)"));
+        } else if (prof == nocturne::Ps2GameProfile::Sh2) {
+            set_notice(std::string("[BETA] 60 FPS Gameplay: ") + (next60 ? "ON (Covenant — FMV-safe)" : "OFF (Stock 30 FPS)"));
         } else {
-            set_notice(std::string("[BETA] 60 FPS Gameplay: ") + (next60 ? "ON (Live in From the New World)" : "OFF"));
+            set_notice(std::string("[BETA] 60 FPS Gameplay: ") + (next60 ? "ON (Active in Covenant & From the New World)" : "OFF"));
         }
         break;
     }
@@ -5192,16 +5195,19 @@ void set_turbo_skip_flag(bool skip) {
 }
 
 void apply_gameplay_60fps_vblank() {
+    const bool want60 = g_experimental_beta.load(std::memory_order_relaxed) &&
+                        g_gameplay_60fps.load(std::memory_order_relaxed) &&
+                        !g_coop.active();
+    const bool fmv_now_global = ps2::fmv_active() || fmvplayer::stats().playing;
+    ps2::set_gameplay_60fps_active(want60 && !fmv_now_global);
+
     if (nocturne::active_ps2_game() != nocturne::Ps2GameProfile::Sh3) return;
     constexpr std::uint32_t kSh3DivisorAddr = 0x003C842Cu;
     constexpr std::uint32_t kSh3FmvFlagAddr = 0x003C85B4u;
     constexpr std::uint32_t kSh3JohnnyFixAddr = 0x00B4A2D0u;
     if (kSh3JohnnyFixAddr + 4u > ps2::kRamSize) return;
-    const bool want60 = g_experimental_beta.load(std::memory_order_relaxed) &&
-                        g_gameplay_60fps.load(std::memory_order_relaxed) &&
-                        !g_coop.active();
     if (want60) {
-        const bool fmv_now = (ps2::g_ram[kSh3FmvFlagAddr] == 1u) || fmvplayer::stats().playing;
+        const bool fmv_now = (ps2::g_ram[kSh3FmvFlagAddr] == 1u) || fmv_now_global;
         ps2::g_ram[kSh3DivisorAddr] = fmv_now ? 2u : 1u;
         std::uint16_t lo16 = 0;
         std::memcpy(&lo16, ps2::g_ram + kSh3JohnnyFixAddr, 2);

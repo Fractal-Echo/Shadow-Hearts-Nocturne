@@ -658,6 +658,30 @@ std::uint32_t true_widescreen_clip_bits() {
     return g_true_widescreen_clip_bits.load(std::memory_order_relaxed);
 }
 
+namespace ee::live {
+void set_gameplay_60fps_flag(bool on);
+}  // namespace ee::live
+
+std::atomic<bool> g_gameplay_60fps_active{false};
+std::atomic<volatile std::uint8_t *> g_game_dll_60fps_flag{nullptr};
+
+bool gameplay_60fps_active() {
+    return g_gameplay_60fps_active.load(std::memory_order_relaxed);
+}
+
+void bind_game_dll_60fps_flag(volatile std::uint8_t *flag) {
+    g_game_dll_60fps_flag.store(flag, std::memory_order_release);
+    if (flag) *flag = g_gameplay_60fps_active.load(std::memory_order_relaxed) ? 1u : 0u;
+}
+
+void set_gameplay_60fps_active(bool on) {
+    g_gameplay_60fps_active.store(on, std::memory_order_relaxed);
+    ee::live::set_gameplay_60fps_flag(on);
+    if (volatile std::uint8_t *flag = g_game_dll_60fps_flag.load(std::memory_order_acquire)) {
+        *flag = on ? 1u : 0u;
+    }
+}
+
 bool true_widescreen_active() {
     return g_true_widescreen_active.load(std::memory_order_relaxed);
 }

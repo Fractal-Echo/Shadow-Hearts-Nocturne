@@ -185,6 +185,14 @@ EeLiveHost &host() {
     return h;
 }
 
+}  // namespace
+
+void set_gameplay_60fps_flag(bool on) {
+    host().gameplay_60fps_flag = on ? 1u : 0u;
+}
+
+namespace {
+
 // Loads one library of the cache and adds its modules to the ones the game has. False when it is not usable.
 bool load_library(const fs::path &path, std::size_t &modules, int rank) {
     void *library = lb::open_library(path);

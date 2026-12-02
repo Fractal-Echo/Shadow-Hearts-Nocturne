@@ -213,6 +213,11 @@ private:
             }
             if (has_delay_slot(i.op) && labels_.count(a + 4) && in_unit(a + 8)) labels_.insert(a + 8);
         }
+        if (!relocatable_ && prefix_.empty() && options_.live_stamp == 0 &&
+            in_unit(0x00331F98u) && in_unit(0x00331FB0u) && p_.is_code(0x00331FB0u) &&
+            image_.word(0x00335C84u) == 0x3C023D08u) {
+            labels_.insert(0x00331FB0u);
+        }
         label_after_slots();
 
         out_.str({});
@@ -247,6 +252,18 @@ private:
                 out_ << label(a) << ":\n";
             }
             if (options_.probes.count(a)) line(std::format("probe(c, {});", pc(a)));
+            if (!relocatable_ && prefix_.empty() && options_.live_stamp == 0 &&
+                image_.word(0x00335C84u) == 0x3C023D08u) {
+                if (a == 0x00331F98u && have_label(0x00331FB0u)) {
+                    // Shadow Hearts: Covenant (SLUS-21041/21044) [BETA] 60 FPS magic/item battle sequencer odd-frame skip
+                    line("if (gameplay_60fps_active() && (ld32(c.r[28].w[0] - 0x7B38u) & 1u) == 0u) { c.r[2].sd[0] = -1; goto L_00331FB0; }");
+                } else if (a == 0x003C8478u && image_.word(0x003C847Cu) == 0x8E420098u) {
+                    // Shadow Hearts: Covenant (SLUS-21041/21044) [BETA] 60 FPS FMV safety guard (forces 30 FPS & dt=1/30 during FMVs)
+                    line("if (gameplay_60fps_active()) { const std::uint32_t _fp = ld32(c.r[18].w[0] + 0x98u) + c.r[16].w[0]; const std::uint32_t _fo = ld32(_fp); "
+                         "if (_fo != 0u && ld32(ld32(_fo + 8u) + 0x10u) == 0x0043B480u && ld32(c.r[18].w[0] + 0x20u) != 0u) { "
+                         "st16(c.r[28].w[0] - 0x7DC4u, 2u); st32(c.r[18].w[0] + 0x20u, 0x3D088889u); } }");
+                }
+            }
             const Insn i = at(a);
             const Flow fl = flow(i.op);
             if (fl == Flow::None) {
@@ -785,7 +802,16 @@ private:
         case Dsll32: set_d(rd, std::format("{} << {}", d(rt), sa + 32)); break;
         case Dsrl32: set_d(rd, std::format("{} >> {}", d(rt), sa + 32)); break;
         case Dsra32: set_d(rd, std::format("static_cast<std::uint64_t>({} >> {})", sd(rt), sa + 32)); break;
-        case Addi: case Addiu: set_w(rt, w(rs) + imm(i)); break;
+        case Addi: case Addiu:
+            if (!relocatable_ && prefix_.empty() && options_.live_stamp == 0 &&
+                image_.word(0x00335C84u) == 0x3C023D08u &&
+                ((i.pc == 0x003EFCF8u && rt == 3) || (i.pc == 0x003EFED4u && rt == 2))) {
+                // Shadow Hearts: Covenant (SLUS-21041/21044) [BETA] 60 FPS framerate divisor override
+                set_w(rt, std::format("(gameplay_60fps_active() ? 1u : ({}))", w(rs) + imm(i)));
+            } else {
+                set_w(rt, w(rs) + imm(i));
+            }
+            break;
         case Slti: set_d(rt, std::format("{} < {}ll ? 1ull : 0ull", sd(rs), i.simm())); break;
         case Sltiu: set_d(rt, std::format("{} < static_cast<std::uint64_t>({}ll) ? 1ull : 0ull", d(rs), i.simm())); break;
         case Andi: set_d(rt, std::format("{} & {}", d(rs), uimm(i))); break;
@@ -801,6 +827,16 @@ private:
                        i.word == 0x3C034000u && image_.word(0x002282C8u) == 0xF8860000u && image_.word(0x002282D0u) == 0x44830800u) {
                 // Shadow Hearts: From the New World (SLUS-21326) live dynamic Hor+ frustum clip-matrix render-fix (2.0f * (4/3)/A_target)
                 line("c.r[3].sd[0] = static_cast<std::int32_t>(true_widescreen_clip_bits());");
+            } else if (!relocatable_ && prefix_.empty() && options_.live_stamp == 0 && i.pc == 0x00335C84u &&
+                       i.word == 0x3C023D08u) {
+                // Shadow Hearts: Covenant (SLUS-21041/21044) [BETA] 60 FPS 2D animated effect speed (1/60s vs 1/30s)
+                line("c.r[2].sd[0] = static_cast<std::int32_t>(gameplay_60fps_active() ? 0x3C880000u : 0x3D080000u);");
+            } else if ((i.pc == 0x0045F5F8u && i.word == 0x3C0341F0u) && image_.word(0x0045F62Cu) == 0x3C033D08u) {
+                // Shadow Hearts: Covenant battle overlay [BETA] 60 FPS delta-time clamp (60.0f vs 30.0f)
+                line("c.r[3].sd[0] = static_cast<std::int32_t>(gameplay_60fps_active() ? 0x42700000u : 0x41F00000u);");
+            } else if ((i.pc == 0x0045F610u || i.pc == 0x0045F62Cu) && i.word == 0x3C033D08u && image_.word(0x0045F62Cu) == 0x3C033D08u) {
+                // Shadow Hearts: Covenant battle overlay [BETA] 60 FPS delta-time clamp (1/60s vs 1/30s)
+                line("c.r[3].sd[0] = static_cast<std::int32_t>(gameplay_60fps_active() ? 0x3C880000u : 0x3D080000u);");
             } else if (const auto e = field(i)) line(std::format("c.r[{}].sd[0] = static_cast<std::int32_t>({} << 16);", rt, *e));
             else line(std::format("c.r[{}].sd[0] = static_cast<std::int32_t>({});", rt, hex(i.uimm() << 16)));
             break;
@@ -829,7 +865,15 @@ private:
         case Lwu: if (rt) line(std::format("c.r[{}].d[0] = ld32({});", rt, address(i))); else line(std::format("(void)ld32({});", address(i))); break;
         case Ld: if (rt) line(std::format("c.r[{}].d[0] = ld64({});", rt, address(i))); else line(std::format("(void)ld64({});", address(i))); break;
         case Sb: line(std::format("st8({}, static_cast<std::uint8_t>({}));", address(i), w(rt))); break;
-        case Sh: line(std::format("st16({}, static_cast<std::uint16_t>({}));", address(i), w(rt))); break;
+        case Sh:
+            if (!relocatable_ && prefix_.empty() && options_.live_stamp == 0 && i.pc == 0x002208ECu &&
+                i.simm() == -0x7DC4 && image_.word(0x00335C84u) == 0x3C023D08u) {
+                // Shadow Hearts: Covenant (SLUS-21041/21044) [BETA] 60 FPS framerate divisor setter (-0x7DC4(gp))
+                line(std::format("st16({}, static_cast<std::uint16_t>(gameplay_60fps_active() ? 1u : ({})));", address(i), w(rt)));
+            } else {
+                line(std::format("st16({}, static_cast<std::uint16_t>({}));", address(i), w(rt)));
+            }
+            break;
         case Sw: line(std::format("st32({}, {});", address(i), w(rt))); break;
         case Sd: line(std::format("st64({}, {});", address(i), d(rt))); break;
         case Lwc1: line(std::format("{} = ld32({});", f(i.ft()), address(i))); break;

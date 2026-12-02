@@ -7,6 +7,7 @@
 #include "ps2/game_dll_abi.hpp"
 #include "ps2/os.hpp"
 #include "ps2/system.hpp"
+#include "ps2/video.hpp"
 #include "ps2/ee_live.hpp"
 #include "ps2/vu_live.hpp"
 
@@ -121,6 +122,7 @@ bool load_ps2_game_dll(const std::filesystem::path &dll_path, std::string &err_o
     ps2_host.ee.watch_on = ps2::g_watch_on;
     ps2_host.ee.watch_base = ps2::g_watch_base;
     ps2_host.ee.watch_end = ps2::g_watch_end;
+    ps2::bind_game_dll_60fps_flag(&ps2_host.ee.gameplay_60fps_flag);
 
     std::error_code ec;
     if (!std::filesystem::is_regular_file(dll_path, ec)) {
