@@ -457,9 +457,11 @@ std::vector<MergedCreditPerson> build_all_merged_people(const CreditsRoster &ros
                 if (e.count >= 15) eff_tier = std::max(eff_tier, 3);
                 else if (e.count >= 5) eff_tier = std::max(eff_tier, 2);
             }
-            if (eff_tier > p.highest_tier) p.highest_tier = eff_tier;
-            p.total_contributions += std::max(1, e.count);
-            merit_masks[idx] |= merit_bit(cat);
+            if (cat != CreditCategory::Supporters) {
+                if (eff_tier > p.highest_tier) p.highest_tier = eff_tier;
+                p.total_contributions += std::max(1, e.count);
+                merit_masks[idx] |= merit_bit(cat);
+            }
             p.badges.push_back({cat, e.role, e.note, e.count, eff_tier});
         }
     };
@@ -1076,15 +1078,15 @@ void LauncherApp::render_credits_view(ID2D1RenderTarget *rt, D2D1_RECT_F view, c
                           hov ? col_rgba(255, 252, 240) : col_rgba(244, 240, 230),
                           DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
 
-                // Click opens profile URL
+                // Click opens profile URL (clipped to scroll_view so scrolled-off tiles never steal header clicks)
                 if (has_url) {
                     const std::wstring wurl = utf8_to_wide(p.url);
-                    hits_.push_back({tid, tr, [this, wurl]() {
+                    push_hit({tid, tr, [this, wurl]() {
                         audio_.play(SoundCue::TabSwitch);
                         ShellExecuteW(hwnd_, L"open", wurl.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
                     }, nullptr, false});
                 } else {
-                    hits_.push_back({tid, tr, []() {}, nullptr, false});
+                    push_hit({tid, tr, []() {}, nullptr, false});
                 }
 
                 // Custom Visual Medal Hover Card (when mouse is inside both card & scroll viewport!)

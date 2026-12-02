@@ -285,8 +285,8 @@ std::string summarize_keys_ini(const std::filesystem::path &keys_path) {
         "scale", "aspect", "true_widescreen", "hud_anchor", "deinterlace", "look",
         "sharp_2d", "sharp_3d", "anisotropy", "force_bilinear_3d", "ssaa_downsample",
         "fmv_keep_43", "gameplay_60fps", "fmv_upscale", "adaptive_scale", "present_mode", "gpu_api",
-        "experimental_beta", "hd_textures", "hd_fmvs", "pgxp", "hdr", "kdl_pad_modern",
-        "ssao", "ssgi", "bloom", "fsr_upscale", "aa_mode", "enabled_mods",
+        "experimental_beta", "hd_textures", "hd_fmv", "pgxp", "hdr_mode", "kdl_pad_modern",
+        "ssao", "ssgi", "bloom", "fsr_upscale", "aa_mode", "mods_enabled", "active_mods", "active_cheats",
     };
     std::ostringstream oss;
     std::istringstream iss(raw);
@@ -341,7 +341,7 @@ std::string redact_user_paths(const std::string &text) {
                 std::size_t name_end = name_start;
                 while (name_end < text.size() && text[name_end] != '\\' && text[name_end] != '/' &&
                        text[name_end] != '"' && text[name_end] != '\'' && text[name_end] != '\r' &&
-                       text[name_end] != '\n' && text[name_end] != ' ' && text[name_end] != ')') {
+                       text[name_end] != '\n' && text[name_end] != ')') {
                     ++name_end;
                 }
                 if (name_end > name_start) {
@@ -476,9 +476,14 @@ BugReportResult collect_bug_report_sync(
            nocturne::i18n::tr("launcher.bug.step2_detail", "Checking engine binaries, SYSTEM.CNF disc serials, keys.ini & active mods"));
 
     std::error_code ec;
-    const std::string upd_json = read_file_head(root_dir / "nocturne_version.json", 8192);
-    const std::string inst_commit = json_str_val(upd_json, "commit");
-    const std::string inst_date = json_str_val(upd_json, "date");
+    const std::string upd_json = read_file_head(root_dir / "install_config.json", 8192);
+    std::string inst_commit = json_str_val(upd_json, "installed_commit");
+    std::string inst_date = json_str_val(upd_json, "installed_date");
+    if (inst_commit.empty()) {
+        const std::string ver_json = read_file_head(root_dir / "nocturne_version.json", 8192);
+        inst_commit = json_str_val(ver_json, "commit");
+        if (inst_date.empty()) inst_date = json_str_val(ver_json, "updated_at");
+    }
     const std::string chan = update_channel.empty() ? "main" : update_channel;
 
     std::string short_commit = inst_commit.size() >= 7 ? inst_commit.substr(0, 7) : (inst_commit.empty() ? "local" : inst_commit);

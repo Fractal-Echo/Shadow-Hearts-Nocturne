@@ -2678,6 +2678,9 @@ void LauncherApp::render_card_inspector(ID2D1RenderTarget *rt, float w, float h,
     }
 
     hits_.clear();
+    hover_tooltip_text_.clear();
+    hover_credit_active_ = false;
+    has_clip_rect_ = false;
     hits_.push_back({"card_insp_bg", D2D1::RectF(0, 0, w, h), [this]() {
         card_inspect_id_.clear();
     }, nullptr, false});

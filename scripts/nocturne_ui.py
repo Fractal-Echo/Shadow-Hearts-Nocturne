@@ -6,6 +6,7 @@ portable install-folder config, and shortcut helpers for Shadow Hearts: Nocturne
 from __future__ import annotations
 
 import ctypes
+import hashlib
 import json
 import os
 import re
@@ -15,6 +16,13 @@ import sys
 import threading
 import time
 from typing import Callable, Iterable
+
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        if _stream and hasattr(_stream, "reconfigure"):
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(SCRIPT_DIR)
@@ -718,12 +726,24 @@ def resolve_install_dir(cli_install_dir: str | None = None) -> str:
     return os.path.abspath(cfg.get("install_dir") or REPO_ROOT)
 
 
+def _sha256_file(path: str) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
 def copy_dll_if_needed(src: str, dst: str) -> None:
     if not os.path.isfile(src):
         return
     os.makedirs(os.path.dirname(os.path.abspath(dst)), exist_ok=True)
     if os.path.isfile(dst) and os.path.getsize(src) == os.path.getsize(dst):
-        return
+        try:
+            if _sha256_file(src) == _sha256_file(dst):
+                return
+        except OSError:
+            pass
     try:
         shutil.copy2(src, dst)
     except OSError as exc:
@@ -994,7 +1014,9 @@ def build_and_stage_shared_engine(
         ]
         run_spinner_cmd(cmake_cmd, "CMake (Engine)", "Configuring shared Nocturne engine...", env=run_env)
 
-    build_cmd = [cmake_exe, "--build", engine_build, "--target"] + want + ["--", f"-j{jobs}"]
+    # Cap parallel jobs for large host/launcher TUs on Windows to prevent Clang pagefile OOM (0x5AF)
+    safe_jobs = max(1, min(int(jobs), 2)) if os.name == "nt" else max(1, int(jobs))
+    build_cmd = [cmake_exe, "--build", engine_build, "--target"] + want + ["--", f"-j{safe_jobs}"]
     run_ninja_with_progress(build_cmd, "Shared Engine", env=run_env)
 
     os.makedirs(install_dir, exist_ok=True)

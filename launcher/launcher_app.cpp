@@ -518,6 +518,7 @@ void LauncherApp::select_game(GameId id, bool enter_hub) {
     const bool changed = (active_game_ != id || state_.game_id != id);
     active_game_ = id;
     state_.game_id = id;
+    card_album_from_trilogy_ = false;
     if (changed) {
         clear_bitmap_caches();
         refresh_all(state_);
@@ -1465,7 +1466,11 @@ void LauncherApp::render_home(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pal
                         show_toast(game_profile(active_game_).coming_soon_msg);
                     } else {
                         audio_.play(SoundCue::TabSwitch);
-                        page_ = Page::Tools;
+                        int wiz_idx = 2;
+                        if (active_game_ == GameId::Koudelka) wiz_idx = 0;
+                        else if (active_game_ == GameId::ShadowHearts1) wiz_idx = 1;
+                        else if (active_game_ == GameId::FromTheNewWorld) wiz_idx = 3;
+                        open_setup_wizard(wiz_idx);
                     }
                 });
 
@@ -1805,7 +1810,7 @@ void LauncherApp::register_tooltip(D2D1_RECT_F rect, const std::string &text) {
 }
 
 void LauncherApp::render_hover_tooltip(ID2D1RenderTarget *rt, float w, float h, const Palette &pal) {
-    if (!lightbox_image_.empty() || !card_inspect_id_.empty() || card_rules_open_ || reader_open_) return;
+    if (!lightbox_image_.empty() || !card_inspect_id_.empty() || reader_open_) return;
     if (hover_credit_active_) {
         render_credit_hover_card(rt, w, h, pal);
         return;
@@ -1870,6 +1875,9 @@ void LauncherApp::render_lang_popup(ID2D1RenderTarget *rt, float w, float h, con
 
     // Clicking outside closes the language dropdown
     hits_.clear();
+    hover_tooltip_text_.clear();
+    hover_credit_active_ = false;
+    has_clip_rect_ = false;
     hits_.push_back({"lang_pop_backdrop", D2D1::RectF(0, 0, w, h), [this]() {
         lang_popup_open_ = false;
     }, nullptr, false});
@@ -1931,10 +1939,12 @@ void LauncherApp::render_lang_popup(ID2D1RenderTarget *rt, float w, float h, con
 
 void LauncherApp::render_lightbox(ID2D1RenderTarget *rt, float w, float h, const Palette &pal) {
     if (lightbox_image_.empty()) return;
-    ID2D1SolidColorBrush *b = nullptr;
-    if (SUCCEEDED(rt->CreateSolidColorBrush(col_rgba(4, 4, 10, 0.88f), &b)) && b) {
+    hits_.clear();
+    hover_tooltip_text_.clear();
+    hover_credit_active_ = false;
+    has_clip_rect_ = false;
+    if (ID2D1SolidColorBrush *b = solid_brush(rt, col_rgba(4, 4, 10, 0.88f))) {
         rt->FillRectangle(D2D1::RectF(0, 0, w, h), b);
-        b->Release();
     }
     const D2D1_RECT_F box{64, 58, w - 64, h - 58};
     if (ID2D1Bitmap *bmp = load_bitmap_cached(rt, lightbox_image_, 1120, 660)) {
@@ -1945,15 +1955,13 @@ void LauncherApp::render_lightbox(ID2D1RenderTarget *rt, float w, float h, const
         const float dx = (box.left + box.right - dw) * 0.5f;
         const float dy = box.top + (bh - dh) * 0.5f;
         rt->DrawBitmap(bmp, D2D1::RectF(dx, dy, dx + dw, dy + dh), 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
-        if (SUCCEEDED(rt->CreateSolidColorBrush(pal.border_hi, &b)) && b) {
+        if (ID2D1SolidColorBrush *b = solid_brush(rt, pal.border_hi)) {
             rt->DrawRectangle(D2D1::RectF(dx, dy, dx + dw, dy + dh), b, 1.8f);
-            b->Release();
         }
     }
     draw_text(rt, lightbox_title_ + "   (Click anywhere or press Esc to close)", fmt_body_,
               D2D1::RectF(box.left, box.bottom - 34, box.right, box.bottom), pal.accent,
               DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-    hits_.clear();
     hits_.push_back({"lightbox_close", D2D1::RectF(0, 0, w, h), [this]() { lightbox_image_.clear(); }, nullptr, false});
 }
 
@@ -2015,17 +2023,15 @@ void LauncherApp::render_frame(ID2D1RenderTarget *rt, float w, float h) {
     render_bug_report_modal(rt, w, h, pal);
     render_credits_rules_modal(rt, w, h, pal);
     render_lang_popup(rt, w, h, pal);
-    render_hover_tooltip(rt, w, h, pal);
     render_lightbox(rt, w, h, pal);
     render_card_inspector(rt, w, h, pal);
     render_card_rules_modal(rt, w, h, pal);
     render_reader_overlay(rt, w, h, pal);
+    render_hover_tooltip(rt, w, h, pal);
 
     // Subtle outer gilded hairline border
-    ID2D1SolidColorBrush *b = nullptr;
-    if (SUCCEEDED(rt->CreateSolidColorBrush(with_a(pal.border, 0.72f), &b)) && b) {
+    if (ID2D1SolidColorBrush *b = solid_brush(rt, with_a(pal.border, 0.72f))) {
         rt->DrawRectangle(D2D1::RectF(0.5f, 0.5f, w - 0.5f, h - 0.5f), b, 1.0f);
-        b->Release();
     }
     rt->PopAxisAlignedClip();
     if (rt->EndDraw() == D2DERR_RECREATE_TARGET) {
@@ -2217,18 +2223,20 @@ void LauncherApp::gamepad_switch_page(int delta) {
         return;
     }
     if (page_ == Page::Library) return;
-    // Cycle only the valid per-game hub sidebar tabs (never leaking into Trilogy or Library)
-    static constexpr Page kSidebarPages[] = {
+    // Cycle only the valid per-game hub sidebar tabs (respecting [BETA] visibility for Co-op)
+    std::vector<Page> sidebar_pages = {
         Page::Home, Page::Settings, Page::Trophies, Page::CardAlbum,
-        Page::SavesMedia, Page::Tools, Page::Coop, Page::RingDojo
+        Page::SavesMedia, Page::Tools
     };
-    constexpr int kTabCount = static_cast<int>(sizeof(kSidebarPages) / sizeof(kSidebarPages[0]));
+    if (global_cfg_.experimental_beta) sidebar_pages.push_back(Page::Coop);
+    sidebar_pages.push_back(Page::RingDojo);
+    const int kTabCount = static_cast<int>(sidebar_pages.size());
     int cur_idx = 0;
     for (int i = 0; i < kTabCount; ++i) {
-        if (kSidebarPages[i] == page_) { cur_idx = i; break; }
+        if (sidebar_pages[i] == page_) { cur_idx = i; break; }
     }
     const int next_idx = ((cur_idx + delta) % kTabCount + kTabCount) % kTabCount;
-    const Page next_page = kSidebarPages[next_idx];
+    const Page next_page = sidebar_pages[next_idx];
     if (next_page != page_) {
         page_ = next_page;
         coop_edit_field_ = 0;
@@ -2272,7 +2280,8 @@ void LauncherApp::gamepad_navigate(int dx, int dy) {
 
     // Horizontal input on a focused slider adjusts its value directly
     if (dx != 0 && dy == 0 && cur->is_slider && cur->on_drag) {
-        const float step = (cur->id == "set_scale") ? (1.0f / 7.0f) : 0.05f;
+        const float scale_step = (active_game_ == GameId::Koudelka) ? (1.0f / 7.0f) : (1.0f / 11.0f);
+        const float step = (cur->id == "set_scale") ? scale_step : 0.05f;
         const float next_val = std::clamp(cur->slider_val + static_cast<float>(dx) * step, 0.0f, 1.0f);
         auto fn = cur->on_drag;
         fn(next_val);
@@ -2352,6 +2361,16 @@ bool LauncherApp::gamepad_activate() {
 void LauncherApp::gamepad_back() {
     gamepad_nav_active_ = true;
     {
+        std::lock_guard<std::mutex> lk(quick_upd_mu_);
+        if (quick_upd_open_) {
+            if (!quick_upd_running_) {
+                quick_upd_open_ = false;
+                audio_.play(SoundCue::Click);
+            }
+            return;
+        }
+    }
+    {
         std::lock_guard<std::mutex> lk(bug_mu_);
         if (bug_modal_open_) {
             if (!bug_running_) {
@@ -2360,6 +2379,21 @@ void LauncherApp::gamepad_back() {
             }
             return;
         }
+    }
+    if (lang_popup_open_) {
+        lang_popup_open_ = false;
+        audio_.play(SoundCue::Click);
+        return;
+    }
+    if (launcher_settings_open_) {
+        launcher_settings_open_ = false;
+        audio_.play(SoundCue::Click);
+        return;
+    }
+    if (credits_rules_open_) {
+        credits_rules_open_ = false;
+        audio_.play(SoundCue::Click);
+        return;
     }
     if (!lightbox_image_.empty()) {
         lightbox_image_.clear();
@@ -2978,7 +3012,8 @@ LRESULT LauncherApp::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             poll_gamepad();
             poll_coop_lobby();
             const bool busy_anim = (page_ == Page::SetupWizard && (setup_building_ || setup_scanning_)) ||
-                                   updates_page_active_ || page_ == Page::RingDojo || page_ == Page::Coop;
+                                   updates_page_active_ || quick_upd_open_ || bug_modal_open_ ||
+                                   page_ == Page::RingDojo || page_ == Page::Coop;
             if (!foreground && !busy_anim) {
                 return 0;  // Pause 60 Hz background repaints when unfocused to save GPU/CPU
             }
@@ -3177,6 +3212,10 @@ LRESULT LauncherApp::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_RBUTTONDOWN: {
+        if (!lightbox_image_.empty() || reader_open_ || launcher_settings_open_ || bug_modal_open_ ||
+            quick_upd_open_ || card_rules_open_ || credits_rules_open_ || !card_inspect_id_.empty()) {
+            return 0;
+        }
         const D2D1_POINT_2F rpt = to_logical(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
         if (pt_in(lang_flag_rect_, rpt.x, rpt.y)) {
             nocturne::i18n::reload();
@@ -3231,6 +3270,10 @@ LRESULT LauncherApp::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (reader_open_) {
             reader_turn_page(delta > 0 ? -1 : 1);
             InvalidateRect(hwnd, nullptr, FALSE);
+            return 0;
+        }
+        if (!lightbox_image_.empty() || lang_popup_open_ || launcher_settings_open_ || bug_modal_open_ ||
+            quick_upd_open_ || card_rules_open_ || credits_rules_open_ || !card_inspect_id_.empty()) {
             return 0;
         }
         if (page_ == Page::Trilogy) {
@@ -3325,12 +3368,12 @@ LRESULT LauncherApp::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         if (page_ == Page::Coop && coop_edit_field_ != 0) {
-            if (wp == VK_RETURN || wp == VK_ESCAPE) {
+            if (wp == VK_ESCAPE) {
                 coop_edit_field_ = 0;
                 save_global_config(state_.paths.root_dir, global_cfg_);
                 InvalidateRect(hwnd, nullptr, FALSE);
             }
-            return 0;  // Let WM_CHAR handle typing (Space, letters, Backspace) without triggering navigation
+            return 0;  // Let WM_CHAR handle typing (Enter, Space, letters, Backspace) without triggering navigation
         }
         if (page_ == Page::RingDojo && (wp == VK_SPACE || wp == VK_RETURN)) {
             trigger_ring_dojo_press();
@@ -3373,6 +3416,10 @@ LRESULT LauncherApp::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         clear_bitmap_caches();
         refresh_all(state_);
+        if (state_.settings.experimental_beta != global_cfg_.experimental_beta) {
+            global_cfg_.experimental_beta = state_.settings.experimental_beta;
+            save_global_config(state_.paths.root_dir, global_cfg_);
+        }
         trilogy_summaries_ = load_trilogy_summaries(state_.paths.root_dir);
         audio_.set_enabled(global_cfg_.chimes);
         audio_.set_volume(state_.settings.chime_volume);

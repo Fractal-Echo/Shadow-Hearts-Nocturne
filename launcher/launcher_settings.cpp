@@ -30,6 +30,17 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                         audio_.play(SoundCue::Click);
                         Settings stock{};
                         stock.experimental_beta = false;
+                        // Preserve user pack/mod/cheat order lists and Launcher UI preferences
+                        stock.texture_packs = state_.settings.texture_packs;
+                        stock.video_packs = state_.settings.video_packs;
+                        stock.active_mods = state_.settings.active_mods;
+                        stock.active_cheats = state_.settings.active_cheats;
+                        stock.launcher_fullscreen = state_.settings.launcher_fullscreen;
+                        stock.launcher_hide_on_play = state_.settings.launcher_hide_on_play;
+                        stock.launcher_hero_screenshot = state_.settings.launcher_hero_screenshot;
+                        stock.launcher_chimes = state_.settings.launcher_chimes;
+                        stock.chime_volume = state_.settings.chime_volume;
+                        stock.cover_mode = state_.settings.cover_mode;
                         state_.settings = stock;
                         global_cfg_.experimental_beta = false;
                         save_global_config(state_.paths.root_dir, global_cfg_);
@@ -122,7 +133,7 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
     const float lx = view.left;
     const float rx = view.left + cw + col_gap;
 
-    const float content_h = (settings_subtab_ == 0) ? (is_ps1 ? 520.0f : (beta_on ? 840.0f : 620.0f))
+    const float content_h = (settings_subtab_ == 0) ? (is_ps1 ? 540.0f : (beta_on ? 890.0f : 640.0f))
                           : (settings_subtab_ == 1) ? (is_ps1 ? 440.0f : 680.0f)
                           : (settings_subtab_ == 2) ? 420.0f
                           : (is_ps1 ? 260.0f : 440.0f);
@@ -335,7 +346,7 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
             cy += 56.0f;
             draw_segmented_row(rt, "set_kdl_preset", rx + 6, cy, cw - 12,
                                nocturne::i18n::tr("launcher.settings.kdl_preset", "Koudelka Visual Preset"),
-                               {"Raw PS1", "Noir", "Crisp", "Vibrant"}, std::clamp(state_.settings.visual_preset, 0, 3), pal, [this](int idx) {
+                               {"Raw PS1", "Noir", "Crisp", "Vibrant", "Candle"}, std::clamp(state_.settings.visual_preset, 0, 4), pal, [this](int idx) {
                                    state_.settings.visual_preset = idx; persist_settings();
                                });
             cy += 56.0f;
@@ -641,11 +652,13 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                             : nocturne::i18n::tr("launcher.settings.fast_disc_sub", "~16x faster area loads (OFF for authentic PS2 DVD speed)"),
                         state_.settings.fast_disc, pal, [this](bool v) { state_.settings.fast_disc = v; persist_settings(); });
         cy += 46.0f;
-        draw_toggle_row(rt, "set_autosave", lx + 6, cy, cw - 12,
-                        nocturne::i18n::tr("launcher.settings.autosave", "Area-Transition Autosave"),
-                        nocturne::i18n::tr("launcher.settings.autosave_sub", "Rolling safety save on new area entry (never overwrites Slots 0-9)"),
-                        state_.settings.autosave, pal, [this](bool v) { state_.settings.autosave = v; persist_settings(); });
-        cy += 46.0f;
+        if (!is_ps1) {
+            draw_toggle_row(rt, "set_autosave", lx + 6, cy, cw - 12,
+                            nocturne::i18n::tr("launcher.settings.autosave", "Area-Transition Autosave"),
+                            nocturne::i18n::tr("launcher.settings.autosave_sub", "Rolling safety save on new area entry (never overwrites Slots 0-9)"),
+                            state_.settings.autosave, pal, [this](bool v) { state_.settings.autosave = v; persist_settings(); });
+            cy += 46.0f;
+        }
         if (beta_on) {
             {
                 static constexpr int kSp[5] = {15, 2, 3, 4, 0};

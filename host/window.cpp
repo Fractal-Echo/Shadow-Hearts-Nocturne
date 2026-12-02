@@ -314,7 +314,7 @@ int g_vignette = 0;
 bool g_gpu_binning_on = true;
 bool g_adaptive_scale = false;
 int g_adaptive_high_count = 0, g_adaptive_low_count = 0;
-bool g_hd_textures_on = true;
+bool g_hd_textures_on = false;
 bool g_hd_fmv_on = false;
 bool g_tex_dump_on = false;
 bool g_fmv_dump_on = false;
@@ -3300,11 +3300,20 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
         g_tex_dump_on = next && (g_keys.tex_dump != 0);
         g_fmv_dump_on = next && (g_keys.fmv_dump != 0);
         g_turbo_ring_pause.store(next && (g_keys.turbo_ring_pause != 0), std::memory_order_relaxed);
+#ifdef PS2_GPU
+        ps2::gs::gpu::set_tex_overrides_enabled(g_hd_textures_on);
+        ps2::gs::gpu::set_tex_dump_enabled(g_tex_dump_on);
+#endif
+        fmvplayer::set_enabled(g_hd_fmv_on);
+        apply_video_params();
         {
             std::lock_guard<std::mutex> mlk(g_mod_mutex);
             g_cheat_engine_boot_done = false;
             const std::filesystem::path gdir = ps2::os::path(ps2::g_options.game_dir);
             g_cheat_engine.load(gdir, /*is_ps1=*/false, g_keys.active_cheats, next && !g_coop.active());
+            if (!next) {
+                g_mod_engine.clear();
+            }
         }
         set_notice(next
             ? nocturne::i18n::tr("qm.beta.toast_on", "Experimental / Beta Features: ON (Use at your own risk)")
@@ -3802,16 +3811,34 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
         set_notice(std::string("Titlebar FPS/perf: ") + (g_title_perf ? "on" : "off"));
         break;
     case Command::reset_graphics:
+        g_experimental_beta.store(false, std::memory_order_relaxed);
+        g_keys.experimental_beta = 0;
+        g_turbo_toggled.store(false, std::memory_order_relaxed);
+        g_turbo_ring_pause.store(false, std::memory_order_relaxed);
+        g_keys.turbo_ring_pause = 0;
         g_aspect_mode = 0;
         g_true_widescreen = false;
         g_fmv_keep_43 = false;
+        g_keys.fmv_keep_43 = 0;
+        g_hd_textures_on = false;
+        g_keys.hd_textures = 0;
+        g_tex_dump_on = false;
+        g_keys.tex_dump = 0;
+        g_fmv_dump_on = false;
+        g_keys.fmv_dump = 0;
+#ifdef PS2_GPU
+        ps2::gs::gpu::set_tex_overrides_enabled(false);
+        ps2::gs::gpu::set_tex_dump_enabled(false);
+#endif
         g_hd_fmv_on = false;
         g_keys.hd_fmv = 0;
         fmvplayer::set_enabled(false);
         g_gameplay_60fps.store(false, std::memory_order_relaxed);
         g_keys.gameplay_60fps = 0;
         g_force_bilinear_3d = false;
+        g_keys.force_bilinear_3d = 0;
         g_ssaa_downsample = false;
+        g_keys.ssaa_downsample = 0;
         g_hud_anchor_mode = 0;
         g_anisotropy = 16;
         g_fsr_upscale = 0;
@@ -3820,25 +3847,43 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
         g_lod_bias = 0;
         g_color_temp = 0;
         g_film_grain = 0;
+        g_keys.film_grain = 0;
         g_crt_mask = 0;
+        g_keys.crt_mask = 0;
         g_brightness = 0;
         g_contrast = 100;
         g_saturation = 100;
         g_gamma = 100;
         g_scanlines = 0;
+        g_keys.scanlines = 0;
         g_deinterlace = true;
         g_ssao = 0;
+        g_keys.ssao = 0;
         g_bloom = 0;
         g_ssgi = 0;
+        g_keys.ssgi = 0;
         g_filmic = false;
+        g_keys.filmic = 0;
         g_vignette = 0;
+        {
+            std::lock_guard<std::mutex> mlk(g_mod_mutex);
+            g_mod_engine.clear();
+            g_cheat_engine_boot_done = false;
+            const std::filesystem::path gdir = ps2::os::path(ps2::g_options.game_dir);
+            g_cheat_engine.load(gdir, /*is_ps1=*/false, g_keys.active_cheats, false);
+        }
         apply_video_params();
         rewrite_keys_file([](const std::string &t) {
-            std::string s = keymap::with_setting(t, "aspect", "4:3");
+            std::string s = keymap::with_setting(t, "experimental_beta", "off");
+            s = keymap::with_setting(s, "aspect", "4:3");
             s = keymap::with_setting(s, "true_widescreen", "off");
             s = keymap::with_setting(s, "fmv_keep_43", "off");
+            s = keymap::with_setting(s, "hd_textures", "off");
+            s = keymap::with_setting(s, "tex_dump", "off");
+            s = keymap::with_setting(s, "fmv_dump", "off");
             s = keymap::with_setting(s, "hd_fmv", "off");
             s = keymap::with_setting(s, "gameplay_60fps", "off");
+            s = keymap::with_setting(s, "turbo_ring_pause", "off");
             s = keymap::with_setting(s, "force_bilinear_3d", "off");
             s = keymap::with_setting(s, "ssaa_downsample", "off");
             s = keymap::with_setting(s, "hud_anchor", "off");

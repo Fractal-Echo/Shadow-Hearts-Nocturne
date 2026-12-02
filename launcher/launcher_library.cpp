@@ -447,7 +447,7 @@ void LauncherApp::render_library(ID2D1RenderTarget *rt, D2D1_RECT_F area, const 
             // Clicking the grimoire opens it (if imported) or prompts to import
             const std::string item_id = item.id;
             const D2D1_RECT_F main_click_r{tr.left, tr.top, tr.right, ready ? (tr.bottom - 38.0f) : tr.bottom};
-            hits_.push_back({tid, main_click_r, [this, item_id, ready]() {
+            push_hit({tid, main_click_r, [this, item_id, ready]() {
                 if (ready) {
                     open_library_reader(item_id);
                 } else {
@@ -507,6 +507,9 @@ void LauncherApp::render_reader_overlay(ID2D1RenderTarget *rt, float w, float h,
 
     // Replace underlying page hits so clicks stay inside the Tome Reader
     hits_.clear();
+    hover_tooltip_text_.clear();
+    hover_credit_active_ = false;
+    has_clip_rect_ = false;
 
     ID2D1SolidColorBrush *b = nullptr;
     if (SUCCEEDED(rt->CreateSolidColorBrush(col_rgba(7, 5, 8, 0.96f), &b)) && b) {

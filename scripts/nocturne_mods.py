@@ -95,7 +95,7 @@ def resolve_target_dir(install_dir: Path, game_slug: str, entry: dict) -> Path:
     if not folder or "/" in folder or "\\" in folder or ".." in folder or ":" in folder:
         raise ValueError(f"Unsafe mod folder name: {folder!r}")
     scope = str(entry.get("install_scope") or "").strip().lower()
-    if scope == "shared" or str(entry.get("game") or "").strip().lower() in ("all", "shared", "all_ps2"):
+    if scope == "shared" or str(entry.get("game") or "").strip().lower() in ("all", "shared", "all_ps2", "emigre", "quadrilogy"):
         return install_dir / "games" / "shared" / "mods" / folder
     return install_dir / "games" / norm_slug(game_slug) / "mods" / folder
 
@@ -104,7 +104,7 @@ def installed_version(install_dir: Path, game_slug: str, entry: dict) -> tuple[s
     """Return (status, installed_ver) where status in {'not_installed','installed','update_available'}."""
     folder = str(entry.get("folder") or entry.get("id") or "")
     scope = str(entry.get("install_scope") or "").strip().lower()
-    is_shared = scope == "shared" or str(entry.get("game") or "").strip().lower() in ("all", "shared", "all_ps2")
+    is_shared = scope == "shared" or str(entry.get("game") or "").strip().lower() in ("all", "shared", "all_ps2", "emigre", "quadrilogy")
     shared_dir = install_dir / "games" / "shared" / "mods" / folder
     game_dir = install_dir / "games" / norm_slug(game_slug) / "mods" / folder
     candidates = [shared_dir, game_dir] if is_shared else [game_dir, shared_dir]

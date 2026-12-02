@@ -334,7 +334,10 @@ def upscale_batch_for_model(
                 f"  [batch] {model_name}: upscaling {len(prepared)} texture(s) "
                 f"({start + 1}-{start + len(chunk)} of {total})..."
             )
+            models_dir = exe.parent / "models"
             cmd = [str(exe), "-i", str(in_dir), "-o", str(out_dir), "-n", model_name, "-s", "4", "-f", "png"]
+            if models_dir.is_dir():
+                cmd.extend(["-m", str(models_dir)])
             proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
             if proc.returncode != 0:
                 print(f"  [err] Real-ESRGAN batch failed ({model_name}): {proc.stderr.strip()}")

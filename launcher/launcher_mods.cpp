@@ -1270,8 +1270,14 @@ void LauncherApp::render_tools(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pa
                     });
         draw_button(rt, "mod_new_scaffold", D2D1::RectF(mc.left + 24 + iw, my, mc.left + 16 + mw, my + 32),
                     "New Mod Scaffold", pal.card_hover, pal.border, pal.text, false, [this]() {
+                        std::string mod_name = "MyCustomMod";
+                        std::error_code ec;
+                        const auto mods_root = state_.paths.game_dir / "mods";
+                        for (int n = 2; n < 100 && std::filesystem::exists(mods_root / mod_name, ec); ++n) {
+                            mod_name = "MyCustomMod_" + std::to_string(n);
+                        }
                         std::string msg;
-                        if (create_mod_scaffold(state_.paths, "MyCustomMod", &msg)) {
+                        if (create_mod_scaffold(state_.paths, mod_name, &msg)) {
                             refresh_all(state_);
                             packs_view_mode_ = 2;
                         }

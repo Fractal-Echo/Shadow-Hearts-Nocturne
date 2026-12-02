@@ -103,8 +103,8 @@ struct Config {
     int true_widescreen = 0;         // 0 = stock 4:3 framing (default), 1 = Hor+ 16:9 3D camera projection & frustum fix
     int autosave = 1;                // 1 = rolling area-transition autosave (autosave.state, default), 0 = off
     int power_save = 1;              // 1 = pause when minimized & throttle to 15 FPS when unfocused (default), 0 = off
-    // HD Texture Packs, Smart Runtime Dumper & HD FMV Replacement
-    int hd_textures = 1;             // 1 = load enabled packs under mods/textures/ (default), 0 = off
+    // HD Texture Packs, Smart Runtime Dumper & HD FMV Replacement ([BETA] default OFF)
+    int hd_textures = 0;             // [BETA] 1 = load enabled packs under texture_packs/ or mods/textures/, 0 = off (default)
     int hd_fmv = 0;                  // [BETA] 1 = play matching .mp4 cutscenes under video_packs/ or mods/fmv/, 0 = off (default)
     int tex_dump = 0;                // 0 = off (default), 1 = dump static textures to dumps/textures/
     int fmv_dump = 0;                // 0 = off (default), 1 = log & dump MPEG-2 cutscenes to dumps/fmv/

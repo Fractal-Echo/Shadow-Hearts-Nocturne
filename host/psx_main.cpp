@@ -120,19 +120,29 @@ bool load_psx_game_dll(const std::filesystem::path &dll_path, psx::System &sys, 
     const auto layout_fn = reinterpret_cast<psx::PsxGameLayoutFn>(dlsym(mod, "nocturne_psx_game_layout"));
     const auto init_fn = reinterpret_cast<psx::PsxGameInitFn>(dlsym(mod, "nocturne_psx_game_init"));
 #endif
+    auto unload_mod = [&]() {
+#ifdef _WIN32
+        if (mod) { FreeLibrary(mod); mod = nullptr; }
+#else
+        if (mod) { dlclose(mod); mod = nullptr; }
+#endif
+    };
     if (!abi_fn || !layout_fn || !init_fn) {
+        unload_mod();
         err_out = "Invalid PS1 game.dll (missing nocturne_psx_game_* exports): " + dll_path.string();
         return false;
     }
     const std::uint32_t dll_abi = abi_fn();
     const std::uint64_t dll_layout = layout_fn();
     if (dll_abi != psx::kPsxGameAbiVersion || dll_layout != psx::psx_game_dll_layout()) {
+        unload_mod();
         err_out = "ABI mismatch in " + dll_path.string() + " (game.dll ABI " + std::to_string(dll_abi) +
                   " != engine ABI " + std::to_string(psx::kPsxGameAbiVersion) +
                   "). Please run Shadow Hearts Nocturne Updater/Setup to rebuild Koudelka's game module.";
         return false;
     }
     if (!init_fn(&psx_host, &sys)) {
+        unload_mod();
         err_out = "nocturne_psx_game_init() failed for " + dll_path.string();
         return false;
     }
@@ -3261,10 +3271,12 @@ int main(int argc, char **argv) {
                         show_toast(turbo_toggle ? "Fast-Forward: ON" : "Fast-Forward: OFF");
                     }
                 } else if (!menu_open && sym == SDLK_F2) {
-                    cfg.scanlines = (cfg.scanlines == 0) ? 25 : 0;
-                    keys_text = keymap::with_setting(keys_text, "scanlines", std::to_string(cfg.scanlines));
-                    persist_keys();
-                    show_toast(cfg.scanlines ? "CRT Scanlines: ON (25%)" : "CRT Scanlines: OFF");
+                    if (cfg.experimental_beta != 0) {
+                        cfg.scanlines = (cfg.scanlines == 0) ? 25 : 0;
+                        keys_text = keymap::with_setting(keys_text, "scanlines", std::to_string(cfg.scanlines));
+                        persist_keys();
+                        show_toast(cfg.scanlines ? "CRT Scanlines: ON (25%)" : "CRT Scanlines: OFF");
+                    }
                 } else if (!menu_open && !photo_mode && sym == SDLK_F5) {
                     if (save_koudelka_slot(states_dir, cfg.save_slot, sys, gpu, mdec, spu)) {
                         invalidate_slot_preview();

@@ -94,7 +94,7 @@ struct Values {
     bool gpu_submit_on = true;
     bool gpu_binning_on = true;
     bool adaptive_scale = false;
-    bool hd_textures_on = true;
+    bool hd_textures_on = false;
     std::string hd_textures_detail;
     bool hd_fmv_on = false;
     std::string hd_fmv_detail;
