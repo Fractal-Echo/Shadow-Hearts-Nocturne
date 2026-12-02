@@ -53,13 +53,40 @@ void LauncherApp::render_saves_media(ID2D1RenderTarget *rt, D2D1_RECT_F area, co
         draw_text(rt, slot_badge, fmt_body_, D2D1::RectF(x + 158, y0 + 6, x + 380, y0 + 30), pal.text_dim);
     }
 
-    // Top-right quick actions
-    const D2D1_RECT_F r_open{x + w - 126, y0, x + w, y0 + 32};
-    const D2D1_RECT_F r_exp{r_open.left - 150, y0, r_open.left - 8, y0 + 32};
-    const D2D1_RECT_F r_bak{r_exp.left - 158, y0, r_exp.left - 8, y0 + 32};
+    // Top-right folder shortcuts (Row 1 — never overlaps sub-tabs even at compact window widths)
+    const D2D1_RECT_F r_open{x + w - 122.0f, y0, x + w, y0 + 32.0f};
+    const D2D1_RECT_F r_baks{r_open.left - 140.0f, y0, r_open.left - 8.0f, y0 + 32.0f};
 
+    draw_button(rt, "sm_open_backups", r_baks,
+                nocturne::i18n::tr("launcher.saves.open_backups", "Open Backups"),
+                pal.card_bg, pal.border, pal.text_dim, false, [this]() {
+                    std::error_code ec;
+                    const auto sio2_bak = state_.paths.game_dir / "memcard.backups";
+                    if (!std::filesystem::exists(state_.paths.backups_dir, ec) &&
+                        std::filesystem::exists(sio2_bak, ec)) {
+                        open_in_explorer(sio2_bak);
+                    } else {
+                        std::filesystem::create_directories(state_.paths.backups_dir, ec);
+                        open_in_explorer(state_.paths.backups_dir);
+                    }
+                });
+    register_tooltip(r_baks, nocturne::i18n::tr("launcher.tooltip.open_backups",
+        "Open this game's backups/ folder (auto-backups, .zip bundles, and recovered memory cards) in Windows Explorer."));
+
+    draw_button(rt, "sm_open", r_open,
+                nocturne::i18n::tr("launcher.saves.open_folder", "Open Folder"),
+                pal.card_bg, pal.border, pal.text_dim, false, [this]() {
+                    open_in_explorer(saves_subtab_ == 1 ? state_.paths.game_dir : state_.paths.states_dir);
+                });
+    register_tooltip(r_open, nocturne::i18n::tr("launcher.tooltip.open_saves",
+        "Open this game's saves/memory-card folder in Windows Explorer."));
+
+    // Row 2 quick actions: Import (when Beta Suite is off), Backup Memory Card, Export .zip Bundle
+    const float y1 = y0 + 38.0f;
+    float ax = x;
     if (!beta_on) {
-        const D2D1_RECT_F r_imp{r_bak.left - 172, y0, r_bak.left - 8, y0 + 32};
+        const D2D1_RECT_F r_imp{ax, y1, ax + 170.0f, y1 + 30.0f};
+        ax = r_imp.right + 8.0f;
         const bool is_ps1_game = (active_game_ == GameId::Koudelka);
         draw_button(rt, "sm_import_mc", r_imp,
                     is_ps1_game
@@ -92,6 +119,8 @@ void LauncherApp::render_saves_media(ID2D1RenderTarget *rt, D2D1_RECT_F area, co
                     "Import a standard 8 MB PCSX2 Memory Card (.ps2). Automatically backs up your current memcard.ps2 first."));
     }
 
+    const D2D1_RECT_F r_bak{ax, y1, ax + 168.0f, y1 + 30.0f};
+    ax = r_bak.right + 8.0f;
     draw_button(rt, "sm_backup_mc", r_bak,
                 nocturne::i18n::tr("launcher.saves.backup_mc", "Backup Memory Card"),
                 with_a(pal.accent_crimson, 0.35f), pal.border_hi, pal.text, false, [this]() {
@@ -102,6 +131,7 @@ void LauncherApp::render_saves_media(ID2D1RenderTarget *rt, D2D1_RECT_F area, co
     register_tooltip(r_bak, nocturne::i18n::tr("launcher.tooltip.backup_mc",
         "Creates a timestamped backup copy of your current Memory Card in this game's backups/ folder."));
 
+    const D2D1_RECT_F r_exp{ax, y1, ax + 158.0f, y1 + 30.0f};
     draw_button(rt, "sm_export_bundle", r_exp,
                 nocturne::i18n::tr("launcher.saves.export_zip", "Export .zip Bundle"),
                 with_a(pal.accent_crimson, 0.50f), pal.border_hi, pal.text, false, [this]() {
@@ -112,15 +142,7 @@ void LauncherApp::render_saves_media(ID2D1RenderTarget *rt, D2D1_RECT_F area, co
     register_tooltip(r_exp, nocturne::i18n::tr("launcher.tooltip.export_zip",
         "Packs your Memory Card, Save States, and Trophies for this game into a single portable .nocturne-save.zip backup."));
 
-    draw_button(rt, "sm_open", r_open,
-                nocturne::i18n::tr("launcher.saves.open_folder", "Open Folder"),
-                pal.card_bg, pal.border, pal.text_dim, false, [this]() {
-                    open_in_explorer(saves_subtab_ == 1 ? state_.paths.game_dir : state_.paths.states_dir);
-                });
-    register_tooltip(r_open, nocturne::i18n::tr("launcher.tooltip.open_saves",
-        "Open this game's saves/memory-card folder in Windows Explorer."));
-
-    const D2D1_RECT_F view{x, y0 + 46.0f, x + w, area.bottom - 18.0f};
+    const D2D1_RECT_F view{x, y1 + 40.0f, x + w, area.bottom - 18.0f};
     if (saves_subtab_ == 1) {
         render_memcard_manager(rt, view, pal);
         return;

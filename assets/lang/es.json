@@ -834,6 +834,8 @@
     "mc.alert.damaged_kept": "Aviso ECC de tarjeta — copia de respaldo guardada como *.damaged-*.ps2",
     "mc.alert.fallback_fresh": "Tarjeta ilegible — original protegida; usando memcard.fresh.ps2",
     "mc.alert.unusable_none": "Tarjeta ilegible — Ranura 1 desactivada para proteger tus archivos",
-    "mc.alert.ps1_corrupt_backup": "Tarjeta de memoria PS1 ilegible — respaldo guardado en backups/memcard_corrupt_*.mcr"
+    "mc.alert.ps1_corrupt_backup": "Tarjeta de memoria PS1 ilegible — respaldo guardado en backups/memcard_corrupt_*.mcr",
+    "launcher.saves.open_backups": "Abrir respaldos",
+    "launcher.tooltip.open_backups": "Abre la carpeta backups/ de este juego (respaldos automáticos, paquetes .zip y tarjetas recuperadas) en el Explorador."
   }
 }

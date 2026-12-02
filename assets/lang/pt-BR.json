@@ -834,6 +834,8 @@
     "mc.alert.damaged_kept": "Aviso ECC do Memory Card — cópia salva como *.damaged-*.ps2",
     "mc.alert.fallback_fresh": "Memory Card ilegível — original protegido; usando memcard.fresh.ps2",
     "mc.alert.unusable_none": "Memory Card ilegível — Slot 1 desativado para proteger seus arquivos",
-    "mc.alert.ps1_corrupt_backup": "Memory Card PS1 ilegível — backup salvo em backups/memcard_corrupt_*.mcr"
+    "mc.alert.ps1_corrupt_backup": "Memory Card PS1 ilegível — backup salvo em backups/memcard_corrupt_*.mcr",
+    "launcher.saves.open_backups": "Abrir backups",
+    "launcher.tooltip.open_backups": "Abre a pasta backups/ deste jogo (backups automáticos, pacotes .zip e memory cards recuperados) no Explorer."
   }
 }

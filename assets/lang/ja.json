@@ -834,6 +834,8 @@
     "mc.alert.damaged_kept": "メモリーカードECC警告 — バックアップを *.damaged-*.ps2 に保存しました",
     "mc.alert.fallback_fresh": "メモリーカード読込不可 — 元データを保護し memcard.fresh.ps2 を使用します",
     "mc.alert.unusable_none": "メモリーカード読込不可 — ファイル保護のためスロット1を無効化しました",
-    "mc.alert.ps1_corrupt_backup": "PS1メモリーカード読込不可 — backups/memcard_corrupt_*.mcr にバックアップしました"
+    "mc.alert.ps1_corrupt_backup": "PS1メモリーカード読込不可 — backups/memcard_corrupt_*.mcr にバックアップしました",
+    "launcher.saves.open_backups": "バックアップを開く",
+    "launcher.tooltip.open_backups": "このゲームの backups/ フォルダ（自動バックアップ・.zip・復旧メモリーカード）をエクスプローラーで開きます。"
   }
 }

@@ -834,6 +834,8 @@
     "mc.alert.damaged_kept": "Avertissement ECC carte mémoire — copie enregistrée en *.damaged-*.ps2",
     "mc.alert.fallback_fresh": "Carte mémoire illisible — original préservé ; memcard.fresh.ps2 utilisé",
     "mc.alert.unusable_none": "Carte mémoire illisible — Emplacement 1 désactivé pour protéger vos fichiers",
-    "mc.alert.ps1_corrupt_backup": "Carte mémoire PS1 illisible — sauvegarde créée dans backups/memcard_corrupt_*.mcr"
+    "mc.alert.ps1_corrupt_backup": "Carte mémoire PS1 illisible — sauvegarde créée dans backups/memcard_corrupt_*.mcr",
+    "launcher.saves.open_backups": "Ouvrir sauvegardes",
+    "launcher.tooltip.open_backups": "Ouvrir le dossier backups/ de ce jeu (sauvegardes auto, archives .zip et cartes récupérées) dans l'Explorateur."
   }
 }

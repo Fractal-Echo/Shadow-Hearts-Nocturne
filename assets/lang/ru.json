@@ -834,6 +834,8 @@
     "mc.alert.damaged_kept": "Предупреждение ECC карты памяти — резервная копия сохранена в *.damaged-*.ps2",
     "mc.alert.fallback_fresh": "Карта памяти нечитаема — оригинал сохранён; используется memcard.fresh.ps2",
     "mc.alert.unusable_none": "Карта памяти нечитаема — Слот 1 отключён для защиты файлов",
-    "mc.alert.ps1_corrupt_backup": "Карта памяти PS1 нечитаема — резервная копия в backups/memcard_corrupt_*.mcr"
+    "mc.alert.ps1_corrupt_backup": "Карта памяти PS1 нечитаема — резервная копия в backups/memcard_corrupt_*.mcr",
+    "launcher.saves.open_backups": "Открыть резервы",
+    "launcher.tooltip.open_backups": "Открыть папку backups/ этой игры (автобэкапы, .zip-архивы и восстановленные карты памяти) в Проводнике."
   }
 }

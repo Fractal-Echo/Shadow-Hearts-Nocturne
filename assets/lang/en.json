@@ -834,6 +834,8 @@
     "mc.alert.damaged_kept": "Memory Card ECC warning — backup copy saved as *.damaged-*.ps2",
     "mc.alert.fallback_fresh": "Memory Card unreadable — original kept safe; using memcard.fresh.ps2",
     "mc.alert.unusable_none": "Memory Card unreadable — Slot 1 disabled to protect your files",
-    "mc.alert.ps1_corrupt_backup": "PS1 Memory Card unreadable — backed up to backups/memcard_corrupt_*.mcr"
+    "mc.alert.ps1_corrupt_backup": "PS1 Memory Card unreadable — backed up to backups/memcard_corrupt_*.mcr",
+    "launcher.saves.open_backups": "Open Backups",
+    "launcher.tooltip.open_backups": "Open this game's backups/ folder (auto-backups, .zip bundles, and recovered memory cards) in Windows Explorer."
   }
 }
