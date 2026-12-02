@@ -389,6 +389,40 @@ void test_pgxp_and_d3d11_hw_renderer() {
         gpu.write_gp0((1u << 16) | 2u);
         check_eq("CopyVram CPU-only pixel 0 bit-exact", gpu.vram[320], 0x1234u);
         check_eq("CopyVram CPU-only pixel 1 bit-exact", gpu.vram[321], 0xABCDu);
+
+        // 5. Issue #20 Regression: Direct 15-bit RTT textured draw sampling a HW-rendered framebuffer
+        //    (without GP0(0x80) CopyVram) must sync live rt_tex tiles back to vram_1x while preserving
+        //    adjacent CPU-uploaded pixels in the same 256x256 texture page!
+        gpu.write_gp0(0x02FF0000u);  // Stale blue FillRect at (0,0,64,64)
+        gpu.write_gp0(0x00000000u);
+        gpu.write_gp0((64u << 16) | 64u);
+        // Upload bit-exact CPU pixel at (192, 0) in the same (0,0) 256x256 texture page
+        gpu.write_gp0(0xA0000000u);
+        gpu.write_gp0(0x000000C0u);  // x=192, y=0
+        gpu.write_gp0((1u << 16) | 2u);
+        gpu.write_gp0(0x56789ABCu);
+        // Render bright red flat triangle into (0,0)-(63,63) on D3D11 HW (does NOT touch 1x CPU vram[])
+        gpu.write_gp0(0xE3000000u);
+        gpu.write_gp0(0xE4000000u | (63u << 10) | 63u);
+        gpu.write_gp0(0x200000FFu);  // R=255, G=0, B=0
+        gpu.write_gp0(0x00000000u);
+        gpu.write_gp0(0x00000040u);
+        gpu.write_gp0(0x00400000u);
+        // Now draw a 15-bit direct (tex_depth=2, tpage=(0,0)) textured triangle at (320,0) sampling (0,0)-(32,32)
+        gpu.write_gp0(0xE3000000u | 320u);
+        gpu.write_gp0(0xE4000000u | (63u << 10) | 383u);
+        // GP0(0x25) = Textured flat triangle (raw texture), tpage attr: tex_depth=2 (bit 8) -> 0x0100
+        gpu.write_gp0(0x25808080u);
+        gpu.write_gp0(0x00000140u);  // v0 = (320, 0)
+        gpu.write_gp0(0x00000000u);  // uv0 = (0, 0), clut=0
+        gpu.write_gp0(0x00000160u);  // v1 = (352, 0)
+        gpu.write_gp0(0x01000020u);  // uv1 = (32, 0), tpage=0x0100 (15-bit direct at (0,0))
+        gpu.write_gp0(0x00200140u);  // v2 = (320, 32)
+        gpu.write_gp0(0x00002000u);  // uv2 = (0, 32)
+        const std::uint16_t rtt_synced = gpu.vram[8 * psx::Gpu::kVramWidth + 8];
+        check_eq("D3D11 15-bit RTT synced live red >= 28", ((rtt_synced & 0x1Fu) >= 28u) ? 1u : 0u, 1u);
+        check_eq("D3D11 15-bit RTT not stale blue", (((rtt_synced >> 10) & 0x1Fu) <= 2u) ? 1u : 0u, 1u);
+        check_eq("D3D11 15-bit RTT preserved adjacent CPU sprite pixel", gpu.vram[192], 0x9ABCu);
     }
 }
 
