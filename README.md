@@ -12,6 +12,7 @@
 [![Release](https://img.shields.io/github/v/release/NfgOdin/Shadow-Hearts-Nocturne?style=for-the-badge&color=9B1B30&label=Latest%20Release)](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/releases/download/v1.0.0/Nocturne-main-v1.0.0-Win.zip)
 [![License: MIT](https://img.shields.io/badge/License-MIT-C8A45D?style=for-the-badge)](LICENSE)
 [![Games](https://img.shields.io/badge/%C3%89migr%C3%A9%20Collection-Koudelka%20%7C%20SH1%20%7C%20SH2%20%7C%20SH3-2B1B3D?style=for-the-badge)](#supported-collection-titles)
+[![Reddit: r/ShadowHeartsNocturne](https://img.shields.io/badge/Reddit-r%2FShadowHeartsNocturne-FF4500?style=for-the-badge&logo=reddit&logoColor=white)](https://www.reddit.com/r/ShadowHeartsNocturne/)
 
 <br>
 
@@ -23,7 +24,7 @@
 
 *Unified inside a single 1890s Gothic Direct2D Soul Chronicle Hub (`Shadow Hearts Nocturne.exe`), powered by native C++20 static recompilation (`psxrecomp` + customized `ps2-native-recomp`) with a Shared Engine + Per-Game `game.dll` architecture for fast Quick Updates, a clean-room *Covenant* Director's Cut Upgrader, *Koudelka* high-poly `.glb` 3D Model Swaps, Online & LAN Co-op (Beta), a 4-Layer Lua/C++ Mod Engine, an interactive Grimoire Archives Library, and a Collectible Card Album.*
 
-[**✨ What's New in `v1.0.0`**](#whats-new-in-v100) · [**🌙 Nightly Edition (`nightly`)**](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/tree/nightly) · [**⬇ Direct Download (`Nocturne-main-v1.0.0-Win.zip`)**](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/releases/download/v1.0.0/Nocturne-main-v1.0.0-Win.zip) · [**🚀 Quick Start**](#quick-start-5-minutes-to-play) · [**📖 All Tutorials**](#complete-step-by-step-tutorials) · [**🛠 FAQ**](#troubleshooting--faq)
+[**✨ What's New in `v1.0.0`**](#whats-new-in-v100) · [**🌙 Nightly Edition (`nightly`)**](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/tree/nightly) · [**⬇ Direct Download (`Nocturne-main-v1.0.0-Win.zip`)**](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/releases/download/v1.0.0/Nocturne-main-v1.0.0-Win.zip) · [**🚀 Quick Start**](#quick-start-5-minutes-to-play) · [**💬 Reddit (`r/ShadowHeartsNocturne`)**](https://www.reddit.com/r/ShadowHeartsNocturne/) · [**📖 All Tutorials**](#complete-step-by-step-tutorials) · [**🛠 FAQ**](#troubleshooting--faq)
 
 </div>
 
@@ -105,6 +106,7 @@
 - [Troubleshooting & FAQ](#troubleshooting--faq)
 - [Folder Layout Reference](#folder-layout-reference)
 - [Building & Testing From Source (Developers)](#building--testing-from-source-developers)
+- [💬 Community, Mods & Suggestions (`r/ShadowHeartsNocturne`)](#-community-mods--suggestions-rshadowheartsnocturne)
 - [Credits & License](#credits--license)
 
 ---
@@ -675,6 +677,15 @@ foreach ($t in @("analysis_tailcall","elf_bss","codegen_fallthrough","codegen_la
 ```
 
 For deep engine architecture notes (`SDRV_IOP`, `IOPUTY`, `FIO`, `MWo3` overlays, GPU tile binning, `SSHSys::DiskChange`), see [`SHADOW_HEARTS_COVENANT.md`](SHADOW_HEARTS_COVENANT.md), [`docs/MODDING_GUIDE.md`](docs/MODDING_GUIDE.md), and [`docs/LOCALIZATION.md`](docs/LOCALIZATION.md).
+
+---
+
+## 💬 Community, Mods & Suggestions (`r/ShadowHeartsNocturne`)
+
+Want to talk about **Shadow Hearts: Nocturne**, share your **mods or HD texture/FMV packs**, pitch **feature suggestions**, post ultrawide screenshots, find **Co-op partners**, or chat with other fans of the **Émigré Collection** (*Koudelka* & *Shadow Hearts* 1–3)?
+
+- **Official Subreddit:** [**reddit.com/r/ShadowHeartsNocturne**](https://www.reddit.com/r/ShadowHeartsNocturne/) — The hub for community discussion, mod showcases, feature ideas, guides, and general feedback!
+- **Found a Bug or Crash?** Open a [**GitHub Issue**](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/issues) with your GPU/OS and logs from `games\<slug>\logs\` (or switch to [**Nightly Edition (`nightly`)**](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/tree/nightly) to use the 1-click Launcher Bug Reporter and Credits & Notable Mentions showcase).
 
 ---
 
