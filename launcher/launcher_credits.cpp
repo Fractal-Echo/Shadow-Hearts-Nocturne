@@ -338,7 +338,9 @@ std::string extract_github_handle(const std::string &url) {
 
 bool is_collective_credit_entry(const std::string &name) {
     const std::string low = to_lower_ascii(name);
-    return low == "github stargazers" || low == "shadow hearts community";
+    return low == "github stargazers" ||
+           low == "shadow hearts community" ||
+           low == "shadow hearts & koudelka community";
 }
 
 namespace {
@@ -786,10 +788,10 @@ void LauncherApp::render_credits_view(ID2D1RenderTarget *rt, D2D1_RECT_F view, c
 
     // 1. Controls Bar: Live status + Request Credit + Rules/How to Join + Sort + Refresh
     float cy = view.top;
-    const D2D1_RECT_F r_ref{x1 - 98.0f, cy, x1, cy + 28.0f};
-    const D2D1_RECT_F r_sort{r_ref.left - 126.0f, cy, r_ref.left - 6.0f, cy + 28.0f};
-    const D2D1_RECT_F r_rules{r_sort.left - 166.0f, cy, r_sort.left - 6.0f, cy + 28.0f};
-    const D2D1_RECT_F r_pet{r_rules.left - 166.0f, cy, r_rules.left - 6.0f, cy + 28.0f};
+    const D2D1_RECT_F r_ref{x1 - 96.0f, cy, x1, cy + 28.0f};
+    const D2D1_RECT_F r_sort{r_ref.left - 122.0f, cy, r_ref.left - 6.0f, cy + 28.0f};
+    const D2D1_RECT_F r_rules{r_sort.left - 196.0f, cy, r_sort.left - 6.0f, cy + 28.0f};
+    const D2D1_RECT_F r_pet{r_rules.left - 156.0f, cy, r_rules.left - 6.0f, cy + 28.0f};
 
     const std::string src_note = credits_fetching_.load(std::memory_order_acquire)
         ? nocturne::i18n::tr("launcher.credits.syncing", "Syncing latest community roster from GitHub...")
@@ -1104,7 +1106,7 @@ void LauncherApp::render_credits_view(ID2D1RenderTarget *rt, D2D1_RECT_F view, c
         for (const auto &e : credits_roster_.special_thanks) {
             const std::string low = to_lower_ascii(e.name);
             if (low == "github stargazers" && !e.note.empty()) star_sub = e.note;
-            else if (low == "shadow hearts community" && !e.note.empty()) comm_sub = e.note;
+            else if ((low == "shadow hearts community" || low == "shadow hearts & koudelka community") && !e.note.empty()) comm_sub = e.note;
         }
 
         const float gap_f = 10.0f;
