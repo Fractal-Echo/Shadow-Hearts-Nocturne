@@ -1653,7 +1653,7 @@ fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
                 let dq_dy = t0.z * dw0y + t1.z * dw1y + t2.z * dw2y;
                 let s_over_q = t.x / q_cur;
                 let t_over_q = t.y / q_cur;
-                let hd_mul = select(1.0, f32(1u << ((s.decoded >> 28u) & 3u)), tri_hd_override);
+                let hd_mul = select(1.0, f32(1u << ((s.dec >> 28u) & 7u)), tri_hd_override);
                 let twf = f32(1u << s.tw) * hd_mul;
                 let thf = f32(1u << s.th) * hd_mul;
                 tri_duv_dx = vec2<f32>((ds_dx - s_over_q * dq_dx) / q_cur * twf, (dt_dx - t_over_q * dq_dx) / q_cur * thf);

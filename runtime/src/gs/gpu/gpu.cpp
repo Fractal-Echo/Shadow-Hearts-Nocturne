@@ -4934,7 +4934,14 @@ void draw(const State &st, const Vertex *v, int count) {
                 rmaxy = std::max(rmaxy, py);
             }
             const float fb_w = static_cast<float>(std::clamp<int>(fb_w_raw, 512, 640));
-            const bool is_fb_tex = (flags & 2u) && (setup[12] == setup[1] || rendered(cache.tex, setup[14]));
+            // Paletted textures packed into the unused top 8 bits of a 24-bit framebuffer
+            // (PSMT8H=0x1B, PSMT4HL=0x24, PSMT4HH=0x2C — used by SH2 Covenant for UI/font atlases
+            // at tbp=0) are never framebuffer color post-FX readbacks; treating tbp==fbp as post-FX
+            // caused HUD text to alternate between stretched (fbp==0) and pillar-anchored (fbp!=0).
+            const std::uint32_t tpsm = setup[14];
+            const bool is_high_bit_atlas = (tpsm == 0x1Bu || tpsm == 0x24u || tpsm == 0x2Cu);
+            const bool is_fb_tex = (flags & 2u) && !is_high_bit_atlas &&
+                                   (setup[12] == setup[1] || rendered(cache.tex, tpsm));
             const bool is_fb_postfx = is_fb_tex && (setup[12] == setup[1] ||
                                       ((rmaxx - rminx) >= fb_w * 0.45f && (rmaxy - rminy) >= 96.0f));
             if (!is_fb_postfx) {
