@@ -4,14 +4,14 @@
 
 ## Stable Release Edition (`main` · `v1.0.0`)
 
-**The Complete Native Windows PC Port of the *Koudelka* & *Shadow Hearts* Quadrilogy (PS1 + PS2)**
+**The Complete Native Windows PC Port of the *Émigré Collection* (*Koudelka* & *Shadow Hearts* 1–3, PS1 + PS2)**
 
 [![Branch: Main](https://img.shields.io/badge/Branch-main%20(Stable)-2EA043?style=for-the-badge)](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/tree/main)
 [![Windows CI](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/actions/workflows/ci.yml/badge.svg)](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/actions/workflows/ci.yml)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-0078D6?style=for-the-badge&logo=windows)](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/releases/download/v1.0.0/Nocturne-main-v1.0.0-Win.zip)
 [![Release](https://img.shields.io/github/v/release/NfgOdin/Shadow-Hearts-Nocturne?style=for-the-badge&color=9B1B30&label=Latest%20Release)](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/releases/download/v1.0.0/Nocturne-main-v1.0.0-Win.zip)
 [![License: MIT](https://img.shields.io/badge/License-MIT-C8A45D?style=for-the-badge)](LICENSE)
-[![Games](https://img.shields.io/badge/Quadrilogy-Koudelka%20%7C%20SH1%20%7C%20SH2%20%7C%20SH3-2B1B3D?style=for-the-badge)](#supported-collection-titles)
+[![Games](https://img.shields.io/badge/%C3%89migr%C3%A9%20Collection-Koudelka%20%7C%20SH1%20%7C%20SH2%20%7C%20SH3-2B1B3D?style=for-the-badge)](#supported-collection-titles)
 
 <br>
 
@@ -41,7 +41,7 @@
 
 - **100% Portable & Built-In 3-Step Setup Walkthrough** — Zero-Python native C++ ROM scanner, self-healing portable build kit inside the extracted folder (nothing written to `Documents`, `Pictures`, `AppData`, or `ProgramData`), live progress bars, and full **Quiver** compatibility.
 - **Soul Chronicle Hub & 100% 7-Language UI Localization (`EN` / `ES` / `IT` / `FR` / `DE` / `PT-BR` / `JA`)** — Vertical 1898–1929 timeline rail, full-bleed artwork showcase, dedicated Saves & Misc views, Launcher Settings modal, universal hover tooltips, and a live flag language switcher across all 7 languages.
-- **PAL Region Support & Optional `xdelta3` Patcher** — Recognizes PAL serials across the Quadrilogy with automatic 50 Hz PAL timing (`--ntsc` override), dynamic `MWo3`/`.CPX` overlay support for SH2/SH3, and optional `--patch` / `--patch1` / `--patch2` `xdelta3` fan-translation patching during build.
+- **PAL Region Support & Optional `xdelta3` Patcher** — Recognizes PAL serials across the Émigré Collection with automatic 50 Hz PAL timing (`--ntsc` override), dynamic `MWo3`/`.CPX` overlay support for SH2/SH3, and optional `--patch` / `--patch1` / `--patch2` `xdelta3` fan-translation patching during build.
 - **Co-op Netcode & Desync Recovery Overhaul (Beta)** — Frame-matched `SyncHash` ring buffer for automatic `<1s` desync self-heal, 8-frame UDP input redundancy, semantic *Koudelka* `SyncHash`, Host-only memory card mirroring, and cleaner battle-turn handoffs.
 - **Visual, Controller & Stability Polish** — Tightened *Koudelka* PGXP mesh coherence, fixed *Shadow Hearts* deinterlace blur & 8K sprite seam lines, VU0 flag-read & CHD safety fixes, Switch USB HID controller support, Chord Hotkeys, and standalone *Koudelka* Durability Mod.
 
@@ -154,10 +154,10 @@ flowchart LR
 
 ### 🏰 4-Panel Gothic Command Hub, Localization, Grimoire Archives & Card Album
 <!-- Screenshot slot: Launcher Home / Grimoire Library / Card Album -->
-- **Quadrilogy Command Hub (`Shadow Hearts Nocturne.exe`):** Mouse, Keyboard, and XInput Gamepad navigation across all 4 chronicles (*Koudelka 1898*, *Shadow Hearts 1913*, *Covenant 1915*, *From the New World 1929*) with era-specific palettes, animated Judgment Ring crests, a **Cover Art Customization Bar** on each game's Home Hub (`.png`/`.jpg`/`.webp` picker with automatic backup, **Image Art / Gothic Crest** toggle, and **Restore Default Cover**), live trophy/save summaries, playtime tracking, window maximize/resize with saved geometry, a 48-bitmap LRU VRAM cache, and unfocused idle power-saving.
+- **Émigré Collection Command Hub (`Shadow Hearts Nocturne.exe`):** Mouse, Keyboard, and XInput Gamepad navigation across all 4 chronicles (*Koudelka 1898*, *Shadow Hearts 1913*, *Covenant 1915*, *From the New World 1929*) with era-specific palettes, animated Judgment Ring crests, a **Cover Art Customization Bar** on each game's Home Hub (`.png`/`.jpg`/`.webp` picker with automatic backup, **Image Art / Gothic Crest** toggle, and **Restore Default Cover**), live trophy/save summaries, playtime tracking, window maximize/resize with saved geometry, a 48-bitmap LRU VRAM cache, and unfocused idle power-saving.
 - **Dynamic UTF-8 UI Localization (`assets/lang/`):** Bundled **English**, **Spanish**, and **Italian** language packs switchable live from the Launcher titlebar (**Lang** button, plus a `...` folder shortcut) and synced automatically to the in-game `F1` Quick Menu & Trophy Toasts (see [`docs/LOCALIZATION.md`](docs/LOCALIZATION.md) to contribute new languages).
 - **1890s Grimoire Archives & Lore Library:** Shelve your own Manga, Strategy Guides, Novels & Lore, or Custom books inside `library\` (and per-game Manuals on each game's Home Hub), browse with animated book/page-flip effects and silk ribbon bookmarks, toggle **Hide Unshelved**, and read directly in the built-in **PDF & CBZ Reader**.
-- **Collectible Card Album & Judgment Ring Duel *(Beta)*:** Features **602 canonical cards** across the quadrilogy (69 *Koudelka*, 150 *SH1*, 235 *Covenant*, 148 *FTNW* — main characters, NPCs, beasts/bosses, and **12 Crest Spells**, with Standard / Foil / Animated finishes), Essence Tarot Draw, a 3D-tilt Card Inspector, a playable 20-card deck **Judgment Ring Duel** minigame inside the Launcher, and in-game **`[Square]` NPC Card Duels** on both *Koudelka* and the PS2 trilogy. Automatic battle/trophy/pickup card drops are currently wired in **Koudelka** and still pending for the PS2 trilogy.
+- **Collectible Card Album & Judgment Ring Duel *(Beta)*:** Features **602 canonical cards** across the Émigré Collection (69 *Koudelka*, 150 *SH1*, 235 *Covenant*, 148 *FTNW* — main characters, NPCs, beasts/bosses, and **12 Crest Spells**, with Standard / Foil / Animated finishes), Essence Tarot Draw, a 3D-tilt Card Inspector, a playable 20-card deck **Judgment Ring Duel** minigame inside the Launcher, and in-game **`[Square]` NPC Card Duels** on both *Koudelka* and the PS2 trilogy. Automatic battle/trophy/pickup card drops are currently wired in **Koudelka** and still pending for the PS2 trilogy.
 - **Built-In Tools Hub:** Stable (`main`) / Nightly (`nightly`) Quick Updater, System Health diagnostics, HD Texture/FMV Pack & Gameplay Mod Manager (with GitHub Mod Catalog browser, per-mod settings UI, drag/reorder, conflict hints), offline `.PKB` extraction & AI upscaling, Director's Cut Upgrader, save bundle export, and screenshot lightbox.
 
 ### 🕯 Koudelka (PS1) Native Engine, Visual Remaster & `.glb` 3D Model Swaps
@@ -217,7 +217,7 @@ Play through *Koudelka* (up to 3 players) or *Shadow Hearts I / II / III* (up to
 <!-- Screenshot slot: Judgment Ring Dojo / F1 Quick Menu / Trophy Gallery -->
 - **Judgment Ring Dojo & Strict Ring Challenge:** Practice Judgment Ring timing right inside the Launcher's **Ring Dojo** across **6 modes** (`Standard`, `Tight`, `Blind`, `Fake`, `Gamble`, `Relay Combo`), and toggle **Live Ring HUD** or **Strict Ring Challenge** in-game for *Covenant* and *From the New World*.
 - **`F1` Quick Menu (`Start+Select` on both PS1 & PS2, or `Guide` on PS2):** Live Graphics, Audio (`Master`, `BGM/Core 0`, `SFX/Core 1`, `Chimes`, `Output Device`, `Audio Time-Stretch`), Controls & Co-op, Gameplay Mods, Save State browser (`160×112` thumbnails), Photo Mode (`F4`), and Trophy Gallery. Active controller chords are swallowed on *Koudelka* so `Start+Select` no longer triggers PS1 soft-reset.
-- **310 Live Trophies Across the Quadrilogy:** **50** in *Koudelka*, **75** in *Shadow Hearts*, **110** in *Covenant*, and **75** in *From the New World*—with live unlock toasts, captured unlock screenshots, and a filterable Trophy Gallery.
+- **310 Live Trophies Across the Émigré Collection:** **50** in *Koudelka*, **75** in *Shadow Hearts*, **110** in *Covenant*, and **75** in *From the New World*—with live unlock toasts, captured unlock screenshots, and a filterable Trophy Gallery.
 - **Save States & Clean Screenshots (`F12`):** 10 Save State slots (`0`–`9`) on all 4 games (LZ4-compressed + Area Autosave on PS2; fast `PSXSTAT3` slots on Koudelka) plus lossless game-only PNG screenshots saved portably inside `games\<slug>\screenshots\`.
 
 ---
