@@ -4166,6 +4166,8 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
         ps2::halt("quit from the quick menu");
         close_menu("Quit the game");  // a game that waits for the menu must go on to see the halt
         return;
+    default:
+        break;
     }
     menu_paint();
 }

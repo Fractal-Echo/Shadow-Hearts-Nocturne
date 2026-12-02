@@ -802,6 +802,7 @@ if(PSX_GENERATED AND NOT EMSCRIPTEN)
                 host/coop_net.cpp
                 host/coop_session.cpp
                 host/keymap.cpp
+                host/quickmenu.cpp
                 host/stretch.cpp
                 host/screenshot.cpp
                 host/ui_draw.cpp
@@ -974,6 +975,7 @@ if(NOT EMSCRIPTEN)
             host/coop_net.cpp
             host/coop_session.cpp
             host/keymap.cpp
+            host/quickmenu.cpp
             host/stretch.cpp
             host/screenshot.cpp
             host/ui_draw.cpp

@@ -13,6 +13,7 @@
 
 namespace quickmenu {
 
+enum class ConsoleProfile : int { ps2 = 0, ps1 = 1 };
 enum class SettingsTab : int { graphics = 0, postfx = 1, packs = 2, audio = 3, controls = 4, count = 5 };
 enum class SavePickerMode : int { browse = 0, save_pick = 1, load_pick = 2 };
 
@@ -38,7 +39,10 @@ enum class Command {
     fast_disc, switch_disc, slot_picker_toggle, autosave, turbo_speed, turbo_ring_pause, keys, change_keys, key_edit, key_defaults,
     // Wave E: Live Co-op Controls
     coop_pass_control, coop_resync, coop_slot_1, coop_slot_2, coop_slot_3, coop_slot_4,
-    coop_auto_turn, coop_relay_combos, coop_hud_toggle, coop_ping_toggle, coop_chat_toggle
+    coop_auto_turn, coop_relay_combos, coop_hud_toggle, coop_ping_toggle, coop_chat_toggle,
+    // PS1 (Koudelka) Console-Specific Controls (hidden on PS2)
+    ps1_renderer, ps1_scale, ps1_pgxp, ps1_filter_3d, ps1_vsync, ps1_dedither,
+    ps1_visual_preset, ps1_hdr_mode, ps1_hdr_peak, ps1_hdr_paper, ps1_pad_modern, ps1_flush_memcard
 };
 
 struct Values {
@@ -179,6 +183,21 @@ struct Values {
     bool coop_allow_pings = true;
     bool coop_show_chat = true;
     int coop_peer_count = 1;
+
+    // PS1 (Koudelka) Console-Specific State (ignored on PS2)
+    ConsoleProfile profile = ConsoleProfile::ps2;
+    bool ps1_hw_renderer = true;
+    int ps1_scale = 4;
+    bool ps1_pgxp = false;
+    int ps1_filter_3d = 2;
+    bool ps1_vsync = true;
+    bool ps1_dedither = false;
+    int ps1_visual_preset = 0;
+    int ps1_hdr_mode = 0;
+    bool ps1_hdr_active = false;
+    int ps1_hdr_peak_nits = 800;
+    int ps1_hdr_paper_white = 200;
+    bool ps1_pad_modern = false;
 };
 
 struct Picture {
@@ -188,6 +207,8 @@ struct Picture {
 
 class Menu {
 public:
+    void set_profile(ConsoleProfile p) { profile_ = p; }
+    ConsoleProfile profile() const { return profile_; }
     bool is_open() const { return open_; }
     void open();
     void close();
@@ -291,6 +312,7 @@ private:
     void draw_save_states(int window_width, int window_height, const Values &values, Picture &out);
 
     bool open_ = false;
+    ConsoleProfile profile_ = ConsoleProfile::ps2;
     Page page_ = Page::main;
     SavePickerMode save_mode_ = SavePickerMode::browse;
     bool direct_picker_ = false;  // opened straight into save_states via F5/F8 (Esc closes menu)

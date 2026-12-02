@@ -13,7 +13,8 @@
 namespace quickmenu {
 namespace {
 
-const char *game_display_title() {
+const char *game_display_title(ConsoleProfile prof = ConsoleProfile::ps2) {
+    if (prof == ConsoleProfile::ps1) return "Koudelka";
     return nocturne::active_ps2_game_title();
 }
 
@@ -69,6 +70,36 @@ constexpr Command kCtlCmds[kCtlEntries] = {
     Command::none
 };
 
+// PS1 (Koudelka) Settings Tabs — strictly PS1-specific + shared controls (zero PS2 settings)
+constexpr int kPs1GfxEntries = 16;
+constexpr Command kPs1GfxCmds[kPs1GfxEntries] = {
+    Command::experimental_beta,
+    Command::ps1_renderer, Command::ps1_scale, Command::ps1_pgxp, Command::ps1_filter_3d,
+    Command::aspect, Command::fullscreen, Command::ps1_vsync, Command::sharp_2d,
+    Command::fmv_upscale, Command::ps1_hdr_mode, Command::ps1_hdr_peak, Command::ps1_hdr_paper,
+    Command::perf_hud, Command::reset_graphics, Command::none
+};
+
+constexpr int kPs1PostFxEntries = 11;
+constexpr Command kPs1PostFxCmds[kPs1PostFxEntries] = {
+    Command::ps1_visual_preset, Command::ps1_dedither,
+    Command::fsr_upscale, Command::cas_sharpen, Command::aa_mode,
+    Command::brightness, Command::contrast, Command::bloom, Command::vignette, Command::scanlines,
+    Command::none
+};
+
+constexpr int kPs1AudEntries = 7;
+constexpr Command kPs1AudCmds[kPs1AudEntries] = {
+    Command::master_volume, Command::volume_boost, Command::mute,
+    Command::bgm_volume, Command::sfx_volume, Command::audio_stretch, Command::none
+};
+
+constexpr int kPs1CtlEntries = 7;
+constexpr Command kPs1CtlCmds[kPs1CtlEntries] = {
+    Command::switch_disc, Command::fast_disc, Command::turbo_speed,
+    Command::ps1_pad_modern, Command::change_keys, Command::ps1_flush_memcard, Command::none
+};
+
 bool is_beta_command(Command c) {
     switch (c) {
     case Command::open_mods:
@@ -101,6 +132,11 @@ bool is_beta_command(Command c) {
     case Command::coop_hud_toggle:
     case Command::coop_ping_toggle:
     case Command::coop_chat_toggle:
+    case Command::ps1_pgxp:
+    case Command::ps1_hdr_mode:
+    case Command::ps1_hdr_peak:
+    case Command::ps1_hdr_paper:
+    case Command::ps1_pad_modern:
         return true;
     default:
         return false;
@@ -134,7 +170,17 @@ const char *main_key_at(int idx, bool beta_on) {
     return "";
 }
 
-void raw_tab_cmds(SettingsTab t, const Command *&arr, int &count) {
+void raw_tab_cmds(SettingsTab t, ConsoleProfile prof, const Command *&arr, int &count) {
+    if (prof == ConsoleProfile::ps1) {
+        switch (t) {
+        case SettingsTab::graphics: arr = kPs1GfxCmds; count = kPs1GfxEntries; break;
+        case SettingsTab::postfx:   arr = kPs1PostFxCmds; count = kPs1PostFxEntries; break;
+        case SettingsTab::audio:    arr = kPs1AudCmds; count = kPs1AudEntries; break;
+        case SettingsTab::controls: arr = kPs1CtlCmds; count = kPs1CtlEntries; break;
+        default:                    arr = kPs1GfxCmds; count = kPs1GfxEntries; break;
+        }
+        return;
+    }
     switch (t) {
     case SettingsTab::graphics: arr = kGfxCmds; count = kGfxEntries; break;
     case SettingsTab::postfx:   arr = kPostFxCmds; count = kPostFxEntries; break;
@@ -145,10 +191,10 @@ void raw_tab_cmds(SettingsTab t, const Command *&arr, int &count) {
     }
 }
 
-int tab_entry_count(SettingsTab t, bool beta_on = true) {
+int tab_entry_count(SettingsTab t, bool beta_on = true, ConsoleProfile prof = ConsoleProfile::ps2) {
     const Command *arr = nullptr;
     int raw_n = 0;
-    raw_tab_cmds(t, arr, raw_n);
+    raw_tab_cmds(t, prof, arr, raw_n);
     if (beta_on) return raw_n;
     int n = 0;
     for (int i = 0; i < raw_n; ++i) {
@@ -158,10 +204,10 @@ int tab_entry_count(SettingsTab t, bool beta_on = true) {
     return n;
 }
 
-Command tab_cmd_at(SettingsTab t, int idx, bool beta_on = true) {
+Command tab_cmd_at(SettingsTab t, int idx, bool beta_on = true, ConsoleProfile prof = ConsoleProfile::ps2) {
     const Command *arr = nullptr;
     int raw_n = 0;
-    raw_tab_cmds(t, arr, raw_n);
+    raw_tab_cmds(t, prof, arr, raw_n);
     if (beta_on) {
         if (idx < 0 || idx >= raw_n) return Command::none;
         return arr[idx];
@@ -358,6 +404,9 @@ bool is_side_command(Command c) {
     case Command::coop_slot_1: case Command::coop_slot_2: case Command::coop_slot_3: case Command::coop_slot_4:
     case Command::coop_auto_turn: case Command::coop_relay_combos: case Command::coop_hud_toggle:
     case Command::coop_ping_toggle: case Command::coop_chat_toggle:
+    case Command::ps1_renderer: case Command::ps1_scale: case Command::ps1_pgxp: case Command::ps1_filter_3d:
+    case Command::ps1_vsync: case Command::ps1_dedither: case Command::ps1_visual_preset:
+    case Command::ps1_hdr_mode: case Command::ps1_hdr_peak: case Command::ps1_hdr_paper: case Command::ps1_pad_modern:
         return true;
     default:
         return false;
@@ -380,10 +429,12 @@ struct SettingRowInfo {
 
 SettingRowInfo describe_setting_row(SettingsTab tab, int i, const Values &v, bool typing_scale, const std::string &scale_input) {
     const bool beta_on = v.experimental_beta;
+    const ConsoleProfile prof = v.profile;
+    const bool is_ps1 = (prof == ConsoleProfile::ps1);
     SettingRowInfo r;
-    const Command row_cmd = tab_cmd_at(tab, i, beta_on);
+    const Command row_cmd = tab_cmd_at(tab, i, beta_on, prof);
     if (tab == SettingsTab::graphics || tab == SettingsTab::postfx || tab == SettingsTab::packs) {
-        if (i == tab_entry_count(tab, beta_on) - 1) {
+        if (i == tab_entry_count(tab, beta_on, prof) - 1) {
             r.label = nocturne::i18n::tr("qm.common.back_main", "Back to Main Menu");
             r.value = "Esc";
             r.help = "Return to the main pause menu.";
@@ -463,6 +514,13 @@ SettingRowInfo describe_setting_row(SettingsTab tab, int i, const Values &v, boo
             r.help = "Controls presentation filtering and edge sharpening applied to the final frame.";
             return r;
         case Command::sharp_2d: {
+            if (is_ps1) {
+                r.label = "Upscale Filter (2D / Output)";
+                r.kind = WidgetKind::selector;
+                r.value = (v.sharp_now <= 0) ? "Smooth (Linear)" : "Crisp (Nearest)";
+                r.help = "Controls 2D background and output scaling filter (Smooth Linear vs Crisp Nearest).";
+                return r;
+            }
             static const char *const kNames[] = {"Soft", "Sharp", "Sharpest", "HD Crisp-AA"};
             const auto name = [](int n) { return kNames[n >= 0 && n <= 3 ? n : 1]; };
             r.label = "2D Text & UI Sharpness";
@@ -522,12 +580,26 @@ SettingRowInfo describe_setting_row(SettingsTab tab, int i, const Values &v, boo
             r.help = nocturne::i18n::tr("launcher.settings.gameplay_60fps_tip", "[BETA] Unlocks 60 FPS field/battle gameplay in From the New World (auto-reverts to 30 FPS during FMVs). Covenant requires per-game timing hooks.");
             return r;
         case Command::fsr_upscale:
+            if (is_ps1) {
+                r.label = "AMD FSR 1.0 Upscaling (EASU)";
+                r.kind = WidgetKind::toggle;
+                r.toggle_on = (v.fsr_upscale != 0);
+                r.help = "Edge-adaptive Lanczos spatial upscaling for sharp 3D characters and pre-rendered backgrounds.";
+                return r;
+            }
             r.label = "AMD FSR 1.0 Spatial Upscaling";
             r.kind = WidgetKind::selector;
             r.value = v.fsr_upscale == 2 ? "Ultra (EASU+RCAS)" : (v.fsr_upscale == 1 ? "Quality (EASU+RCAS)" : "Off");
             r.help = "Pure-WGSL edge-adaptive Lanczos spatial upscaling + sharpening (NVIDIA, AMD & Intel, zero ghosting).";
             return r;
         case Command::cas_sharpen:
+            if (is_ps1) {
+                r.label = "AMD CAS Sharpening";
+                r.kind = WidgetKind::toggle;
+                r.toggle_on = (v.cas_sharpen != 0);
+                r.help = "Contrast-Adaptive Sharpening for crisp upscaled PS1 edges without ringing.";
+                return r;
+            }
             r.label = "AMD CAS Sharpening";
             r.kind = WidgetKind::slider;
             r.slider_ratio = static_cast<float>(v.cas_sharpen) / 100.0f;
@@ -535,6 +607,13 @@ SettingRowInfo describe_setting_row(SettingsTab tab, int i, const Values &v, boo
             r.help = "Contrast-Adaptive Sharpening for crisp upscaled 3D textures and HD packs without ringing.";
             return r;
         case Command::aa_mode:
+            if (is_ps1) {
+                r.label = "FXAA Edge Anti-Aliasing";
+                r.kind = WidgetKind::toggle;
+                r.toggle_on = (v.aa_mode != 0);
+                r.help = "Luminance-aware subpixel edge smoothing to reduce jagged edges on 3D character models.";
+                return r;
+            }
             r.label = "FXAA Edge Anti-Aliasing";
             r.kind = WidgetKind::selector;
             r.value = v.aa_mode == 2 ? "FXAA Quality" : (v.aa_mode == 1 ? "FXAA Fast" : "Off");
@@ -571,6 +650,17 @@ SettingRowInfo describe_setting_row(SettingsTab tab, int i, const Values &v, boo
             r.help = "Subtle animated horror cinema film grain for atmospheric gothic presentation.";
             return r;
         case Command::aspect: {
+            if (is_ps1) {
+                static const char *const kPs1Aspect[] = {
+                    "Auto (Native 4:3)", "4:3 Classic", "16:10 Widescreen", "16:9 Widescreen",
+                    "21:9 Ultrawide", "32:9 Super-Ultrawide", "Stretch to Fill"
+                };
+                r.label = "Aspect Ratio";
+                r.kind = WidgetKind::selector;
+                r.value = kPs1Aspect[std::clamp(v.aspect_mode, 0, 6)];
+                r.help = "Auto preserves Koudelka's native 4:3 pre-rendered backgrounds cleanly without stretching.";
+                return r;
+            }
             static const char *const kAspect[] = {
                 "4:3 Classic", "16:9 Widescreen", "Stretch to Fill",
                 "Auto (Match Window)", "16:10 Widescreen", "21:9 Ultrawide", "32:9 Super-Ultrawide"
@@ -681,7 +771,7 @@ SettingRowInfo describe_setting_row(SettingsTab tab, int i, const Values &v, boo
         case Command::toast_theme:
             r.label = "Achievement Toast Theme";
             r.kind = WidgetKind::selector;
-            r.value = achievements::toast_theme_name(v.toast_theme);
+            r.value = achievements::catalog_toast_theme_name(v.toast_theme);
             r.help = "Visual palette used for in-game achievement unlock banners.";
             return r;
         case Command::gpu_adapter:
@@ -784,18 +874,95 @@ SettingRowInfo describe_setting_row(SettingsTab tab, int i, const Values &v, boo
             r.danger = true;
             r.help = "Resets brightness, contrast, saturation, gamma, scanlines, and lighting sliders.";
             return r;
+        case Command::ps1_renderer:
+            r.label = "Renderer Backend";
+            r.kind = WidgetKind::selector;
+            r.value = v.ps1_hw_renderer ? "Direct3D 11 (Hardware GPU)" : "Software (CPU Rasterizer)";
+            r.help = "Direct3D 11 hardware rasterizer (recommended for 4x-8x HD & PGXP) vs CPU software rasterizer.";
+            return r;
+        case Command::ps1_scale: {
+            char sbuf[40];
+            std::snprintf(sbuf, sizeof sbuf, "%dx (%dx%d)", v.ps1_scale, 320 * v.ps1_scale, 240 * v.ps1_scale);
+            r.label = "Internal Resolution Scale";
+            r.kind = WidgetKind::selector;
+            r.value = sbuf;
+            r.help = "Live PS1 internal 3D rendering resolution multiplier (1x native up to 8x 4K+).";
+            return r;
+        }
+        case Command::ps1_pgxp:
+            r.label = "[BETA] PGXP Subpixel Precision";
+            r.kind = WidgetKind::toggle;
+            r.toggle_on = v.ps1_pgxp;
+            r.help = "[BETA] Subpixel GTE vertex precision & perspective-correct textures — eliminates PS1 polygon wobble.";
+            return r;
+        case Command::ps1_filter_3d: {
+            static const char *const kF3d[] = {"Nearest (Authentic PS1)", "Bilinear (Smooth 3D)", "Sharp-3D (Crisp HD)"};
+            r.label = "3D Texture Filtering";
+            r.kind = WidgetKind::selector;
+            r.value = kF3d[std::clamp(v.ps1_filter_3d, 0, 2)];
+            r.help = "Texture filtering mode for 3D character models and props while keeping 2D backgrounds sharp.";
+            return r;
+        }
+        case Command::ps1_vsync:
+            r.label = "VSync";
+            r.kind = WidgetKind::toggle;
+            r.toggle_on = v.ps1_vsync;
+            r.help = "Synchronizes presentation to monitor refresh rate to prevent screen tearing.";
+            return r;
+        case Command::ps1_dedither:
+            r.label = "24-Bit Smooth De-Dither";
+            r.kind = WidgetKind::toggle;
+            r.toggle_on = v.ps1_dedither;
+            r.help = "Removes PS1 15-bit 4x4 Bayer checkerboard dithering for smooth dark gothic gradients.";
+            return r;
+        case Command::ps1_visual_preset: {
+            static const char *const kPres[] = {"Raw PS1", "Gothic Noir", "Crisp Classic", "Vibrant HD", "Candlelight"};
+            r.label = "Visual Preset";
+            r.kind = WidgetKind::selector;
+            r.value = kPres[std::clamp(v.ps1_visual_preset, 0, 4)];
+            r.help = "Curated gothic lighting and tone presets tailored for Nemeton Monastery.";
+            return r;
+        }
+        case Command::ps1_hdr_mode: {
+            r.label = "[BETA] " + nocturne::i18n::tr("qm.graphics.hdr_mode", "Native HDR Output (scRGB)");
+            r.kind = WidgetKind::selector;
+            const int hm = std::clamp(v.ps1_hdr_mode, 0, 2);
+            if (hm == 0) r.value = nocturne::i18n::tr("qm.common.off", "Off");
+            else if (hm == 1) r.value = v.ps1_hdr_active
+                ? nocturne::i18n::tr("qm.graphics.hdr_auto_on", "Auto (scRGB HDR Active)")
+                : nocturne::i18n::tr("qm.graphics.hdr_auto_sdr", "Auto (SDR Display)");
+            else r.value = v.ps1_hdr_active
+                ? nocturne::i18n::tr("qm.graphics.hdr_on_active", "On (scRGB HDR Active)")
+                : nocturne::i18n::tr("qm.graphics.hdr_on_fallback", "On (SDR Fallback)");
+            r.help = "[BETA] Direct3D 11 16-bit scRGB HDR output for HDR-enabled Windows displays.";
+            return r;
+        }
+        case Command::ps1_hdr_peak:
+            r.label = "[BETA] " + nocturne::i18n::tr("qm.graphics.hdr_peak", "HDR Peak Brightness");
+            r.kind = WidgetKind::slider;
+            r.slider_ratio = std::clamp(static_cast<float>(v.ps1_hdr_peak_nits - 400) / 1200.0f, 0.0f, 1.0f);
+            r.value = std::to_string(std::clamp(v.ps1_hdr_peak_nits, 400, 1600)) + " nits";
+            r.help = "[BETA] Peak highlight luminance target for HDR candlelight and spell glows (400-1600 nits).";
+            return r;
+        case Command::ps1_hdr_paper:
+            r.label = "[BETA] " + nocturne::i18n::tr("qm.graphics.hdr_paper_white", "HDR Paper White (UI)");
+            r.kind = WidgetKind::slider;
+            r.slider_ratio = std::clamp(static_cast<float>(v.ps1_hdr_paper_white - 80) / 320.0f, 0.0f, 1.0f);
+            r.value = std::to_string(std::clamp(v.ps1_hdr_paper_white, 80, 400)) + " nits";
+            r.help = "[BETA] Reference diffuse white luminance for menus, dialogue, and HUD in HDR mode (80-400 nits).";
+            return r;
         default:
             return r;
         }
     }
     if (tab == SettingsTab::audio) {
-        if (i == kAudEntries - 1) {
+        if (i == tab_entry_count(SettingsTab::audio, beta_on, prof) - 1) {
             r.label = "Back to Pause Menu";
             r.value = "Esc";
             r.help = "Return to the main pause menu.";
             return r;
         }
-        switch (kAudCmds[i]) {
+        switch (row_cmd) {
         case Command::master_volume: {
             const float vmax = v.volume_boost ? 200.0f : 100.0f;
             r.label = nocturne::i18n::tr("launcher.settings.master_vol", "Master Volume");
@@ -838,24 +1005,25 @@ SettingRowInfo describe_setting_row(SettingsTab tab, int i, const Values &v, boo
             r.help = "Volume of the gothic harmonic chime played when unlocking achievements.";
             return r;
         case Command::bgm_volume:
-            r.label = "Music & Voices (SPU2 Core 0)";
+            r.label = is_ps1 ? "BGM / FMV (XA) Volume" : "Music & Voices (SPU2 Core 0)";
             r.kind = WidgetKind::slider;
             r.slider_ratio = static_cast<float>(v.bgm_volume) / 100.0f;
             r.value = std::to_string(v.bgm_volume) + "%";
             r.help = "Independent volume control for soundtrack and voiced dialogue.";
             return r;
         case Command::sfx_volume:
-            r.label = "Sound Effects (SPU2 Core 1)";
+            r.label = is_ps1 ? "SFX / SPU1 Voice Volume" : "Sound Effects (SPU2 Core 1)";
             r.kind = WidgetKind::slider;
             r.slider_ratio = static_cast<float>(v.sfx_volume) / 100.0f;
             r.value = std::to_string(v.sfx_volume) + "%";
-            r.help = "Independent volume control for Judgment Ring hits, spells, and menu SFX.";
+            r.help = is_ps1 ? "Independent volume control for PS1 SPU1 sound effects and menu audio."
+                            : "Independent volume control for Judgment Ring hits, spells, and menu SFX.";
             return r;
         default:
             return r;
         }
     }
-    if (i == tab_entry_count(SettingsTab::controls, beta_on) - 1) {
+    if (i == tab_entry_count(SettingsTab::controls, beta_on, prof) - 1) {
         r.label = "Back to Pause Menu";
         r.value = "Esc";
         r.help = "Return to the main pause menu.";
@@ -863,10 +1031,11 @@ SettingRowInfo describe_setting_row(SettingsTab tab, int i, const Values &v, boo
     }
     switch (row_cmd) {
     case Command::fast_disc:
-        r.label = "Fast Disc Loading (SSD)";
+        r.label = is_ps1 ? "Fast CD Loading (8x Smart)" : "Fast Disc Loading (SSD)";
         r.kind = WidgetKind::toggle;
         r.toggle_on = v.fast_disc;
-        r.help = "Eliminates PS2 DVD seek delays for near-instant area transitions and battles.";
+        r.help = is_ps1 ? "Accelerates PS1 CD-ROM data loads (8x) while keeping XA voice & FMV playback at 1x."
+                        : "Eliminates PS2 DVD seek delays for near-instant area transitions and battles.";
         return r;
     case Command::switch_disc:
         r.label = "Active Disc";
@@ -875,7 +1044,19 @@ SettingRowInfo describe_setting_row(SettingsTab tab, int i, const Values &v, boo
         r.value = v.disc_count <= 1
             ? "Disc 1 (single disc)"
             : ("Disc " + std::to_string(v.active_disc + 1) + " of " + std::to_string(v.disc_count));
-        r.help = "Manually swap between Disc 1 and Disc 2 (NTSC-U also swaps automatically at the disc break).";
+        r.help = is_ps1 ? "Swap between Koudelka Disc 1, 2, 3, and 4 when prompted at disc breaks."
+                        : "Manually swap between Disc 1 and Disc 2 (NTSC-U also swaps automatically at the disc break).";
+        return r;
+    case Command::ps1_pad_modern:
+        r.label = "[BETA] Modernized Gamepad Layout";
+        r.kind = WidgetKind::toggle;
+        r.toggle_on = v.ps1_pad_modern;
+        r.help = "[BETA] Swaps Circle/Cross on PS1 controllers (Cross = Confirm/Action, Circle = Cancel/Run).";
+        return r;
+    case Command::ps1_flush_memcard:
+        r.label = "Flush Memory Card to Disk";
+        r.value = "Enter";
+        r.help = "Immediately commits the PS1 Memory Card (memcard.mcr) to disk.";
         return r;
     case Command::slot_picker_toggle:
         r.label = "F5 / F8 Opens Slot Picker";
@@ -986,7 +1167,7 @@ int Menu::count(const Values *) const {
     switch (page_) {
     case Page::main: return main_entry_count(beta_on_);
     case Page::settings:
-        return tab_entry_count(tab_, beta_on_);
+        return tab_entry_count(tab_, beta_on_, profile_);
     case Page::keys: return key_rows_ + 2;
     case Page::achievements: return static_cast<int>(ach_filtered_.size()) + 1;  // +1 for Back
     case Page::mods: return (mod_settings_idx_ >= 0) ? (mod_settings_rows_ + 2) : (mod_rows_ + 1);  // +Reset/+Back or +Back
@@ -1073,7 +1254,7 @@ void Menu::switch_tab(int delta) {
     scale_pristine_ = false;
     const int n = static_cast<int>(SettingsTab::count);
     int next = (static_cast<int>(tab_) + delta % n + n) % n;
-    if (!beta_on_ && static_cast<SettingsTab>(next) == SettingsTab::packs) {
+    if ((!beta_on_ || profile_ == ConsoleProfile::ps1) && static_cast<SettingsTab>(next) == SettingsTab::packs) {
         next = (next + (delta >= 0 ? 1 : -1) + n) % n;
     }
     tab_ = static_cast<SettingsTab>(next);
@@ -1082,7 +1263,7 @@ void Menu::switch_tab(int delta) {
 }
 
 void Menu::set_tab(SettingsTab t) {
-    if (!beta_on_ && t == SettingsTab::packs) return;
+    if ((!beta_on_ || profile_ == ConsoleProfile::ps1) && t == SettingsTab::packs) return;
     if (tab_ == t) return;
     typing_scale_ = false;
     scale_pristine_ = false;
@@ -1277,7 +1458,7 @@ Command Menu::choose() {
             back();
             return Command::none;
         }
-        const Command c = tab_cmd_at(tab_, selected_, beta_on_);
+        const Command c = tab_cmd_at(tab_, selected_, beta_on_, profile_);
         if (c == Command::change_keys) {
             settings_selected_ = selected_;
             page_ = Page::keys;
@@ -1344,7 +1525,7 @@ Command Menu::side() const {
     if (page_ != Page::settings) return Command::none;
     const int n = count();
     if (selected_ >= n - 1) return Command::none;
-    const Command c = tab_cmd_at(tab_, selected_, beta_on_);
+    const Command c = tab_cmd_at(tab_, selected_, beta_on_, profile_);
     return is_side_command(c) ? c : Command::none;
 }
 
@@ -1560,7 +1741,7 @@ void Menu::draw_main(int window_width, int window_height, const Values &values, 
     const int title_px = spx(22.0f, 15);
     const int sub_px = spx(11.5f, 9);
     ui_draw::draw_text(surf, ix, y, ui_draw::FontStyle::Serif, title_px, true,
-                       game_display_title(), pal::kTitle, true);
+                       game_display_title(profile_), pal::kTitle, true);
     const std::string pause_sub = values.dc_badge.empty()
         ? "PAUSE MENU"
         : ("PAUSE MENU  •  " + values.dc_badge);
@@ -1690,7 +1871,7 @@ void Menu::draw_settings(int window_width, int window_height, const Values &valu
     // 1. Header
     const int title_px = spx(22.0f, 15);
     ui_draw::draw_text(surf, ix, y, ui_draw::FontStyle::Serif, title_px, true,
-                       nocturne::i18n::tr_fmt("qm.settings.header", "{0}  —  Settings", {game_display_title()}), pal::kTitle, true);
+                       nocturne::i18n::tr_fmt("qm.settings.header", "{0}  —  Settings", {game_display_title(profile_)}), pal::kTitle, true);
     if (n > shown) {
         const std::string rng = std::to_string(top_ + 1) + "–" + std::to_string(top_ + shown) + " of " + std::to_string(n);
         const int rpx = spx(12.0f, 9);
@@ -1703,7 +1884,7 @@ void Menu::draw_settings(int window_width, int window_height, const Values &valu
     const int n_tabs_total = static_cast<int>(SettingsTab::count);
     std::vector<int> vis_tabs;
     for (int t = 0; t < n_tabs_total; ++t) {
-        if (!beta_on_ && static_cast<SettingsTab>(t) == SettingsTab::packs) {
+        if ((!beta_on_ || profile_ == ConsoleProfile::ps1) && static_cast<SettingsTab>(t) == SettingsTab::packs) {
             tab_x0_[t] = -1;
             tab_x1_[t] = -1;
             continue;
@@ -1774,7 +1955,7 @@ void Menu::draw_settings(int window_width, int window_height, const Values &valu
         const int idx = top_ + r;
         const bool lit = (idx == selected_);
         SettingRowInfo info = describe_setting_row(tab_, idx, values, typing_scale_, scale_input_);
-        if (is_beta_command(tab_cmd_at(tab_, idx, beta_on_)) && !info.label.empty() && info.label.rfind("[BETA]", 0) != 0) {
+        if (is_beta_command(tab_cmd_at(tab_, idx, beta_on_, profile_)) && !info.label.empty() && info.label.rfind("[BETA]", 0) != 0) {
             info.label = "[BETA] " + info.label;
         }
         if (lit) active_help = info.help;
@@ -2107,7 +2288,7 @@ void Menu::draw_achievements(int window_width, int window_height, const Values &
     const int pill_px = spx(12.0f, 9);
 
     ui_draw::draw_text(surf, inner_x, pad, ui_draw::FontStyle::Serif, title_px, true,
-                       std::string(game_display_title()) + "  —  Trophy Gallery", ui_draw::rgba(246, 212, 126, 255), true);
+                       std::string(game_display_title(profile_)) + "  —  Trophy Gallery", ui_draw::rgba(246, 212, 126, 255), true);
 
     const int pct = values.ach_total > 0 ? (values.ach_unlocked * 100 / values.ach_total) : 0;
     std::string pct_str = std::to_string(values.ach_unlocked) + " / " + std::to_string(values.ach_total) +
@@ -2193,7 +2374,7 @@ void Menu::draw_achievements(int window_width, int window_height, const Values &
             bdr = ui_draw::rgba(232, 188, 92, 255);
             acc = ui_draw::rgba(255, 228, 150, 255);
         } else {
-            achievements::Manager::theme_colors(static_cast<achievements::Tier>(tab_spec.tier_filter), values.toast_theme, gl, gr, bdr, acc);
+            achievements::catalog_theme_colors(static_cast<achievements::Tier>(tab_spec.tier_filter), values.toast_theme, gl, gr, bdr, acc);
         }
         const float tr = static_cast<float>(spx(7.0f, 4));
         if (active) {
@@ -2252,7 +2433,7 @@ void Menu::draw_achievements(int window_width, int window_height, const Values &
             const int cy = body_y + r * ach_card_stride_;
 
             std::uint32_t gl, gr, bdr, acc;
-            achievements::Manager::theme_colors(e.tier, values.toast_theme, gl, gr, bdr, acc);
+            achievements::catalog_theme_colors(e.tier, values.toast_theme, gl, gr, bdr, acc);
 
             // Card background gradient
             if (lit) {
@@ -2331,7 +2512,7 @@ void Menu::draw_achievements(int window_width, int window_height, const Values &
             // Bottom Row: Inline Progress Bar + Compact Progress Text
             const int pbar_y = cy + ach_card_h_ - spx(15.0f, 10);
             const int pbar_h = spx(7.0f, 5);
-            const std::string ptxt = e.unlocked ? std::string(achievements::tier_short(e.tier))
+            const std::string ptxt = e.unlocked ? std::string(achievements::catalog_tier_short(e.tier))
                                    : (masked ? std::string("Hidden") : (e.progress_text.empty() ? std::string("0%") : e.progress_text));
             const std::string fit_ptxt = ui_draw::fit_text_px(ui_draw::FontStyle::Sans, card_meta_px, false, ptxt, avail_w * 46 / 100);
             const int ptxt_w = ui_draw::measure_text(ui_draw::FontStyle::Sans, card_meta_px, false, fit_ptxt).width;
@@ -2381,7 +2562,7 @@ void Menu::draw_achievements(int window_width, int window_height, const Values &
         const auto &e = (*values.ach_entries)[ach_filtered_[selected_]];
         const bool masked = e.secret && !e.unlocked && !reveal_secrets_;
         std::uint32_t gl, gr, bdr, acc;
-        achievements::Manager::theme_colors(e.tier, values.toast_theme, gl, gr, bdr, acc);
+        achievements::catalog_theme_colors(e.tier, values.toast_theme, gl, gr, bdr, acc);
 
         // Top ambient tier halo behind enlarged medallion
         const float big_r = static_cast<float>(spx(38.0f, 24));
@@ -2406,7 +2587,7 @@ void Menu::draw_achievements(int window_width, int window_height, const Values &
         // Centered Pill Row (Tier + Unlocked/Locked + Optional Missable)
         const int sp_h = spx(22.0f, 16);
         const int sp_px = spx(11.0f, 8);
-        const std::string tier_lbl = achievements::tier_name(e.tier);
+        const std::string tier_lbl = achievements::catalog_tier_name(e.tier);
         const std::string stat_lbl = e.unlocked ? "UNLOCKED" : "LOCKED";
         const int w1 = ui_draw::measure_text(ui_draw::FontStyle::Sans, sp_px, true, tier_lbl).width + spx(16.0f, 10);
         const int w2 = ui_draw::measure_text(ui_draw::FontStyle::Sans, sp_px, true, stat_lbl).width + spx(16.0f, 10);
@@ -2496,7 +2677,7 @@ void Menu::draw_achievements(int window_width, int window_height, const Values &
                 for (int k = 0; k < 6 && my + row_h <= body_y + body_h - ip + 4; ++k) {
                     const int ti = kMasteryOrder[k];
                     std::uint32_t mgl, mgr, mbdr, macc;
-                    achievements::Manager::theme_colors(static_cast<achievements::Tier>(ti), values.toast_theme, mgl, mgr, mbdr, macc);
+                    achievements::catalog_theme_colors(static_cast<achievements::Tier>(ti), values.toast_theme, mgl, mgr, mbdr, macc);
                     const float mrat = tier_t[ti] > 0 ? static_cast<float>(tier_u[ti]) / static_cast<float>(tier_t[ti]) : 0.0f;
                     ui_draw::draw_text(surf, ix, my, ui_draw::FontStyle::Sans, mf_px, false, kMasteryNames[k],
                                        ui_draw::lerp_color(macc, ui_draw::rgba(220, 224, 236, 240), 0.35f), false);
@@ -2559,7 +2740,7 @@ void Menu::draw_save_states(int window_width, int window_height, const Values &v
     // 1. Header
     const std::string title = save_mode_ == SavePickerMode::save_pick ? "Quick Save  —  Choose Slot (0–9)"
                             : (save_mode_ == SavePickerMode::load_pick ? "Quick Load  —  Choose Slot (0–9)"
-                                                                       : (std::string(game_display_title()) + "  —  Save States"));
+                                                                       : (std::string(game_display_title(profile_)) + "  —  Save States"));
     ui_draw::draw_text(surf, ix, y, ui_draw::FontStyle::Serif, spx(22.0f, 15), true, title, pal::kTitle, true);
     const std::string active_lbl = "Active: Slot " + std::to_string(values.active_slot);
     const int apx = spx(11.5f, 9);
@@ -2969,6 +3150,7 @@ void Menu::draw_mods(int window_width, int window_height, const Values &values, 
 }
 
 void Menu::draw(int window_width, int window_height, const Values &values, Picture &out) {
+    profile_ = values.profile;
     beta_on_ = values.experimental_beta;
     if (!beta_on_) {
         if (page_ == Page::mods) {
@@ -2976,11 +3158,11 @@ void Menu::draw(int window_width, int window_height, const Values &values, Pictu
             selected_ = 0;
             top_ = 0;
         }
-        if (page_ == Page::settings && tab_ == SettingsTab::packs) {
-            tab_ = SettingsTab::graphics;
-            selected_ = 0;
-            top_ = 0;
-        }
+    }
+    if ((!beta_on_ || profile_ == ConsoleProfile::ps1) && page_ == Page::settings && tab_ == SettingsTab::packs) {
+        tab_ = SettingsTab::graphics;
+        selected_ = 0;
+        top_ = 0;
     }
     const int n_cur = count(&values);
     if (n_cur > 0 && selected_ >= n_cur) selected_ = n_cur - 1;
