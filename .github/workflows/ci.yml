@@ -25,10 +25,10 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Cache portable toolchain
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: tools/portable
           key: portable-win64-${{ hashFiles('scripts/portable.ps1') }}
