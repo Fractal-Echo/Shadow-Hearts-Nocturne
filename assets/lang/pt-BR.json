@@ -771,6 +771,8 @@
     "launcher.credits.petition_btn": "✎ Pedir Crédito ↗",
     "launcher.tooltip.credits_petition": "Faltou um crédito, mereceu um upgrade, ajudou no Reddit ou quer renomear/remover sua entrada? Envie uma solicitação no GitHub.",
     "launcher.links.active_poll_badge": "ENQUETE ATIVA DA COMUNIDADE",
-    "launcher.links.vote_now": "Votar Agora ↗"
+    "launcher.links.vote_now": "Votar Agora ↗",
+    "launcher.tooltip.tb_credits": "Créditos e Menções — Veja insígnias da comunidade, Bug Hunters, Modders, Ajudantes do Reddit e como ganhar a sua!",
+    "qm.main.bug_snapshot": "Capturar Snapshot de Bug"
   }
 }

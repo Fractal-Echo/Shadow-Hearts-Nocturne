@@ -771,6 +771,8 @@
     "launcher.credits.petition_btn": "✎ Eintrag anfragen ↗",
     "launcher.tooltip.credits_petition": "Fehlt ein Eintrag, steht ein Upgrade an, hast du auf Reddit geholfen oder möchtest deinen Namen ändern/entfernen? Anfrage auf GitHub senden.",
     "launcher.links.active_poll_badge": "AKTIVE COMMUNITY-UMFRAGE",
-    "launcher.links.vote_now": "Abstimmen ↗"
+    "launcher.links.vote_now": "Abstimmen ↗",
+    "launcher.tooltip.tb_credits": "Credits & Ehrungen — Community-Abzeichen, Bug-Hunter, Modder, Reddit-Helfer & wie du dein eigenes verdienst!",
+    "qm.main.bug_snapshot": "Bug-Snapshot erstellen"
   }
 }

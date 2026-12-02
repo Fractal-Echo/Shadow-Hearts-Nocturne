@@ -1322,6 +1322,36 @@ void LauncherApp::render_titlebar(ID2D1RenderTarget *rt, float w, const Palette 
             "Report a Bug or Feature Request — auto-collects hardware, disc serials, settings & privacy-scrubbed logs."));
         rx -= 8.0f;
     }
+    // 1-Click Credits & Notable Mentions Star Crest Button (right beside Bug Report!)
+    {
+        const float cw = 36.0f;
+        rx -= cw;
+        const D2D1_RECT_F cr{rx, 8.0f, rx + cw, kTitlebarH - 8.0f};
+        const bool active = (page_ == Page::Links && links_subtab_ == 1 && !updates_page_active_);
+        const bool hov = (hovered_id_ == "tb_credits_star" || active);
+        if (ID2D1SolidColorBrush *b = solid_brush(rt, active ? with_a(pal.accent, 0.34f)
+                                                             : (hov ? with_a(pal.accent, 0.24f) : col_rgba(24, 20, 34, 0.78f)))) {
+            rt->FillRoundedRectangle(D2D1::RoundedRect(cr, 6.0f, 6.0f), b);
+        }
+        if (ID2D1SolidColorBrush *b = solid_brush(rt, hov ? pal.accent : with_a(pal.accent, 0.55f))) {
+            rt->DrawRoundedRectangle(D2D1::RoundedRect(cr, 6.0f, 6.0f), b, hov ? 1.3f : 1.0f);
+        }
+        draw_text(rt, "★", fmt_card_title_, cr, hov ? col_rgba(255, 242, 178) : pal.accent,
+                  DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+        hits_.push_back({"tb_credits_star", cr, [this]() {
+            audio_.play(SoundCue::TabSwitch);
+            launcher_settings_open_ = false;
+            lang_popup_open_ = false;
+            updates_page_active_ = false;
+            if (page_ == Page::Trilogy) card_album_from_trilogy_ = true;
+            links_subtab_ = 1;
+            credits_scroll_ = 0.0f;
+            page_ = Page::Links;
+        }, nullptr, false});
+        register_tooltip(cr, nocturne::i18n::tr("launcher.tooltip.tb_credits",
+            "Credits & Notable Mentions — View community badges, Bug Hunters, Mod Makers, Reddit Helpers & how to earn yours!"));
+        rx -= 8.0f;
+    }
 }
 
 void LauncherApp::render_home(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Palette &pal) {

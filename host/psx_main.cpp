@@ -6,6 +6,7 @@
 #include "psx/system.hpp"
 
 #include "card_album.hpp"
+#include "ingame_bug_snapshot.hpp"
 #include "npc_duel_prompt.hpp"
 #include "coop_overlay.hpp"
 #include "coop_session.hpp"
@@ -651,7 +652,7 @@ int psx_tab_row_count(int tab, int trophy_total = kPsxTrophiesRowCount, int mod_
     switch (tab) {
     case 0: return beta_on ? kPsxVideoRowCount : (kPsxVideoRowCount - 5);  // Hide PGXP, HDR x3, FMV Enhancer when Beta OFF
     case 1: return 5;                                   // Audio
-    case 2: return 6;                                   // Save States + Photo Mode
+    case 2: return 7;                                   // Save States + Photo Mode + Screenshot + Flush + Bug Snapshot
     case 3: return kPsxControlsRowCount;                // Controls (scrollable)
     case 4: return std::max(1, trophy_total);           // Trophies (scrollable)
     case 5: return beta_on ? 8 : 5;                     // Disc & System (+Beta toggle; Turbo + Modern Pad only when Beta ON)
@@ -919,12 +920,14 @@ void draw_quick_menu_overlay(ui_draw::Surface &surf, int tab, int cursor, int sc
         labels[3] = "Photo Mode (Free-Cam) (F4)";
         labels[4] = "Take Clean Screenshot (F12)";
         labels[5] = "Flush PS1 Memory Card Now";
+        labels[6] = nocturne::i18n::tr("qm.main.bug_snapshot", "Capture Bug Snapshot");
         std::snprintf(buf, sizeof buf, "Slot %d (%s)", cfg.save_slot, slot_prev.exists ? "Saved" : "Empty"); vals[0] = buf;
         std::snprintf(buf, sizeof buf, "slot_%d.state", cfg.save_slot); vals[1] = buf;
         vals[2] = slot_prev.exists ? "Load & Resume" : "Empty";
         vals[3] = "HUD Toggle & Tilt";
         vals[4] = "PNG Capture";
         vals[5] = "memcard.mcr";
+        vals[6] = "bug_reports/*.md";
     } else if (tab == 3) {
         for (int i = 0; i < L.row_count; ++i) {
             const int abs_row = L.scroll_offset + i;
@@ -2786,6 +2789,50 @@ int main(int argc, char **argv) {
             } else if (row == 5) {
                 if (sys.hw.memcards[0].save()) show_toast("Saved PS1 Memory Card (memcard.mcr)");
                 else show_toast("Memory Card Save Failed");
+            } else if (row == 6) {
+                const std::filesystem::path bug_dir = ingame_bug::resolve_bug_reports_dir(game_dir);
+                const std::string stem = "ingame_koudelka_" + ingame_bug::timestamp_stamp();
+                ingame_bug::SnapshotInfo snap;
+                snap.game_title = "Koudelka (PS1)";
+                snap.game_slug = "koudelka";
+                const int ad = sys.cdrom.active_disc();
+                snap.serial = ad == 1 ? "SLUS-01051" : (ad == 2 ? "SLUS-01100" : (ad == 3 ? "SLUS-01101" : "SLUS-01102"));
+                snap.disc_label = "Disc " + std::to_string(ad) + "/4";
+                const psx_ach::PartySnapshot psnap = psx_ach::inspect_ram(sys.mem.ram);
+                if (psnap.valid) {
+                    char rbuf[32]{};
+                    std::snprintf(rbuf, sizeof(rbuf), "Room 0x%04X", static_cast<unsigned>(psnap.room_id));
+                    snap.stage_or_room = rbuf;
+                }
+                snap.frame_count = sys.frame_count;
+                snap.experimental_beta = (cfg.experimental_beta != 0);
+                snap.coop_active = coop_session.active();
+                snap.api_and_sync = gpu.is_hw_renderer_active() ? "D3D11 Hardware" : "CPU Software";
+                snap.resolution = std::to_string(gpu.scale) + "x";
+                snap.post_fx = (cfg.experimental_beta != 0 && vex.pgxp) ? "PGXP ON" : "PGXP OFF";
+                snap.active_mods = kdl_mod_engine.active_mod_count() > 0
+                    ? (std::to_string(kdl_mod_engine.active_mod_count()) + " loaded")
+                    : "None";
+                snap.active_cheats = kdl_cheat_engine.active_cheat_count() > 0
+                    ? (std::to_string(kdl_cheat_engine.active_cheat_count()) + " active (" + kdl_cheat_engine.active_summary() + ")")
+                    : "None";
+                snap.audio_status = cfg.audio_stretch ? "Stretch ON" : "Stretch OFF";
+                int sw = 0, sh = 0;
+                std::vector<std::uint32_t> clean;
+                gpu.present_rgba8888(clean, sw, sh);
+                if (sw > 0 && sh > 0) {
+                    std::error_code ec;
+                    std::filesystem::create_directories(bug_dir, ec);
+                    const std::filesystem::path png_path = bug_dir / (stem + ".png");
+                    if (screenshot::write_png(png_path, clean.data(), static_cast<std::uint32_t>(sw), static_cast<std::uint32_t>(sh))) {
+                        snap.screenshot_filename = stem + ".png";
+                    }
+                }
+                if (ingame_bug::write_snapshot_markdown(bug_dir, stem, snap)) {
+                    show_toast("Bug Snapshot saved -> bug_reports/" + stem + ".md");
+                } else {
+                    show_toast("Bug Snapshot failed");
+                }
             }
         } else if (tab == 3) {  // CONTROLS
             if (row >= 0 && row < kPsxBindCount) {

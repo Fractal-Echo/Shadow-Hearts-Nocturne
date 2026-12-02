@@ -771,6 +771,8 @@
     "launcher.credits.petition_btn": "✎ Request Credit ↗",
     "launcher.tooltip.credits_petition": "Missing a credit, earned an upgrade, helped on Reddit, or want to rename/remove your entry? Submit a 1-click Credit Request on GitHub.",
     "launcher.links.active_poll_badge": "ACTIVE COMMUNITY POLL",
-    "launcher.links.vote_now": "Vote Now ↗"
+    "launcher.links.vote_now": "Vote Now ↗",
+    "launcher.tooltip.tb_credits": "Credits & Notable Mentions — View community badges, Bug Hunters, Mod Makers, Reddit Helpers & how to earn yours!",
+    "qm.main.bug_snapshot": "Capture Bug Snapshot"
   }
 }

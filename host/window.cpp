@@ -63,6 +63,7 @@
 #include <vector>
 
 #include "achievements.hpp"
+#include "ingame_bug_snapshot.hpp"
 #include "npc_duel_prompt.hpp"
 #include "game_profile.hpp"
 #include "keymap.hpp"
@@ -3181,6 +3182,77 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
     case Command::screenshot:
         take_manual_screenshot();
         break;
+    case Command::bug_snapshot: {
+        const std::filesystem::path gdir = ps2::os::path(ps2::g_options.game_dir);
+        const std::filesystem::path bug_dir = ingame_bug::resolve_bug_reports_dir(gdir);
+        const std::string slug = gdir.filename().empty() ? "ps2" : ps2::os::utf8(gdir.filename());
+        const std::string stem = "ingame_" + slug + "_" + ingame_bug::timestamp_stamp();
+
+        ingame_bug::SnapshotInfo snap;
+        snap.game_title = g_game_title;
+        snap.game_slug = slug;
+        const auto prof = nocturne::active_ps2_game();
+        const int d_cur = std::max(1, ps2::disc::active_disc() + 1);
+        snap.serial = (prof == nocturne::Ps2GameProfile::Sh1) ? "SLUS-20347"
+                    : (prof == nocturne::Ps2GameProfile::Sh3) ? "SLUS-21326"
+                                                              : (d_cur == 2 ? "SLUS-21044" : "SLUS-21041");
+        snap.disc_label = g_dc_badge.empty() ? ("Disc " + std::to_string(d_cur)) : g_dc_badge;
+        snap.frame_count = ps2::frames_run();
+        snap.experimental_beta = g_experimental_beta.load(std::memory_order_relaxed);
+        snap.coop_active = g_coop.active();
+        const auto fstats = g_debug_frame_hist.compute_stats();
+        snap.fps = g_dbg_fps > 0.1 ? g_dbg_fps : static_cast<double>(fstats.fps_avg);
+        snap.fps_1pct = fstats.count > 0 ? static_cast<double>(fstats.fps_1pct_low) : snap.fps;
+        snap.avg_frame_ms = static_cast<double>(fstats.avg_ms);
+        snap.max_frame_ms = static_cast<double>(fstats.max_ms);
+        snap.api_and_sync = g_gpu_api_now + " / " + g_present_mode + (g_gpu_binning_on ? " / Bin ON" : " / Bin OFF");
+        snap.resolution = std::to_string(g_scale_now) + "x";
+        static constexpr const char *kAspNames[7] = {"4:3", "16:9", "Stretch", "Auto", "16:10", "21:9", "32:9"};
+        snap.aspect_and_ws = std::string(kAspNames[std::clamp(g_aspect_mode, 0, 6)]) + (g_true_widescreen ? " (Hor+ ON)" : " (Hor+ OFF)");
+#ifdef PS2_GPU
+        snap.gpu_adapter = ps2::gs::gpu::active_adapter();
+        const auto tps = ps2::gs::gpu::tex_pack_stats();
+        snap.hd_tex_packs = g_hd_textures_on
+            ? ("ON (" + std::to_string(tps.active_packs) + " packs, " + std::to_string(tps.resident_textures) + "/" + std::to_string(tps.indexed_textures) + " res)")
+            : "OFF";
+#endif
+        snap.hd_fmv_packs = g_hd_fmv_on ? ("ON (" + std::to_string(fmvplayer::stats().indexed_videos) + " videos)") : "OFF";
+        {
+            std::lock_guard<std::mutex> mlk(g_mod_mutex);
+            snap.active_mods = g_mod_engine.active_mod_count() > 0
+                ? (std::to_string(g_mod_engine.active_mod_count()) + " loaded")
+                : "None";
+            snap.active_cheats = g_cheat_engine.active_cheat_count() > 0
+                ? (std::to_string(g_cheat_engine.active_cheat_count()) + " active (" + g_cheat_engine.active_summary() + ")")
+                : "None";
+        }
+        if (g_pipe) {
+            const auto ps = g_pipe->stats();
+            snap.audio_status = std::string(g_audio_stretch ? "Stretch ON" : "Stretch OFF") +
+                " | dry " + std::to_string(ps.dry) + " | drop " + std::to_string(ps.dropped);
+        }
+
+        // Capture clean PNG right alongside the .md report in bug_reports/
+        std::vector<std::uint32_t> rgba;
+        std::uint32_t sw = 0, sh = 0;
+        if (capture_clean_game_frame(rgba, sw, sh) && sw > 0 && sh > 0) {
+            std::error_code ec;
+            std::filesystem::create_directories(bug_dir, ec);
+            const std::filesystem::path png_path = bug_dir / (stem + ".png");
+            if (screenshot::write_png(png_path, rgba.data(), sw, sh)) {
+                snap.screenshot_filename = stem + ".png";
+            }
+        }
+        std::filesystem::path md_path;
+        if (ingame_bug::write_snapshot_markdown(bug_dir, stem, snap, &md_path)) {
+            set_notice("Bug Snapshot saved -> bug_reports/" + stem + ".md");
+            if (g_beep_on) g_beep_request = 1;
+        } else {
+            set_notice("Bug Snapshot failed: could not write to bug_reports/");
+            if (g_beep_on) g_beep_request = 4;
+        }
+        break;
+    }
     case Command::experimental_beta: {
         const bool next = !g_experimental_beta.load(std::memory_order_relaxed);
         g_experimental_beta.store(next, std::memory_order_relaxed);

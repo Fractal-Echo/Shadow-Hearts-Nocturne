@@ -19,7 +19,7 @@ enum class SavePickerMode : int { browse = 0, save_pick = 1, load_pick = 2 };
 enum class Command {
     none,
     // Main Hub
-    resume, save, load, open_save_states, photo_mode, screenshot, open_achievements, open_mods, open_settings, quit,
+    resume, save, load, open_save_states, photo_mode, screenshot, bug_snapshot, open_achievements, open_mods, open_settings, quit,
     // Mods Page
     mod_toggle, mod_open_settings, mod_setting_step, mod_settings_reset,
     // Save States Page

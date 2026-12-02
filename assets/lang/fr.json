@@ -771,6 +771,8 @@
     "launcher.credits.petition_btn": "✎ Demander Crédit ↗",
     "launcher.tooltip.credits_petition": "Un crédit manque, un rang est dû, vous avez aidé sur Reddit ou souhaitez modifier/retirer votre nom ? Ouvrez une demande sur GitHub.",
     "launcher.links.active_poll_badge": "SONDAGE COMMUNAUTAIRE ACTIF",
-    "launcher.links.vote_now": "Voter ↗"
+    "launcher.links.vote_now": "Voter ↗",
+    "launcher.tooltip.tb_credits": "Crédits & Mentions — Voir les badges communautaires, Bug Hunters, Moddeurs, Aides Reddit et comment gagner le vôtre !",
+    "qm.main.bug_snapshot": "Capturer Rapport de Bug"
   }
 }

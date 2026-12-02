@@ -771,6 +771,8 @@
     "launcher.credits.petition_btn": "✎ クレジット申請 ↗",
     "launcher.tooltip.credits_petition": "掲載漏れ、ランク昇格、Reddit での貢献、名前変更・削除のご希望は GitHub の申請フォームから送信できます。",
     "launcher.links.active_poll_badge": "開催中のコミュニティ投票",
-    "launcher.links.vote_now": "投票する ↗"
+    "launcher.links.vote_now": "投票する ↗",
+    "launcher.tooltip.tb_credits": "クレジット＆功労者 — コミュニティバッジ、バグハンター、Mod制作者、Reddit協力者＆獲得方法をチェック！",
+    "qm.main.bug_snapshot": "バグスナップショット保存"
   }
 }

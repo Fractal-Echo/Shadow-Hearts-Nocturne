@@ -771,6 +771,8 @@
     "launcher.credits.petition_btn": "✎ Запросить титр ↗",
     "launcher.tooltip.credits_petition": "Не хватает записи, положен новый ранг, помогали на Reddit или хотите сменить/удалить ник? Отправьте заявку на GitHub.",
     "launcher.links.active_poll_badge": "АКТИВНЫЙ ОПРОС СООБЩЕСТВА",
-    "launcher.links.vote_now": "Голосовать ↗"
+    "launcher.links.vote_now": "Голосовать ↗",
+    "launcher.tooltip.tb_credits": "Титры и Благодарности — Значки сообщества, Охотники за багами, Авторы модов, Помощники Reddit и как получить свой!",
+    "qm.main.bug_snapshot": "Снимок для баг-репорта"
   }
 }

@@ -17,12 +17,12 @@ const char *game_display_title() {
     return nocturne::active_ps2_game_title();
 }
 
-// Main Hub (10 items across Shadow Hearts 1, Covenant, and From the New World)
-constexpr int kMainEntries = 10;
+// Main Hub (11 items across Shadow Hearts 1, Covenant, and From the New World)
+constexpr int kMainEntries = 11;
 constexpr Command kMainCmds[kMainEntries] = {
-    Command::resume, Command::save, Command::load, Command::open_save_states, Command::photo_mode, Command::screenshot, Command::open_achievements, Command::open_mods, Command::open_settings, Command::quit
+    Command::resume, Command::save, Command::load, Command::open_save_states, Command::photo_mode, Command::screenshot, Command::open_achievements, Command::open_mods, Command::open_settings, Command::bug_snapshot, Command::quit
 };
-constexpr const char *kMainKeys[kMainEntries] = {"F1", "Ctrl+Num", "Shift+Num", "", "F4", "F12", "", "", "", ""};
+constexpr const char *kMainKeys[kMainEntries] = {"F1", "Ctrl+Num", "Shift+Num", "", "F4", "F12", "", "", "", "", ""};
 
 // Settings > Graphics Tab (Beta toggle, Display, Resolution, Widescreen, GPU Backend, HUD + Back = 21)
 constexpr int kGfxEntries = 21;
@@ -1576,6 +1576,7 @@ void Menu::draw_main(int window_width, int window_height, const Values &values, 
         case Command::open_save_states:  label = nocturne::i18n::tr("qm.main.save_states", "Save States (0-9)"); break;
         case Command::photo_mode:        label = nocturne::i18n::tr("qm.main.photo_mode", "Photo Mode (Free-Cam)"); sub_tag = "HUD Toggle & Tilt"; break;
         case Command::screenshot:        label = nocturne::i18n::tr("qm.main.screenshot", "Take Screenshot"); break;
+        case Command::bug_snapshot:      label = nocturne::i18n::tr("qm.main.bug_snapshot", "Capture Bug Snapshot"); break;
         case Command::open_achievements:
             label = nocturne::i18n::tr("qm.main.achievements", "Trophy Gallery");
             is_trophy_pill = true;

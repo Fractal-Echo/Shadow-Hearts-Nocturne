@@ -771,6 +771,8 @@
     "launcher.credits.petition_btn": "✎ 크레딧 신청 ↗",
     "launcher.tooltip.credits_petition": "누락된 크레딧, 등급 승급, Reddit 활동, 또는 이름 변경/삭제를 원하시면 GitHub 신청 양식으로 보내주세요.",
     "launcher.links.active_poll_badge": "진행 중인 커뮤니티 투표",
-    "launcher.links.vote_now": "투표하기 ↗"
+    "launcher.links.vote_now": "투표하기 ↗",
+    "launcher.tooltip.tb_credits": "크레딧 및 감사한 분들 — 커뮤니티 배지, 버그 헌터, 모드 제작자, Reddit 도우미 및 획득 방법을 확인하세요!",
+    "qm.main.bug_snapshot": "버그 스냅샷 캡처"
   }
 }

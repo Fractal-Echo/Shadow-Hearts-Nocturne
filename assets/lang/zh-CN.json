@@ -771,6 +771,8 @@
     "launcher.credits.petition_btn": "✎ 申请署名 ↗",
     "launcher.tooltip.credits_petition": "如有署名遗漏、等级晋升、Reddit 热心协助，或需更名/移除，请通过 GitHub 申请表提交。",
     "launcher.links.active_poll_badge": "进行中的社区投票",
-    "launcher.links.vote_now": "立即投票 ↗"
+    "launcher.links.vote_now": "立即投票 ↗",
+    "launcher.tooltip.tb_credits": "制作名单与特别鸣谢 — 查看社区徽章、漏洞猎人、Mod 作者、Reddit 帮手以及如何赢取你的专属徽章！",
+    "qm.main.bug_snapshot": "捕获错误快照"
   }
 }
