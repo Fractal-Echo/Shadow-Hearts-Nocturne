@@ -833,6 +833,7 @@
     "mc.alert.restored_backup": "Memory Card danificado — restaurado de .backups/ (cópia antiga mantida)",
     "mc.alert.damaged_kept": "Aviso ECC do Memory Card — cópia salva como *.damaged-*.ps2",
     "mc.alert.fallback_fresh": "Memory Card ilegível — original protegido; usando memcard.fresh.ps2",
-    "mc.alert.unusable_none": "Memory Card ilegível — Slot 1 desativado para proteger seus arquivos"
+    "mc.alert.unusable_none": "Memory Card ilegível — Slot 1 desativado para proteger seus arquivos",
+    "mc.alert.ps1_corrupt_backup": "Memory Card PS1 ilegível — backup salvo em backups/memcard_corrupt_*.mcr"
   }
 }

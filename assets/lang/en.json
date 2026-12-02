@@ -833,6 +833,7 @@
     "mc.alert.restored_backup": "Damaged Memory Card detected — auto-restored from .backups/ (old copy saved)",
     "mc.alert.damaged_kept": "Memory Card ECC warning — backup copy saved as *.damaged-*.ps2",
     "mc.alert.fallback_fresh": "Memory Card unreadable — original kept safe; using memcard.fresh.ps2",
-    "mc.alert.unusable_none": "Memory Card unreadable — Slot 1 disabled to protect your files"
+    "mc.alert.unusable_none": "Memory Card unreadable — Slot 1 disabled to protect your files",
+    "mc.alert.ps1_corrupt_backup": "PS1 Memory Card unreadable — backed up to backups/memcard_corrupt_*.mcr"
   }
 }

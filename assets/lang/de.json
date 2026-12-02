@@ -833,6 +833,7 @@
     "mc.alert.restored_backup": "Beschädigte Memory Card — aus .backups/ wiederhergestellt (alte Kopie gesichert)",
     "mc.alert.damaged_kept": "Memory-Card-ECC-Warnung — Sicherungskopie als *.damaged-*.ps2 gespeichert",
     "mc.alert.fallback_fresh": "Memory Card unlesbar — Original geschützt; memcard.fresh.ps2 wird verwendet",
-    "mc.alert.unusable_none": "Memory Card unlesbar — Slot 1 zum Schutz Ihrer Dateien deaktiviert"
+    "mc.alert.unusable_none": "Memory Card unlesbar — Slot 1 zum Schutz Ihrer Dateien deaktiviert",
+    "mc.alert.ps1_corrupt_backup": "PS1 Memory Card unlesbar — Sicherung in backups/memcard_corrupt_*.mcr gespeichert"
   }
 }

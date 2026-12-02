@@ -1775,7 +1775,14 @@ int main(int argc, char **argv) {
     // Load 128 KB PS1 memory card (memcard.mcr) — isolated under coop_saves/<campaign>/ when in Co-op
     const fs::path memcard_path = coop_cfg.enabled ? (coop_dir / "memcard.mcr")
                                                    : (memcard_arg.empty() ? (game_dir / "memcard.mcr") : memcard_arg);
-    sys.hw.memcards[0].load(memcard_path.string());
+    std::error_code mc_ec;
+    const bool mc_existed_before = fs::exists(memcard_path, mc_ec) && !mc_ec;
+    const bool mc_loaded_ok = sys.hw.memcards[0].load(memcard_path.string());
+    const bool mc_corrupt_backed_up = mc_existed_before && !mc_loaded_ok;
+    if (mc_corrupt_backed_up) {
+        std::fprintf(stderr, "[psx-mc] warning: %s was unreadable/corrupt — backed up to backups/memcard_corrupt_*.mcr and initialized fresh card\n",
+                     memcard_path.string().c_str());
+    }
 
     bool kdl_mod_dev_cli = false;
     for (int i = 1; i < argc; ++i) {
@@ -2352,7 +2359,11 @@ int main(int argc, char **argv) {
         toast_msg = msg;
         toast_until = steady_seconds() + 2.8;
     };
-    if (!startup_toast.empty()) {
+    if (mc_corrupt_backed_up) {
+        toast_msg = nocturne::i18n::tr("mc.alert.ps1_corrupt_backup",
+            "PS1 Memory Card unreadable — backed up to backups/memcard_corrupt_*.mcr");
+        toast_until = steady_seconds() + 7.0;
+    } else if (!startup_toast.empty()) {
         show_toast(startup_toast);
     } else {
         std::string boot_banner = "Koudelka";

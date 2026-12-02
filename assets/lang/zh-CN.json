@@ -833,6 +833,7 @@
     "mc.alert.restored_backup": "检测到记忆卡损坏 — 已从 .backups/ 自动恢复（已保留旧副本）",
     "mc.alert.damaged_kept": "记忆卡 ECC 警告 — 已将备份副本保存为 *.damaged-*.ps2",
     "mc.alert.fallback_fresh": "记忆卡无法读取 — 原文件已妥善保留，当前使用 memcard.fresh.ps2",
-    "mc.alert.unusable_none": "记忆卡无法读取 — 为保护文件已禁用插槽 1"
+    "mc.alert.unusable_none": "记忆卡无法读取 — 为保护文件已禁用插槽 1",
+    "mc.alert.ps1_corrupt_backup": "PS1 记忆卡无法读取 — 已备份至 backups/memcard_corrupt_*.mcr"
   }
 }

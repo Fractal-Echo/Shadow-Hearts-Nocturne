@@ -833,6 +833,7 @@
     "mc.alert.restored_backup": "손상된 메모리 카드 감지 — .backups/에서 자동 복구됨 (기존 사본 보존)",
     "mc.alert.damaged_kept": "메모리 카드 ECC 경고 — 백업 사본을 *.damaged-*.ps2로 저장했습니다",
     "mc.alert.fallback_fresh": "메모리 카드 읽기 불가 — 원본 보호됨, memcard.fresh.ps2 사용 중",
-    "mc.alert.unusable_none": "메모리 카드 읽기 불가 — 파일 보호를 위해 슬롯 1 비활성화"
+    "mc.alert.unusable_none": "메모리 카드 읽기 불가 — 파일 보호를 위해 슬롯 1 비활성화",
+    "mc.alert.ps1_corrupt_backup": "PS1 메모리 카드 읽기 불가 — backups/memcard_corrupt_*.mcr에 백업됨"
   }
 }
