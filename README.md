@@ -55,6 +55,7 @@ Compared to the current [`main`](https://github.com/NfgOdin/Shadow-Hearts-Noctur
 - **Co-op Netcode & Desync Recovery Overhaul (Beta)** — Frame-matched `SyncHash` ring buffer for automatic `<1s` desync self-heal, 8-frame UDP input redundancy, semantic *Koudelka* `SyncHash` (eliminating false resyncs), Host-only memory card mirroring, locked 60 Hz spectator / capped 2× catch-up pacing, and cleaner battle-turn handoffs.
 - **Standalone *Koudelka* Durability Mod & Mod Engine Fixes** — New standalone Nocturne Durability Mod displaying the currently highlighted weapon's durability in Equip/Battle menus, plus heap-relocated controller scanning.
 - **Émigré Collection Polish & Stability Fixes** — Unified **Émigré Collection** branding across the Launcher & all 10 language packs, SH3-as-SH1 matcher fix, *Koudelka* `Start+Select` soft-reset & PGXP 2D bleed fixes, `sh2_build.py` `INSTALL_DIR` fix (#10), and clean headless/no-audio shutdown.
+- **Full-Stack Stability, 3D Filtering & FMV/QoL Hardening *(Nightly)*** — Hardened PS2/PS1 save-state round-trips (SIF/IOPUTY v12, SPU1/MDEC bounds, DuckStation `0xA1` deleted `.mcr` block reuse, PS2 tray-open disc swap pulse), fixed 3D Anisotropic Filtering / Bilinear / Lanczos-2 SSAA downsampling & live shader cache invalidation, added realistic CGI `--preset crisp-film` to `scripts/upscale_fmvs.py` (#21), hardened non-pausing F1 menu & lobby flag forwarding in PS2 Co-op, and added the opt-in `[BETA]` `KoudelkaQoL` Save-Room HUD Lua mod (#20).
 
 ---
 

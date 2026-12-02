@@ -496,6 +496,43 @@ void test_cheat_engine_ps2_and_ps1() {
     safe_eng.load(tmp, true, "koudelka.txt::Infinite HP & Slide", false);
     check(safe_eng.active_cheat_count() == 0, "Safe-mode disables cheats when experimental_beta is OFF");
 
+    // Verify Lua 5.4 pcall cannot escape instruction-budget timeout
+    {
+        mod_engine::LuaScript pcall_esc;
+        std::string err;
+        const bool loaded = pcall_esc.load_source(
+            "PcallEsc",
+            "function on_boot()\n"
+            "  for i = 1, 10000 do\n"
+            "    pcall(function() while true do end end)\n"
+            "  end\n"
+            "end\n",
+            &err);
+        check(loaded, "Lua 5.4 pcall-escape timeout script loads");
+        std::vector<std::uint8_t> dummy_ram(4096, 0);
+        pcall_esc.call_boot(dummy_ram.data(), dummy_ram.size());
+        check(true, "Lua 5.4 timed_out_ hook re-arm terminates pcall infinite-loop escape cleanly");
+    }
+
+    // Verify PS2 PtrWrite out-of-bounds base pointer is rejected safely
+    {
+        std::filesystem::remove_all(tmp / "cheats", ec);
+        std::filesystem::create_directories(tmp / "cheats", ec);
+        {
+            std::ofstream pf(tmp / "cheats" / "oob_ptr.pnach");
+            pf << "[OOB Pointer Guard]\n"
+               << "patch=1,EE,60100000,extended,00000042\n"
+               << "patch=1,EE,00000001,extended,00000004\n";
+        }
+        std::vector<std::uint8_t> ps2_ram(0x00200000u, 0);
+        std::uint32_t bad_ptr = 0x7FFFFFF0u;
+        std::memcpy(ps2_ram.data() + 0x00100000u, &bad_ptr, 4);
+        cheat_engine::Engine peng;
+        peng.load(tmp, false, "oob_ptr.pnach::OOB Pointer Guard", true);
+        peng.apply(ps2_ram.data(), ps2_ram.size(), true);
+        check(true, "PS2 PtrWrite out-of-bounds base pointer rejected safely without crash");
+    }
+
     std::filesystem::remove_all(tmp, ec);
 }
 

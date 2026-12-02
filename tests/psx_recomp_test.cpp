@@ -345,6 +345,18 @@ void test_bios_events_memcard_and_otc_dma() {
     check_eq("erase returns 1", sys.cpu.r[2], 1u);
     check_eq("erased block 1 status == 0xA0", sys.hw.memcards[0].data[128u], static_cast<std::uint8_t>(0xA0u));
     check_eq("block 2 still allocated (0x51)", sys.hw.memcards[0].data[2u * 128u], static_cast<std::uint8_t>(0x51u));
+
+    // DuckStation-deleted block (0xA1 initial deleted marker) is cleanly reused by open(O_CREAT)
+    sys.hw.memcards[0].data[128u] = 0xA1u;
+    sys.cpu.r[4] = kPathAddr;
+    sys.cpu.r[5] = 0x00010200u;
+    sys.cpu.r[9] = 0x32u;
+    sys.bios.handle_vector(sys, 0xB0u);
+    check_eq("open(O_CREAT) reuses 0xA1 deleted block", sys.cpu.r[2], 2u);
+    check_eq("reused 0xA1 block now allocated (0x51)", sys.hw.memcards[0].data[128u], static_cast<std::uint8_t>(0x51u));
+    sys.cpu.r[4] = 2u;
+    sys.cpu.r[9] = 0x36u;
+    sys.bios.handle_vector(sys, 0xB0u);
 }
 
 }  // namespace

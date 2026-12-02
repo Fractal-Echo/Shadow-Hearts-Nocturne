@@ -111,17 +111,24 @@ def test_staged_update_apply_and_cleanup() -> None:
         install = root / "install"
         (extract / "engine").mkdir(parents=True)
         (extract / "assets" / "lang").mkdir(parents=True)
+        (extract / "scripts").mkdir(parents=True)
         (extract / "Shadow Hearts Nocturne.exe").write_bytes(b"NEW_LAUNCHER_BIN")
         (extract / "engine" / "nocturne_ps2.exe").write_bytes(b"NEW_PS2_BIN")
         (extract / "engine" / "nocturne_psx.exe").write_bytes(b"NEW_PSX_BIN")
+        (extract / "engine" / "nocturne_texconv.exe").write_bytes(b"NEW_TEXCONV_BIN")
         (extract / "assets" / "lang" / "en.json").write_text('{"ok": true}\n', encoding="utf-8")
+        (extract / "assets" / "credits.json").write_text('{"entries": []}\n', encoding="utf-8")
+        (extract / "scripts" / "nocturne_update.py").write_text('# updated\n', encoding="utf-8")
 
         ok = upd._apply_staged_extract(str(extract), str(install))
         assert ok, "_apply_staged_extract returned False on valid staged directory"
         assert (install / "Shadow Hearts Nocturne.exe").read_bytes() == b"NEW_LAUNCHER_BIN"
         assert (install / "engine" / "nocturne_ps2.exe").read_bytes() == b"NEW_PS2_BIN"
         assert (install / "engine" / "nocturne_psx.exe").read_bytes() == b"NEW_PSX_BIN"
+        assert (install / "engine" / "nocturne_texconv.exe").read_bytes() == b"NEW_TEXCONV_BIN"
         assert (install / "assets" / "lang" / "en.json").read_text(encoding="utf-8") == '{"ok": true}\n'
+        assert (install / "assets" / "credits.json").read_text(encoding="utf-8") == '{"entries": []}\n'
+        assert (install / "scripts" / "nocturne_update.py").read_text(encoding="utf-8") == '# updated\n'
 
         # Missing required binary must cleanly return False
         (extract / "engine" / "nocturne_psx.exe").unlink()
