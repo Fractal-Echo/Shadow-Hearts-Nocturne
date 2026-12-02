@@ -122,7 +122,7 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
     const float lx = view.left;
     const float rx = view.left + cw + col_gap;
 
-    const float content_h = (settings_subtab_ == 0) ? (is_ps1 ? 520.0f : 620.0f)
+    const float content_h = (settings_subtab_ == 0) ? (is_ps1 ? 520.0f : (beta_on ? 840.0f : 620.0f))
                           : (settings_subtab_ == 1) ? (is_ps1 ? 440.0f : 680.0f)
                           : (settings_subtab_ == 2) ? 420.0f
                           : (is_ps1 ? 260.0f : 440.0f);
@@ -298,7 +298,7 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                         state_.settings.perf_hud, pal, [this](bool v) { state_.settings.perf_hud = v; persist_settings(); });
 
         // Right column: strictly PS1 or strictly PS2 GPU panel
-        panel(rx, by, cw, is_ps1 ? (beta_on ? 396.0f : 340.0f) : (beta_on ? 724.0f : 526.0f),
+        panel(rx, by, cw, is_ps1 ? (beta_on ? 396.0f : 340.0f) : (beta_on ? 772.0f : 526.0f),
               is_ps1
                   ? nocturne::i18n::tr("launcher.settings.kdl_hdr", "KOUDELKA PS1 GPU REMASTER")
                   : nocturne::i18n::tr("launcher.settings.ps2_hdr", "PS2 GS & PRESENTATION TUNING"));
@@ -371,6 +371,14 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                 register_tooltip(D2D1::RectF(rx + 6, cy, rx + cw - 6, cy + 44.0f),
                                  nocturne::i18n::tr("launcher.settings.fmv_keep_43_tip",
                                                     "[BETA] Prevents widescreen stretching/cropping during pre-rendered PS2 FMV cutscenes."));
+                cy += 48.0f;
+                draw_toggle_row(rt, "set_hd_fmv", rx + 6, cy, cw - 12,
+                                "[BETA] " + nocturne::i18n::tr("launcher.settings.hd_fmv", "HD Video Packs (Upscaled FMVs)"),
+                                nocturne::i18n::tr("launcher.settings.hd_fmv_sub", "Play upscaled .mp4 cutscenes from video_packs/ instead of native PS2 video"),
+                                state_.settings.hd_fmv, pal, [this](bool v) { state_.settings.hd_fmv = v; persist_settings(); });
+                register_tooltip(D2D1::RectF(rx + 6, cy, rx + cw - 6, cy + 44.0f),
+                                 nocturne::i18n::tr("launcher.settings.hd_fmv_tip",
+                                                    "[BETA] Replaces native PS2 cutscenes with upscaled .mp4 files in video_packs/. Turn OFF to play original disc FMVs."));
                 cy += 48.0f;
                 draw_toggle_row(rt, "set_gameplay_60fps", rx + 6, cy, cw - 12,
                                 "[BETA] " + nocturne::i18n::tr("launcher.settings.gameplay_60fps", "60 FPS Gameplay"),

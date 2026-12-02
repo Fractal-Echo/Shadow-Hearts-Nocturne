@@ -315,7 +315,7 @@ bool g_gpu_binning_on = true;
 bool g_adaptive_scale = false;
 int g_adaptive_high_count = 0, g_adaptive_low_count = 0;
 bool g_hd_textures_on = true;
-bool g_hd_fmv_on = true;
+bool g_hd_fmv_on = false;
 bool g_tex_dump_on = false;
 bool g_fmv_dump_on = false;
 bool g_fmv_layer_active = false;
@@ -3783,6 +3783,9 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
         g_aspect_mode = 0;
         g_true_widescreen = false;
         g_fmv_keep_43 = false;
+        g_hd_fmv_on = false;
+        g_keys.hd_fmv = 0;
+        fmvplayer::set_enabled(false);
         g_gameplay_60fps.store(false, std::memory_order_relaxed);
         g_keys.gameplay_60fps = 0;
         g_force_bilinear_3d = false;
@@ -3812,6 +3815,7 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
             std::string s = keymap::with_setting(t, "aspect", "4:3");
             s = keymap::with_setting(s, "true_widescreen", "off");
             s = keymap::with_setting(s, "fmv_keep_43", "off");
+            s = keymap::with_setting(s, "hd_fmv", "off");
             s = keymap::with_setting(s, "gameplay_60fps", "off");
             s = keymap::with_setting(s, "force_bilinear_3d", "off");
             s = keymap::with_setting(s, "ssaa_downsample", "off");

@@ -855,7 +855,7 @@ Settings load_settings(const std::filesystem::path &keys_ini_path) {
         else if (k == "experimental_beta") s.experimental_beta = parse_bool(v, false);
         else if (k == "toast_theme") s.toast_theme = achievements::catalog_parse_toast_theme(v);
         else if (k == "hd_textures") s.hd_textures = parse_bool(v, true);
-        else if (k == "hd_fmv") s.hd_fmv = parse_bool(v, true);
+        else if (k == "hd_fmv") s.hd_fmv = parse_bool(v, false);
         else if (k == "mods_enabled") s.mods_enabled = parse_bool(v, true);
         else if (k == "tex_dump") s.tex_dump = parse_bool(v, false);
         else if (k == "fmv_dump") s.fmv_dump = parse_bool(v, false);

@@ -170,7 +170,7 @@ struct Settings {
 
     // HD Texture Packs, Video Packs, Gameplay Mods & Runtime Dumpers
     bool hd_textures = true;
-    bool hd_fmv = true;
+    bool hd_fmv = false;
     bool mods_enabled = true;
     bool tex_dump = false;
     bool fmv_dump = false;

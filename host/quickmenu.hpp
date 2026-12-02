@@ -96,7 +96,7 @@ struct Values {
     bool adaptive_scale = false;
     bool hd_textures_on = true;
     std::string hd_textures_detail;
-    bool hd_fmv_on = true;
+    bool hd_fmv_on = false;
     std::string hd_fmv_detail;
     bool tex_dump_on = false;
     std::size_t tex_dumped_count = 0;

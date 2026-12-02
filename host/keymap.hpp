@@ -105,7 +105,7 @@ struct Config {
     int power_save = 1;              // 1 = pause when minimized & throttle to 15 FPS when unfocused (default), 0 = off
     // HD Texture Packs, Smart Runtime Dumper & HD FMV Replacement
     int hd_textures = 1;             // 1 = load enabled packs under mods/textures/ (default), 0 = off
-    int hd_fmv = 1;                  // 1 = play matching .mp4 cutscenes under mods/fmv/ (default), 0 = off
+    int hd_fmv = 0;                  // [BETA] 1 = play matching .mp4 cutscenes under video_packs/ or mods/fmv/, 0 = off (default)
     int tex_dump = 0;                // 0 = off (default), 1 = dump static textures to dumps/textures/
     int fmv_dump = 0;                // 0 = off (default), 1 = log & dump MPEG-2 cutscenes to dumps/fmv/
     std::string texture_packs;       // comma-separated pack priority list ("PackA,PackB,!DisabledPack")

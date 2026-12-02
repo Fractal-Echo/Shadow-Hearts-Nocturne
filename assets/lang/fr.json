@@ -788,6 +788,9 @@
     "launcher.tooltip.credits_community": "Rejoignez r/ShadowHeartsNocturne sur Reddit — publiez des guides et aidez les joueurs pour gagner des badges Reddit !",
     "launcher.settings.gameplay_60fps": "Gameplay 60 FPS",
     "launcher.settings.gameplay_60fps_sub": "Débloque le jeu à 60 FPS en exploration/combat (actif dans From the New World ; sûr en FMV)",
-    "launcher.settings.gameplay_60fps_tip": "[BETA] Débloque 60 FPS dans From the New World (repasse automatiquement à 30 FPS durant les FMV). Covenant nécessite des hooks dédiés."
+    "launcher.settings.gameplay_60fps_tip": "[BETA] Débloque 60 FPS dans From the New World (repasse automatiquement à 30 FPS durant les FMV). Covenant nécessite des hooks dédiés.",
+    "launcher.settings.hd_fmv": "Packs Vidéo HD (FMV upscalées)",
+    "launcher.settings.hd_fmv_sub": "Lit les cinématiques .mp4 upscalées de video_packs/ au lieu de la vidéo PS2 native",
+    "launcher.settings.hd_fmv_tip": "[BETA] Remplace les cinématiques PS2 natives par des fichiers .mp4 upscalés dans video_packs/. Désactivez pour lire les FMV originales."
   }
 }

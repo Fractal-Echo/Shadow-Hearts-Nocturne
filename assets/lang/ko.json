@@ -788,6 +788,9 @@
     "launcher.tooltip.credits_community": "Reddit r/ShadowHeartsNocturne에 참여하여 가이드 작성과 도움으로 Reddit 배지를 획득하세요!",
     "launcher.settings.gameplay_60fps": "60 FPS 게임플레이",
     "launcher.settings.gameplay_60fps_sub": "필드/전투 60 FPS 해제 (From the New World 실시간 지원 · FMV 안전 보호)",
-    "launcher.settings.gameplay_60fps_tip": "[BETA] From the New World에서 필드/전투 60 FPS를 활성화합니다(FMV 재생 시 자동으로 30 FPS 복귀). Covenant는 전용 타이밍 훅이 필요합니다."
+    "launcher.settings.gameplay_60fps_tip": "[BETA] From the New World에서 필드/전투 60 FPS를 활성화합니다(FMV 재생 시 자동으로 30 FPS 복귀). Covenant는 전용 타이밍 훅이 필요합니다.",
+    "launcher.settings.hd_fmv": "HD 비디오 팩 (업스케일 FMV)",
+    "launcher.settings.hd_fmv_sub": "원본 PS2 영상 대신 video_packs/의 업스케일된 .mp4 컷신을 재생합니다",
+    "launcher.settings.hd_fmv_tip": "[BETA] PS2 기본 컷신을 video_packs/의 업스케일된 .mp4 파일로 대체합니다. 끄면 원본 디스크 FMV를 재생합니다."
   }
 }
