@@ -1934,8 +1934,11 @@ void menu_paint(bool show_again) {
 #endif
         v.aspect_mode = g_aspect_mode;
         v.true_widescreen = g_true_widescreen;
+        v.fmv_keep_43 = g_fmv_keep_43;
         v.hud_anchor_mode = g_hud_anchor_mode;
         v.anisotropy = g_anisotropy;
+        v.force_bilinear_3d = g_force_bilinear_3d;
+        v.ssaa_downsample = g_ssaa_downsample;
         v.fsr_upscale = g_fsr_upscale;
         v.cas_sharpen = g_cas_sharpen;
         v.aa_mode = g_aa_mode;
@@ -2554,7 +2557,8 @@ void tick_achievement_toast() {
         if (ps2::gs::gpu::poll_async_game_frame(game_rgba, gw, gh)) {
             screenshot::save_achievement_async(g_pending_ach_shot.title, std::move(game_rgba), gw, gh, g_pending_ach_shot.toast_rgba,
                                                g_pending_ach_shot.toast_w, g_pending_ach_shot.toast_h, g_pending_ach_shot.win_w,
-                                               g_pending_ach_shot.win_h, g_pending_ach_shot.toast_x, g_pending_ach_shot.toast_y);
+                                               g_pending_ach_shot.win_h, g_pending_ach_shot.toast_x, g_pending_ach_shot.toast_y,
+                                               active_screenshot_aspect());
             g_pending_ach_shot.active = false;
             g_pending_ach_shot.toast_rgba.clear();
         }
@@ -2618,7 +2622,7 @@ void tick_achievement_toast() {
         if (capture_clean_game_frame(game_rgba, gw, gh)) {
             screenshot::save_achievement_async(res.screenshot_title, std::move(game_rgba), gw, gh, g_toast_picture.rgba, g_toast_picture.width,
                                                g_toast_picture.height, static_cast<std::uint32_t>(w), static_cast<std::uint32_t>(h), g_toast_picture.x,
-                                               g_toast_picture.y);
+                                               g_toast_picture.y, active_screenshot_aspect());
         }
     }
 }
@@ -3290,6 +3294,27 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
         apply_video_params();
         save_setting("true_widescreen", g_true_widescreen ? "on" : "off", "true Hor+ widescreen camera");
         set_notice(std::string("True Hor+ Widescreen Camera: ") + (g_true_widescreen ? "ON" : "OFF"));
+        break;
+    case Command::fmv_keep_43:
+        g_fmv_keep_43 = !g_fmv_keep_43;
+        g_keys.fmv_keep_43 = g_fmv_keep_43 ? 1 : 0;
+        apply_video_params();
+        save_setting("fmv_keep_43", g_fmv_keep_43 ? "on" : "off", "keep FMVs 4:3");
+        set_notice(std::string("[BETA] Keep FMVs in 4:3: ") + (g_fmv_keep_43 ? "ON" : "OFF"));
+        break;
+    case Command::force_bilinear_3d:
+        g_force_bilinear_3d = !g_force_bilinear_3d;
+        g_keys.force_bilinear_3d = g_force_bilinear_3d ? 1 : 0;
+        apply_video_params();
+        save_setting("force_bilinear_3d", g_force_bilinear_3d ? "on" : "off", "forced bilinear 3D");
+        set_notice(std::string("[BETA] Forced Bilinear 3D Filtering: ") + (g_force_bilinear_3d ? "ON" : "OFF"));
+        break;
+    case Command::ssaa_downsample:
+        g_ssaa_downsample = !g_ssaa_downsample;
+        g_keys.ssaa_downsample = g_ssaa_downsample ? 1 : 0;
+        apply_video_params();
+        save_setting("ssaa_downsample", g_ssaa_downsample ? "on" : "off", "Lanczos-2 SSAA downsample");
+        set_notice(std::string("[BETA] Lanczos-2 SSAA Downsampling: ") + (g_ssaa_downsample ? "ON" : "OFF"));
         break;
     case Command::hud_anchor: {
         static const char *const kWords[3] = {"off", "ultrawide", "on"};

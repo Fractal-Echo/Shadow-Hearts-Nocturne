@@ -24,20 +24,21 @@ constexpr Command kMainCmds[kMainEntries] = {
 };
 constexpr const char *kMainKeys[kMainEntries] = {"F1", "Ctrl+Num", "Shift+Num", "", "F4", "F12", "", "", "", ""};
 
-// Settings > Graphics Tab (Beta toggle, Display, Resolution, Widescreen, GPU Backend, HUD + Back = 20)
-constexpr int kGfxEntries = 20;
+// Settings > Graphics Tab (Beta toggle, Display, Resolution, Widescreen, GPU Backend, HUD + Back = 21)
+constexpr int kGfxEntries = 21;
 constexpr Command kGfxCmds[kGfxEntries] = {
     Command::experimental_beta,
     Command::gfx_preset, Command::scale_pow2, Command::scale_custom_begin, Command::adaptive_scale, Command::present_mode,
-    Command::aspect, Command::true_widescreen, Command::hud_anchor, Command::fullscreen,
+    Command::aspect, Command::true_widescreen, Command::fmv_keep_43, Command::hud_anchor, Command::fullscreen,
     Command::gpu_adapter, Command::gpu_api, Command::gpu_submit, Command::gpu_binning,
     Command::perf_hud, Command::ring_hud, Command::strict_ring, Command::title_perf, Command::reset_graphics, Command::none
 };
 
-// Settings > Post-FX Tab (Upscaling, AA, Filtering, Color Grading, Lighting, CRT + Back = 23)
-constexpr int kPostFxEntries = 23;
+// Settings > Post-FX Tab (Upscaling, AA, Filtering, Color Grading, Lighting, CRT + Back = 26)
+constexpr int kPostFxEntries = 26;
 constexpr Command kPostFxCmds[kPostFxEntries] = {
-    Command::look, Command::sharp_2d, Command::sharp_3d, Command::fsr_upscale, Command::cas_sharpen, Command::aa_mode, Command::lod_bias,
+    Command::look, Command::sharp_2d, Command::sharp_3d, Command::anisotropy, Command::force_bilinear_3d, Command::ssaa_downsample,
+    Command::fsr_upscale, Command::cas_sharpen, Command::aa_mode, Command::lod_bias,
     Command::brightness, Command::contrast, Command::saturation, Command::color_temp, Command::gamma,
     Command::scanlines, Command::crt_mask, Command::film_grain, Command::deinterlace,
     Command::ssao, Command::bloom, Command::ssgi, Command::filmic, Command::vignette, Command::toast_theme, Command::none
@@ -71,6 +72,9 @@ constexpr Command kCtlCmds[kCtlEntries] = {
 bool is_beta_command(Command c) {
     switch (c) {
     case Command::open_mods:
+    case Command::fmv_keep_43:
+    case Command::force_bilinear_3d:
+    case Command::ssaa_downsample:
     case Command::scanlines:
     case Command::crt_mask:
     case Command::film_grain:
@@ -336,6 +340,7 @@ bool is_side_command(Command c) {
     case Command::experimental_beta:
     case Command::gfx_preset: case Command::scale_pow2: case Command::adaptive_scale: case Command::present_mode:
     case Command::look: case Command::sharp_2d: case Command::sharp_3d: case Command::anisotropy:
+    case Command::force_bilinear_3d: case Command::ssaa_downsample: case Command::fmv_keep_43:
     case Command::fsr_upscale: case Command::cas_sharpen: case Command::aa_mode: case Command::lod_bias:
     case Command::aspect: case Command::true_widescreen: case Command::hud_anchor: case Command::brightness:
     case Command::contrast: case Command::saturation: case Command::color_temp: case Command::gamma: case Command::scanlines:
@@ -474,10 +479,28 @@ SettingRowInfo describe_setting_row(SettingsTab tab, int i, const Values &v, boo
             r.help = "Smooth Hermite 3D bilinear sampling for crisper floors, walls, and models at oblique angles (zero FPS cost).";
             return r;
         case Command::anisotropy:
-            r.label = "Anisotropic Filtering";
+            r.label = nocturne::i18n::tr("launcher.settings.anisotropy", "Anisotropic Texture Filtering");
             r.kind = WidgetKind::selector;
             r.value = v.anisotropy <= 1 ? "Off (1x)" : (std::to_string(v.anisotropy) + "x Anisotropic");
-            r.help = "Hardware 16x anisotropic texture filtering for razor-sharp oblique surfaces at high resolution.";
+            r.help = nocturne::i18n::tr("launcher.settings.anisotropy_tip", "Sharpens 3D textures at oblique angles (16x recommended for crisp models & floors).");
+            return r;
+        case Command::force_bilinear_3d:
+            r.label = "[BETA] " + nocturne::i18n::tr("launcher.settings.force_bilinear_3d", "Forced Bilinear 3D Filtering");
+            r.kind = WidgetKind::toggle;
+            r.toggle_on = v.force_bilinear_3d;
+            r.help = nocturne::i18n::tr("launcher.settings.force_bilinear_3d_tip", "[BETA] Forces bilinear filtering on 3D triangles (like PCSX2 Forced Bilinear) while keeping 2D menus & fonts crisp.");
+            return r;
+        case Command::ssaa_downsample:
+            r.label = "[BETA] " + nocturne::i18n::tr("launcher.settings.ssaa_downsample", "Lanczos-2 SSAA Downsampling");
+            r.kind = WidgetKind::toggle;
+            r.toggle_on = v.ssaa_downsample;
+            r.help = nocturne::i18n::tr("launcher.settings.ssaa_downsample_tip", "[BETA] Uses a crisp 4x4 Lanczos-2 reconstruction kernel for true supersampled anti-aliasing with zero ghosting.");
+            return r;
+        case Command::fmv_keep_43:
+            r.label = "[BETA] " + nocturne::i18n::tr("launcher.settings.fmv_keep_43", "Keep FMVs in 4:3 Aspect");
+            r.kind = WidgetKind::toggle;
+            r.toggle_on = v.fmv_keep_43;
+            r.help = nocturne::i18n::tr("launcher.settings.fmv_keep_43_tip", "[BETA] Prevents widescreen stretching/cropping during pre-rendered PS2 FMV cutscenes.");
             return r;
         case Command::fsr_upscale:
             r.label = "AMD FSR 1.0 Spatial Upscaling";
