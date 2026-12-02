@@ -767,6 +767,10 @@
     "launcher.credits.rule_terms_t": "Badges Multi-Sections, Anti-Spam & Confidentialité",
     "launcher.credits.rule_terms_d": "Vous pouvez figurer dans plusieurs sections (★2x/★3x). Spam/doublons exclus, validation par les mainteneurs, retrait ou renommage possible à tout moment.",
     "launcher.credits.legend_title": "LÉGENDE DES ICÔNES ET SCEAUX",
-    "launcher.credits.legend_body": "Anneau Simple = Rang 1–2  •  Double Anneau = Rang 3+ / Créateurs / Soutiens  •  ★2x/3x = Multi-Sections  •  ★ Rôle = Stargazer  •  ♥ Soutien · ◈ Testeur · ⚔ Bug Hunter (5+) · ⚙ Moddeur · ✦ Traducteur/Artiste · ✧ Reddit · ❖ Code"
+    "launcher.credits.legend_body": "Anneau Simple = Rang 1–2  •  Double Anneau = Rang 3+ / Créateurs / Soutiens  •  ★2x/3x = Multi-Sections  •  ★ Rôle = Stargazer  •  ♥ Soutien · ◈ Testeur · ⚔ Bug Hunter (5+) · ⚙ Moddeur · ✦ Traducteur/Artiste · ✧ Reddit · ❖ Code",
+    "launcher.credits.petition_btn": "✎ Demander Crédit ↗",
+    "launcher.tooltip.credits_petition": "Un crédit manque, un rang est dû, vous avez aidé sur Reddit ou souhaitez modifier/retirer votre nom ? Ouvrez une demande sur GitHub.",
+    "launcher.links.active_poll_badge": "SONDAGE COMMUNAUTAIRE ACTIF",
+    "launcher.links.vote_now": "Voter ↗"
   }
 }

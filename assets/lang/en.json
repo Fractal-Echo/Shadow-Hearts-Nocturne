@@ -767,6 +767,10 @@
     "launcher.credits.rule_terms_t": "Multi-Section Badges, Anti-Spam & Privacy Terms",
     "launcher.credits.rule_terms_d": "You can appear in multiple sections (★2x/★3x). Spam/duplicate/AI-slop issues are excluded, all updates are maintainer-reviewed, and you may request removal or rename anytime.",
     "launcher.credits.legend_title": "ICON & SEAL LEGEND",
-    "launcher.credits.legend_body": "Single Ring = Tier 1–2  •  Double Ring = Tier 3+ / Creators / Supporters  •  ★2x/3x = Multi-Section  •  ★ Role = Stargazer  •  ♥ Supporter · ◈ Tester · ⚔ Bug Hunter (5+) · ⚙ Modder · ✦ Translator/Artist · ✧ Reddit · ❖ Code"
+    "launcher.credits.legend_body": "Single Ring = Tier 1–2  •  Double Ring = Tier 3+ / Creators / Supporters  •  ★2x/3x = Multi-Section  •  ★ Role = Stargazer  •  ♥ Supporter · ◈ Tester · ⚔ Bug Hunter (5+) · ⚙ Modder · ✦ Translator/Artist · ✧ Reddit · ❖ Code",
+    "launcher.credits.petition_btn": "✎ Request Credit ↗",
+    "launcher.tooltip.credits_petition": "Missing a credit, earned an upgrade, helped on Reddit, or want to rename/remove your entry? Submit a 1-click Credit Request on GitHub.",
+    "launcher.links.active_poll_badge": "ACTIVE COMMUNITY POLL",
+    "launcher.links.vote_now": "Vote Now ↗"
   }
 }

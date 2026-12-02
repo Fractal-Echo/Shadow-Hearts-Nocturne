@@ -767,6 +767,10 @@
     "launcher.credits.rule_terms_t": "複数セクション掲載・スパム対策・プライバシー規約",
     "launcher.credits.rule_terms_d": "複数セクションへの同時掲載に対応（★2x/★3x）。スパム・重複報告は除外され、全更新は管理者が確認します。削除・名前変更はいつでも可能です。",
     "launcher.credits.legend_title": "アイコン＆紋章凡例",
-    "launcher.credits.legend_body": "一重リング = ティア1〜2  •  二重リング = ティア3+／制作者／サポーター  •  ★2x/3x = 複数部門  •  ★ 役割 = Stargazer  •  ♥ 支援 · ◈ テスター · ⚔ バグハンター(5+) · ⚙ Mod · ✦ 翻訳/アート · ✧ Reddit · ❖ コード"
+    "launcher.credits.legend_body": "一重リング = ティア1〜2  •  二重リング = ティア3+／制作者／サポーター  •  ★2x/3x = 複数部門  •  ★ 役割 = Stargazer  •  ♥ 支援 · ◈ テスター · ⚔ バグハンター(5+) · ⚙ Mod · ✦ 翻訳/アート · ✧ Reddit · ❖ コード",
+    "launcher.credits.petition_btn": "✎ クレジット申請 ↗",
+    "launcher.tooltip.credits_petition": "掲載漏れ、ランク昇格、Reddit での貢献、名前変更・削除のご希望は GitHub の申請フォームから送信できます。",
+    "launcher.links.active_poll_badge": "開催中のコミュニティ投票",
+    "launcher.links.vote_now": "投票する ↗"
   }
 }

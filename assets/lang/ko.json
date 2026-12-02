@@ -767,6 +767,10 @@
     "launcher.credits.rule_terms_t": "다중 섹션 배지, 스팸 방지 및 개인정보 약관",
     "launcher.credits.rule_terms_d": "여러 섹션에 동시 등재 가능합니다(★2x/★3x). 스팸·중복 제보는 제외되며 모든 갱신은 관리자가 검토합니다. 언제든 삭제·이름 변경을 요청할 수 있습니다.",
     "launcher.credits.legend_title": "아이콘 및 인장 범례",
-    "launcher.credits.legend_body": "단일 링 = 티어 1–2  •  이중 링 = 티어 3+ / 제작자 / 후원자  •  ★2x/3x = 다중 섹션  •  ★ 역할 = Stargazer  •  ♥ 후원 · ◈ 테스터 · ⚔ 버그 헌터(5+) · ⚙ 모드 · ✦ 번역/아트 · ✧ Reddit · ❖ 코드"
+    "launcher.credits.legend_body": "단일 링 = 티어 1–2  •  이중 링 = 티어 3+ / 제작자 / 후원자  •  ★2x/3x = 다중 섹션  •  ★ 역할 = Stargazer  •  ♥ 후원 · ◈ 테스터 · ⚔ 버그 헌터(5+) · ⚙ 모드 · ✦ 번역/아트 · ✧ Reddit · ❖ 코드",
+    "launcher.credits.petition_btn": "✎ 크레딧 신청 ↗",
+    "launcher.tooltip.credits_petition": "누락된 크레딧, 등급 승급, Reddit 활동, 또는 이름 변경/삭제를 원하시면 GitHub 신청 양식으로 보내주세요.",
+    "launcher.links.active_poll_badge": "진행 중인 커뮤니티 투표",
+    "launcher.links.vote_now": "투표하기 ↗"
   }
 }

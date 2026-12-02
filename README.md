@@ -742,7 +742,7 @@ Want to talk about **Shadow Hearts: Nocturne**, share your **mods or HD texture/
 1. **Zero Spam Farming:** Raw unlabeled issues, duplicates, `invalid`, `spam`, `wontfix`, `not_planned`, or low-effort/AI-generated issue spam are strictly excluded from Playtester & Bug Hunter counts.
 2. **Maintainer Review Gate:** The automated weekly bot ([`scripts/sync_credits.py`](scripts/sync_credits.py) / [`.github/workflows/sync-credits.yml`](.github/workflows/sync-credits.yml)) always opens a **Review PR** against `nightly` — no automated name is ever published without maintainer approval.
 3. **Manual Entries Protected:** All manual entries (Supporters, Reddit Helpers, custom role notes) are preserved untouched across every automated sync.
-4. **Privacy & Opt-Out Anytime:** We only list public handles/nicknames (never real names or private PayPal emails without explicit opt-in). Anyone listed can request a handle change, link update, or full removal at any time via GitHub Issues or `r/ShadowHeartsNocturne`.
+4. **Privacy & Opt-Out Anytime:** We only list public handles/nicknames (never real names or private PayPal emails without explicit opt-in). Missing a credit, earned a tier upgrade, helped on Reddit, or want a handle change/removal? Use the 1-click [**Credit / Notable Mention Request Form**](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/issues/new?template=credit_request.yml) (also built right into the Launcher's Credits tab as **✎ Request Credit ↗**).
 5. **Voluntary Support Disclaimer:** Supporting via PayPal is a voluntary gift to help cover development time and Co-op relay server costs — it never buys software features, game content, or guaranteed placement.
 
 ---

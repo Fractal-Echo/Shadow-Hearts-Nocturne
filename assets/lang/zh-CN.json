@@ -767,6 +767,10 @@
     "launcher.credits.rule_terms_t": "多分区徽章、防刷屏与隐私条款",
     "launcher.credits.rule_terms_d": "同一人可在多个分区同时上榜（★2x/★3x）。刷屏/重复/低质报告将被排除，所有更新均经维护者审核，随时可申请更名或移除。",
     "launcher.credits.legend_title": "图标与纹章图例",
-    "launcher.credits.legend_body": "单环 = 1–2 级  •  双环 = 3 级+ / 创始人 / 赞助者  •  ★2x/3x = 跨分区  •  ★ 角色 = Stargazer  •  ♥ 赞助 · ◈ 测试 · ⚔ 漏洞猎人(5+) · ⚙ Mod · ✦ 翻译/画师 · ✧ Reddit · ❖ 代码"
+    "launcher.credits.legend_body": "单环 = 1–2 级  •  双环 = 3 级+ / 创始人 / 赞助者  •  ★2x/3x = 跨分区  •  ★ 角色 = Stargazer  •  ♥ 赞助 · ◈ 测试 · ⚔ 漏洞猎人(5+) · ⚙ Mod · ✦ 翻译/画师 · ✧ Reddit · ❖ 代码",
+    "launcher.credits.petition_btn": "✎ 申请署名 ↗",
+    "launcher.tooltip.credits_petition": "如有署名遗漏、等级晋升、Reddit 热心协助，或需更名/移除，请通过 GitHub 申请表提交。",
+    "launcher.links.active_poll_badge": "进行中的社区投票",
+    "launcher.links.vote_now": "立即投票 ↗"
   }
 }

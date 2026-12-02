@@ -1,6 +1,11 @@
 {
   "version": 1,
   "updated": "2026-12-02",
+  "active_poll": {
+    "title": "",
+    "subtitle": "",
+    "url": ""
+  },
   "note": "Creators (The NfgBro's — NfgOdin & NfgAnarchy) are pinned in C++ at the top of the Credits page. Supporters (voluntary opt-in thank-you) and Reddit & Community Helpers are curated manually. Testers, Bug Hunters (5+ verified), Mod Makers, Translators & Artists are auto-updated via scripts/sync_credits.py while preserving all manual entries. Contributors may appear in multiple sections.",
   "supporters": [],
   "testers": [

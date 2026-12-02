@@ -1968,6 +1968,11 @@ void test_credits_roster_parse_and_sort() {
     const std::string sample = R"({
       "version": 1,
       "updated": "2026-12-02",
+      "active_poll": {
+        "title": "Next Focus Priority",
+        "subtitle": "Vote on r/ShadowHeartsNocturne",
+        "url": "https://www.reddit.com/r/ShadowHeartsNocturne/"
+      },
       "supporters": [
         {"name": "ZedPatron", "role": "Supporter", "note": "Keep it going!", "added": "2026-12-01", "manual": true},
         {"name": "AmyPatron", "role": "Supporter", "note": "Love SH2!", "added": "2026-12-02", "manual": true}
@@ -1992,6 +1997,8 @@ void test_credits_roster_parse_and_sort() {
               r.testers[0].tier == 3 && r.testers[0].stargazer &&
               r.modders.size() == 1 && r.community_helpers.size() == 1 && r.special_thanks.size() == 1,
           "parse_credits_json populates all 6 sections, counts, tiers, stargazer flair, and URLs accurately");
+    check(r.active_poll.active() && r.active_poll.title == "Next Focus Priority",
+          "parse_credits_json parses active_poll banner cleanly");
     check(r.section_count_for("AliceQA") == 2 && r.section_count_for("u/RedditHelper") == 1,
           "CreditsRoster::section_count_for detects multi-section contributors accurately");
 

@@ -434,6 +434,35 @@ void LauncherApp::render_links(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pa
         return;
     }
 
+    // Optional Active Community Poll Banner (populated live from assets/credits.json active_poll when set)
+    ensure_credits_loaded(false);
+    if (credits_roster_.active_poll.active()) {
+        const auto &poll = credits_roster_.active_poll;
+        const D2D1_RECT_F pr{x0, y, x1, y + 54.0f};
+        const D2D1_ROUNDED_RECT prr = D2D1::RoundedRect(pr, 10.0f, 10.0f);
+        fill_hgrad_rounded(rt, prr, with_a(col_rgba(244, 146, 72), 0.26f), pal.card_bg);
+        if (ID2D1SolidColorBrush *bd = solid_brush(rt, col_rgba(244, 146, 72, 0.85f))) {
+            rt->DrawRoundedRectangle(prr, bd, 1.3f);
+        }
+        draw_text(rt, nocturne::i18n::tr("launcher.links.active_poll_badge", "ACTIVE COMMUNITY POLL") + "  •  " + poll.title,
+                  fmt_card_title_, D2D1::RectF(pr.left + 16.0f, pr.top + 8.0f, pr.right - 134.0f, pr.top + 28.0f),
+                  col_rgba(255, 248, 232));
+        if (!poll.subtitle.empty()) {
+            draw_text(rt, poll.subtitle, fmt_small_,
+                      D2D1::RectF(pr.left + 16.0f, pr.top + 29.0f, pr.right - 134.0f, pr.bottom - 6.0f), pal.text_dim);
+        }
+        const D2D1_RECT_F vr{pr.right - 122.0f, pr.top + 12.0f, pr.right - 12.0f, pr.bottom - 12.0f};
+        const std::wstring wurl = utf8_to_wide(poll.url);
+        draw_button(rt, "links_vote_poll", vr,
+                    nocturne::i18n::tr("launcher.links.vote_now", "Vote Now ↗"),
+                    with_a(col_rgba(244, 146, 72), 0.34f), col_rgba(244, 146, 72), col_rgba(255, 250, 236), false, [this, wurl]() {
+                        audio_.play(SoundCue::TabSwitch);
+                        ShellExecuteW(hwnd_, L"open", wurl.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                    });
+        register_tooltip(vr, poll.url);
+        y += 64.0f;
+    }
+
     // ABOUT / CREATORS card
     draw_text(rt, nocturne::i18n::tr("launcher.links.section_about", "ABOUT"), fmt_pill_,
               D2D1::RectF(x0 + 2.0f, y, x1, y + 18.0f), pal.text_dim);

@@ -35,9 +35,20 @@ struct CreditEntry {
     CreditCategory category = CreditCategory::SpecialThanks;
 };
 
+struct CommunityPoll {
+    std::string title;
+    std::string subtitle;
+    std::string url;
+
+    bool active() const noexcept {
+        return !title.empty() && (url.rfind("https://", 0) == 0 || url.rfind("http://", 0) == 0);
+    }
+};
+
 struct CreditsRoster {
     std::string updated;
     std::string source_label;  // "bundled" or "github"
+    CommunityPoll active_poll;
     std::vector<CreditEntry> supporters;
     std::vector<CreditEntry> testers;
     std::vector<CreditEntry> modders;

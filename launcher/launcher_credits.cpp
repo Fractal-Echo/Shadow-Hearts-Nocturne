@@ -230,6 +230,36 @@ bool parse_credits_json(const std::string &json_text, CreditsRoster &out_roster)
         if (key == "updated") {
             parse_json_string(json_text, i, parsed.updated);
             saw_known = true;
+        } else if (key == "active_poll") {
+            skip_ws(json_text, i);
+            if (i < json_text.size() && json_text[i] == '{') {
+                ++i;
+                while (i < json_text.size()) {
+                    skip_ws(json_text, i);
+                    if (i < json_text.size() && json_text[i] == '}') { ++i; break; }
+                    std::string pk;
+                    if (!parse_json_string(json_text, i, pk)) break;
+                    skip_ws(json_text, i);
+                    if (i >= json_text.size() || json_text[i] != ':') break;
+                    ++i;
+                    skip_ws(json_text, i);
+                    std::string pv;
+                    if (pk == "title" || pk == "subtitle" || pk == "url") {
+                        if (parse_json_string(json_text, i, pv)) {
+                            if (pk == "title") parsed.active_poll.title = std::move(pv);
+                            else if (pk == "subtitle") parsed.active_poll.subtitle = std::move(pv);
+                            else if (pk == "url") parsed.active_poll.url = std::move(pv);
+                        }
+                    } else {
+                        skip_json_value(json_text, i);
+                    }
+                    skip_ws(json_text, i);
+                    if (i < json_text.size() && json_text[i] == ',') ++i;
+                }
+            } else {
+                skip_json_value(json_text, i);
+            }
+            saw_known = true;
         } else if (key == "supporters") {
             parse_credit_array(json_text, i, CreditCategory::Supporters, parsed.supporters);
             saw_known = true;
@@ -383,18 +413,30 @@ void LauncherApp::render_credits_view(ID2D1RenderTarget *rt, D2D1_RECT_F view, c
                   DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
     };
 
-    // 1. Controls Bar: Live status + Rules/How to Join + Sort + Refresh
+    // 1. Controls Bar: Live status + Request Credit + Rules/How to Join + Sort + Refresh
     float cy = view.top;
-    const D2D1_RECT_F r_ref{x1 - 108.0f, cy, x1, cy + 28.0f};
-    const D2D1_RECT_F r_sort{r_ref.left - 134.0f, cy, r_ref.left - 8.0f, cy + 28.0f};
-    const D2D1_RECT_F r_rules{r_sort.left - 178.0f, cy, r_sort.left - 8.0f, cy + 28.0f};
+    const D2D1_RECT_F r_ref{x1 - 98.0f, cy, x1, cy + 28.0f};
+    const D2D1_RECT_F r_sort{r_ref.left - 126.0f, cy, r_ref.left - 6.0f, cy + 28.0f};
+    const D2D1_RECT_F r_rules{r_sort.left - 166.0f, cy, r_sort.left - 6.0f, cy + 28.0f};
+    const D2D1_RECT_F r_pet{r_rules.left - 166.0f, cy, r_rules.left - 6.0f, cy + 28.0f};
 
     const std::string src_note = credits_fetching_.load(std::memory_order_acquire)
         ? nocturne::i18n::tr("launcher.credits.syncing", "Syncing latest community roster from GitHub...")
         : ((credits_roster_.source_label == "github")
                ? nocturne::i18n::tr("launcher.credits.source_live", "Live roster synced from GitHub")
                : nocturne::i18n::tr("launcher.credits.source_bundled", "Bundled roster (offline-safe)"));
-    draw_text(rt, src_note, fmt_small_, D2D1::RectF(x0 + 2.0f, cy + 5.0f, r_rules.left - 10.0f, cy + 24.0f), pal.text_dim);
+    draw_text(rt, src_note, fmt_small_, D2D1::RectF(x0 + 2.0f, cy + 5.0f, r_pet.left - 8.0f, cy + 24.0f), pal.text_dim);
+
+    draw_button(rt, "cred_petition_btn", r_pet,
+                nocturne::i18n::tr("launcher.credits.petition_btn", "✎ Request Credit ↗"),
+                with_a(col_rgba(88, 202, 180), 0.16f), col_rgba(88, 202, 180), col_rgba(246, 252, 248), false, [this]() {
+                    audio_.play(SoundCue::TabSwitch);
+                    ShellExecuteW(hwnd_, L"open",
+                                  L"https://github.com/NfgOdin/Shadow-Hearts-Nocturne/issues/new?template=credit_request.yml",
+                                  nullptr, nullptr, SW_SHOWNORMAL);
+                });
+    register_tooltip(r_pet, nocturne::i18n::tr("launcher.tooltip.credits_petition",
+        "Missing a credit, earned an upgrade, helped on Reddit, or want to rename/remove your entry? Submit a 1-click Credit Request on GitHub."));
 
     draw_button(rt, "cred_rules_btn", r_rules,
                 nocturne::i18n::tr("launcher.credits.rules_btn", "★ How to Get Listed & Rules"),
@@ -729,9 +771,18 @@ void LauncherApp::render_credits_rules_modal(ID2D1RenderTarget *rt, float w, flo
                   fmt_small_, D2D1::RectF(leg.left + 12.0f, leg.top + 22.0f, leg.right - 12.0f, leg.bottom - 4.0f), pal.text_dim);
     }
 
-    // Bottom quick links: Reddit & GitHub
-    const D2D1_RECT_F r_red{x0, box.bottom - 44.0f, x0 + 236.0f, box.bottom - 14.0f};
-    const D2D1_RECT_F r_gh{r_red.right + 12.0f, box.bottom - 44.0f, r_red.right + 232.0f, box.bottom - 14.0f};
+    // Bottom quick links: Request Credit, Reddit & GitHub
+    const D2D1_RECT_F r_req{x0, box.bottom - 44.0f, x0 + 216.0f, box.bottom - 14.0f};
+    const D2D1_RECT_F r_red{r_req.right + 10.0f, box.bottom - 44.0f, r_req.right + 236.0f, box.bottom - 14.0f};
+    const D2D1_RECT_F r_gh{r_red.right + 10.0f, box.bottom - 44.0f, r_red.right + 218.0f, box.bottom - 14.0f};
+    draw_button(rt, "cred_rules_req", r_req,
+                nocturne::i18n::tr("launcher.credits.petition_btn", "✎ Request Credit ↗"),
+                with_a(col_rgba(88, 202, 180), 0.22f), col_rgba(88, 202, 180), col_rgba(246, 252, 248), false, [this]() {
+                    audio_.play(SoundCue::TabSwitch);
+                    ShellExecuteW(hwnd_, L"open",
+                                  L"https://github.com/NfgOdin/Shadow-Hearts-Nocturne/issues/new?template=credit_request.yml",
+                                  nullptr, nullptr, SW_SHOWNORMAL);
+                });
     draw_button(rt, "cred_rules_reddit", r_red, "r/ShadowHeartsNocturne ↗",
                 with_a(col_rgba(244, 146, 72), 0.22f), col_rgba(244, 146, 72), col_rgba(255, 248, 234), false, [this]() {
                     audio_.play(SoundCue::TabSwitch);

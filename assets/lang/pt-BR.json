@@ -767,6 +767,10 @@
     "launcher.credits.rule_terms_t": "Múltiplas Seções, Anti-Spam e Privacidade",
     "launcher.credits.rule_terms_d": "Você pode aparecer em várias seções (★2x/★3x). Spam/duplicados são ignorados, tudo passa por revisão e você pode pedir remoção a qualquer hora.",
     "launcher.credits.legend_title": "LEGENDA DE ÍCONES E SELOS",
-    "launcher.credits.legend_body": "Anel Simples = Nível 1–2  •  Anel Duplo = Nível 3+ / Criadores / Apoiadores  •  ★2x/3x = Várias Seções  •  ★ Cargo = Stargazer  •  ♥ Apoiador · ◈ Testador · ⚔ Bug Hunter (5+) · ⚙ Modder · ✦ Tradutor/Artista · ✧ Reddit · ❖ Código"
+    "launcher.credits.legend_body": "Anel Simples = Nível 1–2  •  Anel Duplo = Nível 3+ / Criadores / Apoiadores  •  ★2x/3x = Várias Seções  •  ★ Cargo = Stargazer  •  ♥ Apoiador · ◈ Testador · ⚔ Bug Hunter (5+) · ⚙ Modder · ✦ Tradutor/Artista · ✧ Reddit · ❖ Código",
+    "launcher.credits.petition_btn": "✎ Pedir Crédito ↗",
+    "launcher.tooltip.credits_petition": "Faltou um crédito, mereceu um upgrade, ajudou no Reddit ou quer renomear/remover sua entrada? Envie uma solicitação no GitHub.",
+    "launcher.links.active_poll_badge": "ENQUETE ATIVA DA COMUNIDADE",
+    "launcher.links.vote_now": "Votar Agora ↗"
   }
 }

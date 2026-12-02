@@ -767,6 +767,10 @@
     "launcher.credits.rule_terms_t": "Mehrfach-Abzeichen, Anti-Spam & Datenschutz",
     "launcher.credits.rule_terms_d": "Du kannst in mehreren Sektionen stehen (★2x/★3x). Spam/Duplikate werden ausgeschlossen, alle Updates werden geprüft; Entfernung jederzeit möglich.",
     "launcher.credits.legend_title": "ICON- & SIEGEL-LEGENDE",
-    "launcher.credits.legend_body": "Einzelring = Stufe 1–2  •  Doppelring = Stufe 3+ / Gründer / Unterstützer  •  ★2x/3x = Mehrere Bereiche  •  ★ Rolle = Stargazer  •  ♥ Unterstützer · ◈ Tester · ⚔ Bug-Hunter (5+) · ⚙ Modder · ✦ Übersetzer/Künstler · ✧ Reddit · ❖ Code"
+    "launcher.credits.legend_body": "Einzelring = Stufe 1–2  •  Doppelring = Stufe 3+ / Gründer / Unterstützer  •  ★2x/3x = Mehrere Bereiche  •  ★ Rolle = Stargazer  •  ♥ Unterstützer · ◈ Tester · ⚔ Bug-Hunter (5+) · ⚙ Modder · ✦ Übersetzer/Künstler · ✧ Reddit · ❖ Code",
+    "launcher.credits.petition_btn": "✎ Eintrag anfragen ↗",
+    "launcher.tooltip.credits_petition": "Fehlt ein Eintrag, steht ein Upgrade an, hast du auf Reddit geholfen oder möchtest deinen Namen ändern/entfernen? Anfrage auf GitHub senden.",
+    "launcher.links.active_poll_badge": "AKTIVE COMMUNITY-UMFRAGE",
+    "launcher.links.vote_now": "Abstimmen ↗"
   }
 }
