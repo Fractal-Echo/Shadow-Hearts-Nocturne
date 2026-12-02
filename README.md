@@ -613,12 +613,7 @@ Supported base retail disc dumps (**NTSC-U** and **PAL**):
 <details>
 <summary><b>Where are logs & how do I report a bug?</b></summary>
 
-1. Press **`F9`** in PS2 games (or open `games\<slug>\logs\`) to grab the latest log file. For Co-op issues, press **`F10`** to capture live telemetry in `%TEMP%\nocturne_coop_live.txt`.
-2. Open a [GitHub Issue](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/issues) with:
-   - Which game (and whether Director's Cut / mods / Co-op were active)
-   - Your commit hash (**Launcher → Tools → Updates**)
-   - Your Windows version & GPU
-   - Steps to reproduce + log / telemetry file
+See [**Reporting Bugs (The Easy Way)**](#-reporting-bugs-the-easy-way) below! The fastest way is clicking **`F1` → `Capture Bug Snapshot`** in-game (saves a screenshot + privacy-scrubbed `bug_reports\*.md` automatically) or clicking the **Bug icon (`🐞`)** in the top-right bar of `Shadow Hearts Nocturne.exe` to copy a ready-to-paste GitHub Issue report in one click. For Co-op issues, press **`F10`** to capture live telemetry in `%TEMP%\nocturne_coop_live.txt`.
 
 </details>
 
@@ -703,6 +698,23 @@ For deep engine architecture notes (`SDRV_IOP`, `IOPUTY`, `FIO`, `MWo3` overlays
 
 ---
 
+## 🐞 Reporting Bugs (The Easy Way)
+
+Because **Shadow Hearts: Nocturne** is an active community Beta, clear bug reports are the #1 thing that helps us fix issues fast — and you **don't** have to dig through folders or type out your PC specs by hand! We built **two 1-click diagnostic tools** that gather everything we need automatically:
+
+1. **Right Inside the Game (`F1` → `Capture Bug Snapshot`) — *Best for Visual / Gameplay Glitches*:**
+   - The moment you see a rendering bug, flicker, misaligned HUD, or audio quirk, press **`F1`** (or `Select + Start`) and click **`Capture Bug Snapshot`**.
+   - Nocturne instantly saves a clean screenshot + a ready-to-paste Markdown report in **`bug_reports\<game>_<timestamp>.md`** containing your exact Nocturne build commit, GPU/CPU, active game & disc serial, resolution/aspect/shader/Beta settings, and recent runtime log lines.
+   - Open `bug_reports\`, paste the `.md` report (and drag-and-drop the matching `.png` screenshot) into a [**GitHub Issue**](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/issues) — done!
+2. **From the Launcher (Top-Right Bug Icon `🐞`) — *Best for Crashes, Setup, or General Issues*:**
+   - Click the **Bug icon** in the top-right titlebar of `Shadow Hearts Nocturne.exe`.
+   - Click **Collect Diagnostics** → **Copy Report** → **Open GitHub Issues**, then paste into the issue box and add a sentence or two describing what happened.
+3. **Co-op Issues:** Press **`F10`** in-game to record live 1 Hz network/handoff telemetry (`%TEMP%\nocturne_coop_live.txt`) and attach it to your report.
+
+> **100% Privacy-Safe & Portable:** Both built-in bug reporters automatically scrub your Windows username and local PC paths before saving, and never touch or upload copyrighted game assets or save files. Every verified bug report, screenshot, video clip, or shipped feature request also earns you an automatic badge in **Credits & Notable Mentions**!
+
+---
+
 ## 💬 Community, Mods & Suggestions (`r/ShadowHeartsNocturne`)
 
 Want to talk about **Shadow Hearts: Nocturne**, share your **mods or HD texture/FMV packs**, pitch **feature suggestions**, post ultrawide screenshots, find **Co-op partners**, or chat with other fans of the **Émigré Collection** (*Koudelka* & *Shadow Hearts* 1–3)?
@@ -725,10 +737,11 @@ Want to talk about **Shadow Hearts: Nocturne**, share your **mods or HD texture/
 | **1** | **★ Creators** *(Pinned)* | **The NfgBro's — NfgOdin & NfgAnarchy** *(hardcoded & unmovable at the very top)* | — | — | Pinned in C++ |
 | **2** | **♥ Supporters** | **Supporter** *(single flat voluntary thank-you — intentionally no dollar tiers; donations never buy perks)* | — | — | Manual opt-in |
 | **3** | **◈ Testers & Bug Hunters** | **Playtester** (`1+` verified issue) | **Visual Scout** *(screenshot)* / **Clip Chronicler** *(video clip)* | **⚔ Bug Hunter** (`5+` verified) → **★ Elite Bug Hunter** (`15+` verified) | Auto via GitHub Action *(Review PR)* |
-| **4** | **⚙ Mod & Pack Makers** | **Mod Apprentice** (`1` merged mod/pack PR) | **Mod Craftsman** (`3+` merged PRs or published pack) | **Master Modsmith** (`5+` merged PRs or major mod/HD pack) | Auto (PRs) + Curated |
-| **5** | **✦ Translators & Artists** | **Scribe / Artist** (`1` merged lang/art PR) | **Senior Scribe / Illustrator** (`3+` merged PRs) | **Grand Archivist** (`5+` merged PRs or full language/art pack) | Auto (PRs) + Curated |
-| **6** | **✧ Reddit & Community** | **Community Helper** *(Reddit)* / **Idea Architect** (`1+` shipped `enhancement` issue) | **Guide Chronicler** *(guides)* / **Feature Visionary** (`3+` shipped features) | **Nemeton Elder** *(subreddit pillar)* / **Grand Visionary** (`5+` shipped features) | Auto (Shipped Ideas) + Curated |
-| **7** | **❖ Special Thanks & Open Source** | **Contributor** (`1` merged code/doc PR) | **Core Contributor** (`3+` merged PRs) | **Engine Architect** (`10+` merged PRs) + **★ GitHub Stargazers** collective card & open-source libraries | Auto (PRs) + Curated |
+| **4** | **💡 Feature & Idea Architects** | **Idea Architect** (`1+` shipped feature / add-on request) | **Feature Visionary** (`3+` shipped requests) | **Grand Visionary** (`5+` shipped requests — double-ring seal) | Auto (Shipped Requests) |
+| **5** | **⚙ Mod & Pack Makers** | **Mod Apprentice** (`1` merged mod/pack PR) | **Mod Craftsman** (`3+` merged PRs or published pack) | **Master Modsmith** (`5+` merged PRs or major mod/HD pack) | Auto (PRs) + Curated |
+| **6** | **✦ Translators & Artists** | **Scribe / Artist** (`1` merged lang/art PR) | **Senior Scribe / Illustrator** (`3+` merged PRs) | **Grand Archivist** (`5+` merged PRs or full language/art pack) | Auto (PRs) + Curated |
+| **7** | **✧ Reddit & Community** | **Field Helper** / **Reddit Voice** (`1+` helpful post/comment) | **Senior Field Helper** / **Reddit Regular** (`5+`) | **Community Pillar** / **Nemeton Elder** (`15+` — double-ring seal) | Auto (Issue Helpers) + Curated |
+| **8** | **❖ Special Thanks & Open Source** | **Contributor** (`1` merged code/doc PR) | **Core Contributor** (`3+` merged PRs) | **Engine Architect** (`10+` merged PRs) + **★ GitHub Stargazers** collective card & open-source libraries | Auto (PRs) + Curated |
 
 > **★ Stargazer Bonus Flair:** Every credited GitHub contributor who has also starred the repository automatically receives a gold **`★`** Stargazer flair on their Honor Card, alongside the collective **`★ GitHub Stargazers`** thank-you card in Special Thanks!
 

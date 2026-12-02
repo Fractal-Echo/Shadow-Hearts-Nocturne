@@ -462,9 +462,9 @@ def main() -> int:
     ap.add_argument("--scale", type=int, default=2, choices=(2, 3, 4), help="AI upscale factor (default: 2)")
     ap.add_argument(
         "--preset",
-        default="balanced",
+        default="crisp-film",
         choices=tuple(FMV_PRESETS.keys()),
-        help="Quality preset: crisp-film (realistic 3D CGI, zero soapy smoothing), balanced (default), smooth-anime",
+        help="Quality preset: crisp-film (default — realistic 3D CGI, zero soapy smoothing), balanced, smooth-anime",
     )
     ap.add_argument("--model", default="", help="Override Real-ESRGAN model (defaults to preset's model)")
     ap.add_argument("--chunk-sec", type=int, default=30, help="Seconds per temp frame batch (controls peak temp disk)")
