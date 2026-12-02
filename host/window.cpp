@@ -220,8 +220,9 @@ std::uint64_t g_script_extra = 0;  // the pad script's clock goes on while the m
 // Live Graphics & FPS controls — Pure Stock 1x Baseline
 int g_aspect_mode = 0;       // 0 = 4:3 (stock), 1 = 16:9, 2 = Stretch, 3 = Auto, 4 = 16:10, 5 = 21:9, 6 = 32:9
 bool g_true_widescreen = false; // Hor+ dynamic 3D camera projection & frustum expansion (opt-in)
+bool g_fmv_keep_43 = false;     // [BETA] Keep FMVs 4:3 while gameplay is widescreen (forced OFF when Beta OFF)
 int g_hud_anchor_mode = 0;   // 0 = Off (stock), 1 = Ultrawide Only (21:9/32:9), 2 = All Widescreen (16:10+)
-int g_anisotropy = 1;        // 1 (stock), 4, 8, 16
+int g_anisotropy = 16;       // 1, 4, 8, 16 (default 16x for crisp 3D textures)
 int g_fsr_upscale = 0;       // 0 = Off, 1 = Quality, 2 = Ultra
 int g_cas_sharpen = 0;       // 0..100
 int g_aa_mode = 0;           // 0 = Off, 1 = FXAA-Fast, 2 = FXAA-Quality
@@ -355,6 +356,7 @@ void apply_video_params(bool skip_present = false) {
         if (ww > 0 && wh > 0) vp.window_aspect = static_cast<float>(ww) / static_cast<float>(wh);
     }
     vp.true_widescreen = g_true_widescreen;
+    vp.fmv_keep_43 = g_fmv_keep_43;
     vp.hud_anchor_mode = g_hud_anchor_mode;
     vp.deinterlace = g_deinterlace;
     vp.ssao = static_cast<float>(g_ssao) / 100.0f;
@@ -838,6 +840,7 @@ void load_keys() {
     ps2::disc::set_fast_loading(g_fast_disc);
     g_slot_picker_on_quickkey = config.slot_picker_on_quickkey != 0;
     g_true_widescreen = config.true_widescreen != 0;
+    g_fmv_keep_43 = beta_on && (config.fmv_keep_43 != 0);
     g_autosave_on.store(config.autosave != 0, std::memory_order_relaxed);
     g_ssao = beta_on ? std::clamp(config.ssao, 0, 100) : 0;
     g_bloom = std::clamp(config.bloom, 0, 100);
@@ -3063,6 +3066,7 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
         save_setting("experimental_beta", next ? "on" : "off", "experimental beta");
         if (!next) g_turbo_toggled.store(false, std::memory_order_relaxed);
         g_film_grain = next ? std::clamp(g_keys.film_grain, 0, 100) : 0;
+        g_fmv_keep_43 = next && (g_keys.fmv_keep_43 != 0);
         g_crt_mask = next ? std::clamp(g_keys.crt_mask, 0, 2) : 0;
         g_scanlines = next ? std::clamp(g_keys.scanlines, 0, 100) : 0;
         g_ssao = next ? std::clamp(g_keys.ssao, 0, 100) : 0;
@@ -3535,8 +3539,9 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
     case Command::reset_graphics:
         g_aspect_mode = 0;
         g_true_widescreen = false;
+        g_fmv_keep_43 = false;
         g_hud_anchor_mode = 0;
-        g_anisotropy = 1;
+        g_anisotropy = 16;
         g_fsr_upscale = 0;
         g_cas_sharpen = 0;
         g_aa_mode = 0;
@@ -3559,8 +3564,9 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
         rewrite_keys_file([](const std::string &t) {
             std::string s = keymap::with_setting(t, "aspect", "4:3");
             s = keymap::with_setting(s, "true_widescreen", "off");
+            s = keymap::with_setting(s, "fmv_keep_43", "off");
             s = keymap::with_setting(s, "hud_anchor", "off");
-            s = keymap::with_setting(s, "anisotropy", "1");
+            s = keymap::with_setting(s, "anisotropy", "16");
             s = keymap::with_setting(s, "fsr_upscale", "off");
             s = keymap::with_setting(s, "cas_sharpen", "0");
             s = keymap::with_setting(s, "aa_mode", "off");

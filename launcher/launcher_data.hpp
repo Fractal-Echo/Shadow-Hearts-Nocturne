@@ -92,8 +92,9 @@ struct Settings {
     int scale = 1;                  // 1..64 (1 = Native 1x stock; players can bump to 2x..8x anytime)
     int aspect = 0;                 // 0 = 4:3 (stock), 1 = 16:9, 2 = stretch, 3 = auto, 4 = 16:10, 5 = 21:9, 6 = 32:9
     bool true_widescreen = false;   // Hor+ 3D camera projection (opt-in when using 16:9+)
+    bool fmv_keep_43 = false;       // [BETA] Keep FMVs 4:3 while gameplay is widescreen
     int hud_anchor = 0;             // 0 = Off (stock), 1 = Ultrawide Only, 2 = All Widescreen (16:10+)
-    int anisotropy = 1;             // 1 = Off (stock), 4, 8, 16
+    int anisotropy = 16;            // 1 = Off, 4, 8, 16 (default 16x for crisp 3D textures)
     bool dedither = false;          // Koudelka 24-bit Smooth De-Dithering (off = authentic PS1 dither)
     int visual_preset = 0;          // Koudelka preset: 0=Raw PS1, 1=Gothic Noir, 2=Crisp Classic, 3=Vibrant HD
     int cas_sharpen = 0;            // Wave G: AMD CAS Contrast-Adaptive Sharpening (0..100%)

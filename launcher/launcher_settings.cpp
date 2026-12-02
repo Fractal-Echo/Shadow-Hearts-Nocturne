@@ -17,7 +17,29 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
     const std::string title_str = is_ps1
         ? nocturne::i18n::tr("launcher.settings.title_ps1", "Koudelka — PS1 Game & Engine Settings")
         : nocturne::i18n::tr("launcher.settings.title_ps2", "PS2 Game & Engine Settings");
-    draw_text(rt, title_str, fmt_h1_, D2D1::RectF(x, y0, x + w - 270.0f, y0 + 30), pal.accent);
+    draw_text(rt, title_str, fmt_h1_, D2D1::RectF(x, y0, x + w - 420.0f, y0 + 30), pal.accent);
+
+    // Reset to Defaults button (clears all per-game settings AND resets Experimental/Beta OFF)
+    {
+        const float rbw = 140.0f;
+        const float bbw = 258.0f;
+        const D2D1_RECT_F rbr{x + w - bbw - rbw - 10.0f, y0 + 1.0f, x + w - bbw - 10.0f, y0 + 30.0f};
+        draw_button(rt, "set_reset_defaults", rbr,
+                    nocturne::i18n::tr("launcher.settings.reset_defaults", "Reset Defaults"),
+                    pal.card_bg, pal.border, pal.text_dim, false, [this]() {
+                        audio_.play(SoundCue::Click);
+                        Settings stock{};
+                        stock.experimental_beta = false;
+                        state_.settings = stock;
+                        global_cfg_.experimental_beta = false;
+                        save_global_config(state_.paths.root_dir, global_cfg_);
+                        persist_settings();
+                        show_toast(nocturne::i18n::tr("launcher.settings.reset_toast",
+                                                      "All settings & Beta toggles reset to clean defaults."));
+                    });
+        register_tooltip(rbr, nocturne::i18n::tr("launcher.settings.reset_tip",
+                                                 "Reset all graphics, audio, gameplay sliders, and Experimental/Beta toggles for this game back to clean defaults."));
+    }
 
     // Master Experimental / Beta Gate toggle pill right in the Settings header
     {
@@ -276,7 +298,7 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                         state_.settings.perf_hud, pal, [this](bool v) { state_.settings.perf_hud = v; persist_settings(); });
 
         // Right column: strictly PS1 or strictly PS2 GPU panel
-        panel(rx, by, cw, is_ps1 ? 340.0f : 470.0f,
+        panel(rx, by, cw, is_ps1 ? 340.0f : (beta_on ? 580.0f : 526.0f),
               is_ps1
                   ? nocturne::i18n::tr("launcher.settings.kdl_hdr", "KOUDELKA PS1 GPU REMASTER")
                   : nocturne::i18n::tr("launcher.settings.ps2_hdr", "PS2 GS & PRESENTATION TUNING"));
@@ -319,6 +341,30 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                                    state_.settings.hud_anchor = idx; persist_settings();
                                });
             cy += 56.0f;
+            {
+                const int af_idx = state_.settings.anisotropy >= 16 ? 3 : (state_.settings.anisotropy >= 8 ? 2 : (state_.settings.anisotropy >= 4 ? 1 : 0));
+                draw_segmented_row(rt, "set_anisotropy", rx + 6, cy, cw - 12,
+                                   nocturne::i18n::tr("launcher.settings.anisotropy", "Anisotropic Texture Filtering"),
+                                   {"1x", "4x", "8x", "16x"}, af_idx, pal, [this](int idx) {
+                                       static constexpr int kAf[4] = {1, 4, 8, 16};
+                                       state_.settings.anisotropy = kAf[std::clamp(idx, 0, 3)];
+                                       persist_settings();
+                                   });
+                register_tooltip(D2D1::RectF(rx + 6, cy, rx + cw - 6, cy + 50.0f),
+                                 nocturne::i18n::tr("launcher.settings.anisotropy_tip",
+                                                    "Sharpens 3D textures at oblique angles (16x recommended for crisp models & floors)."));
+            }
+            cy += 56.0f;
+            if (beta_on) {
+                draw_toggle_row(rt, "set_fmv_keep_43", rx + 6, cy, cw - 12,
+                                "[BETA] " + nocturne::i18n::tr("launcher.settings.fmv_keep_43", "Keep FMVs in 4:3 Aspect"),
+                                nocturne::i18n::tr("launcher.settings.fmv_keep_43_sub", "Pillarbox cutscenes to 4:3 while keeping gameplay in 16:9 / ultrawide"),
+                                state_.settings.fmv_keep_43, pal, [this](bool v) { state_.settings.fmv_keep_43 = v; persist_settings(); });
+                register_tooltip(D2D1::RectF(rx + 6, cy, rx + cw - 6, cy + 44.0f),
+                                 nocturne::i18n::tr("launcher.settings.fmv_keep_43_tip",
+                                                    "[BETA] Prevents widescreen stretching/cropping during pre-rendered PS2 FMV cutscenes."));
+                cy += 48.0f;
+            }
             char lod_buf[24];
             std::snprintf(lod_buf, sizeof(lod_buf), "%+.1f", static_cast<double>(state_.settings.lod_bias) * 0.1);
             draw_slider_row(rt, "set_lod_bias", rx + 6, cy, cw - 12,

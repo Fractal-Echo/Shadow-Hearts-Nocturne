@@ -3278,22 +3278,28 @@ void submit(WGPUTextureView present_view = nullptr) {
         WGPURenderPassEncoder rp = wgpuCommandEncoderBeginRenderPass(enc, &rd);
         const float w = static_cast<float>(g_surface_width), h = static_cast<float>(g_surface_height);
         const ps2::VideoParams vp = ps2::video_params();
-        float vx = 0.0f, vy = 0.0f, vw = w, vh = h;
-        if (vp.aspect_mode != 2 && h > 0.0f) {
-            const float aspect = ps2::effective_target_aspect(vp, w / h);
-            vw = std::min(w, h * aspect);
-            vh = vw / aspect;
-            vx = (w - vw) * 0.5f;
-            vy = (h - vh) * 0.5f;
-        }
-        wgpuRenderPassEncoderSetViewport(rp, vx, vy, vw, vh, 0.0f, 1.0f);
-        wgpuRenderPassEncoderSetPipeline(rp, g_blit);
-        WGPUBindGroup active_blit = g_blit_hw.groups[g_blit_hw.active_slot] ? g_blit_hw.groups[g_blit_hw.active_slot] : g_blit_group;
-        wgpuRenderPassEncoderSetBindGroup(rp, 0, active_blit, 0, nullptr);
-        wgpuRenderPassEncoderDraw(rp, 3, 1, 0, 0);
-        if (g_fmv.on && g_fmv.group && g_fmv.pipeline && g_fmv.width > 0 && g_fmv.height > 0) {
-            // Smart aspect-fit: preserve HD MP4's native aspect ratio cleanly inside the window (never squishing 16:9 into 4:3)
-            const float fmv_aspect = static_cast<float>(g_fmv.width) / static_cast<float>(g_fmv.height);
+        const bool draw_hd_fmv = g_fmv.on && g_fmv.group && g_fmv.pipeline && g_fmv.width > 0 && g_fmv.height > 0;
+        if (!draw_hd_fmv) {
+            float vx = 0.0f, vy = 0.0f, vw = w, vh = h;
+            if (vp.aspect_mode != 2 && h > 0.0f) {
+                const float aspect = (vp.fmv_keep_43 && ps2::fmv_active())
+                    ? (4.0f / 3.0f)
+                    : ps2::effective_target_aspect(vp, w / h);
+                vw = std::min(w, h * aspect);
+                vh = vw / aspect;
+                vx = (w - vw) * 0.5f;
+                vy = (h - vh) * 0.5f;
+            }
+            wgpuRenderPassEncoderSetViewport(rp, vx, vy, vw, vh, 0.0f, 1.0f);
+            wgpuRenderPassEncoderSetPipeline(rp, g_blit);
+            WGPUBindGroup active_blit = g_blit_hw.groups[g_blit_hw.active_slot] ? g_blit_hw.groups[g_blit_hw.active_slot] : g_blit_group;
+            wgpuRenderPassEncoderSetBindGroup(rp, 0, active_blit, 0, nullptr);
+            wgpuRenderPassEncoderDraw(rp, 3, 1, 0, 0);
+        } else {
+            // Smart aspect-fit: preserve HD MP4's native aspect ratio (or 4:3 if fmv_keep_43) cleanly on black pillarboxes
+            const float fmv_aspect = vp.fmv_keep_43
+                ? (4.0f / 3.0f)
+                : (static_cast<float>(g_fmv.width) / static_cast<float>(g_fmv.height));
             float fw = w, fh = h, fx = 0.0f, fy = 0.0f;
             if (vp.aspect_mode != 2) {
                 fw = std::min(w, h * fmv_aspect);

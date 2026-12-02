@@ -27,6 +27,7 @@ struct VideoParams {
     int aspect_mode = 0;
     float window_aspect = 16.0f / 9.0f;  // Live host window aspect ratio (used for Auto / Stretch)
     bool true_widescreen = true;  // true = Hor+ 3D camera projection & frustum expansion for widescreen/ultrawide
+    bool fmv_keep_43 = false;     // [BETA] true = pillarbox PS2 FMV cutscenes to 4:3 while keeping gameplay widescreen
     int hud_anchor_mode = 2;      // 0 = Off (Stretched HUD), 1 = Ultrawide Only (21:9/32:9), 2 = All Widescreen (16:10+) [default]
     bool deinterlace = true;      // true = weave deinterlace on, false = off
     // Phase 2: Depth-aware lighting & post-processing (all off by default for authentic PS2 visuals)
