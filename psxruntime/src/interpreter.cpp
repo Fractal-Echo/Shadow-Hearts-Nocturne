@@ -179,21 +179,21 @@ inline void step_instruction_inline(System &sys) {
     const std::uint32_t r_rt = c.r[rt];
 
     // Helper: write a non-load result immediately (cancels any pending load to same reg and invalidates stale PGXP).
-    auto write_reg = [&](std::uint32_t reg, std::uint32_t val) {
+    auto write_reg = [&](std::uint32_t reg, std::uint32_t val, bool preserve_pgxp = false) {
         if (reg != 0) {
             c.cancel_load_delay(reg);
             c.r[reg] = val;
-            pgxp::invalidate_reg(reg);
+            if (!preserve_pgxp) pgxp::invalidate_reg(reg);
         }
     };
 
     // Helper: schedule a load-delay result for the next instruction.
-    auto load_reg_delayed = [&](std::uint32_t reg, std::uint32_t val) {
+    auto load_reg_delayed = [&](std::uint32_t reg, std::uint32_t val, bool preserve_pgxp = false) {
         if (reg != 0) {
             c.cancel_load_delay(reg);  // consecutive load to same reg supersedes earlier one
             c.next_load_reg = static_cast<std::uint8_t>(reg);
             c.next_load_val = val;
-            pgxp::invalidate_reg(reg);
+            if (!preserve_pgxp) pgxp::invalidate_reg(reg);
         }
     };
 
@@ -246,19 +246,17 @@ inline void step_instruction_inline(System &sys) {
         case 0x1Bu: r3000a_divu(c, r_rs, r_rt); break;   // DIVU
         case 0x20u:  // ADD
         case 0x21u:  // ADDU
-            write_reg(rd, r_rs + r_rt);
+            write_reg(rd, r_rs + r_rt, rt == 0u || rs == 0u);
             if (rt == 0u) pgxp::on_reg_move(rd, rs);
             else if (rs == 0u) pgxp::on_reg_move(rd, rt);
-            else pgxp::invalidate_reg(rd);
             break;
         case 0x22u:  // SUB
-        case 0x23u: write_reg(rd, r_rs - r_rt); pgxp::invalidate_reg(rd); break;  // SUBU
-        case 0x24u: write_reg(rd, r_rs & r_rt); pgxp::invalidate_reg(rd); break;  // AND
+        case 0x23u: write_reg(rd, r_rs - r_rt); break;  // SUBU
+        case 0x24u: write_reg(rd, r_rs & r_rt); break;  // AND
         case 0x25u:  // OR
-            write_reg(rd, r_rs | r_rt);
+            write_reg(rd, r_rs | r_rt, rt == 0u || rs == 0u);
             if (rt == 0u) pgxp::on_reg_move(rd, rs);
             else if (rs == 0u) pgxp::on_reg_move(rd, rt);
-            else pgxp::invalidate_reg(rd);
             break;
         case 0x26u: write_reg(rd, r_rs ^ r_rt); break;  // XOR
         case 0x27u: write_reg(rd, ~(r_rs | r_rt)); break;  // NOR
@@ -296,19 +294,17 @@ inline void step_instruction_inline(System &sys) {
     case 0x08u:  // ADDI
     case 0x09u: {  // ADDIU
         const std::uint32_t imm = static_cast<std::uint32_t>(simm16(w));
-        write_reg(rt, r_rs + imm);
+        write_reg(rt, r_rs + imm, imm == 0u);
         if (imm == 0u) pgxp::on_reg_move(rt, rs);
-        else pgxp::invalidate_reg(rt);
         break;
     }
-    case 0x0Au: write_reg(rt, static_cast<std::int32_t>(r_rs) < simm16(w) ? 1u : 0u); pgxp::invalidate_reg(rt); break;  // SLTI
-    case 0x0Bu: write_reg(rt, r_rs < static_cast<std::uint32_t>(simm16(w)) ? 1u : 0u); pgxp::invalidate_reg(rt); break;  // SLTIU
-    case 0x0Cu: write_reg(rt, r_rs & uimm16(w)); pgxp::invalidate_reg(rt); break;  // ANDI
+    case 0x0Au: write_reg(rt, static_cast<std::int32_t>(r_rs) < simm16(w) ? 1u : 0u); break;  // SLTI
+    case 0x0Bu: write_reg(rt, r_rs < static_cast<std::uint32_t>(simm16(w)) ? 1u : 0u); break;  // SLTIU
+    case 0x0Cu: write_reg(rt, r_rs & uimm16(w)); break;  // ANDI
     case 0x0Du: {  // ORI
         const std::uint32_t imm = uimm16(w);
-        write_reg(rt, r_rs | imm);
+        write_reg(rt, r_rs | imm, imm == 0u);
         if (imm == 0u) pgxp::on_reg_move(rt, rs);
-        else pgxp::invalidate_reg(rt);
         break;
     }
     case 0x0Eu: write_reg(rt, r_rs ^ uimm16(w)); pgxp::invalidate_reg(rt); break;  // XORI
@@ -339,8 +335,8 @@ inline void step_instruction_inline(System &sys) {
             sys.gte.execute(w & 0x01FFFFFFu);
         } else {
             switch (rs) {
-            case 0x00u: load_reg_delayed(rt, sys.gte.mfc2_reg(rt, rd)); break;  // MFC2
-            case 0x02u: load_reg_delayed(rt, sys.gte.cfc2(rd)); pgxp::invalidate_reg(rt); break;  // CFC2
+            case 0x00u: load_reg_delayed(rt, sys.gte.mfc2_reg(rt, rd), true); break;  // MFC2
+            case 0x02u: load_reg_delayed(rt, sys.gte.cfc2(rd)); break;                 // CFC2
             case 0x04u: sys.gte.mtc2_reg(rt, rd, r_rt); break;                  // MTC2
             case 0x06u: sys.gte.ctc2(rd, r_rt); break;                          // CTC2
             default: break;
@@ -374,7 +370,7 @@ inline void step_instruction_inline(System &sys) {
     }
     case 0x23u: {  // LW
         const std::uint32_t addr = r_rs + static_cast<std::uint32_t>(simm16(w));
-        load_reg_delayed(rt, fast_read32_reg(sys, addr, rt));
+        load_reg_delayed(rt, fast_read32_reg(sys, addr, rt), true);
         break;
     }
     case 0x24u: {  // LBU
