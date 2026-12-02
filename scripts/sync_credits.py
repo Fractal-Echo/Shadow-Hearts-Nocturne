@@ -52,13 +52,15 @@ FEATURE_ISSUE_LABELS = {"enhancement", "feature", "feature-request"}
 EXCLUDED_ISSUE_LABELS = {"invalid", "duplicate", "spam", "wontfix"}
 
 _VIDEO_RE = re.compile(
-    r"(\.(mp4|webm|mov|mkv)\b|youtube\.com/watch|youtu\.be/|streamable\.com/|clips\.twitch\.tv/)",
+    r"(\.(mp4|webm|mov|mkv)\b|youtube\.com/(watch|shorts/)|youtu\.be/|streamable\.com/|clips\.twitch\.tv/|vimeo\.com/)",
     re.IGNORECASE,
 )
 _IMAGE_RE = re.compile(
-    r"(!\[[^\]]*\]\([^\)]+\)|<img\s[^>]*src=|\.(png|jpe?g|webp|gif)\b|github\.com/user-attachments/assets/)",
+    r"(!\[[^\]]*\]\([^\)]+\)|<img\s[^>]*src=|\.(png|jpe?g|webp|gif)\b|github\.com/user-attachments/assets/|"
+    r"https?://(?:www\.)?(imgg\.fr|imgur\.com|i\.imgur\.com|ibb\.co|postimg\.cc|files\.catbox\.moe|catbox\.moe|prnt\.sc|gyazo\.com|cdn\.discordapp\.com/attachments)/)",
     re.IGNORECASE,
 )
+_SUBSTANTIVE_MIN_CHARS = 150
 
 
 def _is_ignored_user(login: str) -> bool:
@@ -142,20 +144,27 @@ def compute_auto_entries(
     pr_files_by_number: Dict[int, List[str]],
     today_iso: str,
     stargazers: Optional[Set[str]] = None,
+    issue_comments: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, List[Dict[str, Any]]]:
     """Compute spam-safe auto-promoted tiered entries grouped by credits.json section key."""
     stars_lower = {s.strip().lower() for s in (stargazers or set()) if s}
 
     # 1. Count verified playtest / bug issues + shipped feature requests per author
     issue_counts: Dict[str, int] = {}
+    issue_followup_counts: Dict[str, int] = {}
     issue_has_img: Dict[str, bool] = {}
     issue_has_vid: Dict[str, bool] = {}
     issue_latest: Dict[str, str] = {}
     issue_display: Dict[str, str] = {}
+    valid_issue_authors: Dict[int, str] = {}
 
     feat_counts: Dict[str, int] = {}
     feat_latest: Dict[str, str] = {}
     feat_display: Dict[str, str] = {}
+
+    helper_counts: Dict[str, int] = {}
+    helper_latest: Dict[str, str] = {}
+    helper_display: Dict[str, str] = {}
 
     for it in issues:
         if "pull_request" in it:
@@ -167,11 +176,15 @@ def compute_auto_entries(
         labels = {(lb.get("name") or "").strip().lower() for lb in (it.get("labels") or [])}
         if labels & EXCLUDED_ISSUE_LABELS:
             continue
+        num = int(it.get("number") or 0)
         user = (it.get("user") or {}).get("login") or ""
+        if num > 0:
+            valid_issue_authors[num] = user.lower()
         if _is_ignored_user(user):
             continue
         key = user.lower()
         created = (it.get("created_at") or today_iso)[:10]
+        body = (it.get("body") or "").strip()
 
         # Shipped / accepted feature requests (labeled enhancement/feature AND closed as completed)
         is_shipped_feature = bool(labels & FEATURE_ISSUE_LABELS) and (state == "closed" and reason == "completed")
@@ -183,10 +196,18 @@ def compute_auto_entries(
             if not (labels & VERIFIED_ISSUE_LABELS):
                 continue
 
-        is_verified = bool(labels & VERIFIED_ISSUE_LABELS) or (state == "closed" and reason == "completed")
+        is_substantive_open = (
+            (state == "open")
+            and not bool(labels & FEATURE_ISSUE_LABELS)
+            and len(body) >= _SUBSTANTIVE_MIN_CHARS
+        )
+        is_verified = (
+            bool(labels & VERIFIED_ISSUE_LABELS)
+            or (state == "closed" and reason == "completed")
+            or is_substantive_open
+        )
         if not is_verified:
             continue
-        body = it.get("body") or ""
         issue_display[key] = user
         issue_counts[key] = issue_counts.get(key, 0) + 1
         if _VIDEO_RE.search(body):
@@ -196,23 +217,91 @@ def compute_auto_entries(
         if key not in issue_latest or created > issue_latest[key]:
             issue_latest[key] = created
 
-    community_ideas: List[Dict[str, Any]] = []
-    for key, cnt in sorted(feat_counts.items(), key=lambda kv: (-kv[1], kv[0])):
-        login = feat_display[key]
-        if cnt >= 5:
-            ftier, frole = (3, "Grand Visionary")
-        elif cnt >= 3:
-            ftier, frole = (2, "Feature Visionary")
+    # 1b. Scan substantive issue comments (follow-up testing with screenshots/videos + helping others!)
+    for cm in (issue_comments or []):
+        user = (cm.get("user") or {}).get("login") or ""
+        if _is_ignored_user(user):
+            continue
+        iurl = cm.get("issue_url") or ""
+        try:
+            inum = int(iurl.rstrip("/").split("/")[-1])
+        except (ValueError, IndexError):
+            inum = int(cm.get("issue_number") or 0)
+        if inum not in valid_issue_authors:
+            continue
+        body = (cm.get("body") or "").strip()
+        has_img = bool(_IMAGE_RE.search(body))
+        has_vid = bool(_VIDEO_RE.search(body))
+        if len(body) < _SUBSTANTIVE_MIN_CHARS and not has_img and not has_vid:
+            continue
+        key = user.lower()
+        created = (cm.get("created_at") or today_iso)[:10]
+        if valid_issue_authors[inum] == key:
+            # Detailed follow-up testing/media on their own playtest thread
+            issue_display[key] = user
+            issue_counts[key] = issue_counts.get(key, 0) + 1
+            issue_followup_counts[key] = issue_followup_counts.get(key, 0) + 1
+            if has_vid:
+                issue_has_vid[key] = True
+            if has_img:
+                issue_has_img[key] = True
+            if key not in issue_latest or created > issue_latest[key]:
+                issue_latest[key] = created
         else:
-            ftier, frole = (1, "Idea Architect")
-        community_ideas.append({
+            # Helping diagnose, test, or reproduce on another player's issue thread!
+            helper_display[key] = user
+            helper_counts[key] = helper_counts.get(key, 0) + 1
+            if key not in helper_latest or created > helper_latest[key]:
+                helper_latest[key] = created
+            if has_img or has_vid:
+                issue_display[key] = user
+                issue_counts[key] = issue_counts.get(key, 0) + 1
+                issue_followup_counts[key] = issue_followup_counts.get(key, 0) + 1
+                if has_vid:
+                    issue_has_vid[key] = True
+                if has_img:
+                    issue_has_img[key] = True
+                if key not in issue_latest or created > issue_latest[key]:
+                    issue_latest[key] = created
+
+    community_entries: List[Dict[str, Any]] = []
+    all_comm_keys = sorted(
+        set(feat_counts.keys()) | set(helper_counts.keys()),
+        key=lambda k: (-(feat_counts.get(k, 0) + helper_counts.get(k, 0)), k),
+    )
+    for key in all_comm_keys:
+        fcnt = feat_counts.get(key, 0)
+        hcnt = helper_counts.get(key, 0)
+        login = feat_display.get(key) or helper_display.get(key) or key
+        total_c = fcnt + hcnt
+        if fcnt > 0:
+            if fcnt >= 5:
+                ctier, crole = (3, "Grand Visionary")
+            elif fcnt >= 3:
+                ctier, crole = (2, "Feature Visionary")
+            else:
+                ctier, crole = (1, "Idea Architect")
+            note_parts = [f"Proposed {fcnt} accepted & shipped feature request{'s' if fcnt != 1 else ''}"]
+            if hcnt > 0:
+                note_parts.append(f"{hcnt} helpful troubleshooting comment{'s' if hcnt != 1 else ''}")
+            note = " & ".join(note_parts) + " on GitHub Issues."
+        else:
+            if hcnt >= 15:
+                ctier, crole = (3, "Community Pillar")
+            elif hcnt >= 5:
+                ctier, crole = (2, "Senior Field Helper")
+            else:
+                ctier, crole = (1, "Field Helper")
+            note = f"Contributed {hcnt} helpful troubleshooting / reproduction comment{'s' if hcnt != 1 else ''} on community issues."
+        latest = max(feat_latest.get(key, ""), helper_latest.get(key, "")) or today_iso
+        community_entries.append({
             "name": login,
-            "role": frole,
-            "note": f"Proposed {cnt} accepted & shipped feature request{'s' if cnt != 1 else ''} on GitHub Issues.",
+            "role": crole,
+            "note": note,
             "url": f"https://github.com/{login}",
-            "added": feat_latest.get(key, today_iso),
-            "count": cnt,
-            "tier": ftier,
+            "added": latest,
+            "count": total_c,
+            "tier": ctier,
             "stargazer": key in stars_lower,
             "manual": False,
         })
@@ -227,10 +316,18 @@ def compute_auto_entries(
         if issue_has_img.get(key):
             evidence_bits.append("screenshot")
         ev_suffix = f" (with {' & '.join(evidence_bits)} proof)" if evidence_bits else ""
+        fup = issue_followup_counts.get(key, 0)
+        base_issues = max(0, cnt - fup)
+        if fup > 0 and base_issues > 0:
+            detail = f"{base_issues} playtest/bug report{'s' if base_issues != 1 else ''} + {fup} detailed follow-up{'s' if fup != 1 else ''}"
+        elif fup > 0:
+            detail = f"{fup} detailed evidence report{'s' if fup != 1 else ''}"
+        else:
+            detail = f"{cnt} verified playtest / bug report{'s' if cnt != 1 else ''}"
         testers.append({
             "name": login,
             "role": role,
-            "note": f"Contributed {cnt} verified playtest / bug report{'s' if cnt != 1 else ''}{ev_suffix} on GitHub Issues.",
+            "note": f"Contributed {detail}{ev_suffix} on GitHub Issues.",
             "url": f"https://github.com/{login}",
             "added": issue_latest.get(key, today_iso),
             "count": cnt,
@@ -265,7 +362,7 @@ def compute_auto_entries(
         "testers": testers,
         "modders": [],
         "translators": [],
-        "community_helpers": community_ideas,
+        "community_helpers": community_entries,
         "special_thanks": [],
     }
     for (section, ukey), cnt in sorted(pr_counts.items(), key=lambda kv: (-kv[1], kv[0][1])):
@@ -326,6 +423,10 @@ def main() -> int:
     today_iso = datetime.date.today().isoformat()
 
     issues = _gh_paginate(f"https://api.github.com/repos/{args.repo}/issues?state=all", token)
+    try:
+        issue_comments = _gh_paginate(f"https://api.github.com/repos/{args.repo}/issues/comments", token, max_pages=10)
+    except urllib.error.URLError:
+        issue_comments = []
     prs = _gh_paginate(f"https://api.github.com/repos/{args.repo}/pulls?state=closed", token)
     merged_prs = [p for p in prs if p.get("merged_at")]
 
@@ -351,7 +452,10 @@ def main() -> int:
         except urllib.error.URLError:
             pr_files[num] = []
 
-    auto_sections = compute_auto_entries(issues, merged_prs, pr_files, today_iso, stargazers=stargazer_logins)
+    auto_sections = compute_auto_entries(
+        issues, merged_prs, pr_files, today_iso,
+        stargazers=stargazer_logins, issue_comments=issue_comments,
+    )
     updated = merge_credits_roster(existing, auto_sections, today_iso, total_stars=total_stars)
 
     if updated == existing:

@@ -107,6 +107,22 @@ def main() -> int:
     alice_entries = [e for e in merged["testers"] if e["name"] == "AliceQA"]
     assert len(alice_entries) == 1 and alice_entries[0]["role"] == "Lead Tester"
 
+    # Verify follow-up comments with external image/video links + cross-issue helper comments!
+    comment_issues = [
+        {"number": 20, "user": {"login": "ZaruTest"}, "state": "open", "labels": [], "body": "Detailed Koudelka playtest report: " + ("x" * 180), "created_at": "2026-12-02T00:00:00Z"},
+    ]
+    comments = [
+        {"issue_url": "https://api.github.com/repos/x/y/issues/20", "user": {"login": "ZaruTest"}, "body": "Follow-up screenshot: https://imgg.fr/r/abc123", "created_at": "2026-12-02T01:00:00Z"},
+        {"issue_url": "https://api.github.com/repos/x/y/issues/20", "user": {"login": "ZaruTest"}, "body": "Video clip: https://youtu.be/dQw4w9WgXcQ", "created_at": "2026-12-02T02:00:00Z"},
+        {"issue_url": "https://api.github.com/repos/x/y/issues/20", "user": {"login": "ZaruTest"}, "body": "thanks!", "created_at": "2026-12-02T03:00:00Z"},  # Too short -> ignored
+        {"issue_url": "https://api.github.com/repos/x/y/issues/20", "user": {"login": "HelpfulFriend"}, "body": "I reproduced this on Windows 11 with D3D12 4x scale! Here are the exact steps to trigger the battle camera flicker: " + ("y" * 80), "created_at": "2026-12-02T04:00:00Z"},
+    ]
+    auto_c = sync_credits.compute_auto_entries(comment_issues, [], {}, "2026-12-02", issue_comments=comments)
+    t_c = {e["name"]: e for e in auto_c["testers"]}
+    c_c = {e["name"]: e for e in auto_c["community_helpers"]}
+    assert t_c["ZaruTest"]["count"] == 3 and t_c["ZaruTest"]["role"] == "Clip Chronicler" and "video & screenshot proof" in t_c["ZaruTest"]["note"]
+    assert c_c["HelpfulFriend"]["role"] == "Field Helper" and c_c["HelpfulFriend"]["count"] == 1
+
     print("sync_credits_test: ALL PASSED")
     return 0
 

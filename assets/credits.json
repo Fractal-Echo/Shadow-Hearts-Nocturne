@@ -10,34 +10,78 @@
   "supporters": [],
   "testers": [
     {
+      "name": "Zarukyun",
+      "role": "Bug Hunter",
+      "note": "Contributed 2 playtest/bug reports + 7 detailed follow-ups (with video & screenshot proof) on GitHub Issues.",
+      "url": "https://github.com/Zarukyun",
+      "added": "2026-12-02",
+      "count": 9,
+      "tier": 3,
+      "stargazer": false,
+      "manual": false
+    },
+    {
       "name": "vdlex0",
-      "role": "Playtester",
-      "note": "Contributed 3 verified playtest / bug reports on GitHub Issues.",
+      "role": "Bug Hunter",
+      "note": "Contributed 4 playtest/bug reports + 2 detailed follow-ups on GitHub Issues.",
       "url": "https://github.com/vdlex0",
-      "added": "2026-11-30",
-      "count": 3,
-      "tier": 1,
+      "added": "2026-12-01",
+      "count": 6,
+      "tier": 3,
       "stargazer": false,
       "manual": false
     },
     {
       "name": "Wontell",
-      "role": "Visual Scout",
-      "note": "Contributed 3 verified playtest / bug reports (with screenshot proof) on GitHub Issues.",
+      "role": "Bug Hunter",
+      "note": "Contributed 4 playtest/bug reports + 1 detailed follow-up (with screenshot proof) on GitHub Issues.",
       "url": "https://github.com/Wontell",
-      "added": "2026-11-30",
-      "count": 3,
-      "tier": 2,
+      "added": "2026-12-01",
+      "count": 5,
+      "tier": 3,
       "stargazer": false,
       "manual": false
     },
     {
       "name": "egnyrs",
       "role": "Playtester",
-      "note": "Contributed 2 verified playtest / bug reports on GitHub Issues.",
+      "note": "Contributed 3 verified playtest / bug reports on GitHub Issues.",
       "url": "https://github.com/egnyrs",
-      "added": "2026-11-27",
-      "count": 2,
+      "added": "2026-12-02",
+      "count": 3,
+      "tier": 1,
+      "stargazer": false,
+      "manual": false
+    },
+    {
+      "name": "athinconnu-creator",
+      "role": "Playtester",
+      "note": "Contributed 1 verified playtest / bug report on GitHub Issues.",
+      "url": "https://github.com/athinconnu-creator",
+      "added": "2026-12-02",
+      "count": 1,
+      "tier": 1,
+      "stargazer": false,
+      "manual": false
+    },
+    {
+      "name": "camil2003-lab",
+      "role": "Playtester",
+      "note": "Contributed 1 verified playtest / bug report on GitHub Issues.",
+      "url": "https://github.com/camil2003-lab",
+      "added": "2026-12-02",
+      "count": 1,
+      "tier": 1,
+      "stargazer": false,
+      "manual": false
+    },
+    {
+      "name": "DrR0Ck",
+      "role": "Playtester",
+      "note": "Contributed 1 verified playtest / bug report on GitHub Issues.",
+      "url": "https://github.com/DrR0Ck",
+      "added": "2026-12-02",
+      "count": 1,
       "tier": 1,
       "stargazer": false,
       "manual": false
@@ -76,6 +120,17 @@
       "manual": false
     },
     {
+      "name": "kolomeets80",
+      "role": "Visual Scout",
+      "note": "Contributed 1 verified playtest / bug report (with screenshot proof) on GitHub Issues.",
+      "url": "https://github.com/kolomeets80",
+      "added": "2026-12-02",
+      "count": 1,
+      "tier": 2,
+      "stargazer": false,
+      "manual": false
+    },
+    {
       "name": "MaxwellKonc",
       "role": "Playtester",
       "note": "Contributed 1 verified playtest / bug report on GitHub Issues.",
@@ -96,22 +151,45 @@
       "tier": 1,
       "stargazer": false,
       "manual": false
-    },
-    {
-      "name": "Zarukyun",
-      "role": "Visual Scout",
-      "note": "Contributed 1 verified playtest / bug report (with screenshot proof) on GitHub Issues.",
-      "url": "https://github.com/Zarukyun",
-      "added": "2026-11-28",
-      "count": 1,
-      "tier": 2,
-      "stargazer": false,
-      "manual": false
     }
   ],
   "modders": [],
   "translators": [],
-  "community_helpers": [],
+  "community_helpers": [
+    {
+      "name": "israelssilva1989",
+      "role": "Field Helper",
+      "note": "Contributed 3 helpful troubleshooting / reproduction comments on community issues.",
+      "url": "https://github.com/israelssilva1989",
+      "added": "2026-12-01",
+      "count": 3,
+      "tier": 1,
+      "stargazer": false,
+      "manual": false
+    },
+    {
+      "name": "ArisKaeli843",
+      "role": "Field Helper",
+      "note": "Contributed 1 helpful troubleshooting / reproduction comment on community issues.",
+      "url": "https://github.com/ArisKaeli843",
+      "added": "2026-11-28",
+      "count": 1,
+      "tier": 1,
+      "stargazer": false,
+      "manual": false
+    },
+    {
+      "name": "kolomeets80",
+      "role": "Field Helper",
+      "note": "Contributed 1 helpful troubleshooting / reproduction comment on community issues.",
+      "url": "https://github.com/kolomeets80",
+      "added": "2026-12-02",
+      "count": 1,
+      "tier": 1,
+      "stargazer": false,
+      "manual": false
+    }
+  ],
   "special_thanks": [
     {
       "name": "GitHub Stargazers",
