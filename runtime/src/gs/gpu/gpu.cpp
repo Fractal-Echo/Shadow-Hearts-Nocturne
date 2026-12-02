@@ -3282,9 +3282,7 @@ void submit(WGPUTextureView present_view = nullptr) {
         if (!draw_hd_fmv) {
             float vx = 0.0f, vy = 0.0f, vw = w, vh = h;
             if (vp.aspect_mode != 2 && h > 0.0f) {
-                const float aspect = (vp.fmv_keep_43 && ps2::fmv_active())
-                    ? (4.0f / 3.0f)
-                    : ps2::effective_target_aspect(vp, w / h);
+                const float aspect = ps2::effective_present_aspect(vp, w / h);
                 vw = std::min(w, h * aspect);
                 vh = vw / aspect;
                 vx = (w - vw) * 0.5f;
@@ -4884,22 +4882,39 @@ void draw(const State &st, const Vertex *v, int count) {
     Vertex v_hud_scaled[3];
     const bool hide_hud = ps2::photo_hide_hud_active();
     const float hud_scale = ps2::hud_pillar_scale();
-    if ((hide_hud || hud_scale < 0.999f) && count > 0 && count <= 3) {
+    const int fb_w_raw = static_cast<int>(setup[2]) * 64;
+    if ((hide_hud || hud_scale < 0.999f) && count > 0 && count <= 3 && fb_w_raw >= 512) {
         const bool zte_flag = (flags & 512u) != 0;
-        const bool zwrite_flag = zte_flag && !(flags & 32u);
-        if (!zwrite_flag || prim == 6 || fst) {
-            const bool is_fb_tex = (flags & 2u) && (setup[12] == setup[1] || rendered(cache.tex, setup[14]));
-            if (!is_fb_tex) {
-                float rminx = sx(v[0]), rmaxx = rminx, rminy = sy(v[0]), rmaxy = rminy;
-                for (int i = 1; i < count; ++i) {
-                    const float px = sx(v[i]), py = sy(v[i]);
-                    rminx = std::min(rminx, px);
-                    rmaxx = std::max(rmaxx, px);
-                    rminy = std::min(rminy, py);
-                    rmaxy = std::max(rmaxy, py);
+        const std::uint32_t ztst = (setup[7] >> 8) & 3u;
+        const bool zwrite_flag = zte_flag && (ztst >= 2u) && !(flags & 32u);
+        bool has_perspective_q = false;
+        if ((flags & 2u) && zte_flag && ztst >= 2u && prim != 6 && !fst) {
+            for (int i = 0; i < count; ++i) {
+                if (v[i].q > 0.0f && std::fabs(v[i].q - 1.0f) > 1e-3f) {
+                    has_perspective_q = true;
+                    break;
                 }
-                const float fb_w = static_cast<float>(std::clamp<int>(static_cast<int>(setup[2]) * 64, 512, 640));
-                const bool is_fullscreen_fill = (rminx <= 12.0f && rminy <= 12.0f && rmaxx >= fb_w - 24.0f && rmaxy >= 200.0f && !(flags & 2u));
+            }
+        }
+        const bool is_3d_depth = zwrite_flag || has_perspective_q;
+        if (!is_3d_depth || prim == 6 || fst) {
+            float rminx = sx(v[0]), rmaxx = rminx, rminy = sy(v[0]), rmaxy = rminy;
+            for (int i = 1; i < count; ++i) {
+                const float px = sx(v[i]), py = sy(v[i]);
+                rminx = std::min(rminx, px);
+                rmaxx = std::max(rmaxx, px);
+                rminy = std::min(rminy, py);
+                rmaxy = std::max(rmaxy, py);
+            }
+            const float fb_w = static_cast<float>(std::clamp<int>(fb_w_raw, 512, 640));
+            const bool is_fb_tex = (flags & 2u) && (setup[12] == setup[1] || rendered(cache.tex, setup[14]));
+            const bool is_fb_postfx = is_fb_tex && (setup[12] == setup[1] ||
+                                      ((rmaxx - rminx) >= fb_w * 0.45f && (rmaxy - rminy) >= 96.0f));
+            if (!is_fb_postfx) {
+                const bool is_fullscreen_fill =
+                    !(flags & 2u) &&
+                    ((rminx <= 12.0f && rminy <= 12.0f && rmaxx >= fb_w - 24.0f && rmaxy >= 200.0f) ||
+                     (prim == 6 && rminy <= 2.0f && rmaxy >= 220.0f && (rmaxx - rminx) >= 31.0f));
                 if (!is_fullscreen_fill) {
                     if (hide_hud) return;
                     const float center_vx = static_cast<float>(ofx) + (fb_w * 0.5f) * 16.0f;
@@ -6121,7 +6136,7 @@ bool present(const DisplaySource &src) {
     const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
     float vw = sw, vh = sh;
     if (vp.aspect_mode != 2 && sh > 0.0f) {
-        const float aspect = ps2::effective_target_aspect(vp, sw / sh);
+        const float aspect = ps2::effective_present_aspect(vp, sw / sh);
         vw = std::min(sw, sh * aspect);
         vh = vw / aspect;
     }
@@ -6734,7 +6749,7 @@ bool present_again() {
     const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
     float vw = sw, vh = sh;
     if (vp.aspect_mode != 2 && sh > 0.0f) {
-        const float aspect = ps2::effective_target_aspect(vp, sw / sh);
+        const float aspect = ps2::effective_present_aspect(vp, sw / sh);
         vw = std::min(sw, sh * aspect);
         vh = vw / aspect;
     }

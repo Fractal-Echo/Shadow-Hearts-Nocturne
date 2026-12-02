@@ -642,7 +642,10 @@
     "launcher.updates.modal_retry": "Reintentar",
     "launcher.updates.modal_retry_tip": "Volver a descargar y verificar la actualización.",
     "launcher.updates.modal_close": "Cerrar",
-    "launcher.updates.modal_close_tip": "Cerrar este aviso de error."
+    "launcher.updates.modal_close_tip": "Cerrar este aviso de error.",
+    "launcher.settings.kdl_pad_modern": "Mando modernizado",
+    "launcher.settings.kdl_pad_modern_sub": "Intercambia Círculo/Equis (Círculo = Confirmar, Equis = Cancelar/Correr)",
+    "launcher.settings.kdl_pad_modern_tip": "[BETA] Disposición JRPG opcional para Koudelka: Círculo/B confirma e interactúa, Equis/A cancela."
   },
   "qm.graphics.debug_hud": "HUD de depuración y rendimiento (F10)",
   "qm.graphics.debug_hud_compact": "Compacto",

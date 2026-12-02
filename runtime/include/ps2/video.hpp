@@ -58,6 +58,7 @@ struct VideoParams {
     float lod_bias = -0.5f;          // -2.00 .. +2.00 GS Mipmap LOD bias
 };
 float effective_target_aspect(const VideoParams &params, float fallback_window_aspect = 16.0f / 9.0f);
+float effective_present_aspect(const VideoParams &params, float fallback_window_aspect = 16.0f / 9.0f);
 float effective_hud_pillar_scale(const VideoParams &params, float fallback_window_aspect = 16.0f / 9.0f);
 void set_video_params(const VideoParams &params);
 VideoParams video_params();
@@ -66,6 +67,7 @@ std::uint32_t true_widescreen_scale_bits();
 std::uint32_t true_widescreen_clip_bits();
 bool photo_hide_hud_active();
 float hud_pillar_scale();
+bool sh1_2d_field_active();
 std::int32_t lod_bias_fixed();
 
 // True while IPU/FMV video decoding is active (auto-holds 60 Hz so movies never desync).

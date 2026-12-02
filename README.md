@@ -171,7 +171,7 @@ flowchart LR
 - **Quadrilogy Command Hub (`Shadow Hearts Nocturne.exe`):** Mouse, Keyboard, and XInput Gamepad navigation across all 4 chronicles (*Koudelka 1898*, *Shadow Hearts 1913*, *Covenant 1915*, *From the New World 1929*) with era-specific palettes, animated Judgment Ring crests, a **Cover Art Customization Bar** on each game's Home Hub (`.png`/`.jpg`/`.webp` picker with automatic backup, **Image Art / Gothic Crest** toggle, and **Restore Default Cover**), live trophy/save summaries, playtime tracking, window maximize/resize with saved geometry, a 48-bitmap LRU VRAM cache, and unfocused idle power-saving.
 - **Dynamic UTF-8 UI Localization (`assets/lang/`):** Bundled **English**, **Spanish**, **Italian**, **French**, **German**, **Brazilian Portuguese**, and **Japanese** language packs switchable live from the Launcher titlebar (**Lang** button, plus a `...` folder shortcut) and synced automatically to the in-game `F1` Quick Menu & Trophy Toasts (see [`docs/LOCALIZATION.md`](docs/LOCALIZATION.md) to contribute new languages).
 - **1890s Grimoire Archives & Lore Library:** Shelve your own Manga, Strategy Guides, Novels & Lore, or Custom books inside `library\` (and per-game Manuals on each game's Home Hub), browse with animated book/page-flip effects and silk ribbon bookmarks, toggle **Hide Unshelved**, and read directly in the built-in **PDF & CBZ Reader**.
-- **Collectible Card Album & Judgment Ring Duel *(Beta)*:** Features **602 canonical cards** across the quadrilogy (69 *Koudelka*, 150 *SH1*, 235 *Covenant*, 148 *FTNW* — main characters, NPCs, beasts/bosses, and **12 Crest Spells**, with Standard / Foil / Animated finishes), Essence Tarot Draw, a 3D-tilt Card Inspector, a playable 20-card deck **Judgment Ring Duel** minigame inside the Launcher, and in-game **`[Square]` NPC Card Duels** on both *Koudelka* and the PS2 trilogy. Automatic battle/trophy/pickup card drops are currently wired in **Koudelka** and still pending for the PS2 trilogy.
+- **Collectible Card Album & Judgment Ring Duel *(Beta)*:** Features **602 canonical cards** across the quadrilogy (69 *Koudelka*, 150 *SH1*, 235 *Covenant*, 148 *FTNW* — main characters, NPCs, beasts/bosses, and **12 Crest Spells**, with Standard / Foil / Animated finishes), Essence Tarot Draw, a 3D-tilt Card Inspector, a playable 20-card deck **Judgment Ring Duel** minigame inside the Launcher, in-game **`[Square]` NPC Card Duels**, and automatic battle-victory & trophy-unlock card drops wired across **all 4 games**.
 - **Built-In Tools Hub:** Stable (`main`) / Nightly (`nightly`) Quick Updater, System Health diagnostics, HD Texture/FMV Pack & Gameplay Mod Manager (with GitHub Mod Catalog browser, per-mod settings UI, drag/reorder, conflict hints), offline `.PKB` extraction & AI upscaling, Director's Cut Upgrader, save bundle export, and screenshot lightbox.
 
 ### 🕯 Koudelka (PS1) Native Engine, Visual Remaster & `.glb` 3D Model Swaps
@@ -388,7 +388,7 @@ Launch any game directly through `Shadow Hearts Nocturne.exe` without opening th
 1. Place each texture pack in its own subfolder under `games\<slug>\texture_packs\<PackName>\` *(legacy `games\<slug>\mods\textures\` and per-mod `mods\<Mod>\textures\` are also loaded)*.
 2. Open **`Shadow Hearts Nocturne.exe`** → **Tools → HD Packs & Mods → Textures**.
 3. Toggle packs on/off and adjust priority order (higher packs override lower ones).
-4. In-game, press **`F1 → Settings → Graphics → HD Texture Packs`** to toggle live, or **Reload HD Texture & FMV Packs** to reload edits without restarting.
+4. In-game, press **`F1 → Settings → [BETA] HD Packs → HD Texture Packs`** to toggle live, or **Reload HD Texture & FMV Packs** to reload edits without restarting.
 
 ### Creating Your Own AI 4× HD Texture Pack (1-Click — SH1 / SH2 / SH3)
 1. In the Launcher, go to **Tools → HD Packs & Mods**.
@@ -402,7 +402,7 @@ Launch any game directly through `Shadow Hearts Nocturne.exe` without opening th
 <summary><b>8. HD FMV Packs & AI Video Upscaling</b></summary>
 
 1. Place hardware-decoded `.mp4` replacement cutscenes into `games\<slug>\video_packs\<PackName>\` *(legacy `games\<slug>\mods\fmv\` and per-mod `mods\<Mod>\video\` are also supported)*.
-2. Toggle **HD Video Packs** in **Launcher → Tools → HD Packs & Mods** or **`F1 → Settings → Graphics → HD FMV Cutscenes`**.
+2. Toggle **HD Video Packs** in **Launcher → Tools → HD Packs & Mods** or **`F1 → Settings → [BETA] HD Packs → HD FMV Cutscenes`**.
 3. To upscale your own cutscenes for SH1 / SH2 / SH3, use the 1-click **Dump & AI Upscale FMVs** button (`2×` / `3×` / `4×` via `Real-ESRGAN` + `ffmpeg`) in **Launcher → Tools → HD Packs & Mods**.
 
 </details>
@@ -467,7 +467,7 @@ Shadow Hearts: Nocturne includes a **4-Layer Gameplay Mod Engine** across PS2 an
   - Press **`Ctrl + Numpad 0`–`9`** anytime to quick-save directly to that slot; press **`Shift + Numpad 0`–`9`** to quick-load that slot (automatically syncing Co-op partners).
   - **PS2 games** use LZ4-compressed states with live `160×112` thumbnails and optional **Area Autosave** (`autosave.state`, written on area transitions while avoiding mid-battle/cutscene saves).
   - **Koudelka (PS1)** uses fast uncompressed **`PSXSTAT3`** states (`slot_0.state`–`slot_9.state`, no automatic area-autosave yet).
-- **Backup & Export:** Use **Saves & Media** or **Tools → System Health → Export Full Save & State Bundle (`.nocturne-save.zip`)** in `Shadow Hearts Nocturne.exe` to back up your saves before testing new Nightly builds.
+- **Backup & Export:** Use **Saves** or **Tools → System Health → Export Full Save & State Bundle (`.nocturne-save.zip`)** in `Shadow Hearts Nocturne.exe` to back up your saves before testing new Nightly builds.
 
 </details>
 
@@ -498,6 +498,7 @@ To bake all captured VU1/VU0 programs directly into your `games\<slug>\game.dll`
 
 | Key / Combo | PS2 (*SH1 / SH2 / SH3*) | PS1 (*Koudelka*) |
 |---|---|---|
+| **`F5` / `F8`** | Quick Save / Quick Load active Slot `0`–`9` | Quick Save / Quick Load active Slot `0`–`9` |
 | **`Ctrl + Numpad 0`–`9`** | Quick Save directly to Slot `0`–`9` | Quick Save directly to Slot `0`–`9` |
 | **`Shift + Numpad 0`–`9`** | Quick Load Slot `0`–`9` *(syncs Co-op partners)* | Quick Load Slot `0`–`9` *(syncs Co-op partners)* |
 | **`F1`** *(or `Start+Select` on PS1 & PS2 / `Guide` on PS2)* | Open / close **Quick Menu Hub** | Open / close **Quick Menu Hub** *(swallowed from game)* |
@@ -505,8 +506,8 @@ To bake all captured VU1/VU0 programs directly into your `games\<slug>\game.dll`
 | **`F3`** *(or gamepad **`L3`**)* | Toggle **Turbo Fast-Forward** *(disabled in Co-op)* | Toggle **Turbo Fast-Forward** *(disabled in Co-op)* |
 | **`Tab`** / gamepad **`R3`** *(hold)* | Hold Turbo *(in-game)* · Reveal Secrets *(Trophies)* · Hide HUD *(Photo Mode)* | Hold Turbo *(in-game)* · Hide HUD *(Photo Mode)* |
 | **`F4`** | Toggle **Photo Mode** (freeze, frame-step, 2D pan/zoom/tilt, hide 2D HUD) | Toggle **Photo Mode** (freeze, frame-step, 2D pan/zoom/tilt, hide 2D HUD) |
-| **`F6`** *(Co-op)* | Pass Control (`F6 ×2` Host = force-reclaim) | Pass Control (`F6 ×2` Host = force-reclaim) |
-| **`F7`** *(Co-op)* | Cycle Emote Ping | Cycle Emote Ping |
+| **`F6`** | Previous Save Slot *(or Co-op Pass Control; `F6 ×2` Host = force-reclaim)* | Previous Save Slot *(or Co-op Pass Control; `F6 ×2` Host = force-reclaim)* |
+| **`F7`** | Next Save Slot *(or Co-op Cycle Emote Ping)* | Next Save Slot *(or Co-op Cycle Emote Ping)* |
 | **`F9`** | Write diagnostic problem report *(or reload mods in `--mod-dev`)* | Reload mods in `--mod-dev` mode |
 | **`F10`** | Toggle **Corner FPS HUD + Co-op Telemetry** *(or Mod Inspector in `--mod-dev`)* | Toggle **Corner FPS HUD + Co-op Telemetry** *(or Mod Inspector in `--mod-dev`)* |
 | **`F11`** *(or `Alt+Enter`)* | Toggle Borderless Fullscreen | Toggle Borderless Fullscreen |
@@ -627,7 +628,7 @@ ShadowHeartsNocturne\
 ├── launcher.ini                    # Global launcher preferences, UI language & Co-op defaults
 ├── install_config.json             # Update channel, compile threads & installed commit stamp
 ├── SDL2.dll, dxcompiler.dll, ...   # Shared runtime DLLs (zero duplicates per game)
-├── assets\lang\                    # Dynamic UTF-8 JSON UI language packs (en, es, it, ...)
+├── assets\lang\                    # Dynamic UTF-8 JSON UI language packs (en, es, it, fr, de, pt-BR, ja)
 ├── library\                        # Your Grimoire Archives PDFs & CBZs (Manga/Guides/Novels)
 ├── engine\
 │   ├── nocturne_ps2.exe            # Shared PS2 engine (runs SH1, SH2, SH3)

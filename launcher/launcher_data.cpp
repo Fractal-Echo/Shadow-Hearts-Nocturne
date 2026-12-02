@@ -829,7 +829,8 @@ Settings load_settings(const std::filesystem::path &keys_ini_path) {
         else if (k == "gpu_submit_thread") s.gpu_submit_thread = parse_bool(v, true);
         else if (k == "title_perf") s.title_perf = parse_bool(v, false);
         else if (k == "renderer") s.renderer = (vl == "sw" || vl == "cpu" || vl == "0") ? 0 : 1;
-        else if (k == "pgxp") s.pgxp = parse_bool(v, true);
+        else if (k == "pgxp") s.pgxp = parse_bool(v, false);
+        else if (k == "kdl_pad_modern") s.kdl_pad_modern = parse_bool(v, false);
         else if (k == "filter_3d") {
             if (vl == "nearest" || vl == "0") s.filter_3d = 0;
             else if (vl == "bilinear" || vl == "1") s.filter_3d = 1;
@@ -935,6 +936,7 @@ bool save_settings(const std::filesystem::path &keys_ini_path, const Settings &s
     set("title_perf", s.title_perf ? "on" : "off");
     set("renderer", s.renderer == 0 ? "cpu" : "d3d11");
     set("pgxp", s.pgxp ? "on" : "off");
+    set("kdl_pad_modern", s.kdl_pad_modern ? "on" : "off");
     set("filter_3d", s.filter_3d == 0 ? "nearest" : (s.filter_3d == 1 ? "bilinear" : "sharp"));
     set("vram_budget", std::to_string(std::clamp(s.vram_budget, 0, 8192)));
     set("vram_guard", s.vram_guard ? "on" : "off");

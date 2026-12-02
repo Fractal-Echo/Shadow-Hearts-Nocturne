@@ -490,6 +490,7 @@ constexpr const char *kPsxVisualPresetKeys[5] = {
 struct PsxVideoExtras {
     bool hw_renderer = true;
     bool pgxp = false;
+    bool kdl_pad_modern = false;  // [BETA] Swaps Circle/Cross (Circle=Action, Cross=Cancel)
     bool vsync = false;   // false = DXGI ALLOW_TEARING unlocked FPS (safe on 30Hz TVs)
     int hdr_mode = 0;     // 0=Off, 1=Auto (Windows HDR), 2=On (scRGB R16G16B16A16F)
     int hdr_peak_nits = 800;    // 400..1600 peak luminance in nits
@@ -570,6 +571,8 @@ inline void parse_psx_video_extras(const std::string &text, const keymap::Config
             vex.hw_renderer = !(v == "sw" || v == "cpu" || v == "0" || v == "false" || v == "software");
         } else if (k == "pgxp") {
             vex.pgxp = !(v == "0" || v == "off" || v == "false");
+        } else if (k == "kdl_pad_modern") {
+            vex.kdl_pad_modern = !(v == "0" || v == "off" || v == "false");
         } else if (k == "vsync") {
             vex.vsync = (v == "1" || v == "on" || v == "true");
         } else if (k == "hdr_mode") {
@@ -650,7 +653,7 @@ int psx_tab_row_count(int tab, int trophy_total = kPsxTrophiesRowCount, int mod_
     case 2: return 6;                                   // Save States + Photo Mode
     case 3: return kPsxControlsRowCount;                // Controls (scrollable)
     case 4: return std::max(1, trophy_total);           // Trophies (scrollable)
-    case 5: return beta_on ? 7 : 5;                     // Disc & System (+Beta toggle; Turbo rows only when Beta ON)
+    case 5: return beta_on ? 8 : 5;                     // Disc & System (+Beta toggle; Turbo + Modern Pad only when Beta ON)
     case 6: return std::max(1, mod_total);              // Gameplay Mods (scrollable)
     default: return 8;
     }
@@ -666,7 +669,7 @@ bool psx_row_is_stepper(int tab, int row, bool beta_on = false) noexcept {
     if (tab == 2) return (row == 0);  // Active Save Slot
     if (tab == 3) return false;       // Controls rows capture keys / reset defaults
     if (tab == 4) return false;       // Trophies rows display trophy progress
-    if (tab == 5) return beta_on ? (row <= 4) : (row <= 2);  // Active Disc, Fast Disc, Beta toggle [, Turbo toggle, Turbo speed]
+    if (tab == 5) return beta_on ? (row <= 5) : (row <= 2);  // Active Disc, Fast Disc, Beta toggle [, Turbo toggle, Turbo speed, Modern Pad]
     return false;
 }
 
@@ -969,14 +972,16 @@ void draw_quick_menu_overlay(ui_draw::Surface &surf, int tab, int cursor, int sc
         if (beta_on) {
             labels[3] = "[BETA] Turbo / Fast-Forward (F3)";
             labels[4] = "[BETA] Turbo Speed Multiplier";
-            labels[5] = "Resume Game";
-            labels[6] = "Save Memcard & Quit";
+            labels[5] = "[BETA] " + nocturne::i18n::tr("launcher.settings.kdl_pad_modern", "Modernized Gamepad Layout");
+            labels[6] = "Resume Game";
+            labels[7] = "Save Memcard & Quit";
             vals[3] = turbo_toggle ? "On" : "Off";
             if (cfg.turbo_speed <= 0) vals[4] = "Max";
             else if (cfg.turbo_speed == 15) vals[4] = "1.5x";
             else { std::snprintf(buf, sizeof buf, "%dx", std::clamp(cfg.turbo_speed, 2, 4)); vals[4] = buf; }
-            vals[5] = "F1 / Esc";
-            vals[6] = "Exit";
+            vals[5] = vex.kdl_pad_modern ? "Modern (Circle=Act)" : "Classic PS1";
+            vals[6] = "F1 / Esc";
+            vals[7] = "Exit";
         } else {
             labels[3] = "Resume Game";
             labels[4] = "Save Memcard & Quit";
@@ -1441,7 +1446,8 @@ void draw_photo_mode_bar(ui_draw::Surface &surf, float zoom, float roll_deg,
 }
 
 void update_pad_from_inputs(psx::PadState &pad, const keymap::Config &cfg,
-                            const std::uint8_t *kb, SDL_GameController *ctrl, bool &f1_combo_latch) {
+                            const std::uint8_t *kb, SDL_GameController *ctrl, bool &f1_combo_latch,
+                            bool modern_pad = false) {
     std::uint16_t pressed = 0;
 
     auto action_held = [&](keymap::Action act) -> bool {
@@ -1475,8 +1481,8 @@ void update_pad_from_inputs(psx::PadState &pad, const keymap::Config &cfg,
         if (SDL_GameControllerGetButton(ctrl, SDL_CONTROLLER_BUTTON_DPAD_DOWN)) pressed |= psx::kPadDown;
         if (SDL_GameControllerGetButton(ctrl, SDL_CONTROLLER_BUTTON_DPAD_LEFT)) pressed |= psx::kPadLeft;
         if (SDL_GameControllerGetButton(ctrl, SDL_CONTROLLER_BUTTON_DPAD_RIGHT)) pressed |= psx::kPadRight;
-        if (SDL_GameControllerGetButton(ctrl, SDL_CONTROLLER_BUTTON_A)) pressed |= psx::kPadCross;
-        if (SDL_GameControllerGetButton(ctrl, SDL_CONTROLLER_BUTTON_B)) pressed |= psx::kPadCircle;
+        if (SDL_GameControllerGetButton(ctrl, SDL_CONTROLLER_BUTTON_A)) pressed |= (modern_pad ? psx::kPadCircle : psx::kPadCross);
+        if (SDL_GameControllerGetButton(ctrl, SDL_CONTROLLER_BUTTON_B)) pressed |= (modern_pad ? psx::kPadCross : psx::kPadCircle);
         if (SDL_GameControllerGetButton(ctrl, SDL_CONTROLLER_BUTTON_X)) pressed |= psx::kPadSquare;
         if (SDL_GameControllerGetButton(ctrl, SDL_CONTROLLER_BUTTON_Y)) pressed |= psx::kPadTriangle;
         if (SDL_GameControllerGetButton(ctrl, SDL_CONTROLLER_BUTTON_LEFTSHOULDER)) pressed |= psx::kPadL1;
@@ -2630,6 +2636,13 @@ int main(int argc, char **argv) {
                 keys_text = keymap::with_setting(keys_text, "turbo_speed", word);
                 persist_keys();
                 show_toast("Turbo Speed: " + word);
+            } else if (beta_on && row == 5) {
+                vex.kdl_pad_modern = !vex.kdl_pad_modern;
+                keys_text = keymap::with_setting(keys_text, "kdl_pad_modern", vex.kdl_pad_modern ? "on" : "off");
+                persist_keys();
+                show_toast(vex.kdl_pad_modern
+                    ? "[BETA] Gamepad Layout: Modernized (Circle = Action)"
+                    : "Gamepad Layout: Classic PS1");
             }
         } else if (tab == 6) {  // GAMEPLAY MODS & PER-MOD SETTINGS
             if (mod_settings_idx >= 0 && mod_settings_idx < static_cast<int>(kdl_installed_mods.size())) {
@@ -2738,8 +2751,8 @@ int main(int argc, char **argv) {
             }
         } else if (tab == 5) {  // DISC & SYSTEM
             const bool beta_on = (cfg.experimental_beta != 0);
-            const int resume_row = beta_on ? 5 : 3;
-            const int quit_row = beta_on ? 6 : 4;
+            const int resume_row = beta_on ? 6 : 3;
+            const int quit_row = beta_on ? 7 : 4;
             if (row < resume_row) {
                 step_menu_item(tab, row, 1);
             } else if (row == resume_row) {
@@ -3238,7 +3251,8 @@ int main(int argc, char **argv) {
             sys.hw.pads[0].buttons = 0xFFFFu;
             sys.hw.pads[0].lx = sys.hw.pads[0].ly = sys.hw.pads[0].rx = sys.hw.pads[0].ry = 0x80u;
         } else {
-            update_pad_from_inputs(sys.hw.pads[0], cfg, kb, controller, combo_now);
+            update_pad_from_inputs(sys.hw.pads[0], cfg, kb, controller, combo_now,
+                                   (cfg.experimental_beta != 0) && vex.kdl_pad_modern);
         }
         if (coop_session.active()) {
             if (cfg.perf_hud != 0) {

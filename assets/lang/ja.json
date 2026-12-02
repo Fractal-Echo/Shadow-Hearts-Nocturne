@@ -642,7 +642,10 @@
     "launcher.updates.modal_retry": "再試行",
     "launcher.updates.modal_retry_tip": "更新のダウンロードと検証を再試行します。",
     "launcher.updates.modal_close": "閉じる",
-    "launcher.updates.modal_close_tip": "このエラー表示を閉じます。"
+    "launcher.updates.modal_close_tip": "このエラー表示を閉じます。",
+    "launcher.settings.kdl_pad_modern": "モダンコントローラー配置",
+    "launcher.settings.kdl_pad_modern_sub": "○と×を入れ替え（○＝決定・調べる、×＝キャンセル・走る）",
+    "launcher.settings.kdl_pad_modern_tip": "[BETA] クーデルカ用の日本語JRPG配置：○/Bで決定・調べる、×/Aでキャンセルします。"
   },
   "qm.graphics.debug_hud": "デバッグ＆パフォーマンスHUD (F10)",
   "qm.graphics.debug_hud_compact": "コンパクト",

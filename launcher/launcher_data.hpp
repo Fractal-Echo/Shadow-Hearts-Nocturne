@@ -114,6 +114,7 @@ struct Settings {
     // Koudelka PS1 hardware renderer settings
     int renderer = 1;               // 1 = D3D11 Hardware GPU (auto CPU fallback), 0 = Software CPU
     bool pgxp = false;              // PGXP subpixel vertex precision (opt-in enhancement)
+    bool kdl_pad_modern = false;    // [BETA] Koudelka modernized gamepad layout (Circle=Action, Cross=Cancel)
     int filter_3d = 0;              // 0 = Nearest (stock), 1 = Bilinear, 2 = Sharp-3D
     // Wave G: Expert Engine & GPU Controls (persisted in keys.ini & exported to PS2_* env vars)
     int vram_budget = 0;            // 0 = Auto, 512, 1024, 2048, 4096 MB

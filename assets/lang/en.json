@@ -642,7 +642,10 @@
     "launcher.updates.modal_retry": "Retry Update",
     "launcher.updates.modal_retry_tip": "Retry downloading and verifying the update.",
     "launcher.updates.modal_close": "Close",
-    "launcher.updates.modal_close_tip": "Dismiss this update error dialog."
+    "launcher.updates.modal_close_tip": "Dismiss this update error dialog.",
+    "launcher.settings.kdl_pad_modern": "Modernized Gamepad Layout",
+    "launcher.settings.kdl_pad_modern_sub": "Swaps Circle/Cross (Circle = Confirm/Action, Cross = Cancel/Run)",
+    "launcher.settings.kdl_pad_modern_tip": "[BETA] Optional JRPG controller layout for Koudelka: Circle/B confirms & interacts, Cross/A cancels."
   },
   "qm.graphics.debug_hud": "Debug & Performance HUD (F10)",
   "qm.graphics.debug_hud_compact": "Compact",

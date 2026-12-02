@@ -2306,11 +2306,10 @@ void set_notice(const std::string &text) {
 float active_screenshot_aspect() {
     const ps2::VideoParams vp = ps2::video_params();
     if (vp.aspect_mode == 2) return 0.0f;  // Stretch: keep native aspect
-    if (vp.fmv_keep_43 && ps2::fmv_active()) return 4.0f / 3.0f;
     int ww = 0, wh = 0;
     if (g_window) SDL_GetWindowSizeInPixels(g_window, &ww, &wh);
     const float win_ar = (ww > 0 && wh > 0) ? (static_cast<float>(ww) / static_cast<float>(wh)) : (16.0f / 9.0f);
-    return ps2::effective_target_aspect(vp, win_ar);
+    return ps2::effective_present_aspect(vp, win_ar);
 }
 
 void take_manual_screenshot() {
@@ -2488,8 +2487,83 @@ void poll_achievements_emulation() {
     if (!ach_paused) {
         static std::uint32_t s_ach_poll_div = 0;
         if ((++s_ach_poll_div % 6u) == 0u) {
-            std::lock_guard<std::mutex> lk(g_ach_mutex);
-            g_achievements.poll_ram(ps2::disc::active_disc() + 1);
+            std::vector<std::pair<std::string, std::string>> newly_unlocked;
+            {
+                std::lock_guard<std::mutex> lk(g_ach_mutex);
+                g_achievements.poll_ram(ps2::disc::active_disc() + 1);
+                newly_unlocked = g_achievements.take_recent_unlocks();
+            }
+            static cards::Collection s_ps2_cards;
+            static bool s_ps2_cards_loaded = false;
+            static bool s_ps2_bw_seeded = false;
+            static std::uint32_t s_ps2_prev_bw = 0u;
+            const auto ensure_ps2_cards = [&]() -> bool {
+                if (!s_ps2_cards_loaded) {
+                    const auto root = npc_duel::find_nocturne_root();
+                    s_ps2_cards.load(cards::Collection::default_path_for_root(root));
+                    s_ps2_cards_loaded = true;
+                }
+                return !s_ps2_cards.file_path.empty();
+            };
+            const cards::SeriesGame sg =
+                (g_game_title.find("New World") != std::string::npos) ? cards::SeriesGame::FromTheNewWorld
+                : ((g_game_title.find("Covenant") != std::string::npos) ? cards::SeriesGame::Covenant
+                                                                        : cards::SeriesGame::ShadowHearts1);
+
+            for (const auto &u : newly_unlocked) {
+                if (g_coop.active()) {
+                    g_coop.share_trophy_unlock(u.first, u.second);
+                }
+                if (ensure_ps2_cards()) {
+                    s_ps2_cards.reload_if_changed();
+                    const int cat = ((ps2::frames_run() & 1u) == 0u)
+                        ? static_cast<int>(cards::CardCategory::MainCharacter)
+                        : static_cast<int>(cards::CardCategory::Npc);
+                    const auto drop = s_ps2_cards.roll_single_card(sg, 1, "Trophy: " + u.second, {}, cat, false);
+                    if (const auto *def = cards::find_card_def(drop.card_id)) {
+                        set_notice("Card Earned! [" + cards::variant_label(drop.rarity, drop.foil) + "] " + def->name);
+                    }
+                }
+            }
+
+            // Automatic Battle Victory Card Drops across SH1, Covenant, and From the New World
+            std::uint32_t cur_bw = 0u;
+            bool bw_valid = false;
+            if (sg == cards::SeriesGame::ShadowHearts1) {
+                cur_bw = ps2::ld32(0x001014A4u);
+                bw_valid = (cur_bw < 100000u && ps2::ld32(0x00100008u) < 999999999u);
+            } else if (sg == cards::SeriesGame::Covenant) {
+                if (ps2::ld32(0x00100120u) == 0x304C5442u) {
+                    cur_bw = ps2::ld32(0x001016E4u);
+                    bw_valid = (cur_bw < 100000u);
+                }
+            } else if (sg == cards::SeriesGame::FromTheNewWorld) {
+                if (ps2::ld32(0x00100D40u) == 0x204C5442u) {
+                    cur_bw = ps2::ld32(0x00102734u);
+                    bw_valid = (cur_bw < 100000u);
+                }
+            }
+            if (bw_valid) {
+                if (!s_ps2_bw_seeded) {
+                    s_ps2_prev_bw = cur_bw;
+                    s_ps2_bw_seeded = true;
+                } else if (cur_bw > s_ps2_prev_bw && (cur_bw - s_ps2_prev_bw) <= 4u) {
+                    s_ps2_prev_bw = cur_bw;
+                    const std::uint32_t roll = static_cast<std::uint32_t>((ps2::frames_run() * 2654435761ull) >> 24) % 100u;
+                    if (roll < 35u && ensure_ps2_cards()) {
+                        s_ps2_cards.reload_if_changed();
+                        const int bcat = ((roll % 5u) == 0u)
+                            ? static_cast<int>(cards::CardCategory::MainCharacter)
+                            : static_cast<int>(cards::CardCategory::Beast);
+                        const auto drop = s_ps2_cards.roll_single_card(sg, 0, "Battle Drop", {}, bcat, false);
+                        if (const auto *def = cards::find_card_def(drop.card_id)) {
+                            set_notice("Card Drop! [" + cards::variant_label(drop.rarity, drop.foil) + "] " + def->name);
+                        }
+                    }
+                } else if (cur_bw < s_ps2_prev_bw) {
+                    s_ps2_prev_bw = cur_bw;  // Save state or new game loaded
+                }
+            }
         }
     }
     poll_autosave_emulation();

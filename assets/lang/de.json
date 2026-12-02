@@ -642,7 +642,10 @@
     "launcher.updates.modal_retry": "Erneut versuchen",
     "launcher.updates.modal_retry_tip": "Download und Prüfung des Updates erneut starten.",
     "launcher.updates.modal_close": "Schließen",
-    "launcher.updates.modal_close_tip": "Fehlerdialog schließen."
+    "launcher.updates.modal_close_tip": "Fehlerdialog schließen.",
+    "launcher.settings.kdl_pad_modern": "Modernisiertes Gamepad-Layout",
+    "launcher.settings.kdl_pad_modern_sub": "Tauscht Kreis/Kreuz (Kreis = Bestätigen/Aktion, Kreuz = Abbrechen/Rennen)",
+    "launcher.settings.kdl_pad_modern_tip": "[BETA] Optionales JRPG-Controller-Layout für Koudelka: Kreis/B bestätigt, Kreuz/A bricht ab."
   },
   "qm.graphics.debug_hud": "Debug- & Leistungs-HUD (F10)",
   "qm.graphics.debug_hud_compact": "Kompakt",

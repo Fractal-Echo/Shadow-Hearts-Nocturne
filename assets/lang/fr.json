@@ -642,7 +642,10 @@
     "launcher.updates.modal_retry": "Réessayer",
     "launcher.updates.modal_retry_tip": "Réessayer le téléchargement et la vérification.",
     "launcher.updates.modal_close": "Fermer",
-    "launcher.updates.modal_close_tip": "Fermer cette boîte d'erreur."
+    "launcher.updates.modal_close_tip": "Fermer cette boîte d'erreur.",
+    "launcher.settings.kdl_pad_modern": "Manette modernisée",
+    "launcher.settings.kdl_pad_modern_sub": "Inverse Rond/Croix (Rond = Confirmer/Action, Croix = Annuler/Courir)",
+    "launcher.settings.kdl_pad_modern_tip": "[BETA] Disposition JRPG optionnelle pour Koudelka : Rond/B confirme et interagit, Croix/A annule."
   },
   "qm.graphics.debug_hud": "HUD Debug & Performances (F10)",
   "qm.graphics.debug_hud_compact": "Compact",

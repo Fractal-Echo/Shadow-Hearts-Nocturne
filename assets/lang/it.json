@@ -642,7 +642,10 @@
     "launcher.updates.modal_retry": "Riprova",
     "launcher.updates.modal_retry_tip": "Riprova a scaricare e verificare l'aggiornamento.",
     "launcher.updates.modal_close": "Chiudi",
-    "launcher.updates.modal_close_tip": "Chiudi questa finestra di errore."
+    "launcher.updates.modal_close_tip": "Chiudi questa finestra di errore.",
+    "launcher.settings.kdl_pad_modern": "Layout Gamepad Modernizzato",
+    "launcher.settings.kdl_pad_modern_sub": "Scambia Cerchio/Croce (Cerchio = Conferma/Azione, Croce = Annulla/Corri)",
+    "launcher.settings.kdl_pad_modern_tip": "[BETA] Layout JRPG opzionale per Koudelka: Cerchio/B conferma e interagisce, Croce/A annulla."
   },
   "qm.graphics.debug_hud": "HUD Debug e Prestazioni (F10)",
   "qm.graphics.debug_hud_compact": "Compatto",
