@@ -24,7 +24,7 @@
 
 *Unified inside a single 1890s Gothic Direct2D Soul Chronicle Hub (`Shadow Hearts Nocturne.exe`), powered by native C++20 static recompilation (`psxrecomp` + customized `ps2-native-recomp`) with a Shared Engine + Per-Game `game.dll` architecture for fast Quick Updates, a clean-room *Covenant* Director's Cut Upgrader, *Koudelka* high-poly `.glb` 3D Model Swaps, Online & LAN Co-op (Beta), a 4-Layer Lua/C++ Mod Engine, an interactive Grimoire Archives Library, and a Collectible Card Album.*
 
-[**✨ What's New**](#whats-new-in-nightly-vs-main) · [**🏁 Stable Release (`main`)**](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/tree/main) · [**⬇ Direct Download (`Nocturne-main-v1.0.0-Win.zip`)**](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/releases/download/v1.0.0/Nocturne-main-v1.0.0-Win.zip) · [**🚀 Quick Start**](#quick-start-5-minutes-to-play) · [**📖 All Tutorials**](#complete-step-by-step-tutorials) · [**💬 Reddit (`r/ShadowHeartsNocturne`)**](https://www.reddit.com/r/ShadowHeartsNocturne/) · [**🛠 FAQ**](#troubleshooting--faq)
+[**✨ What's New**](#whats-new-in-nightly-vs-main) · [**🏁 Stable Release (`main`)**](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/tree/main) · [**⬇ Direct Download (`Nocturne-main-v1.0.0-Win.zip`)**](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/releases/download/v1.0.0/Nocturne-main-v1.0.0-Win.zip) · [**🚀 Quick Start**](#quick-start-5-minutes-to-play) · [**🏆 Credits & How to Join**](#-credits-notable-mentions--how-to-get-featured) · [**💬 Reddit (`r/ShadowHeartsNocturne`)**](https://www.reddit.com/r/ShadowHeartsNocturne/) · [**🛠 FAQ**](#troubleshooting--faq)
 
 </div>
 
@@ -700,6 +700,42 @@ Want to talk about **Shadow Hearts: Nocturne**, share your **mods or HD texture/
 
 - **Official Subreddit:** [**reddit.com/r/ShadowHeartsNocturne**](https://www.reddit.com/r/ShadowHeartsNocturne/) — The hub for community discussion, mod showcases, feature ideas, guides, and general feedback!
 - **Found a Bug or Crash?** Click the **Bug icon** in the top-right bar of `Shadow Hearts Nocturne.exe` (next to the Reddit & GitHub buttons) to auto-generate a privacy-scrubbed diagnostic stat sheet + pre-filled [**GitHub Issue**](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/issues) in one click.
+
+---
+
+## 🏆 Credits, Notable Mentions & How to Get Featured
+
+**Shadow Hearts: Nocturne** includes a full, scrollable **Credits & Notable Mentions** showcase directly inside the Launcher (**About & Links → Credits & Notable Mentions**) with live GitHub syncing, section filter pills, sorting (`Featured` / `A–Z` / `Newest`), clickable profile links, and **bespoke gothic crest badges & honor cards for every section**.
+
+**Yes — you can appear in multiple sections!** If you help in more than one area (for example, you earn **Bug Hunter** on GitHub *and* publish a **Mod** *and* help newcomers on **Reddit**), you earn a badge card in **every** qualifying section plus a multi-section **`★2x` / `★3x`** star indicator.
+
+### Section Hierarchy, Tier Ladder & Exact Qualification Rules
+
+| Order | Section & Crest | Tier 1 (Single Ring) | Tier 2 (Single Ring) | Tier 3+ (Double-Ring Seal) | Auto or Curated? |
+| :---: | :--- | :--- | :--- | :--- | :--- |
+| **1** | **★ Creators** *(Pinned)* | **The NfgBro's — NfgOdin & NfgAnarchy** *(hardcoded & unmovable at the very top)* | — | — | Pinned in C++ |
+| **2** | **♥ Supporters** | **Supporter** *(single flat voluntary thank-you — intentionally no dollar tiers; donations never buy perks)* | — | — | Manual opt-in |
+| **3** | **◈ Testers & Bug Hunters** | **Playtester** (`1+` verified issue) | **Visual Scout** *(screenshot)* / **Clip Chronicler** *(video clip)* | **⚔ Bug Hunter** (`5+` verified) → **★ Elite Bug Hunter** (`15+` verified) | Auto via GitHub Action *(Review PR)* |
+| **4** | **⚙ Mod & Pack Makers** | **Mod Apprentice** (`1` merged mod/pack PR) | **Mod Craftsman** (`3+` merged PRs or published pack) | **Master Modsmith** (`5+` merged PRs or major mod/HD pack) | Auto (PRs) + Curated |
+| **5** | **✦ Translators & Artists** | **Scribe / Artist** (`1` merged lang/art PR) | **Senior Scribe / Illustrator** (`3+` merged PRs) | **Grand Archivist** (`5+` merged PRs or full language/art pack) | Auto (PRs) + Curated |
+| **6** | **✧ Reddit & Community** | **Community Helper** *(Reddit)* / **Idea Architect** (`1+` shipped `enhancement` issue) | **Guide Chronicler** *(guides)* / **Feature Visionary** (`3+` shipped features) | **Nemeton Elder** *(subreddit pillar)* / **Grand Visionary** (`5+` shipped features) | Auto (Shipped Ideas) + Curated |
+| **7** | **❖ Special Thanks & Open Source** | **Contributor** (`1` merged code/doc PR) | **Core Contributor** (`3+` merged PRs) | **Engine Architect** (`10+` merged PRs) + **★ GitHub Stargazers** collective card & open-source libraries | Auto (PRs) + Curated |
+
+> **★ Stargazer Bonus Flair:** Every credited GitHub contributor who has also starred the repository automatically receives a gold **`★`** Stargazer flair on their Honor Card, alongside the collective **`★ GitHub Stargazers`** thank-you card in Special Thanks!
+
+### Badge & Icon Legend (Quick Cheat Sheet)
+- **Single-Ring Crest:** Tier 1 & Tier 2 earned community badges (`Playtester`, `Visual Scout`, `Clip Chronicler`, `Mod Apprentice`, `Mod Craftsman`, `Scribe`, `Artist`, `Community Helper`, `Contributor`).
+- **Double-Ring Seal:** Prestigious Tier 3+ badges (`Bug Hunter`, `Elite Bug Hunter`, `Master Modsmith`, `Grand Archivist`, `Nemeton Elder`, `Engine Architect`), **Creators**, and **Supporters**.
+- **Section Emblems:** `★` Creators / Elite Bug Hunter · `♥` Supporters · `◈` Playtesters / Scouts · `⚔` Bug Hunters (5+) · `⚙` Mod & Pack Makers · `✦` Translators & Artists · `✧` Reddit & Community Helpers · `❖` Contributors & Open Source.
+- **`★2x` / `★3x` (next to name):** Multi-section contributor who earned badges in 2 or more categories.
+- **`★` (before role):** **Stargazer Bonus Flair** — credited contributor who also starred the GitHub repository.
+
+### Fair-Play Rules, Anti-Spam & Privacy Terms
+1. **Zero Spam Farming:** Raw unlabeled issues, duplicates, `invalid`, `spam`, `wontfix`, `not_planned`, or low-effort/AI-generated issue spam are strictly excluded from Playtester & Bug Hunter counts.
+2. **Maintainer Review Gate:** The automated weekly bot ([`scripts/sync_credits.py`](scripts/sync_credits.py) / [`.github/workflows/sync-credits.yml`](.github/workflows/sync-credits.yml)) always opens a **Review PR** against `nightly` — no automated name is ever published without maintainer approval.
+3. **Manual Entries Protected:** All manual entries (Supporters, Reddit Helpers, custom role notes) are preserved untouched across every automated sync.
+4. **Privacy & Opt-Out Anytime:** We only list public handles/nicknames (never real names or private PayPal emails without explicit opt-in). Missing a credit, earned a tier upgrade, helped on Reddit, or want a handle change/removal? Use the 1-click [**Credit / Notable Mention Request Form**](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/issues/new?template=credit_request.yml) (also built right into the Launcher's Credits tab as **✎ Request Credit ↗**).
+5. **Voluntary Support Disclaimer:** Supporting via PayPal is a voluntary gift to help cover development time and Co-op relay server costs — it never buys software features, game content, or guaranteed placement.
 
 ---
 
