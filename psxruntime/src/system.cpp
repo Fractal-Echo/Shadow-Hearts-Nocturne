@@ -356,24 +356,29 @@ void System::step_hardware(std::uint32_t cycles) {
 }
 
 void System::run_frame() {
-    // Accumulate exact NTSC frame cycles (564,480) across 263 scanlines,
-    // carrying over any AOT / IRQ cycle debt so CD-ROM 2x (225,792 cyc/sector)
-    // and SPU 48 kHz clocks never drift ahead of VBlank during long FMVs.
+    // Accumulate exact NTSC (564,480 cyc / 263 lines @ 60 Hz) or PAL (677,376 cyc / 314 lines @ 50 Hz)
+    // frame cycles, carrying over any AOT / IRQ cycle debt so CD-ROM 2x (225,792 cyc/sector)
+    // and SPU 44.1 kHz clocks never drift ahead of VBlank during long FMVs (Issue #28).
+    const bool pal = (gpu != nullptr) && ((gpu->read_stat() & (1u << 20)) != 0u);
+    const std::uint32_t scanlines = pal ? kScanlinesPal : kScanlinesNtsc;
+    const std::uint32_t cycles_per_frame = pal ? kCyclesPerFramePal : kCyclesPerFrameNtsc;
+    const std::uint32_t vblank_line = pal ? 256u : 240u;
+
     std::uint32_t frame_cycles_given = 0;
-    for (std::uint32_t line = 0; line < kScanlinesNtsc && !cpu.halted; ++line) {
-        const std::uint32_t target = ((line + 1u) * kCyclesPerFrameNtsc) / kScanlinesNtsc;
+    for (std::uint32_t line = 0; line < scanlines && !cpu.halted; ++line) {
+        const std::uint32_t target = ((line + 1u) * cycles_per_frame) / scanlines;
         const std::uint32_t slice = target - frame_cycles_given;
         frame_cycles_given = target;
         cpu.budget += static_cast<std::int32_t>(slice);
         if (cpu.budget > 0) {
             run_interpreter(*this, 0u);
         }
-        if (cpu.budget < -static_cast<std::int32_t>(kCyclesPerFrameNtsc)) {
-            cpu.budget = -static_cast<std::int32_t>(kCyclesPerFrameNtsc);
+        if (cpu.budget < -static_cast<std::int32_t>(cycles_per_frame)) {
+            cpu.budget = -static_cast<std::int32_t>(cycles_per_frame);
         }
         hw.on_hblank(*this);
 
-        if (line == 240u) {
+        if (line == vblank_line) {
             bios.on_vblank(*this);
             hw.on_vblank(*this);
             if (gpu) gpu->on_vblank();

@@ -70,6 +70,7 @@ public:
     std::uint32_t disp_mode = 0;
     bool display_disabled = false;
     bool is_24bit = false;
+    bool is_pal() const noexcept { return (disp_mode & 0x08u) != 0u; }
     std::uint32_t gpu_info_latch = 2u;
 
     // Telemetry counters

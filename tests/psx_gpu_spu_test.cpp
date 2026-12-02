@@ -424,6 +424,38 @@ void test_pgxp_and_d3d11_hw_renderer() {
         check_eq("D3D11 15-bit RTT not stale blue", (((rtt_synced >> 10) & 0x1Fu) <= 2u) ? 1u : 0u, 1u);
         check_eq("D3D11 15-bit RTT preserved adjacent CPU sprite pixel", gpu.vram[192], 0x9ABCu);
     }
+
+    // 6. Issue #28 Regression: GP1(08) PAL bit (bit 3 = 0x08) toggles 50 Hz PAL timing
+    //    (677,376 cyc / 314 scanlines) vs NTSC 60 Hz (564,480 cyc / 263 scanlines).
+    {
+        psx::System sys;
+        psx::Gpu pal_gpu;
+        sys.reset();
+        pal_gpu.reset();
+        sys.gpu = &pal_gpu;
+        // Place a simple NOP loop at 0x80010000: 00000000; 1000FFFE (beq zero, zero, -4); 00000000
+        const std::uint32_t loop_code[3] = {0x00000000u, 0x1000FFFEu, 0x00000000u};
+        std::memcpy(sys.mem.ram + 0x00010000u, loop_code, sizeof(loop_code));
+        sys.cpu.pc = 0x80010000u;
+
+        // NTSC default (bit 3 == 0)
+        pal_gpu.write_gp1(0x08000001u);  // 320x240 NTSC
+        check_eq("GP1(08) NTSC is_pal() == 0", pal_gpu.is_pal() ? 1u : 0u, 0u);
+        const std::uint64_t ntsc_c0 = sys.cpu.cycles;
+        sys.run_frame();
+        const std::uint64_t ntsc_dt = sys.cpu.cycles - ntsc_c0;
+        check_eq("NTSC run_frame executes ~564480 cycles",
+                 (ntsc_dt >= psx::kCyclesPerFrameNtsc - 64u && ntsc_dt <= psx::kCyclesPerFrameNtsc + 64u) ? 1u : 0u, 1u);
+
+        // PAL mode (bit 3 == 1 -> 0x08)
+        pal_gpu.write_gp1(0x08000009u);  // 320x256 PAL 50 Hz
+        check_eq("GP1(08) PAL is_pal() == 1", pal_gpu.is_pal() ? 1u : 0u, 1u);
+        const std::uint64_t pal_c0 = sys.cpu.cycles;
+        sys.run_frame();
+        const std::uint64_t pal_dt = sys.cpu.cycles - pal_c0;
+        check_eq("PAL run_frame executes ~677376 cycles",
+                 (pal_dt >= psx::kCyclesPerFramePal - 64u && pal_dt <= psx::kCyclesPerFramePal + 64u) ? 1u : 0u, 1u);
+    }
 }
 
 }  // namespace

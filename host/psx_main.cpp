@@ -4144,14 +4144,15 @@ int main(int argc, char **argv) {
             break;
         }
 
-        // Locked native 60.0 Hz NTSC PS1 VBlank pacing (authentic 60 Hz UI / 30 FPS 3D cadence)
+        // Locked native 60.0 Hz NTSC / 50.0 Hz PAL PS1 VBlank pacing (auto-detected via GP1(08) PAL bit)
         // with sub-ms Windows waitable timer + Idle/Minimized Power-Save (minimized = paused 16 ms sleep;
         // unfocused = 15 FPS, blits skipped). Tab Turbo still bypasses pacing for fast-forward.
+        const double native_fps = gpu.is_pal() ? 50.0 : 60.0;
         if (idle_minimized) {
             next_frame_deadline = steady_seconds();
             host_pace::sleep_seconds_hires(0.016);
         } else if (!turbo_active && (!menu_open || coop_session.active())) {
-            const double target_fps = (idle_unfocused && !coop_session.active()) ? 15.0 : 60.0;
+            const double target_fps = (idle_unfocused && !coop_session.active()) ? 15.0 : native_fps;
             const double wait_t0 = steady_seconds();
             const bool coop_spectator = coop_session.active() && !coop_session.has_authority();
             if (!idle_unfocused && !coop_spectator && !did_coop_catchup && audio_dev != 0) {
@@ -4180,7 +4181,7 @@ int main(int argc, char **argv) {
         } else {
             next_frame_deadline = steady_seconds();
             if (menu_open && !coop_session.active()) {
-                host_pace::sleep_seconds_hires(1.0 / 60.0);
+                host_pace::sleep_seconds_hires(1.0 / native_fps);
             }
         }
         const double now_t = steady_seconds();

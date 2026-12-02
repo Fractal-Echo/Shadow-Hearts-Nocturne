@@ -15,6 +15,8 @@ constexpr std::uint32_t kBiosMask = kBiosSize - 1u;
 constexpr std::uint64_t kCpuClockHz = 33868800ull;              // 33.8688 MHz R3000A
 constexpr std::uint32_t kCyclesPerFrameNtsc = 564480u;          // ~60.0 Hz (33868800 / 60)
 constexpr std::uint32_t kScanlinesNtsc = 263u;
+constexpr std::uint32_t kCyclesPerFramePal = 677376u;           // ~50.0 Hz (33868800 / 50)
+constexpr std::uint32_t kScanlinesPal = 314u;
 constexpr std::uint32_t kCyclesPerScanline = kCyclesPerFrameNtsc / kScanlinesNtsc;
 
 constexpr std::uint32_t kCodePageShift = 12u;                   // 4 KiB dirty-tracking pages
