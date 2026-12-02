@@ -72,9 +72,79 @@ static std::string to_lower_ascii(std::string s) {
 }
 
 static std::string probe_disc_serial_native(const std::filesystem::path &p) {
-    // Scan first 512 KiB of .iso/.bin for PS1/PS2 SYSTEM.CNF / boot ELF serials (zero external deps)
+    // 1. Parse ISO9660 PVD (sector 16) -> Root Directory -> SYSTEM.CNF -> BOOT2 serial
+    //    (handles rebuilt/patched PS2 ISOs where SYSTEM.CNF lives past 512 KiB).
     std::ifstream f(p, std::ios::binary);
     if (!f) return {};
+
+    auto read_sector = [&](std::uint64_t lba, std::uint64_t ss, std::uint64_t uo, char *out2048) -> bool {
+        f.clear();
+        f.seekg(static_cast<std::streamoff>(lba * ss + uo), std::ios::beg);
+        if (!f) return false;
+        f.read(out2048, 2048);
+        return f.gcount() == 2048;
+    };
+    auto read_u32_le = [](const char *b) -> std::uint32_t {
+        return static_cast<std::uint32_t>(static_cast<unsigned char>(b[0])) |
+               (static_cast<std::uint32_t>(static_cast<unsigned char>(b[1])) << 8) |
+               (static_cast<std::uint32_t>(static_cast<unsigned char>(b[2])) << 16) |
+               (static_cast<std::uint32_t>(static_cast<unsigned char>(b[3])) << 24);
+    };
+
+    char pvd[2048];
+    const std::pair<std::uint64_t, std::uint64_t> layouts[] = {{2048, 0}, {2352, 24}, {2352, 16}};
+    for (const auto &[ss, uo] : layouts) {
+        if (!read_sector(16, ss, uo, pvd)) continue;
+        if (std::memcmp(pvd, "\x01" "CD001", 6) != 0) continue;
+        const std::uint32_t root_lba = read_u32_le(pvd + 158);
+        const std::uint32_t root_sz  = read_u32_le(pvd + 166);
+        if (root_sz == 0 || root_sz > 1024u * 1024u) break;
+        const std::uint32_t secs = std::min<std::uint32_t>((root_sz + 2047u) / 2048u, 32u);
+        std::vector<char> rbuf(secs * 2048u, 0);
+        for (std::uint32_t s = 0; s < secs; ++s) {
+            if (!read_sector(root_lba + s, ss, uo, rbuf.data() + s * 2048u)) break;
+        }
+        std::size_t pos = 0;
+        while (pos + 34 <= rbuf.size() && pos < root_sz) {
+            const unsigned char rlen = static_cast<unsigned char>(rbuf[pos]);
+            if (rlen == 0) { pos = ((pos / 2048u) + 1u) * 2048u; continue; }
+            const std::uint32_t elba  = read_u32_le(rbuf.data() + pos + 2);
+            const std::uint32_t esize = read_u32_le(rbuf.data() + pos + 10);
+            const unsigned char nlen  = static_cast<unsigned char>(rbuf[pos + 32]);
+            std::string name;
+            if (pos + 33u + nlen <= rbuf.size()) {
+                name.assign(rbuf.data() + pos + 33u, nlen);
+                const std::size_t semi = name.find(';');
+                if (semi != std::string::npos) name.resize(semi);
+                for (char &c : name) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+            }
+            pos += rlen;
+            if (name == "SYSTEM.CNF" && esize > 0 && esize <= 65536u) {
+                char cnf_sec[2048];
+                if (read_sector(elba, ss, uo, cnf_sec)) {
+                    std::string cnf(cnf_sec, std::min<std::size_t>(esize, 2048u));
+                    std::string up = cnf;
+                    for (char &c : up) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+                    const std::size_t cd_pos = up.find("CDROM");
+                    if (cd_pos != std::string::npos) {
+                        std::size_t b = up.find_first_of("\\/:", cd_pos + 5);
+                        if (b != std::string::npos) {
+                            while (b < up.size() && (up[b] == '\\' || up[b] == '/' || up[b] == ':' || up[b] == ' ')) ++b;
+                            std::size_t e = b;
+                            while (e < up.size() && (std::isalnum(static_cast<unsigned char>(up[e])) || up[e] == '_' || up[e] == '.' || up[e] == '-')) ++e;
+                            if (e > b) return up.substr(b, e - b);
+                        }
+                    }
+                }
+                break;
+            }
+        }
+        break;
+    }
+
+    // 2. Fallback: scan first 512 KiB of .iso/.bin for known PS1/PS2 serial strings
+    f.clear();
+    f.seekg(0, std::ios::beg);
     std::string buf(512 * 1024, '\0');
     f.read(buf.data(), static_cast<std::streamsize>(buf.size()));
     const std::streamsize got = f.gcount();
@@ -84,10 +154,10 @@ static std::string probe_disc_serial_native(const std::filesystem::path &p) {
     static constexpr const char *kKnownSerials[] = {
         "SLUS_010.51", "SLUS_011.00", "SLUS_011.01", "SLUS_011.02",
         "SLES_028.97", "SLES_128.97", "SLES_228.97", "SLES_328.97",
-        "SLUS_203.47", "SLES_508.22",
-        "SLUS_210.41", "SLUS_210.44", "SLES_530.26", "SLES_530.27",
+        "SLUS_203.47", "SLES_506.77", "SLES_508.22",
+        "SLUS_210.41", "SLUS_210.44", "SLES_820.30", "SLES_820.31",
         "SLPS_732.14",
-        "SLUS_213.26", "SLES_543.54",
+        "SLUS_213.26", "SLES_547.11",
     };
     for (const char *ser : kKnownSerials) {
         if (buf.find(ser) != std::string::npos) return ser;
@@ -131,12 +201,17 @@ static NativeScanResult native_scan_folder_for_discs(const std::filesystem::path
                         if (out.koudelka_dir.empty()) out.koudelka_dir = p.parent_path().string();
                         continue;
                     }
-                    if (ser == "SLUS_203.47" || ser == "SLES_508.22") { if (out.sh1.empty()) out.sh1 = full; continue; }
-                    if (ser == "SLUS_210.41" || ser == "SLES_530.26") { if (out.sh2_d1.empty()) out.sh2_d1 = full; continue; }
-                    if (ser == "SLUS_210.44" || ser == "SLES_530.27") { if (out.sh2_d2.empty()) out.sh2_d2 = full; continue; }
-                    if (ser == "SLUS_213.26" || ser == "SLES_543.54") { if (out.sh3.empty()) out.sh3 = full; continue; }
+                    if (ser == "SLUS_203.47" || ser == "SLES_506.77" || ser == "SLES_508.22") { if (out.sh1.empty()) out.sh1 = full; continue; }
+                    if (ser == "SLUS_210.41" || ser == "SLES_820.30") { if (out.sh2_d1.empty()) out.sh2_d1 = full; continue; }
+                    if (ser == "SLUS_210.44" || ser == "SLES_820.31") { if (out.sh2_d2.empty()) out.sh2_d2 = full; continue; }
+                    if (ser == "SLUS_213.26" || ser == "SLES_547.11") { if (out.sh3.empty()) out.sh3 = full; continue; }
                     if (ser == "SLPS_732.14") {
-                        if (low_name.find("disc 2") != std::string::npos || low_name.find("disc2") != std::string::npos || low_name.find("d2") != std::string::npos) {
+                        const bool is_d2 = (low_name.find("disc 2") != std::string::npos || low_name.find("disc2") != std::string::npos || low_name.find("d2") != std::string::npos || low_name.find("(2)") != std::string::npos);
+                        const bool is_en_hack = (low_name.find("covenant") != std::string::npos || low_name.find("undub") != std::string::npos || low_name.find("english") != std::string::npos || low_name.find("hack") != std::string::npos);
+                        if (is_en_hack) {
+                            if (is_d2) { if (out.sh2_d2.empty()) out.sh2_d2 = full; }
+                            else { if (out.sh2_d1.empty()) out.sh2_d1 = full; }
+                        } else if (is_d2) {
                             if (out.sh2_dc_d2.empty()) out.sh2_dc_d2 = full;
                         } else {
                             if (out.sh2_dc_d1.empty()) out.sh2_dc_d1 = full;
