@@ -507,7 +507,15 @@ void LauncherApp::start_setup_build() {
 
     setup_thread_ = std::thread([this, queue, install_dir, sr, keep_sources, apply_dc,
                                  disc1_copy, disc2_copy, dc1_copy, dc2_copy, target_hwnd]() {
+        std::error_code log_ec;
+        const std::filesystem::path setup_log_dir = install_dir / "logs";
+        std::filesystem::create_directories(setup_log_dir, log_ec);
+        std::ofstream setup_log_file(setup_log_dir / "last_setup.log", std::ios::binary | std::ios::trunc);
         auto push_log = [&](const std::string &line) {
+            if (setup_log_file.is_open()) {
+                setup_log_file << line << "\n";
+                setup_log_file.flush();
+            }
             std::lock_guard<std::mutex> lk(setup_mu_);
             setup_log_lines_.push_back(line);
             if (setup_log_lines_.size() > 240) {

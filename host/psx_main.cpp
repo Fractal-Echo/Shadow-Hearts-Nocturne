@@ -1691,6 +1691,34 @@ int main(int argc, char **argv) {
     const int init_scale = (cli_scale > 0) ? cli_scale : vex.scale;
     vex.scale = init_scale;
 
+    // Persist a lightweight session log in games/koudelka/logs/last_run.log for the Launcher Bug Reporter
+    if (!headless) {
+        std::error_code lec;
+        const fs::path klog_dir = game_dir / "logs";
+        fs::create_directories(klog_dir, lec);
+        std::ofstream klf(klog_dir / "last_run.log", std::ios::binary | std::ios::trunc);
+        if (klf.is_open()) {
+            const std::time_t now_t = std::time(nullptr);
+            std::tm tm_now{};
+#ifdef _WIN32
+            localtime_s(&tm_now, &now_t);
+#else
+            localtime_r(&now_t, &tm_now);
+#endif
+            char ts[32] = {};
+            std::strftime(ts, sizeof(ts), "%Y-%m-%d %H:%M:%S", &tm_now);
+            klf << "[koudelka] Session started " << ts << "\n"
+                << "[koudelka] Renderer: " << (vex.hw_renderer ? "D3D11 HW" : "Software")
+                << "  Scale: " << vex.scale << "x  Aspect: " << cfg.aspect
+                << "  Fullscreen: " << (cfg.fullscreen ? 1 : 0)
+                << "  ExperimentalBeta: " << cfg.experimental_beta << "\n"
+                << "[koudelka] PGXP: " << (vex.pgxp ? 1 : 0)
+                << "  HDR: " << vex.hdr_mode
+                << "  ModernPad: " << (vex.kdl_pad_modern ? 1 : 0)
+                << "  VSync: " << cfg.present_mode << "\n";
+        }
+    }
+
     // 2. Initialize PS1 System + GPU + MDEC + SPU1 + 4-Disc Virtual CD-ROM
     psx::System sys;
     psx::Gpu gpu;
@@ -3083,10 +3111,46 @@ int main(int argc, char **argv) {
                     SDL_SetWindowFullscreen(window, cfg.fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
                     keys_text = keymap::with_setting(keys_text, "fullscreen", cfg.fullscreen ? "1" : "0");
                     persist_keys();
-                } else if (sym == SDLK_F9 && kdl_mod_engine.dev_mode()) {
-                    kdl_mod_engine.manual_reload(sys.mem.ram, psx::kRamSize, false);
-                    refresh_kdl_model_swap(true);
-                    show_toast("Mod Dev: Reloaded all active mods (F9)");
+                } else if (sym == SDLK_F9) {
+                    if (kdl_mod_engine.dev_mode()) {
+                        kdl_mod_engine.manual_reload(sys.mem.ram, psx::kRamSize, false);
+                        refresh_kdl_model_swap(true);
+                        show_toast("Mod Dev: Reloaded all active mods (F9)");
+                    } else {
+                        std::error_code rec;
+                        const fs::path rep_dir = game_dir / "reports";
+                        fs::create_directories(rep_dir, rec);
+                        const std::time_t now_t = std::time(nullptr);
+                        std::tm tm_now{};
+#ifdef _WIN32
+                        localtime_s(&tm_now, &now_t);
+#else
+                        localtime_r(&now_t, &tm_now);
+#endif
+                        char stamp[32] = {};
+                        std::strftime(stamp, sizeof(stamp), "%Y%m%d_%H%M%S", &tm_now);
+                        const fs::path rep_path = rep_dir / (std::string("koudelka_f9_") + stamp + ".txt");
+                        std::ofstream rf(rep_path, std::ios::binary | std::ios::trunc);
+                        if (rf.is_open()) {
+                            rf << "Problem report of nocturne_psx (Koudelka — pressed F9)\n"
+                               << "Timestamp: " << stamp << "\n"
+                               << "Frame: " << kdl_total_frames << "  FPS: " << static_cast<int>(fps_smooth + 0.5)
+                               << "  ActiveDisc: " << sys.cdrom.active_disc() << "\n"
+                               << "Renderer: " << (vex.hw_renderer ? "D3D11 HW" : "Software")
+                               << "  ResolutionScale: " << vex.scale << "x  AspectMode: " << cfg.aspect
+                               << "  ExperimentalBeta: " << cfg.experimental_beta << "\n"
+                               << "PGXP: " << (vex.pgxp ? 1 : 0) << "  HDR: " << vex.hdr_mode
+                               << "  ModernPad: " << (vex.kdl_pad_modern ? 1 : 0)
+                               << "  PresentMode: " << cfg.present_mode
+                               << "  Fullscreen: " << (cfg.fullscreen ? 1 : 0) << "\n"
+                               << "ActiveMods: " << kdl_installed_mods.size()
+                               << "  CoopActive: " << (coop_session.active() ? 1 : 0) << "\n";
+                            rf.flush();
+                            show_toast("Problem report saved (F9) -> games/koudelka/reports/");
+                        } else {
+                            show_toast("Could not write F9 report");
+                        }
+                    }
                 } else if (sym == SDLK_F10) {
                     const bool shift_held = (ev.key.keysym.mod & KMOD_SHIFT) != 0;
                     if (kdl_mod_engine.dev_mode() && shift_held) {

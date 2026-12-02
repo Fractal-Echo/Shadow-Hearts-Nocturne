@@ -1348,7 +1348,50 @@ def main(argv: Optional[List[str]] = None) -> int:
     install_dir = ui.resolve_install_dir(args.install_dir)
     game_dir = os.path.join(install_dir, "games", "sh2-covenant")
 
+    # Mirror output to portable <install_dir>/logs/last_dc_upgrade.log for the Launcher Bug Reporter
+    orig_stdout, orig_stderr = sys.stdout, sys.stderr
+    log_fp = None
+    _ansi_re = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+
+    class _LogTee:
+        def __init__(self, primary, mirror):
+            self._p = primary
+            self._m = mirror
+        def write(self, data):
+            self._p.write(data)
+            if self._m is not None:
+                try:
+                    self._m.write(_ansi_re.sub("", data))
+                except Exception:
+                    pass
+            return len(data)
+        def flush(self):
+            self._p.flush()
+            if self._m is not None:
+                try:
+                    self._m.flush()
+                except Exception:
+                    pass
+        def isatty(self):
+            return getattr(self._p, "isatty", lambda: False)()
+
+    try:
+        logs_dir = os.path.join(install_dir, "logs")
+        os.makedirs(logs_dir, exist_ok=True)
+        log_fp = open(os.path.join(logs_dir, "last_dc_upgrade.log"), "w", encoding="utf-8", errors="replace")
+        sys.stdout = _LogTee(orig_stdout, log_fp)
+        sys.stderr = _LogTee(orig_stderr, log_fp)
+    except OSError:
+        log_fp = None
+
     def _finish(code: int, pause_on_err: bool = True) -> int:
+        if log_fp is not None:
+            try:
+                log_fp.flush()
+                log_fp.close()
+            except OSError:
+                pass
+            sys.stdout, sys.stderr = orig_stdout, orig_stderr
         if code != 0 and code != ui.EXIT_USER_CANCELLED and (args.pause or args.relaunch) and pause_on_err:
             ui.wait_for_keypress("Press any key to close...")
         elif code == 0 and args.pause and not args.relaunch:

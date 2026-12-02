@@ -135,7 +135,11 @@ jobs:
             "",
             "### What's Inside This Feed",
             "- **``Nocturne-$channel-Win.zip``** — Full portable download for new players & Quiver.",
-            "- **``nocturne-engine-win64.zip`` & ``engine-manifest.json``** — Used automatically by the in-Launcher Quick Updater."
+            "- **``nocturne-engine-win64.zip`` & ``engine-manifest.json``** — Used automatically by the in-Launcher Quick Updater.",
+            "",
+            "### Community & Support",
+            "- **Mods, Suggestions & Discussion:** [**r/ShadowHeartsNocturne**](https://www.reddit.com/r/ShadowHeartsNocturne/) on Reddit.",
+            "- **Bug Reports:** Click the **Bug icon** in the top bar of **``Shadow Hearts Nocturne.exe``** for 1-click diagnostic collection."
           ) -join "`n"
           # Always mark rolling engine-* auto-updater feeds as prerelease so they never steal
           # GitHub's "Latest" badge from actual player-facing versioned releases.

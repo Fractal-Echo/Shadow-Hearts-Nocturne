@@ -144,7 +144,11 @@ jobs:
             "   *(First-time installs automatically download the portable toolchain inside the folder — no Git, Python, or Visual Studio required.)*",
             "",
             "### Modders — Nocturne Mod Studio (Beta)",
-            "- Download **``$modStudioZip``** (or run **``Launch Mod Studio.cmd``** inside the main portable bundle) to start creating, validating, and hot-reloading Lua/PNACH/C++ mods for all 4 games."
+            "- Download **``$modStudioZip``** (or run **``Launch Mod Studio.cmd``** inside the main portable bundle) to start creating, validating, and hot-reloading Lua/PNACH/C++ mods for all 4 games.",
+            "",
+            "### Community, Mods & Bug Reports",
+            "- **Community, Mods & Feature Ideas:** Join [**r/ShadowHeartsNocturne**](https://www.reddit.com/r/ShadowHeartsNocturne/) on Reddit!",
+            "- **Report a Bug:** Click the **Bug icon** in the top bar of **``Shadow Hearts Nocturne.exe``** to auto-collect diagnostics and open a pre-filled GitHub Issue."
           ) -join "`n"
           Set-Content -Encoding UTF8 "release_notes.md" $notes
 

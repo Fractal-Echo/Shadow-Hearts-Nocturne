@@ -4,6 +4,7 @@
 // for Shadow Hearts: Nocturne (launches Shadow Hearts Covenant.exe).
 
 #include "launcher_audio.hpp"
+#include "launcher_bugreport.hpp"
 #include "launcher_data.hpp"
 #include "library_reader.hpp"
 #include "ring_dojo.hpp"
@@ -231,6 +232,9 @@ private:
     void start_update_check();
     void start_quick_update();
     void render_quick_update_modal(ID2D1RenderTarget *rt, float w, float h, const Palette &pal);
+    void open_bug_report_modal();
+    void start_bug_report_collect(bool auto_open_github);
+    void render_bug_report_modal(ID2D1RenderTarget *rt, float w, float h, const Palette &pal);
     void start_mod_catalog_fetch();
     void start_mod_catalog_install(const std::string &mod_id);
     void start_anim_timer();
@@ -367,6 +371,20 @@ private:
     std::string quick_upd_stage_;
     std::string quick_upd_detail_;
     std::string quick_upd_error_;
+
+    // 1-Click Bug Report & Diagnostic Collector Modal state
+    std::mutex bug_mu_;
+    std::thread bug_thread_;
+    bool bug_modal_open_ = false;
+    bool bug_running_ = false;
+    bool bug_done_ = false;
+    bool bug_failed_ = false;
+    float bug_progress_ = 0.0f;
+    int bug_scope_ = 0;
+    std::string bug_stage_;
+    std::string bug_detail_;
+    std::string bug_error_;
+    BugReportResult bug_result_;
 
     // Background GitHub Mod Catalog browser & 1-click installer state
     std::mutex catalog_mu_;

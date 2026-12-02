@@ -1,4 +1,5 @@
 #include "launcher_app.hpp"
+#include "launcher_bugreport.hpp"
 #include "launcher_data.hpp"
 #include "mod_engine.hpp"
 #include "psx_achievements.hpp"
@@ -1827,6 +1828,76 @@ void test_turbo_ring_pause() {
     }
 }
 
+void test_bug_reporter_collector_and_redaction() {
+    // 1. Privacy path redaction (backslash, forward slash, case-insensitive, multiple occurrences)
+    const std::string raw =
+        "Loaded from C:\\Users\\AliceSmith\\Desktop\\Nocturne\\rom.iso and d:/USERS/Bob99/Downloads/test.log (ok)";
+    const std::string red = launcher::redact_user_paths(raw);
+    check(red.find("AliceSmith") == std::string::npos && red.find("Bob99") == std::string::npos,
+          "redact_user_paths scrubs all Windows usernames");
+    check(red.find("C:\\Users\\<USER>\\Desktop\\Nocturne\\rom.iso") != std::string::npos &&
+              red.find("d:/Users/<USER>/Downloads/test.log") != std::string::npos,
+          "redact_user_paths preserves rest of path and separators");
+
+    // 2. URL encoding & GitHub issue pre-fill URL length cap
+    const std::string enc = launcher::url_encode_component("A B+C/D\nE");
+    check(enc == "A%20B%2BC%2FD%0AE", "url_encode_component RFC 3986 encoding");
+    const std::string huge_logs(20000, 'X');
+    const std::string gh_url = launcher::build_github_bug_issue_url(
+        launcher::BugReportScope::Covenant,
+        "NR-20261201-ABCD",
+        "Windows 11 • GPU • main (abc1234)",
+        "**Report ID:** `NR-20261201-ABCD`",
+        huge_logs);
+    check(gh_url.find("template=bug_report.yml") != std::string::npos &&
+              gh_url.find("NR-20261201-ABCD") != std::string::npos &&
+              gh_url.size() <= 5400u,
+          "build_github_bug_issue_url builds bounded GitHub Issue URL");
+
+    // 3. End-to-end portable .md collection in a temp workspace
+    std::error_code ec;
+    const std::filesystem::path tmp_root = std::filesystem::temp_directory_path() / "sh2_bugreport_test";
+    std::filesystem::remove_all(tmp_root, ec);
+    std::filesystem::create_directories(tmp_root / "logs", ec);
+    std::filesystem::create_directories(tmp_root / "games" / "sh2-covenant" / "disc1_files" / "layer0", ec);
+
+    std::ofstream(tmp_root / "launcher.ini") << "update_channel = nightly\nsource_repo = C:\\Users\\SecretPlayer\\Nocturne\n";
+    std::ofstream(tmp_root / "nocturne_version.json") << R"({"commit":"9d9f934abc","date":"2026-12-01"})";
+    std::ofstream(tmp_root / "logs" / "last_setup.log")
+        << "[setup] Scanning C:\\Users\\SecretPlayer\\Desktop\\Nocturne Roms\\sh2.iso\n[setup] OK\n";
+    std::ofstream(tmp_root / "games" / "sh2-covenant" / "game.dll") << "DLL";
+    std::ofstream(tmp_root / "games" / "sh2-covenant" / "keys.ini") << "scale = 4\naspect = 16:9\nexperimental_beta = 0\n";
+    std::ofstream(tmp_root / "games" / "sh2-covenant" / "disc1_files" / "layer0" / "SYSTEM.CNF")
+        << "BOOT2 = cdrom0:\\SLUS_210.41;1\nVER = 1.00\n";
+
+    int progress_ticks = 0;
+    float last_p = -1.0f;
+    bool mono = true;
+    const launcher::BugReportResult res = launcher::collect_bug_report_sync(
+        tmp_root, tmp_root, launcher::BugReportScope::Covenant, "nightly",
+        [&](float p, const std::string &, const std::string &) {
+            ++progress_ticks;
+            if (p < last_p) mono = false;
+            last_p = p;
+        });
+
+    check(res.ok && res.report_id.rfind("NR-", 0) == 0, "collect_bug_report_sync succeeds with NR- report ID");
+    check(std::filesystem::is_regular_file(res.md_path, ec) &&
+              res.md_path.parent_path().filename() == "bug_reports",
+          "collect_bug_report_sync writes portable .md file inside bug_reports/");
+    check(res.full_markdown.find("SLUS_210.41") != std::string::npos &&
+              res.full_markdown.find("9d9f934") != std::string::npos &&
+              res.full_markdown.find("scale=4") != std::string::npos,
+          "collect_bug_report_sync captures disc serial, commit SHA, and keys.ini");
+    check(res.full_markdown.find("SecretPlayer") == std::string::npos &&
+              res.full_markdown.find("C:\\Users\\<USER>\\") != std::string::npos,
+          "collect_bug_report_sync redacts Windows username across config & logs");
+    check(res.logs_collected >= 1 && progress_ticks >= 4 && mono && last_p >= 0.99f,
+          "collect_bug_report_sync collects logs and reports monotonic 4-step progress to 100%");
+
+    std::filesystem::remove_all(tmp_root, ec);
+}
+
 }  // namespace
 
 int main(int argc, char **argv) {
@@ -1844,6 +1915,7 @@ int main(int argc, char **argv) {
     test_koudelka_trophies_and_ram_tracker();
     test_card_binder_and_judgment_ring_duel();
     test_turbo_ring_pause();
+    test_bug_reporter_collector_and_redaction();
     test_headless_d2d_renders(dump_dir);
 
     if (SUCCEEDED(hr)) CoUninitialize();

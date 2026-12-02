@@ -267,6 +267,9 @@ LauncherApp::~LauncherApp() {
     if (quick_upd_thread_.joinable()) {
         quick_upd_thread_.join();
     }
+    if (bug_thread_.joinable()) {
+        bug_thread_.join();
+    }
     if (catalog_thread_.joinable()) {
         catalog_thread_.join();
     }
@@ -1271,6 +1274,51 @@ void LauncherApp::render_titlebar(ID2D1RenderTarget *rt, float w, const Palette 
             : nocturne::i18n::tr("launcher.tooltip.github_main", "Open Shadow Hearts: Nocturne on GitHub (Main page)."));
         rx -= 8.0f;
     }
+    // Official Reddit Community Icon Button (r/ShadowHeartsNocturne)
+    {
+        const float rw = 36.0f;
+        rx -= rw;
+        const D2D1_RECT_F rr{rx, 8.0f, rx + rw, kTitlebarH - 8.0f};
+        const bool hov = (hovered_id_ == "tb_reddit");
+        if (ID2D1SolidColorBrush *b = solid_brush(rt, hov ? col_rgba(58, 28, 24, 0.92f) : col_rgba(20, 20, 32, 0.72f))) {
+            rt->FillRoundedRectangle(D2D1::RoundedRect(rr, 6.0f, 6.0f), b);
+        }
+        if (ID2D1SolidColorBrush *b = solid_brush(rt, hov ? col_rgba(255, 110, 56) : with_a(pal.border, 0.55f))) {
+            rt->DrawRoundedRectangle(D2D1::RoundedRect(rr, 6.0f, 6.0f), b, 1.0f);
+        }
+        draw_reddit_icon(rt, D2D1::RectF(rr.left + 6.0f, rr.top + 3.0f, rr.right - 6.0f, rr.bottom - 3.0f),
+                         hov ? col_rgba(255, 128, 72) : col_rgba(235, 118, 74),
+                         col_rgba(20, 20, 32));
+        hits_.push_back({"tb_reddit", rr, [this]() {
+            audio_.play(SoundCue::Click);
+            ShellExecuteW(nullptr, L"open", kNocturneRedditUrlW, nullptr, nullptr, SW_SHOWNORMAL);
+        }, nullptr, false});
+        register_tooltip(rr, nocturne::i18n::tr("launcher.tooltip.reddit",
+            "Join r/ShadowHeartsNocturne on Reddit — talk mods, HD packs, feature suggestions & Nocturne news."));
+        rx -= 8.0f;
+    }
+    // 1-Click Bug Report & Diagnostic Stat Sheet Button
+    {
+        const float bw = 36.0f;
+        rx -= bw;
+        const D2D1_RECT_F br{rx, 8.0f, rx + bw, kTitlebarH - 8.0f};
+        const bool hov = (hovered_id_ == "tb_bug_report");
+        if (ID2D1SolidColorBrush *b = solid_brush(rt, hov ? with_a(pal.accent_crimson, 0.78f) : col_rgba(20, 20, 32, 0.72f))) {
+            rt->FillRoundedRectangle(D2D1::RoundedRect(br, 6.0f, 6.0f), b);
+        }
+        if (ID2D1SolidColorBrush *b = solid_brush(rt, hov ? pal.border_hi : with_a(pal.border, 0.55f))) {
+            rt->DrawRoundedRectangle(D2D1::RoundedRect(br, 6.0f, 6.0f), b, 1.0f);
+        }
+        draw_bug_icon(rt, D2D1::RectF(br.left + 6.0f, br.top + 3.0f, br.right - 6.0f, br.bottom - 3.0f),
+                      hov ? col_rgba(255, 250, 236) : pal.accent);
+        hits_.push_back({"tb_bug_report", br, [this]() {
+            audio_.play(SoundCue::Click);
+            open_bug_report_modal();
+        }, nullptr, false});
+        register_tooltip(br, nocturne::i18n::tr("launcher.tooltip.bug_report",
+            "Report a Bug or Feature Request — auto-collects hardware, disc serials, settings & privacy-scrubbed logs."));
+        rx -= 8.0f;
+    }
 }
 
 void LauncherApp::render_home(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Palette &pal) {
@@ -1919,6 +1967,7 @@ void LauncherApp::render_frame(ID2D1RenderTarget *rt, float w, float h) {
     render_status_toast(rt, w, h, pal);
     render_launcher_settings_modal(rt, w, h, pal);
     render_quick_update_modal(rt, w, h, pal);
+    render_bug_report_modal(rt, w, h, pal);
     render_lang_popup(rt, w, h, pal);
     render_hover_tooltip(rt, w, h, pal);
     render_lightbox(rt, w, h, pal);
@@ -2255,6 +2304,16 @@ bool LauncherApp::gamepad_activate() {
 
 void LauncherApp::gamepad_back() {
     gamepad_nav_active_ = true;
+    {
+        std::lock_guard<std::mutex> lk(bug_mu_);
+        if (bug_modal_open_) {
+            if (!bug_running_) {
+                bug_modal_open_ = false;
+                audio_.play(SoundCue::Click);
+            }
+            return;
+        }
+    }
     if (!lightbox_image_.empty()) {
         lightbox_image_.clear();
         audio_.play(SoundCue::Click);

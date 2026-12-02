@@ -420,23 +420,35 @@ void LauncherApp::render_links(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pa
         std::string tooltip;
         std::wstring url;
         bool highlight_donate;
+        bool open_bug_modal;
     };
-    const LinkRow rows[4] = {
+    const LinkRow rows[5] = {
+        {
+            "link_reddit", "✦",
+            nocturne::i18n::tr("launcher.links.reddit_title", "Official Reddit Community (r/ShadowHeartsNocturne)"),
+            nocturne::i18n::tr("launcher.links.reddit_sub", "reddit.com/r/ShadowHeartsNocturne • mods, HD packs, feature suggestions & discussion"),
+            nocturne::i18n::tr("launcher.tooltip.links_reddit", "Join r/ShadowHeartsNocturne on Reddit to talk mods, suggestions, screenshots & Nocturne updates."),
+            kNocturneRedditUrlW,
+            false,
+            false
+        },
         {
             "link_github_repo", "⌘",
             nocturne::i18n::tr("launcher.links.github_title", "GitHub Repository"),
             gh_sub,
             nocturne::i18n::tr("launcher.tooltip.links_github", "Open the Shadow Hearts: Nocturne GitHub repository in your browser."),
             gh_url,
+            false,
             false
         },
         {
             "link_github_issues", "⚑",
-            nocturne::i18n::tr("launcher.links.issues_title", "Bug Reports & Issues"),
-            nocturne::i18n::tr("launcher.links.issues_sub", "github.com/NfgOdin/Shadow-Hearts-Nocturne/issues • report bugs & feedback"),
-            nocturne::i18n::tr("launcher.tooltip.links_issues", "Report bugs, crashes, or share feedback on GitHub Issues."),
+            nocturne::i18n::tr("launcher.links.issues_title", "Bug Reports & Diagnostics (1-Click)"),
+            nocturne::i18n::tr("launcher.links.issues_sub", "Auto-collects hardware, disc serials, settings & privacy-scrubbed logs for GitHub Issues"),
+            nocturne::i18n::tr("launcher.tooltip.links_issues", "Open the 1-Click Diagnostic Bug Reporter to generate a stat sheet & pre-filled GitHub Issue."),
             L"https://github.com/NfgOdin/Shadow-Hearts-Nocturne/issues",
-            false
+            false,
+            true
         },
         {
             "link_github_releases", "⬇",
@@ -444,6 +456,7 @@ void LauncherApp::render_links(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pa
             nocturne::i18n::tr("launcher.links.releases_sub", "github.com/NfgOdin/Shadow-Hearts-Nocturne/releases • portable .zip bundles & changelogs"),
             nocturne::i18n::tr("launcher.tooltip.links_releases", "Browse official portable Windows .zip releases and changelogs."),
             L"https://github.com/NfgOdin/Shadow-Hearts-Nocturne/releases",
+            false,
             false
         },
         {
@@ -452,15 +465,16 @@ void LauncherApp::render_links(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pa
             nocturne::i18n::tr("launcher.links.paypal_sub", "paypal.com/donate • voluntary support for development & Co-op relay hosting"),
             nocturne::i18n::tr("launcher.tooltip.links_paypal", "Optional voluntary donation via PayPal to help keep Co-op relay servers running."),
             L"https://www.paypal.com/donate/?hosted_button_id=JDKMLHCTTYAGE",
-            true
+            true,
+            false
         },
     };
 
     const std::string open_label = nocturne::i18n::tr("launcher.links.open", "Open");
-    const float card_h = 64.0f;
-    const float card_gap = 10.0f;
+    const float card_h = 54.0f;
+    const float card_gap = 8.0f;
 
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 5; ++i) {
         const auto &row = rows[i];
         const D2D1_RECT_F cr{x0, y, x1, y + card_h};
         const D2D1_ROUNDED_RECT crr = D2D1::RoundedRect(cr, 10.0f, 10.0f);
@@ -513,9 +527,14 @@ void LauncherApp::render_links(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pa
                   DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
 
         const std::wstring target_url = row.url;
-        hits_.push_back({row.id, cr, [this, target_url]() {
+        const bool open_bug = row.open_bug_modal;
+        hits_.push_back({row.id, cr, [this, target_url, open_bug]() {
             audio_.play(SoundCue::Click);
-            ShellExecuteW(nullptr, L"open", target_url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+            if (open_bug) {
+                open_bug_report_modal();
+            } else {
+                ShellExecuteW(nullptr, L"open", target_url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+            }
         }, nullptr, false});
         register_tooltip(cr, row.tooltip);
 

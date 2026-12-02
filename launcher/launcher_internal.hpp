@@ -253,6 +253,56 @@ inline void draw_github_icon(ID2D1RenderTarget *rt, D2D1_RECT_F r, D2D1_COLOR_F 
         b->Release();
     }
 }
+
+// Vector Reddit Snoo-inspired icon (circle, antenna + orb, ears & alien head)
+inline void draw_reddit_icon(ID2D1RenderTarget *rt, D2D1_RECT_F r, D2D1_COLOR_F col, D2D1_COLOR_F eye_col) {
+    const float cx = (r.left + r.right) * 0.5f;
+    const float cy = (r.top + r.bottom) * 0.5f;
+    const float rad = std::min(r.right - r.left, r.bottom - r.top) * 0.44f;
+    ID2D1SolidColorBrush *b = nullptr;
+    if (SUCCEEDED(rt->CreateSolidColorBrush(col, &b)) && b) {
+        rt->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), rad, rad), b, 1.5f);
+        // Antenna + tip orb
+        rt->DrawLine(D2D1::Point2F(cx, cy - rad * 0.24f), D2D1::Point2F(cx + rad * 0.18f, cy - rad * 0.66f), b, 1.3f);
+        rt->DrawLine(D2D1::Point2F(cx + rad * 0.18f, cy - rad * 0.66f), D2D1::Point2F(cx + rad * 0.48f, cy - rad * 0.58f), b, 1.3f);
+        rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx + rad * 0.52f, cy - rad * 0.56f), rad * 0.14f, rad * 0.14f), b);
+        // Ears + oval Snoo head
+        rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx - rad * 0.54f, cy + rad * 0.08f), rad * 0.15f, rad * 0.15f), b);
+        rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx + rad * 0.54f, cy + rad * 0.08f), rad * 0.15f, rad * 0.15f), b);
+        rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy + rad * 0.14f), rad * 0.50f, rad * 0.36f), b);
+        b->Release();
+    }
+    if (SUCCEEDED(rt->CreateSolidColorBrush(eye_col, &b)) && b) {
+        rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx - rad * 0.20f, cy + rad * 0.10f), rad * 0.10f, rad * 0.10f), b);
+        rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx + rad * 0.20f, cy + rad * 0.10f), rad * 0.10f, rad * 0.10f), b);
+        b->Release();
+    }
+}
+
+// Vector Bug / Beetle icon (head, segmented shell, antennae & 6 legs)
+inline void draw_bug_icon(ID2D1RenderTarget *rt, D2D1_RECT_F r, D2D1_COLOR_F col) {
+    const float cx = (r.left + r.right) * 0.5f;
+    const float cy = (r.top + r.bottom) * 0.5f;
+    const float rad = std::min(r.right - r.left, r.bottom - r.top) * 0.44f;
+    ID2D1SolidColorBrush *b = nullptr;
+    if (SUCCEEDED(rt->CreateSolidColorBrush(col, &b)) && b) {
+        // Head + antennae
+        rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy - rad * 0.46f), rad * 0.26f, rad * 0.22f), b);
+        rt->DrawLine(D2D1::Point2F(cx - rad * 0.14f, cy - rad * 0.62f), D2D1::Point2F(cx - rad * 0.36f, cy - rad * 0.88f), b, 1.3f);
+        rt->DrawLine(D2D1::Point2F(cx + rad * 0.14f, cy - rad * 0.62f), D2D1::Point2F(cx + rad * 0.36f, cy - rad * 0.88f), b, 1.3f);
+        // Oval shell + center seam
+        rt->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy + rad * 0.14f), rad * 0.44f, rad * 0.56f), b, 1.6f);
+        rt->DrawLine(D2D1::Point2F(cx, cy - rad * 0.36f), D2D1::Point2F(cx, cy + rad * 0.68f), b, 1.2f);
+        // 3 pairs of legs
+        for (int k = -1; k <= 1; ++k) {
+            const float ly = cy + rad * (0.14f + static_cast<float>(k) * 0.32f);
+            const float tip_y = ly + static_cast<float>(k) * rad * 0.12f;
+            rt->DrawLine(D2D1::Point2F(cx - rad * 0.44f, ly), D2D1::Point2F(cx - rad * 0.84f, tip_y), b, 1.4f);
+            rt->DrawLine(D2D1::Point2F(cx + rad * 0.44f, ly), D2D1::Point2F(cx + rad * 0.84f, tip_y), b, 1.4f);
+        }
+        b->Release();
+    }
+}
 #endif
 
 }  // namespace launcher
