@@ -789,6 +789,8 @@ Settings load_settings(const std::filesystem::path &keys_ini_path) {
         else if (k == "fast_disc") s.fast_disc = parse_bool(v, true);
         else if (k == "true_widescreen") s.true_widescreen = parse_bool(v, true);
         else if (k == "fmv_keep_43") s.fmv_keep_43 = parse_bool(v, false);
+        else if (k == "force_bilinear_3d") s.force_bilinear_3d = parse_bool(v, false);
+        else if (k == "ssaa_downsample") s.ssaa_downsample = parse_bool(v, false);
         else if (k == "hud_anchor") {
             if (vl == "off" || vl == "0") s.hud_anchor = 0;
             else if (vl == "ultrawide" || vl == "1") s.hud_anchor = 1;
@@ -913,6 +915,8 @@ bool save_settings(const std::filesystem::path &keys_ini_path, const Settings &s
     set("aspect", kAspectWords[std::clamp(s.aspect, 0, 6)]);
     set("true_widescreen", s.true_widescreen ? "on" : "off");
     set("fmv_keep_43", s.fmv_keep_43 ? "on" : "off");
+    set("force_bilinear_3d", s.force_bilinear_3d ? "on" : "off");
+    set("ssaa_downsample", s.ssaa_downsample ? "on" : "off");
     set("hud_anchor", s.hud_anchor == 0 ? "off" : (s.hud_anchor == 1 ? "ultrawide" : "all"));
     set("anisotropy", std::to_string(s.anisotropy));
     set("dedither", s.dedither ? "on" : "off");

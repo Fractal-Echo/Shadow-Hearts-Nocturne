@@ -95,6 +95,8 @@ struct Settings {
     bool fmv_keep_43 = false;       // [BETA] Keep FMVs 4:3 while gameplay is widescreen
     int hud_anchor = 0;             // 0 = Off (stock), 1 = Ultrawide Only, 2 = All Widescreen (16:10+)
     int anisotropy = 16;            // 1 = Off, 4, 8, 16 (default 16x for crisp 3D textures)
+    bool force_bilinear_3d = false; // [BETA] Force bilinear filtering on point-sampled 3D character/world triangles
+    bool ssaa_downsample = false;   // [BETA] 4x4 Lanczos-2 anti-ringing super-res downsample filter
     bool dedither = false;          // Koudelka 24-bit Smooth De-Dithering (off = authentic PS1 dither)
     int visual_preset = 0;          // Koudelka preset: 0=Raw PS1, 1=Gothic Noir, 2=Crisp Classic, 3=Vibrant HD
     int cas_sharpen = 0;            // Wave G: AMD CAS Contrast-Adaptive Sharpening (0..100%)

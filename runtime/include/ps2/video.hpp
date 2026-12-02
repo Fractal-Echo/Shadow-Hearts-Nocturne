@@ -38,6 +38,8 @@ struct VideoParams {
     float vignette = 0.0f;    //  0.00 ..  1.00 (Gothic edge vignette)
     // Wave D: Performance, Anisotropy, Present Mode, Selective Turbo Skip & Photo Mode
     int anisotropic_filtering = 16;  // 1 = Off, 4 = 4x, 8 = 8x, 16 = 16x
+    bool force_bilinear_3d = false;  // [BETA] Force bilinear filtering on point-sampled 3D character/world triangles
+    bool ssaa_downsample = false;    // [BETA] 4x4 Lanczos-2 anti-ringing super-res downsample filter in blit.wgsl
     int present_mode_pref = 0;       // 0 = Low-Latency Auto (Mailbox/Immediate), 1 = Tear-Free VSync (Fifo), 2 = Unlocked Immediate
     bool skip_present = false;       // Selective Turbo frame-skip: run GS draws into VRAM, skip swapchain blit/present
     bool photo_mode = false;         // F1 / F4 Photo Mode active

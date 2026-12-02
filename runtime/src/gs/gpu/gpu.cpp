@@ -3957,6 +3957,10 @@ std::uint32_t make_setup(const State &st, std::uint64_t attr, std::uint32_t *w) 
     if (c.fba & 1u) flags |= 4096u;
     if ((c.tex0 >> 34) & 1u) flags |= 8192u;
     if ((c.tex1 >> 5) & 1u) flags |= 16384u;
+    // [BETA] Optional Forced Bilinear on 3D textured triangles (keeps 2D sprites/FST UI crisp)
+    if ((flags & 2u) && !(flags & 16384u) && (attr & 7u) != 6u && !(attr & 0x100u) && ps2::video_params().force_bilinear_3d) {
+        flags |= 16384u;
+    }
     if ((st.texa >> 15) & 1u) flags |= 32768u;
     const std::uint32_t zpsm = 0x30u | (static_cast<std::uint32_t>(c.zbuf >> 24) & 0xFu);
     w[0] = flags;
@@ -6170,7 +6174,8 @@ bool present(const DisplaySource &src) {
          vp.film_grain <= 0.001f && !vp.filmic && vp.crt_mask == 0) ? 1u : 0u;
     const std::uint32_t blit[36] = {
         out_w, out_h, current, previous, blend ? 1u : 0u,
-        static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), ps2::video_options(),
+        static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh),
+        ps2::video_options() | (vp.ssaa_downsample ? 8u : 0u),
         f2u(vp.brightness), f2u(vp.contrast), f2u(vp.saturation), f2u(vp.gamma), f2u(vp.scanlines),
         f2u(vp.ssao), f2u(vp.bloom), f2u(vp.ssgi), f2u(vp.vignette), vp.filmic ? 1u : 0u,
         g_depth_w, g_depth_h, g_depth_valid ? 1u : 0u, use_hw_tex ? 1u : 0u, use_depth_tex ? 1u : 0u,
@@ -6741,7 +6746,8 @@ bool present_again() {
          vp.bloom <= 0.001f && vp.ssgi <= 0.001f && vp.vignette <= 0.001f &&
          vp.film_grain <= 0.001f && !vp.filmic && vp.crt_mask == 0) ? 1u : 0u;
     const std::uint32_t tail[post::kBlitWords - 5] = {
-        static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), ps2::video_options(),
+        static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh),
+        ps2::video_options() | (vp.ssaa_downsample ? 8u : 0u),
         f2u(vp.brightness), f2u(vp.contrast), f2u(vp.saturation), f2u(vp.gamma), f2u(vp.scanlines),
         f2u(vp.ssao), f2u(vp.bloom), f2u(vp.ssgi), f2u(vp.vignette), vp.filmic ? 1u : 0u,
         g_depth_w, g_depth_h, g_depth_valid ? 1u : 0u,

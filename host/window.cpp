@@ -221,6 +221,9 @@ std::uint64_t g_script_extra = 0;  // the pad script's clock goes on while the m
 int g_aspect_mode = 0;       // 0 = 4:3 (stock), 1 = 16:9, 2 = Stretch, 3 = Auto, 4 = 16:10, 5 = 21:9, 6 = 32:9
 bool g_true_widescreen = false; // Hor+ dynamic 3D camera projection & frustum expansion (opt-in)
 bool g_fmv_keep_43 = false;     // [BETA] Keep FMVs 4:3 while gameplay is widescreen (forced OFF when Beta OFF)
+bool g_force_bilinear_3d = false; // [BETA] Force bilinear filtering on 3D triangles (forced OFF when Beta OFF)
+bool g_ssaa_downsample = false;   // [BETA] Lanczos-2 SSAA super-res downsample (forced OFF when Beta OFF)
+std::string g_dc_badge;           // Non-empty when Covenant Director's Cut upgrade is detected
 int g_hud_anchor_mode = 0;   // 0 = Off (stock), 1 = Ultrawide Only (21:9/32:9), 2 = All Widescreen (16:10+)
 int g_anisotropy = 16;       // 1, 4, 8, 16 (default 16x for crisp 3D textures)
 int g_fsr_upscale = 0;       // 0 = Off, 1 = Quality, 2 = Ultra
@@ -365,6 +368,8 @@ void apply_video_params(bool skip_present = false) {
     vp.filmic = g_filmic;
     vp.vignette = static_cast<float>(g_vignette) / 100.0f;
     vp.anisotropic_filtering = g_anisotropy;
+    vp.force_bilinear_3d = g_force_bilinear_3d;
+    vp.ssaa_downsample = g_ssaa_downsample;
     vp.fsr_upscale = g_fsr_upscale;
     vp.cas_sharpen = static_cast<float>(g_cas_sharpen) / 100.0f;
     vp.aa_mode = g_aa_mode;
@@ -841,6 +846,8 @@ void load_keys() {
     g_slot_picker_on_quickkey = config.slot_picker_on_quickkey != 0;
     g_true_widescreen = config.true_widescreen != 0;
     g_fmv_keep_43 = beta_on && (config.fmv_keep_43 != 0);
+    g_force_bilinear_3d = beta_on && (config.force_bilinear_3d != 0);
+    g_ssaa_downsample = beta_on && (config.ssaa_downsample != 0);
     g_autosave_on.store(config.autosave != 0, std::memory_order_relaxed);
     g_ssao = beta_on ? std::clamp(config.ssao, 0, 100) : 0;
     g_bloom = std::clamp(config.bloom, 0, 100);
@@ -884,6 +891,18 @@ void load_keys() {
         fmvplayer::configure(base_root / "mods" / "fmv", g_hd_fmv_on);
         const std::string fmv_dump_dir = ps2::os::utf8(base_root / "dumps" / "fmv");
         ps2::set_fmv_dump_enabled(g_fmv_dump_on, fmv_dump_dir.c_str());
+        // Detect Covenant Director's Cut upgrade marker so F1 header & boot toast confirm DC is active
+        void set_notice(const std::string &text);
+        g_dc_badge.clear();
+        std::error_code dc_ec;
+        const auto dc_json = base_root / "dc_upgrade.json";
+        if (std::filesystem::is_regular_file(dc_json, dc_ec)) {
+            std::ifstream dcf(dc_json);
+            std::string body((std::istreambuf_iterator<char>(dcf)), std::istreambuf_iterator<char>());
+            const bool is_undub = (body.find("\"undub\"") != std::string::npos);
+            g_dc_badge = is_undub ? "Director's Cut (UnDub)" : "Director's Cut";
+            set_notice("Shadow Hearts: Covenant — " + g_dc_badge + " Active");
+        }
     }
 #ifdef PS2_GPU
     if (config.gpu_binning >= 0) {
@@ -1948,6 +1967,7 @@ void menu_paint(bool show_again) {
 #endif
         v.gpu_binning_on = g_gpu_binning_on;
         v.experimental_beta = g_experimental_beta.load(std::memory_order_relaxed);
+        v.dc_badge = g_dc_badge;
         v.adaptive_scale = g_adaptive_scale;
         v.hd_textures_on = g_hd_textures_on;
         v.hd_fmv_on = g_hd_fmv_on;
@@ -2280,6 +2300,16 @@ void set_notice(const std::string &text) {
     refresh_title();
 }
 
+float active_screenshot_aspect() {
+    const ps2::VideoParams vp = ps2::video_params();
+    if (vp.aspect_mode == 2) return 0.0f;  // Stretch: keep native aspect
+    if (vp.fmv_keep_43 && ps2::fmv_active()) return 4.0f / 3.0f;
+    int ww = 0, wh = 0;
+    if (g_window) SDL_GetWindowSizeInPixels(g_window, &ww, &wh);
+    const float win_ar = (ww > 0 && wh > 0) ? (static_cast<float>(ww) / static_cast<float>(wh)) : (16.0f / 9.0f);
+    return ps2::effective_target_aspect(vp, win_ar);
+}
+
 void take_manual_screenshot() {
     std::vector<std::uint32_t> rgba;
     std::uint32_t w = 0, h = 0;
@@ -2289,7 +2319,7 @@ void take_manual_screenshot() {
         return;
     }
     std::filesystem::path saved;
-    screenshot::save_game_async(std::move(rgba), w, h, &saved);
+    screenshot::save_game_async(std::move(rgba), w, h, &saved, active_screenshot_aspect());
     if (saved.empty()) {
         set_notice("Screenshot failed: could not write PNG");
         if (g_beep_on) g_beep_request = 4;
@@ -3067,6 +3097,8 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
         if (!next) g_turbo_toggled.store(false, std::memory_order_relaxed);
         g_film_grain = next ? std::clamp(g_keys.film_grain, 0, 100) : 0;
         g_fmv_keep_43 = next && (g_keys.fmv_keep_43 != 0);
+        g_force_bilinear_3d = next && (g_keys.force_bilinear_3d != 0);
+        g_ssaa_downsample = next && (g_keys.ssaa_downsample != 0);
         g_crt_mask = next ? std::clamp(g_keys.crt_mask, 0, 2) : 0;
         g_scanlines = next ? std::clamp(g_keys.scanlines, 0, 100) : 0;
         g_ssao = next ? std::clamp(g_keys.ssao, 0, 100) : 0;
@@ -3540,6 +3572,8 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
         g_aspect_mode = 0;
         g_true_widescreen = false;
         g_fmv_keep_43 = false;
+        g_force_bilinear_3d = false;
+        g_ssaa_downsample = false;
         g_hud_anchor_mode = 0;
         g_anisotropy = 16;
         g_fsr_upscale = 0;
@@ -3565,6 +3599,8 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
             std::string s = keymap::with_setting(t, "aspect", "4:3");
             s = keymap::with_setting(s, "true_widescreen", "off");
             s = keymap::with_setting(s, "fmv_keep_43", "off");
+            s = keymap::with_setting(s, "force_bilinear_3d", "off");
+            s = keymap::with_setting(s, "ssaa_downsample", "off");
             s = keymap::with_setting(s, "hud_anchor", "off");
             s = keymap::with_setting(s, "anisotropy", "16");
             s = keymap::with_setting(s, "fsr_upscale", "off");

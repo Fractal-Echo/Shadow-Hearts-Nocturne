@@ -44,6 +44,7 @@ enum class Command {
 struct Values {
     // Graphics
     bool experimental_beta = false;
+    std::string dc_badge;
     std::string look;
     int scale_now = 1;
     int scale_next = 1;

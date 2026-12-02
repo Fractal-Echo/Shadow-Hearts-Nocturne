@@ -1510,8 +1510,11 @@ void Menu::draw_main(int window_width, int window_height, const Values &values, 
     const int sub_px = spx(11.5f, 9);
     ui_draw::draw_text(surf, ix, y, ui_draw::FontStyle::Serif, title_px, true,
                        game_display_title(), pal::kTitle, true);
+    const std::string pause_sub = values.dc_badge.empty()
+        ? "PAUSE MENU"
+        : ("PAUSE MENU  •  " + values.dc_badge);
     ui_draw::draw_text(surf, ix, y + spx(28.0f, 20), ui_draw::FontStyle::Sans, sub_px, false,
-                       "PAUSE MENU", pal::kDim, false);
+                       pause_sub, values.dc_badge.empty() ? pal::kDim : pal::kTitle, false);
 
     const std::string meta_pill = "Disc " + std::to_string(values.active_disc + 1) + "  •  Slot " + std::to_string(values.active_slot);
     const int mp_px = spx(11.0f, 9);

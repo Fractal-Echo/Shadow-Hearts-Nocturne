@@ -298,7 +298,7 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                         state_.settings.perf_hud, pal, [this](bool v) { state_.settings.perf_hud = v; persist_settings(); });
 
         // Right column: strictly PS1 or strictly PS2 GPU panel
-        panel(rx, by, cw, is_ps1 ? 340.0f : (beta_on ? 580.0f : 526.0f),
+        panel(rx, by, cw, is_ps1 ? 340.0f : (beta_on ? 676.0f : 526.0f),
               is_ps1
                   ? nocturne::i18n::tr("launcher.settings.kdl_hdr", "KOUDELKA PS1 GPU REMASTER")
                   : nocturne::i18n::tr("launcher.settings.ps2_hdr", "PS2 GS & PRESENTATION TUNING"));
@@ -363,6 +363,22 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                 register_tooltip(D2D1::RectF(rx + 6, cy, rx + cw - 6, cy + 44.0f),
                                  nocturne::i18n::tr("launcher.settings.fmv_keep_43_tip",
                                                     "[BETA] Prevents widescreen stretching/cropping during pre-rendered PS2 FMV cutscenes."));
+                cy += 48.0f;
+                draw_toggle_row(rt, "set_force_bilinear_3d", rx + 6, cy, cw - 12,
+                                "[BETA] " + nocturne::i18n::tr("launcher.settings.force_bilinear_3d", "Forced Bilinear 3D Filtering"),
+                                nocturne::i18n::tr("launcher.settings.force_bilinear_3d_sub", "Smooths pixelated point-sampled PS2 character & world textures"),
+                                state_.settings.force_bilinear_3d, pal, [this](bool v) { state_.settings.force_bilinear_3d = v; persist_settings(); });
+                register_tooltip(D2D1::RectF(rx + 6, cy, rx + cw - 6, cy + 44.0f),
+                                 nocturne::i18n::tr("launcher.settings.force_bilinear_3d_tip",
+                                                    "[BETA] Forces bilinear filtering on 3D triangles (like PCSX2 Forced Bilinear) while keeping 2D menus & fonts crisp."));
+                cy += 48.0f;
+                draw_toggle_row(rt, "set_ssaa_downsample", rx + 6, cy, cw - 12,
+                                "[BETA] " + nocturne::i18n::tr("launcher.settings.ssaa_downsample", "Lanczos-2 SSAA Downsampling"),
+                                nocturne::i18n::tr("launcher.settings.ssaa_downsample_sub", "16-tap anti-ringing super-res downsample (ideal at 4x-8x scale)"),
+                                state_.settings.ssaa_downsample, pal, [this](bool v) { state_.settings.ssaa_downsample = v; persist_settings(); });
+                register_tooltip(D2D1::RectF(rx + 6, cy, rx + cw - 6, cy + 44.0f),
+                                 nocturne::i18n::tr("launcher.settings.ssaa_downsample_tip",
+                                                    "[BETA] Uses a crisp 4x4 Lanczos-2 reconstruction kernel for true supersampled anti-aliasing with zero ghosting."));
                 cy += 48.0f;
             }
             char lod_buf[24];

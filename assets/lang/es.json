@@ -621,7 +621,13 @@
     "launcher.settings.anisotropy_tip": "Mejora la nitidez de las texturas 3D en ángulo (16x recomendado para modelos y suelos nítidos).",
     "launcher.settings.fmv_keep_43": "Mantener FMV en 4:3",
     "launcher.settings.fmv_keep_43_sub": "Muestra las cinemáticas en 4:3 con bandas laterales y el juego en 16:9 / ultrapanorámico",
-    "launcher.settings.fmv_keep_43_tip": "[BETA] Evita el estiramiento o recorte panorámico en las cinemáticas FMV de PS2."
+    "launcher.settings.fmv_keep_43_tip": "[BETA] Evita el estiramiento o recorte panorámico en las cinemáticas FMV de PS2.",
+    "launcher.settings.force_bilinear_3d": "Bilineal 3D forzado",
+    "launcher.settings.force_bilinear_3d_sub": "Suaviza texturas pixeladas de personajes y escenarios PS2",
+    "launcher.settings.force_bilinear_3d_tip": "[BETA] Fuerza filtrado bilineal en triángulos 3D manteniendo los menús y fuentes 2D nítidos.",
+    "launcher.settings.ssaa_downsample": "Supermuestreo SSAA Lanczos-2",
+    "launcher.settings.ssaa_downsample_sub": "Filtro Lanczos-2 de 16 muestras sin halos (ideal a escala 4x-8x)",
+    "launcher.settings.ssaa_downsample_tip": "[BETA] Aplica un kernel Lanczos-2 4x4 para antialiasing por supermuestreo real sin ghosting."
   },
   "qm.graphics.debug_hud": "HUD de depuración y rendimiento (F10)",
   "qm.graphics.debug_hud_compact": "Compacto",

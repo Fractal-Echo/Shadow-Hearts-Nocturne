@@ -621,7 +621,13 @@
     "launcher.settings.anisotropy_tip": "斜め方向の3Dテクスチャを鮮明にします（くっきり表示には16x推奨）。",
     "launcher.settings.fmv_keep_43": "ムービーを4:3で表示",
     "launcher.settings.fmv_keep_43_sub": "ゲーム画面を16:9/ウルトラワイドのままムービーを4:3で表示",
-    "launcher.settings.fmv_keep_43_tip": "[BETA] PS2プリレンダFMV再生時のワイド引き伸ばしやトリミングを防ぎます。"
+    "launcher.settings.fmv_keep_43_tip": "[BETA] PS2プリレンダFMV再生時のワイド引き伸ばしやトリミングを防ぎます。",
+    "launcher.settings.force_bilinear_3d": "3Dバイリニア強制適用",
+    "launcher.settings.force_bilinear_3d_sub": "PS2のドット感のある3Dキャラクター・背景テクスチャを滑らかにします",
+    "launcher.settings.force_bilinear_3d_tip": "[BETA] 2Dメニューや文字を鮮明に保ったまま、3Dポリゴンにバイリニアフィルタを強制適用します。",
+    "launcher.settings.ssaa_downsample": "Lanczos-2 SSAAダウンサンプリング",
+    "launcher.settings.ssaa_downsample_sub": "16タップ高品質ダウンサンプル（4x〜8x解像度に最適）",
+    "launcher.settings.ssaa_downsample_tip": "[BETA] 残像ゼロの4x4 Lanczos-2カーネルで高精細なスーパーサンプリングAAを実現します。"
   },
   "qm.graphics.debug_hud": "デバッグ＆パフォーマンスHUD (F10)",
   "qm.graphics.debug_hud_compact": "コンパクト",

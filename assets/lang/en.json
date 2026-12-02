@@ -621,7 +621,13 @@
     "launcher.settings.anisotropy_tip": "Sharpens 3D textures at oblique angles (16x recommended for crisp models & floors).",
     "launcher.settings.fmv_keep_43": "Keep FMVs in 4:3 Aspect",
     "launcher.settings.fmv_keep_43_sub": "Pillarbox cutscenes to 4:3 while keeping gameplay in 16:9 / ultrawide",
-    "launcher.settings.fmv_keep_43_tip": "[BETA] Prevents widescreen stretching/cropping during pre-rendered PS2 FMV cutscenes."
+    "launcher.settings.fmv_keep_43_tip": "[BETA] Prevents widescreen stretching/cropping during pre-rendered PS2 FMV cutscenes.",
+    "launcher.settings.force_bilinear_3d": "Forced Bilinear 3D Filtering",
+    "launcher.settings.force_bilinear_3d_sub": "Smooths pixelated point-sampled PS2 character & world textures",
+    "launcher.settings.force_bilinear_3d_tip": "[BETA] Forces bilinear filtering on 3D triangles (like PCSX2 Forced Bilinear) while keeping 2D menus & fonts crisp.",
+    "launcher.settings.ssaa_downsample": "Lanczos-2 SSAA Downsampling",
+    "launcher.settings.ssaa_downsample_sub": "16-tap anti-ringing super-res downsample (ideal at 4x-8x scale)",
+    "launcher.settings.ssaa_downsample_tip": "[BETA] Uses a crisp 4x4 Lanczos-2 reconstruction kernel for true supersampled anti-aliasing with zero ghosting."
   },
   "qm.graphics.debug_hud": "Debug & Performance HUD (F10)",
   "qm.graphics.debug_hud_compact": "Compact",

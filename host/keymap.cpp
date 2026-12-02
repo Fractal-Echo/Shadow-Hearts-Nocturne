@@ -562,6 +562,16 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
             config.fmv_keep_43 = (v == "on" || v == "yes" || v == "1" || v == "true") ? 1 : 0;
             continue;
         }
+        if (name == "forcebilinear3d") {
+            const std::string v = squash(value);
+            config.force_bilinear_3d = (v == "on" || v == "yes" || v == "1" || v == "true") ? 1 : 0;
+            continue;
+        }
+        if (name == "ssaadownsample") {
+            const std::string v = squash(value);
+            config.ssaa_downsample = (v == "on" || v == "yes" || v == "1" || v == "true") ? 1 : 0;
+            continue;
+        }
         if (name == "autosave") {
             const std::string v = squash(value);
             if (v == "on" || v == "yes" || v == "1" || v == "true") config.autosave = 1;

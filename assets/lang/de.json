@@ -621,7 +621,13 @@
     "launcher.settings.anisotropy_tip": "Schärft 3D-Texturen in schrägen Winkeln (16x empfohlen für scharfe Modelle & Böden).",
     "launcher.settings.fmv_keep_43": "FMVs in 4:3 beibehalten",
     "launcher.settings.fmv_keep_43_sub": "Zeigt Zwischensequenzen in 4:3, während das Gameplay in 16:9 / Ultrawide bleibt",
-    "launcher.settings.fmv_keep_43_tip": "[BETA] Verhindert Breitbild-Streckung oder Zuschnitt bei vorgerenderten PS2-FMVs."
+    "launcher.settings.fmv_keep_43_tip": "[BETA] Verhindert Breitbild-Streckung oder Zuschnitt bei vorgerenderten PS2-FMVs.",
+    "launcher.settings.force_bilinear_3d": "Erzwungenes Bilinear-3D",
+    "launcher.settings.force_bilinear_3d_sub": "Glättet pixelige PS2-Charakter- & Welt-Texturen",
+    "launcher.settings.force_bilinear_3d_tip": "[BETA] Erzwingt bilineare Filterung auf 3D-Dreiecken und hält 2D-Menüs & Schriften scharf.",
+    "launcher.settings.ssaa_downsample": "Lanczos-2 SSAA-Downsampling",
+    "launcher.settings.ssaa_downsample_sub": "16-Tap-Super-Res-Filter ohne Ringing (ideal bei 4x-8x)",
+    "launcher.settings.ssaa_downsample_tip": "[BETA] Nutzt einen 4x4-Lanczos-2-Filter für echtes Supersampling-AA ohne Ghosting."
   },
   "qm.graphics.debug_hud": "Debug- & Leistungs-HUD (F10)",
   "qm.graphics.debug_hud_compact": "Kompakt",
