@@ -522,11 +522,13 @@ private:
     CreditSort credits_sort_ = CreditSort::Featured;
     float credits_scroll_ = 0.0f;
     float credits_max_scroll_ = 0.0f;
+    bool credits_rules_open_ = false;
     std::atomic<bool> credits_fetching_{false};
     std::mutex credits_mtx_;
     std::thread credits_fetch_thread_;
     void ensure_credits_loaded(bool force_github_refresh);
     void render_credits_view(ID2D1RenderTarget *rt, D2D1_RECT_F view, const Palette &pal);
+    void render_credits_rules_modal(ID2D1RenderTarget *rt, float w, float h, const Palette &pal);
 };
 
 }  // namespace launcher

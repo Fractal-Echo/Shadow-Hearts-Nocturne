@@ -12,7 +12,8 @@ enum class CreditCategory : int {
     Testers = 2,
     Modders = 3,
     Translators = 4,
-    SpecialThanks = 5,
+    CommunityHelpers = 5,
+    SpecialThanks = 6,
 };
 
 enum class CreditSort : int {
@@ -39,11 +40,16 @@ struct CreditsRoster {
     std::vector<CreditEntry> testers;
     std::vector<CreditEntry> modders;
     std::vector<CreditEntry> translators;
+    std::vector<CreditEntry> community_helpers;
     std::vector<CreditEntry> special_thanks;
 
     std::size_t total_count() const noexcept {
-        return supporters.size() + testers.size() + modders.size() + translators.size() + special_thanks.size();
+        return supporters.size() + testers.size() + modders.size() +
+               translators.size() + community_helpers.size() + special_thanks.size();
     }
+
+    // Returns how many distinct sections a person's handle appears in (case-insensitive).
+    int section_count_for(const std::string &handle) const;
 };
 
 // Parse assets/credits.json text into a CreditsRoster (safe on malformed/empty input).

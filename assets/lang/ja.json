@@ -748,6 +748,23 @@
     "launcher.credits.sec_translators": "翻訳者＆アーティスト",
     "launcher.credits.sec_thanks": "スペシャルサンクス＆オープンソース基盤",
     "launcher.credits.empty_section": "このカテゴリにはまだ登録がありません — 貢献者や検証済みテスター、希望されたサポーターがここに掲載されます。",
-    "launcher.credits.footer_invite": "テスト、確定バグ報告（5件以上でバグハンター）、翻訳、Mod・アート制作に参加しませんか？ r/ShadowHeartsNocturne や GitHub へ！"
+    "launcher.credits.footer_invite": "セクションバッジを獲得しませんか？上の「★ 掲載条件＆ルール」から r/ShadowHeartsNocturne や GitHub での貢献方法を確認できます！",
+    "launcher.credits.rules_btn": "★ 掲載条件＆ルール",
+    "launcher.tooltip.credits_rules": "各セクションの掲載条件、バッジ、Reddit＆GitHub 経由の参加方法、複数掲載、規約を表示します。",
+    "launcher.credits.cat_community": "Reddit＆コミュニティ",
+    "launcher.credits.sec_community": "REDDIT＆コミュニティ協力者  •  r/ShadowHeartsNocturne",
+    "launcher.credits.rules_title": "掲載方法  •  バッジ・ルール＆規約",
+    "launcher.credits.rule_supporters_t": "サポーター＆支援者（任意・希望制）",
+    "launcher.credits.rule_supporters_d": "PayPal 支援者のうち希望されたハンドルネームを感謝として掲載します。寄付が特典やコンテンツの購入になることはありません。",
+    "launcher.credits.rule_testers_t": "プレイテスター（1件以上）＆バグハンター（5件以上）",
+    "launcher.credits.rule_testers_d": "GitHub Issues で 'confirmed' / 'bug' / 'playtest' ラベルが付いた報告を自動集計。1件以上でテスター、5件以上で二重リングのバグハンター（⚔）に昇格。",
+    "launcher.credits.rule_modders_t": "Mod・HDパック制作者",
+    "launcher.credits.rule_modders_d": "assets/mods/ または tools/mod_studio/ への PR マージ、または優れたコミュニティ製 HD パックの貢献で掲載されます。",
+    "launcher.credits.rule_translators_t": "翻訳者＆アーティスト",
+    "launcher.credits.rule_translators_d": "assets/lang/*.json の翻訳改善 PR、またはオリジナル手描きカバー・アイコン・カードアートの貢献で掲載されます。",
+    "launcher.credits.rule_community_t": "Reddit＆コミュニティ協力者（r/ShadowHeartsNocturne）",
+    "launcher.credits.rule_community_d": "GitHub を使っていなくても大丈夫！ r/ShadowHeartsNocturne で質問対応・ガイド執筆・検証に継続協力すると Reddit Helper バッジを付与します。",
+    "launcher.credits.rule_terms_t": "複数セクション掲載・スパム対策・プライバシー規約",
+    "launcher.credits.rule_terms_d": "複数セクションへの同時掲載に対応（★2x/★3x）。スパム・重複報告は除外され、全更新は管理者が確認します。削除・名前変更はいつでも可能です。"
   }
 }

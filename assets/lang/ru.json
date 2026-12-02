@@ -748,6 +748,23 @@
     "launcher.credits.sec_translators": "ПЕРЕВОДЧИКИ И ХУДОЖНИКИ",
     "launcher.credits.sec_thanks": "ОСОБАЯ БЛАГОДАРНОСТЬ И OPEN-SOURCE",
     "launcher.credits.empty_section": "В этой категории пока нет записей — участники, проверенные тестеры и поддержавшие появятся здесь.",
-    "launcher.credits.footer_invite": "Хотите тестировать, сообщать о подтверждённых багах (5+ = Bug Hunter), переводить, делать моды или арты? Присоединяйтесь к r/ShadowHeartsNocturne или GitHub!"
+    "launcher.credits.footer_invite": "Хотите получить значок раздела? Нажмите «★ Как попасть и Правила» выше — помогайте на r/ShadowHeartsNocturne или GitHub!",
+    "launcher.credits.rules_btn": "★ Как попасть и Правила",
+    "launcher.tooltip.credits_rules": "Точные правила получения значков, пути через Reddit и GitHub, мульти-разделы и условия честного участия.",
+    "launcher.credits.cat_community": "Reddit и Сообщество",
+    "launcher.credits.sec_community": "ПОМОЩНИКИ REDDIT И СООБЩЕСТВА  •  r/ShadowHeartsNocturne",
+    "launcher.credits.rules_title": "КАК ПОПАСТЬ В СПИСОК  •  ЗНАЧКИ, ПРАВИЛА И УСЛОВИЯ",
+    "launcher.credits.rule_supporters_t": "Поддержавшие и Донаторы (Добровольно)",
+    "launcher.credits.rule_supporters_d": "Добровольная благодарность поддержавшим через PayPal (только с выбранным ником). Пожертвования не дают привилегий или контента.",
+    "launcher.credits.rule_testers_t": "Тестеры (1+) и Охотники за багами (5+ подтверждённых)",
+    "launcher.credits.rule_testers_d": "Авто-учёт на GitHub Issues с метками 'confirmed', 'bug' или 'playtest'. 1+ = Playtester; 5+ = двойная печать Bug Hunter (⚔).",
+    "launcher.credits.rule_modders_t": "Авторы модов и HD-паков",
+    "launcher.credits.rule_modders_d": "Автоматически за принятые PR в assets/mods/ или tools/mod_studio/, либо вручную за выдающиеся HD-паки сообщества.",
+    "launcher.credits.rule_translators_t": "Переводчики и Художники",
+    "launcher.credits.rule_translators_d": "Автоматически за принятые PR в assets/lang/*.json или оригинальные обложки, иконки и иллюстрации, созданные людьми.",
+    "launcher.credits.rule_community_t": "Помощники на Reddit (r/ShadowHeartsNocturne)",
+    "launcher.credits.rule_community_d": "Нет аккаунта GitHub? Регулярная помощь игрокам, гайды и тесты на r/ShadowHeartsNocturne приносят значок Reddit Helper!",
+    "launcher.credits.rule_terms_t": "Несколько разделов, Анти-спам и Приватность",
+    "launcher.credits.rule_terms_d": "Можно быть сразу в нескольких разделах (★2x/★3x). Спам и дубликаты исключаются, всё проверяется авторами; удаление или смена ника — в любой момент."
   }
 }

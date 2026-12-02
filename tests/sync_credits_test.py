@@ -55,7 +55,7 @@ def main() -> int:
     mods = {e["name"]: e for e in auto["modders"]}
     assert mods["ModWizard"]["role"] == "Mod Maker"
 
-    # Verify manual entries (including Supporters) are preserved untouched
+    # Verify manual entries (including Supporters & Reddit Community Helpers) are preserved untouched
     existing = {
         "version": 1,
         "updated": "2026-12-01",
@@ -63,10 +63,12 @@ def main() -> int:
         "testers": [{"name": "AliceQA", "role": "Lead Tester", "note": "Custom manual credit", "manual": True}],
         "modders": [],
         "translators": [],
+        "community_helpers": [{"name": "u/RedditGuide", "role": "Reddit Helper", "note": "Helped newcomers on r/ShadowHeartsNocturne", "manual": True}],
         "special_thanks": [],
     }
     merged = sync_credits.merge_credits_roster(existing, auto, "2026-12-02")
     assert len(merged["supporters"]) == 1 and merged["supporters"][0]["name"] == "KindPatron"
+    assert len(merged["community_helpers"]) == 1 and merged["community_helpers"][0]["name"] == "u/RedditGuide"
     # Manual AliceQA entry preserved (not duplicated or overwritten by auto entry)
     alice_entries = [e for e in merged["testers"] if e["name"] == "AliceQA"]
     assert len(alice_entries) == 1 and alice_entries[0]["role"] == "Lead Tester"

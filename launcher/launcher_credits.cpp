@@ -179,7 +179,27 @@ bool is_safe_http_url(const std::string &u) {
     return u.rfind("https://", 0) == 0 || u.rfind("http://", 0) == 0;
 }
 
+bool has_handle_in(const std::vector<CreditEntry> &v, const std::string &low) {
+    for (const auto &e : v) {
+        if (to_lower_ascii(e.name) == low) return true;
+    }
+    return false;
+}
+
 }  // namespace
+
+int CreditsRoster::section_count_for(const std::string &handle) const {
+    const std::string low = to_lower_ascii(handle);
+    if (low.empty()) return 0;
+    int n = 0;
+    if (has_handle_in(supporters, low)) ++n;
+    if (has_handle_in(testers, low)) ++n;
+    if (has_handle_in(modders, low)) ++n;
+    if (has_handle_in(translators, low)) ++n;
+    if (has_handle_in(community_helpers, low)) ++n;
+    if (has_handle_in(special_thanks, low)) ++n;
+    return n;
+}
 
 bool parse_credits_json(const std::string &json_text, CreditsRoster &out_roster) {
     CreditsRoster parsed;
@@ -216,6 +236,9 @@ bool parse_credits_json(const std::string &json_text, CreditsRoster &out_roster)
             saw_known = true;
         } else if (key == "translators") {
             parse_credit_array(json_text, i, CreditCategory::Translators, parsed.translators);
+            saw_known = true;
+        } else if (key == "community_helpers") {
+            parse_credit_array(json_text, i, CreditCategory::CommunityHelpers, parsed.community_helpers);
             saw_known = true;
         } else if (key == "special_thanks") {
             parse_credit_array(json_text, i, CreditCategory::SpecialThanks, parsed.special_thanks);
@@ -321,7 +344,6 @@ void LauncherApp::ensure_credits_loaded(bool force_github_refresh) {
             credits_fetching_.store(false, std::memory_order_release);
         });
     }
-    // Apply completed background refresh on UI thread
     {
         std::lock_guard<std::mutex> lk(credits_mtx_);
         if (credits_has_pending_) {
@@ -338,46 +360,52 @@ void LauncherApp::render_credits_view(ID2D1RenderTarget *rt, D2D1_RECT_F view, c
     const float x1 = view.right;
     const float w = x1 - x0;
 
-    // 1. Controls Bar: Section Filter / Jump Index Pills + Sort + Refresh
-    float cy = view.top;
-    struct CatTab {
-        CreditCategory cat;
-        const char *id;
-        std::string label;
-        std::size_t count;
-    };
-    const CatTab cats[6] = {
-        {CreditCategory::All, "cred_cat_all",
-         nocturne::i18n::tr("launcher.credits.cat_all", "All"), credits_roster_.total_count()},
-        {CreditCategory::Supporters, "cred_cat_sup",
-         nocturne::i18n::tr("launcher.credits.cat_supporters", "Supporters"), credits_roster_.supporters.size()},
-        {CreditCategory::Testers, "cred_cat_tst",
-         nocturne::i18n::tr("launcher.credits.cat_testers", "Testers & Bug Hunters"), credits_roster_.testers.size()},
-        {CreditCategory::Modders, "cred_cat_mod",
-         nocturne::i18n::tr("launcher.credits.cat_modders", "Mod & Pack Makers"), credits_roster_.modders.size()},
-        {CreditCategory::Translators, "cred_cat_trn",
-         nocturne::i18n::tr("launcher.credits.cat_translators", "Translators & Artists"), credits_roster_.translators.size()},
-        {CreditCategory::SpecialThanks, "cred_cat_thx",
-         nocturne::i18n::tr("launcher.credits.cat_thanks", "Special Thanks"), credits_roster_.special_thanks.size()},
+    // Helper: draw bespoke procedural gothic crest medallion for each section
+    auto draw_crest_medallion = [&](D2D1_RECT_F r, D2D1_COLOR_F accent, const char *glyph, bool double_ring) {
+        const float cx = (r.left + r.right) * 0.5f;
+        const float cy = (r.top + r.bottom) * 0.5f;
+        const float rad = std::min(r.right - r.left, r.bottom - r.top) * 0.46f;
+        if (ID2D1SolidColorBrush *bg = solid_brush(rt, with_a(accent, 0.20f))) {
+            rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), rad, rad), bg);
+        }
+        if (ID2D1SolidColorBrush *ring = solid_brush(rt, with_a(accent, 0.88f))) {
+            rt->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), rad, rad), ring, 1.4f);
+            if (double_ring) {
+                rt->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), rad * 0.78f, rad * 0.78f), ring, 0.9f);
+            }
+        }
+        draw_text(rt, glyph, fmt_card_title_, r, accent,
+                  DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
     };
 
-    // Row A: Sort + Refresh on right, filter count summary on left
-    const std::string sort_lbl =
-        (credits_sort_ == CreditSort::AlphaAZ)
-            ? nocturne::i18n::tr("launcher.credits.sort_az", "Sort: A–Z")
-            : ((credits_sort_ == CreditSort::Newest)
-                   ? nocturne::i18n::tr("launcher.credits.sort_newest", "Sort: Newest")
-                   : nocturne::i18n::tr("launcher.credits.sort_featured", "Sort: Featured"));
-    const D2D1_RECT_F r_ref{x1 - 116.0f, cy, x1, cy + 28.0f};
-    const D2D1_RECT_F r_sort{r_ref.left - 138.0f, cy, r_ref.left - 8.0f, cy + 28.0f};
+    // 1. Controls Bar: Live status + Rules/How to Join + Sort + Refresh
+    float cy = view.top;
+    const D2D1_RECT_F r_ref{x1 - 108.0f, cy, x1, cy + 28.0f};
+    const D2D1_RECT_F r_sort{r_ref.left - 134.0f, cy, r_ref.left - 8.0f, cy + 28.0f};
+    const D2D1_RECT_F r_rules{r_sort.left - 178.0f, cy, r_sort.left - 8.0f, cy + 28.0f};
 
     const std::string src_note = credits_fetching_.load(std::memory_order_acquire)
         ? nocturne::i18n::tr("launcher.credits.syncing", "Syncing latest community roster from GitHub...")
         : ((credits_roster_.source_label == "github")
                ? nocturne::i18n::tr("launcher.credits.source_live", "Live roster synced from GitHub")
                : nocturne::i18n::tr("launcher.credits.source_bundled", "Bundled roster (offline-safe)"));
-    draw_text(rt, src_note, fmt_small_, D2D1::RectF(x0 + 2.0f, cy + 5.0f, r_sort.left - 12.0f, cy + 24.0f), pal.text_dim);
+    draw_text(rt, src_note, fmt_small_, D2D1::RectF(x0 + 2.0f, cy + 5.0f, r_rules.left - 10.0f, cy + 24.0f), pal.text_dim);
 
+    draw_button(rt, "cred_rules_btn", r_rules,
+                nocturne::i18n::tr("launcher.credits.rules_btn", "★ How to Get Listed & Rules"),
+                with_a(pal.accent, 0.18f), pal.border_hi, col_rgba(255, 248, 224), false, [this]() {
+                    audio_.play(SoundCue::TabSwitch);
+                    credits_rules_open_ = true;
+                });
+    register_tooltip(r_rules, nocturne::i18n::tr("launcher.tooltip.credits_rules",
+        "View exact qualification rules, badges, Reddit & GitHub paths, multi-section eligibility, and fair-play terms."));
+
+    const std::string sort_lbl =
+        (credits_sort_ == CreditSort::AlphaAZ)
+            ? nocturne::i18n::tr("launcher.credits.sort_az", "Sort: A–Z")
+            : ((credits_sort_ == CreditSort::Newest)
+                   ? nocturne::i18n::tr("launcher.credits.sort_newest", "Sort: Newest")
+                   : nocturne::i18n::tr("launcher.credits.sort_featured", "Sort: Featured"));
     draw_button(rt, "cred_sort_btn", r_sort, sort_lbl, pal.card_bg, pal.border, pal.accent, false, [this]() {
         audio_.play(SoundCue::TabSwitch);
         credits_sort_ = static_cast<CreditSort>((static_cast<int>(credits_sort_) + 1) % 3);
@@ -399,12 +427,35 @@ void LauncherApp::render_credits_view(ID2D1RenderTarget *rt, D2D1_RECT_F view, c
         "Fetch the latest official Credits & Notable Mentions roster from GitHub."));
     cy += 36.0f;
 
-    // Row B: Category Filter / Index Pills (wrapped neatly if narrow)
+    // Row B: 7 Section Index / Filter Pills (wrapped neatly)
+    struct CatTab {
+        CreditCategory cat;
+        const char *id;
+        std::string label;
+        std::size_t count;
+    };
+    const CatTab cats[7] = {
+        {CreditCategory::All, "cred_cat_all",
+         nocturne::i18n::tr("launcher.credits.cat_all", "All"), credits_roster_.total_count()},
+        {CreditCategory::Supporters, "cred_cat_sup",
+         nocturne::i18n::tr("launcher.credits.cat_supporters", "Supporters"), credits_roster_.supporters.size()},
+        {CreditCategory::Testers, "cred_cat_tst",
+         nocturne::i18n::tr("launcher.credits.cat_testers", "Testers & Bug Hunters"), credits_roster_.testers.size()},
+        {CreditCategory::Modders, "cred_cat_mod",
+         nocturne::i18n::tr("launcher.credits.cat_modders", "Mod & Pack Makers"), credits_roster_.modders.size()},
+        {CreditCategory::Translators, "cred_cat_trn",
+         nocturne::i18n::tr("launcher.credits.cat_translators", "Translators & Artists"), credits_roster_.translators.size()},
+        {CreditCategory::CommunityHelpers, "cred_cat_com",
+         nocturne::i18n::tr("launcher.credits.cat_community", "Reddit & Community"), credits_roster_.community_helpers.size()},
+        {CreditCategory::SpecialThanks, "cred_cat_thx",
+         nocturne::i18n::tr("launcher.credits.cat_thanks", "Special Thanks"), credits_roster_.special_thanks.size()},
+    };
+
     float px = x0;
     const float pill_h = 26.0f;
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < 7; ++i) {
         const std::string lbl = cats[i].label + " (" + std::to_string(cats[i].count) + ")";
-        const float pw = std::clamp(static_cast<float>(lbl.size()) * 7.2f + 24.0f, 76.0f, 196.0f);
+        const float pw = std::clamp(static_cast<float>(lbl.size()) * 7.1f + 22.0f, 72.0f, 198.0f);
         if (px + pw > x1 && px > x0) {
             px = x0;
             cy += pill_h + 6.0f;
@@ -436,59 +487,64 @@ void LauncherApp::render_credits_view(ID2D1RenderTarget *rt, D2D1_RECT_F view, c
     float y = scroll_view.top - credits_scroll_;
     const float content_top = y;
 
-    // 2a. HARDCODED UNMOVABLE CREATORS SECTION (Always pinned at the very top!)
+    // 2a. HARDCODED UNMOVABLE CREATORS HONOR CARD (Always pinned at the very top!)
     {
         draw_text(rt, nocturne::i18n::tr("launcher.credits.sec_creators", "CREATORS  •  PROJECT FOUNDERS"),
                   fmt_pill_, D2D1::RectF(x0 + 2.0f, y, x1, y + 18.0f), pal.accent);
         y += 22.0f;
-        const D2D1_RECT_F cr{x0, y, x1, y + 76.0f};
+        const D2D1_RECT_F cr{x0, y, x1, y + 80.0f};
         const D2D1_ROUNDED_RECT crr = D2D1::RoundedRect(cr, 10.0f, 10.0f);
-        fill_hgrad_rounded(rt, crr, with_a(pal.accent_crimson, 0.34f), with_a(pal.accent, 0.14f));
+        fill_hgrad_rounded(rt, crr, with_a(pal.accent_crimson, 0.38f), with_a(pal.accent, 0.16f));
         if (ID2D1SolidColorBrush *bd = solid_brush(rt, pal.border_hi)) {
-            rt->DrawRoundedRectangle(crr, bd, 1.4f);
+            rt->DrawRoundedRectangle(crr, bd, 1.6f);
         }
+        draw_crest_medallion(D2D1::RectF(cr.left + 14.0f, cr.top + 16.0f, cr.left + 62.0f, cr.top + 64.0f),
+                             pal.accent, "★", true);
         draw_text(rt, "The NfgBro's — NfgOdin & NfgAnarchy", fmt_card_title_,
-                  D2D1::RectF(cr.left + 16.0f, cr.top + 10.0f, cr.right - 16.0f, cr.top + 32.0f),
+                  D2D1::RectF(cr.left + 74.0f, cr.top + 10.0f, cr.right - 16.0f, cr.top + 32.0f),
                   col_rgba(255, 250, 236));
         draw_text(rt, nocturne::i18n::tr("launcher.credits.creators_role", "Creators & Lead Engineers  •  Shadow Hearts: Nocturne"),
-                  fmt_body_, D2D1::RectF(cr.left + 16.0f, cr.top + 32.0f, cr.right - 16.0f, cr.top + 50.0f), pal.accent);
+                  fmt_body_, D2D1::RectF(cr.left + 74.0f, cr.top + 33.0f, cr.right - 16.0f, cr.top + 51.0f), pal.accent);
         draw_text(rt, nocturne::i18n::tr("launcher.credits.creators_note",
                   "Native C++20 static recompilation, PS1/PS2 runtimes, Gothic Launcher, Director's Cut Upgrader, Co-op & Mod Engine."),
-                  fmt_small_, D2D1::RectF(cr.left + 16.0f, cr.top + 51.0f, cr.right - 16.0f, cr.bottom - 6.0f), pal.text_dim);
-        y += 90.0f;
+                  fmt_small_, D2D1::RectF(cr.left + 74.0f, cr.top + 53.0f, cr.right - 16.0f, cr.bottom - 6.0f), pal.text_dim);
+        y += 94.0f;
     }
 
-    // 2b. Ordered Community Sections: Supporters -> Testers & Bug Hunters -> Mod Makers -> Translators & Artists -> Special Thanks
+    // 2b. 6 Ordered Community Sections — each with its own bespoke badge crest & honor card styling!
     struct SectionSpec {
         CreditCategory cat;
         std::string heading;
         D2D1_COLOR_F badge_col;
+        const char *crest_glyph;
         const std::vector<CreditEntry> *list;
     };
-    const SectionSpec sections[5] = {
+    const SectionSpec sections[6] = {
         {CreditCategory::Supporters,
          nocturne::i18n::tr("launcher.credits.sec_supporters", "SUPPORTERS & DONATORS  •  VOLUNTARY THANK YOU"),
-         col_rgba(220, 96, 118), &credits_roster_.supporters},
+         col_rgba(226, 92, 118), "♥", &credits_roster_.supporters},
         {CreditCategory::Testers,
          nocturne::i18n::tr("launcher.credits.sec_testers", "PLAYTESTERS & BUG HUNTERS"),
-         col_rgba(232, 186, 86), &credits_roster_.testers},
+         col_rgba(236, 190, 82), "◈", &credits_roster_.testers},
         {CreditCategory::Modders,
          nocturne::i18n::tr("launcher.credits.sec_modders", "MOD & HD PACK MAKERS"),
-         col_rgba(154, 130, 238), &credits_roster_.modders},
+         col_rgba(164, 134, 244), "⚙", &credits_roster_.modders},
         {CreditCategory::Translators,
          nocturne::i18n::tr("launcher.credits.sec_translators", "TRANSLATORS & ARTISTS"),
-         col_rgba(92, 194, 174), &credits_roster_.translators},
+         col_rgba(88, 202, 180), "✦", &credits_roster_.translators},
+        {CreditCategory::CommunityHelpers,
+         nocturne::i18n::tr("launcher.credits.sec_community", "REDDIT & COMMUNITY HELPERS  •  r/ShadowHeartsNocturne"),
+         col_rgba(244, 146, 72), "✧", &credits_roster_.community_helpers},
         {CreditCategory::SpecialThanks,
          nocturne::i18n::tr("launcher.credits.sec_thanks", "SPECIAL THANKS & OPEN-SOURCE FOUNDATIONS"),
-         col_rgba(164, 184, 214), &credits_roster_.special_thanks},
+         col_rgba(166, 188, 218), "❖", &credits_roster_.special_thanks},
     };
 
     int btn_seq = 0;
-    for (int s = 0; s < 5; ++s) {
+    for (int s = 0; s < 6; ++s) {
         if (credits_filter_ != CreditCategory::All && credits_filter_ != sections[s].cat) continue;
         const auto sorted = sort_credit_entries(*sections[s].list, credits_sort_);
         if (sorted.empty()) {
-            // In "All" mode, hide empty sections cleanly; when a specific empty filter is selected, show a helpful note.
             if (credits_filter_ == CreditCategory::All) continue;
             draw_text(rt, sections[s].heading, fmt_pill_, D2D1::RectF(x0 + 2.0f, y, x1, y + 18.0f), sections[s].badge_col);
             y += 24.0f;
@@ -503,49 +559,54 @@ void LauncherApp::render_credits_view(ID2D1RenderTarget *rt, D2D1_RECT_F view, c
                   fmt_pill_, D2D1::RectF(x0 + 2.0f, y, x1, y + 18.0f), sections[s].badge_col);
         y += 22.0f;
 
-        const float card_h = 62.0f;
+        const float card_h = 68.0f;
         const float gap = 8.0f;
         for (const auto &e : sorted) {
             const D2D1_RECT_F er{x0, y, x1, y + card_h};
             if (er.bottom >= scroll_view.top - 10.0f && er.top <= scroll_view.bottom + 10.0f) {
-                const D2D1_ROUNDED_RECT err = D2D1::RoundedRect(er, 8.0f, 8.0f);
-                if (ID2D1SolidColorBrush *bg = solid_brush(rt, pal.card_bg)) {
-                    rt->FillRoundedRectangle(err, bg);
+                const D2D1_ROUNDED_RECT err = D2D1::RoundedRect(er, 9.0f, 9.0f);
+                // Bespoke section-tinted Honor Card gradient + border
+                fill_hgrad_rounded(rt, err, with_a(sections[s].badge_col, 0.14f), pal.card_bg);
+                if (ID2D1SolidColorBrush *bd = solid_brush(rt, with_a(sections[s].badge_col, 0.58f))) {
+                    rt->DrawRoundedRectangle(err, bd, 1.15f);
                 }
-                if (ID2D1SolidColorBrush *bd = solid_brush(rt, with_a(pal.border, 0.72f))) {
-                    rt->DrawRoundedRectangle(err, bd, 1.0f);
-                }
-                if (ID2D1SolidColorBrush *bar = solid_brush(rt, with_a(sections[s].badge_col, 0.85f))) {
-                    rt->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(er.left + 2.0f, er.top + 8.0f, er.left + 5.0f, er.bottom - 8.0f), 2.0f, 2.0f), bar);
-                }
+
+                // Section Crest Medallion (Bug Hunters with 5+ verified issues get double-ring gold seal!)
+                const bool is_bug_hunter = (sections[s].cat == CreditCategory::Testers && e.count >= 5);
+                draw_crest_medallion(D2D1::RectF(er.left + 12.0f, er.top + 14.0f, er.left + 52.0f, er.top + 54.0f),
+                                     sections[s].badge_col, is_bug_hunter ? "⚔" : sections[s].crest_glyph,
+                                     is_bug_hunter || sections[s].cat == CreditCategory::Supporters);
 
                 const bool has_url = is_safe_http_url(e.url);
+                const float text_left = er.left + 64.0f;
                 const float text_right = has_url ? (er.right - 96.0f) : (er.right - 14.0f);
 
-                // Name + Role pill on top line
-                draw_text(rt, e.name, fmt_card_title_,
-                          D2D1::RectF(er.left + 16.0f, er.top + 8.0f, er.left + std::min(340.0f, w * 0.45f), er.top + 30.0f),
-                          col_rgba(248, 244, 234));
+                // Name + Multi-section badge + Role pill on top line
+                const int multi_sec = credits_roster_.section_count_for(e.name);
+                const std::string display_name = (multi_sec >= 2)
+                    ? (e.name + "  ★" + std::to_string(multi_sec) + "x")
+                    : e.name;
+                draw_text(rt, display_name, fmt_card_title_,
+                          D2D1::RectF(text_left, er.top + 9.0f, text_left + std::min(340.0f, w * 0.44f), er.top + 31.0f),
+                          col_rgba(250, 246, 236));
                 if (!e.role.empty()) {
                     const std::string badge_txt = e.count > 0 ? (e.role + "  •  " + std::to_string(e.count)) : e.role;
                     draw_text(rt, badge_txt, fmt_pill_,
-                              D2D1::RectF(er.left + std::min(348.0f, w * 0.46f), er.top + 10.0f, text_right, er.top + 28.0f),
+                              D2D1::RectF(text_left + std::min(346.0f, w * 0.45f), er.top + 11.0f, text_right, er.top + 29.0f),
                               sections[s].badge_col, DWRITE_TEXT_ALIGNMENT_TRAILING);
                 }
-                // Contribution note on bottom line
                 if (!e.note.empty()) {
                     draw_text(rt, e.note, fmt_small_,
-                              D2D1::RectF(er.left + 16.0f, er.top + 32.0f, text_right, er.bottom - 6.0f),
+                              D2D1::RectF(text_left, er.top + 34.0f, text_right, er.bottom - 6.0f),
                               pal.text_dim);
                 }
-                // Optional clickable Profile Link button
                 if (has_url) {
                     const std::string bid = "cred_link_" + std::to_string(btn_seq++);
-                    const D2D1_RECT_F lr{er.right - 84.0f, er.top + 17.0f, er.right - 12.0f, er.bottom - 17.0f};
+                    const D2D1_RECT_F lr{er.right - 84.0f, er.top + 19.0f, er.right - 12.0f, er.bottom - 19.0f};
                     const std::wstring wurl = utf8_to_wide(e.url);
                     draw_button(rt, bid, lr,
                                 nocturne::i18n::tr("launcher.links.open", "Open") + " ↗",
-                                with_a(sections[s].badge_col, 0.16f), with_a(sections[s].badge_col, 0.65f),
+                                with_a(sections[s].badge_col, 0.18f), with_a(sections[s].badge_col, 0.72f),
                                 pal.text, false, [this, wurl]() {
                                     audio_.play(SoundCue::TabSwitch);
                                     ShellExecuteW(hwnd_, L"open", wurl.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
@@ -560,7 +621,7 @@ void LauncherApp::render_credits_view(ID2D1RenderTarget *rt, D2D1_RECT_F view, c
 
     // Quiet community invite footer
     draw_text(rt, nocturne::i18n::tr("launcher.credits.footer_invite",
-              "Want to help test, report confirmed bugs (5+ = Bug Hunter), translate, make mods, or contribute art? Join r/ShadowHeartsNocturne or GitHub!"),
+              "Want to earn a section badge? Click '★ How to Get Listed & Rules' above — help on r/ShadowHeartsNocturne or GitHub (multi-section badges supported)!"),
               fmt_small_, D2D1::RectF(x0 + 4.0f, y + 4.0f, x1 - 4.0f, y + 36.0f), pal.text_dim);
     y += 44.0f;
 
@@ -570,6 +631,94 @@ void LauncherApp::render_credits_view(ID2D1RenderTarget *rt, D2D1_RECT_F view, c
 
     has_clip_rect_ = false;
     rt->PopAxisAlignedClip();
+}
+
+void LauncherApp::render_credits_rules_modal(ID2D1RenderTarget *rt, float w, float h, const Palette &pal) {
+    if (!credits_rules_open_) return;
+
+    if (ID2D1SolidColorBrush *dim = solid_brush(rt, col_rgba(4, 3, 10, 0.78f))) {
+        rt->FillRectangle(D2D1::RectF(0.0f, 0.0f, w, h), dim);
+    }
+    const float mw = std::min(760.0f, w - 80.0f);
+    const float mh = std::min(560.0f, h - 72.0f);
+    const D2D1_RECT_F box{(w - mw) * 0.5f, (h - mh) * 0.5f, (w + mw) * 0.5f, (h + mh) * 0.5f};
+    const D2D1_ROUNDED_RECT brr = D2D1::RoundedRect(box, 12.0f, 12.0f);
+    fill_hgrad_rounded(rt, brr, col_rgba(26, 20, 38, 0.98f), col_rgba(14, 12, 24, 0.98f));
+    if (ID2D1SolidColorBrush *bd = solid_brush(rt, pal.border_hi)) {
+        rt->DrawRoundedRectangle(brr, bd, 1.5f);
+    }
+
+    float y = box.top + 18.0f;
+    const float x0 = box.left + 24.0f;
+    const float x1 = box.right - 24.0f;
+
+    draw_text(rt, nocturne::i18n::tr("launcher.credits.rules_title", "HOW TO GET FEATURED  •  BADGES, RULES & TERMS"),
+              fmt_h2_, D2D1::RectF(x0, y, x1 - 80.0f, y + 28.0f), pal.accent);
+    const D2D1_RECT_F r_close{x1 - 76.0f, y - 2.0f, x1, y + 26.0f};
+    draw_button(rt, "cred_rules_close", r_close, nocturne::i18n::tr("launcher.common.close", "Close"),
+                pal.card_bg, pal.border, pal.text, false, [this]() {
+                    audio_.play(SoundCue::TabSwitch);
+                    credits_rules_open_ = false;
+                });
+    y += 38.0f;
+
+    struct RuleLine {
+        const char *glyph;
+        D2D1_COLOR_F col;
+        std::string title;
+        std::string desc;
+    };
+    const RuleLine lines[6] = {
+        {"♥", col_rgba(226, 92, 118),
+         nocturne::i18n::tr("launcher.credits.rule_supporters_t", "Supporters & Donators (Voluntary Opt-In)"),
+         nocturne::i18n::tr("launcher.credits.rule_supporters_d", "Voluntary thank-you list for PayPal supporters who opt in with a chosen handle. Donations never buy perks, content, or priority.")},
+        {"◈", col_rgba(236, 190, 82),
+         nocturne::i18n::tr("launcher.credits.rule_testers_t", "Playtesters (1+) & Bug Hunters (5+ Verified Issues)"),
+         nocturne::i18n::tr("launcher.credits.rule_testers_d", "Auto-tracked on GitHub Issues labeled 'confirmed', 'bug', or 'playtest'. 1+ = Playtester; 5+ = upgraded to double-ring Bug Hunter (⚔).")},
+        {"⚙", col_rgba(164, 134, 244),
+         nocturne::i18n::tr("launcher.credits.rule_modders_t", "Mod & HD Pack Makers"),
+         nocturne::i18n::tr("launcher.credits.rule_modders_d", "Auto-added on merged GitHub PRs to assets/mods/ or tools/mod_studio/, or curated for standout community HD texture/FMV packs.")},
+        {"✦", col_rgba(88, 202, 180),
+         nocturne::i18n::tr("launcher.credits.rule_translators_t", "Translators & Artists"),
+         nocturne::i18n::tr("launcher.credits.rule_translators_d", "Auto-added on merged PRs improving assets/lang/*.json translations or contributing original human-made covers, icons, or card art.")},
+        {"✧", col_rgba(244, 146, 72),
+         nocturne::i18n::tr("launcher.credits.rule_community_t", "Reddit & Community Helpers (r/ShadowHeartsNocturne)"),
+         nocturne::i18n::tr("launcher.credits.rule_community_d", "Not on GitHub? Consistently helping players troubleshoot, writing guides, or testing on r/ShadowHeartsNocturne earns a Reddit Helper badge!")},
+        {"★", pal.accent,
+         nocturne::i18n::tr("launcher.credits.rule_terms_t", "Multi-Section Badges, Anti-Spam & Privacy Terms"),
+         nocturne::i18n::tr("launcher.credits.rule_terms_d", "You can appear in multiple sections (★2x/★3x). Spam/duplicate/AI-slop issues are excluded, all updates are maintainer-reviewed, and you may request removal or rename anytime.")},
+    };
+
+    for (int i = 0; i < 6; ++i) {
+        const D2D1_RECT_F rr{x0, y, x1, y + 62.0f};
+        if (ID2D1SolidColorBrush *bg = solid_brush(rt, with_a(lines[i].col, 0.10f))) {
+            rt->FillRoundedRectangle(D2D1::RoundedRect(rr, 7.0f, 7.0f), bg);
+        }
+        if (ID2D1SolidColorBrush *bd = solid_brush(rt, with_a(lines[i].col, 0.42f))) {
+            rt->DrawRoundedRectangle(D2D1::RoundedRect(rr, 7.0f, 7.0f), bd, 1.0f);
+        }
+        draw_text(rt, lines[i].glyph, fmt_h2_, D2D1::RectF(rr.left + 8.0f, rr.top + 8.0f, rr.left + 38.0f, rr.bottom - 8.0f),
+                  lines[i].col, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+        draw_text(rt, lines[i].title, fmt_body_, D2D1::RectF(rr.left + 44.0f, rr.top + 6.0f, rr.right - 12.0f, rr.top + 24.0f),
+                  col_rgba(252, 246, 232));
+        draw_text(rt, lines[i].desc, fmt_small_, D2D1::RectF(rr.left + 44.0f, rr.top + 25.0f, rr.right - 12.0f, rr.bottom - 4.0f),
+                  pal.text_dim);
+        y += 68.0f;
+    }
+
+    // Bottom quick links: Reddit & GitHub
+    const D2D1_RECT_F r_red{x0, box.bottom - 44.0f, x0 + 236.0f, box.bottom - 14.0f};
+    const D2D1_RECT_F r_gh{r_red.right + 12.0f, box.bottom - 44.0f, r_red.right + 232.0f, box.bottom - 14.0f};
+    draw_button(rt, "cred_rules_reddit", r_red, "r/ShadowHeartsNocturne ↗",
+                with_a(col_rgba(244, 146, 72), 0.22f), col_rgba(244, 146, 72), col_rgba(255, 248, 234), false, [this]() {
+                    audio_.play(SoundCue::TabSwitch);
+                    ShellExecuteW(hwnd_, L"open", L"https://www.reddit.com/r/ShadowHeartsNocturne/", nullptr, nullptr, SW_SHOWNORMAL);
+                });
+    draw_button(rt, "cred_rules_gh", r_gh, "GitHub Issues & PRs ↗",
+                pal.card_bg, pal.border_hi, pal.accent, false, [this]() {
+                    audio_.play(SoundCue::TabSwitch);
+                    ShellExecuteW(hwnd_, L"open", L"https://github.com/NfgOdin/Shadow-Hearts-Nocturne/issues", nullptr, nullptr, SW_SHOWNORMAL);
+                });
 }
 
 #endif  // _WIN32

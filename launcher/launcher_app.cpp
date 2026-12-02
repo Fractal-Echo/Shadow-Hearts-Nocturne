@@ -1973,6 +1973,7 @@ void LauncherApp::render_frame(ID2D1RenderTarget *rt, float w, float h) {
     render_launcher_settings_modal(rt, w, h, pal);
     render_quick_update_modal(rt, w, h, pal);
     render_bug_report_modal(rt, w, h, pal);
+    render_credits_rules_modal(rt, w, h, pal);
     render_lang_popup(rt, w, h, pal);
     render_hover_tooltip(rt, w, h, pal);
     render_lightbox(rt, w, h, pal);

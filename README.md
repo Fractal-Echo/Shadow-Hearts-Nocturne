@@ -24,7 +24,7 @@
 
 *Unified inside a single 1890s Gothic Direct2D Soul Chronicle Hub (`Shadow Hearts Nocturne.exe`), powered by native C++20 static recompilation (`psxrecomp` + customized `ps2-native-recomp`) with a Shared Engine + Per-Game `game.dll` architecture for fast Quick Updates, a clean-room *Covenant* Director's Cut Upgrader, *Koudelka* high-poly `.glb` 3D Model Swaps, Online & LAN Co-op (Beta), a 4-Layer Lua/C++ Mod Engine, an interactive Grimoire Archives Library, and the opt-in Soul Tarot Card Game (Beta).*
 
-[**✨ What's New**](#whats-new-in-nightly-vs-main) · [**🏁 Stable Release (`main`)**](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/tree/main) · [**⬇ Direct Download (`Nocturne-main-v1.0.0-Win.zip`)**](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/releases/download/v1.0.0/Nocturne-main-v1.0.0-Win.zip) · [**🚀 Quick Start**](#quick-start-5-minutes-to-play) · [**📖 All Tutorials**](#complete-step-by-step-tutorials) · [**💬 Reddit (`r/ShadowHeartsNocturne`)**](https://www.reddit.com/r/ShadowHeartsNocturne/) · [**🛠 FAQ**](#troubleshooting--faq)
+[**✨ What's New**](#whats-new-in-nightly-vs-main) · [**🏁 Stable Release (`main`)**](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/tree/main) · [**⬇ Direct Download (`Nocturne-main-v1.0.0-Win.zip`)**](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/releases/download/v1.0.0/Nocturne-main-v1.0.0-Win.zip) · [**🚀 Quick Start**](#quick-start-5-minutes-to-play) · [**🏆 Credits & How to Join**](#-credits-notable-mentions--how-to-get-featured) · [**💬 Reddit (`r/ShadowHeartsNocturne`)**](https://www.reddit.com/r/ShadowHeartsNocturne/) · [**🛠 FAQ**](#troubleshooting--faq)
 
 </div>
 
@@ -708,6 +708,33 @@ Want to talk about **Shadow Hearts: Nocturne**, share your **mods or HD texture/
 
 - **Official Subreddit:** [**reddit.com/r/ShadowHeartsNocturne**](https://www.reddit.com/r/ShadowHeartsNocturne/) — The hub for community discussion, mod showcases, feature ideas, guides, and general feedback!
 - **Found a Bug or Crash?** Click the **Bug icon** in the top-right bar of `Shadow Hearts Nocturne.exe` (next to the Reddit & GitHub buttons) to auto-generate a privacy-scrubbed diagnostic stat sheet + pre-filled [**GitHub Issue**](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/issues) in one click.
+
+---
+
+## 🏆 Credits, Notable Mentions & How to Get Featured
+
+**Shadow Hearts: Nocturne** includes a full, scrollable **Credits & Notable Mentions** showcase directly inside the Launcher (**About & Links → Credits & Notable Mentions**) with live GitHub syncing, section filter pills, sorting (`Featured` / `A–Z` / `Newest`), clickable profile links, and **bespoke gothic crest badges & honor cards for every section**.
+
+**Yes — you can appear in multiple sections!** If you help in more than one area (for example, you earn **Bug Hunter** on GitHub *and* publish a **Mod** *and* help newcomers on **Reddit**), you earn a badge card in **every** qualifying section plus a multi-section **`★2x` / `★3x`** star indicator.
+
+### Section Hierarchy, Badges & Exact Qualification Rules
+
+| Order | Section & Crest Badge | How You Get Added / Upgraded | Auto or Curated? |
+| :---: | :--- | :--- | :--- |
+| **1** | **★ Creators & Founders** *(Pinned)* | **The NfgBro's — NfgOdin & NfgAnarchy** (hardcoded & unmovable at the top of the Credits page). | Pinned in C++ |
+| **2** | **♥ Supporters & Donators** *(Double-Ring Ruby Seal)* | Voluntary opt-in thank-you for PayPal supporters who want a chosen handle listed. **Donations are voluntary gifts and never purchase perks, content, or priority.** | Manual opt-in |
+| **3** | **◈ Playtesters → ⚔ Bug Hunters** *(Double-Ring Gold Seal)* | Report verified bugs or playthrough reports on [GitHub Issues](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/issues) labeled `confirmed`, `bug`, or `playtest`. **`1+` verified issue = Playtester**; **`5+` verified issues = automatically upgraded to Bug Hunter (`⚔`)**. | Auto via GitHub Action *(Review PR)* |
+| **4** | **⚙ Mod & HD Pack Makers** *(Amethyst Crest)* | Merge a PR touching `assets/mods/` or `tools/mod_studio/`, or release a standout community HD texture/FMV pack. | Auto (PRs) + Curated |
+| **5** | **✦ Translators & Artists** *(Jade Crest)* | Merge a PR improving any `assets/lang/*.json` translation pack or contributing original **human-made** cover art, icons, or Soul Tarot illustrations. | Auto (PRs) + Curated |
+| **6** | **✧ Reddit & Community Helpers** *(Ember Crest)* | **Not on GitHub? No problem!** Consistently helping players troubleshoot, writing guides, testing builds, or answering setup questions on [**r/ShadowHeartsNocturne**](https://www.reddit.com/r/ShadowHeartsNocturne/) earns a **Reddit Helper** badge with your `u/<handle>` link. | Maintainer-curated |
+| **7** | **❖ Special Thanks & Open Source** *(Silver Crest)* | Other merged GitHub code/doc PRs (`Contributor`) plus the open-source foundations powering Nocturne (`SDL2`, `wgpu-native`, `Lua 5.4`, `llvm-mingw`). | Auto (PRs) + Curated |
+
+### Fair-Play Rules, Anti-Spam & Privacy Terms
+1. **Zero Spam Farming:** Raw unlabeled issues, duplicates, `invalid`, `spam`, `wontfix`, `not_planned`, or low-effort/AI-generated issue spam are strictly excluded from Playtester & Bug Hunter counts.
+2. **Maintainer Review Gate:** The automated weekly bot ([`scripts/sync_credits.py`](scripts/sync_credits.py) / [`.github/workflows/sync-credits.yml`](.github/workflows/sync-credits.yml)) always opens a **Review PR** against `nightly` — no automated name is ever published without maintainer approval.
+3. **Manual Entries Protected:** All manual entries (Supporters, Reddit Helpers, custom role notes) are preserved untouched across every automated sync.
+4. **Privacy & Opt-Out Anytime:** We only list public handles/nicknames (never real names or private PayPal emails without explicit opt-in). Anyone listed can request a handle change, link update, or full removal at any time via GitHub Issues or `r/ShadowHeartsNocturne`.
+5. **Voluntary Support Disclaimer:** Supporting via PayPal is a voluntary gift to help cover development time and Co-op relay server costs — it never buys software features, game content, or guaranteed placement.
 
 ---
 

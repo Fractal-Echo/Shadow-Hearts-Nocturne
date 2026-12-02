@@ -748,6 +748,23 @@
     "launcher.credits.sec_translators": "TRANSLATORS & ARTISTS",
     "launcher.credits.sec_thanks": "SPECIAL THANKS & OPEN-SOURCE FOUNDATIONS",
     "launcher.credits.empty_section": "No entries in this category yet — contributors, verified testers, and opt-in supporters appear here as the community grows!",
-    "launcher.credits.footer_invite": "Want to help test, report confirmed bugs (5+ = Bug Hunter), translate, make mods, or contribute art? Join r/ShadowHeartsNocturne or GitHub!"
+    "launcher.credits.footer_invite": "Want to earn a section badge? Click '★ How to Get Listed & Rules' above — help on r/ShadowHeartsNocturne or GitHub (multi-section badges supported)!",
+    "launcher.credits.rules_btn": "★ How to Get Listed & Rules",
+    "launcher.tooltip.credits_rules": "View exact qualification rules, badges, Reddit & GitHub paths, multi-section eligibility, and fair-play terms.",
+    "launcher.credits.cat_community": "Reddit & Community",
+    "launcher.credits.sec_community": "REDDIT & COMMUNITY HELPERS  •  r/ShadowHeartsNocturne",
+    "launcher.credits.rules_title": "HOW TO GET FEATURED  •  BADGES, RULES & TERMS",
+    "launcher.credits.rule_supporters_t": "Supporters & Donators (Voluntary Opt-In)",
+    "launcher.credits.rule_supporters_d": "Voluntary thank-you list for PayPal supporters who opt in with a chosen handle. Donations never buy perks, content, or priority.",
+    "launcher.credits.rule_testers_t": "Playtesters (1+) & Bug Hunters (5+ Verified Issues)",
+    "launcher.credits.rule_testers_d": "Auto-tracked on GitHub Issues labeled 'confirmed', 'bug', or 'playtest'. 1+ = Playtester; 5+ = upgraded to double-ring Bug Hunter (⚔).",
+    "launcher.credits.rule_modders_t": "Mod & HD Pack Makers",
+    "launcher.credits.rule_modders_d": "Auto-added on merged GitHub PRs to assets/mods/ or tools/mod_studio/, or curated for standout community HD texture/FMV packs.",
+    "launcher.credits.rule_translators_t": "Translators & Artists",
+    "launcher.credits.rule_translators_d": "Auto-added on merged PRs improving assets/lang/*.json translations or contributing original human-made covers, icons, or card art.",
+    "launcher.credits.rule_community_t": "Reddit & Community Helpers (r/ShadowHeartsNocturne)",
+    "launcher.credits.rule_community_d": "Not on GitHub? Consistently helping players troubleshoot, writing guides, or testing on r/ShadowHeartsNocturne earns a Reddit Helper badge!",
+    "launcher.credits.rule_terms_t": "Multi-Section Badges, Anti-Spam & Privacy Terms",
+    "launcher.credits.rule_terms_d": "You can appear in multiple sections (★2x/★3x). Spam/duplicate/AI-slop issues are excluded, all updates are maintainer-reviewed, and you may request removal or rename anytime."
   }
 }

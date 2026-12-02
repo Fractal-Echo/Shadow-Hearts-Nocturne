@@ -179,7 +179,7 @@ def merge_credits_roster(existing: Dict[str, Any], auto_sections: Dict[str, List
     """Merge auto-generated entries into existing credits.json while preserving all manual entries."""
     out = json.loads(json.dumps(existing))
     out["version"] = int(out.get("version") or 1)
-    for sec_key in ("supporters", "testers", "modders", "translators", "special_thanks"):
+    for sec_key in ("supporters", "testers", "modders", "translators", "community_helpers", "special_thanks"):
         cur_list = list(out.get(sec_key) or [])
         manual_items = [e for e in cur_list if e.get("manual", True)]
         manual_names: Set[str] = {(e.get("name") or "").strip().lower() for e in manual_items}

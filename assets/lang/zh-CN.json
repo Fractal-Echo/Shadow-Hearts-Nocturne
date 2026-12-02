@@ -748,6 +748,23 @@
     "launcher.credits.sec_translators": "翻译与画师",
     "launcher.credits.sec_thanks": "特别鸣谢与开源基石",
     "launcher.credits.empty_section": "此分类暂无条目 — 贡献者、经验证的测试员与自愿署名的赞助者将显示在此处。",
-    "launcher.credits.footer_invite": "想参与测试、提交已确认 Bug（5 个以上晋升漏洞猎人）、翻译、制作 Mod 或绘制美术？欢迎加入 r/ShadowHeartsNocturne 或 GitHub！"
+    "launcher.credits.footer_invite": "想赢取分区徽章？点击上方「★ 上榜方式与规则」了解如何通过 r/ShadowHeartsNocturne 或 GitHub 参与（支持多分区叠加）！",
+    "launcher.credits.rules_btn": "★ 上榜方式与规则",
+    "launcher.tooltip.credits_rules": "查看各分区徽章获取条件、Reddit 与 GitHub 参与方式、跨分区徽章及公平条款。",
+    "launcher.credits.cat_community": "Reddit 与社区",
+    "launcher.credits.sec_community": "REDDIT 与社区热心帮手  •  r/ShadowHeartsNocturne",
+    "launcher.credits.rules_title": "如何上榜  •  分区徽章、规则与条款",
+    "launcher.credits.rule_supporters_t": "赞助者与支持者（自愿署名）",
+    "launcher.credits.rule_supporters_d": "面向自愿提供昵称的 PayPal 赞助者的诚挚感谢名单。赞助绝不用于购买任何特权、内容或优先权。",
+    "launcher.credits.rule_testers_t": "测试员（1+）与漏洞猎人（5+ 已确认报告）",
+    "launcher.credits.rule_testers_d": "自动统计带有 'confirmed'、'bug' 或 'playtest' 标签的 GitHub Issues：1+ 成为测试员；5+ 晋升双环漏洞猎人（⚔）。",
+    "launcher.credits.rule_modders_t": "Mod 与高清材质包作者",
+    "launcher.credits.rule_modders_d": "向 assets/mods/ 或 tools/mod_studio/ 合并 PR 自动上榜，优秀社区高清材质/视频包作者也会由维护者收录。",
+    "launcher.credits.rule_translators_t": "翻译与画师",
+    "launcher.credits.rule_translators_d": "提交 PR 改进 assets/lang/*.json 翻译或贡献原创手绘封面、图标与卡牌插画合并后自动上榜。",
+    "launcher.credits.rule_community_t": "Reddit 与社区帮手（r/ShadowHeartsNocturne）",
+    "launcher.credits.rule_community_d": "不用 GitHub 也没关系！在 r/ShadowHeartsNocturne 持续帮助玩家排错、撰写攻略或测试即可获得 Reddit 帮手徽章。",
+    "launcher.credits.rule_terms_t": "多分区徽章、防刷屏与隐私条款",
+    "launcher.credits.rule_terms_d": "同一人可在多个分区同时上榜（★2x/★3x）。刷屏/重复/低质报告将被排除，所有更新均经维护者审核，随时可申请更名或移除。"
   }
 }

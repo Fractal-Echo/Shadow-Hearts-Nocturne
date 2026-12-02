@@ -748,6 +748,23 @@
     "launcher.credits.sec_translators": "ÜBERSETZER & KÜNSTLER",
     "launcher.credits.sec_thanks": "BESONDERER DANK & OPEN-SOURCE-GRUNDLAGEN",
     "launcher.credits.empty_section": "Noch keine Einträge in dieser Kategorie — Mitwirkende, geprüfte Tester und Unterstützer erscheinen hier.",
-    "launcher.credits.footer_invite": "Lust zu testen, bestätigte Bugs zu melden (5+ = Bug Hunter), zu übersetzen, Mods oder Kunst beizutragen? Komm auf r/ShadowHeartsNocturne oder GitHub!"
+    "launcher.credits.footer_invite": "Möchtest du ein Abzeichen verdienen? Klicke oben auf '★ Teilnehmen & Regeln' — hilf auf r/ShadowHeartsNocturne oder GitHub!",
+    "launcher.credits.rules_btn": "★ Teilnehmen & Regeln",
+    "launcher.tooltip.credits_rules": "Zeigt genaue Regeln, Abzeichen, Reddit- & GitHub-Wege, Mehrfach-Sektionen und Fair-Play-Bedingungen.",
+    "launcher.credits.cat_community": "Reddit & Community",
+    "launcher.credits.sec_community": "REDDIT- & COMMUNITY-HELFER  •  r/ShadowHeartsNocturne",
+    "launcher.credits.rules_title": "SO WIRST DU GELISTET  •  ABZEICHEN, REGELN & HINWEISE",
+    "launcher.credits.rule_supporters_t": "Unterstützer & Spender (Freiwillig / Opt-In)",
+    "launcher.credits.rule_supporters_d": "Freiwillige Danksagung für PayPal-Unterstützer mit gewähltem Nickname. Spenden kaufen niemals Vorteile, Inhalte oder Priorität.",
+    "launcher.credits.rule_testers_t": "Playtester (1+) & Bug-Hunter (5+ Bestätigte Meldungen)",
+    "launcher.credits.rule_testers_d": "Automatisch über GitHub Issues mit Label 'confirmed', 'bug' oder 'playtest'. 1+ = Playtester; 5+ = Doppelring-Bug-Hunter (⚔).",
+    "launcher.credits.rule_modders_t": "Mod- & HD-Pack-Ersteller",
+    "launcher.credits.rule_modders_d": "Automatisch bei gemergten PRs in assets/mods/ oder tools/mod_studio/, oder kuratiert für herausragende Community-HD-Packs.",
+    "launcher.credits.rule_translators_t": "Übersetzer & Künstler",
+    "launcher.credits.rule_translators_d": "Automatisch bei gemergten PRs für assets/lang/*.json oder handgemachte Cover, Icons und Illustrationen.",
+    "launcher.credits.rule_community_t": "Reddit- & Community-Helfer (r/ShadowHeartsNocturne)",
+    "launcher.credits.rule_community_d": "Nicht auf GitHub? Regelmäßige Hilfe beim Troubleshooting, Guides oder Tests auf r/ShadowHeartsNocturne verdienen das Reddit-Helper-Abzeichen!",
+    "launcher.credits.rule_terms_t": "Mehrfach-Abzeichen, Anti-Spam & Datenschutz",
+    "launcher.credits.rule_terms_d": "Du kannst in mehreren Sektionen stehen (★2x/★3x). Spam/Duplikate werden ausgeschlossen, alle Updates werden geprüft; Entfernung jederzeit möglich."
   }
 }

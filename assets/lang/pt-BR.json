@@ -748,6 +748,23 @@
     "launcher.credits.sec_translators": "TRADUTORES E ARTISTAS",
     "launcher.credits.sec_thanks": "AGRADECIMENTOS ESPECIAIS E CÓDIGO ABERTO",
     "launcher.credits.empty_section": "Nenhuma entrada nesta categoria ainda — colaboradores, testadores verificados e apoiadores aparecerão aqui.",
-    "launcher.credits.footer_invite": "Quer testar, reportar bugs confirmados (5+ = Bug Hunter), traduzir, criar mods ou enviar arte? Junte-se ao r/ShadowHeartsNocturne ou GitHub!"
+    "launcher.credits.footer_invite": "Quer conquistar uma insígnia? Clique em '★ Como Participar e Regras' acima — ajude no r/ShadowHeartsNocturne ou GitHub!",
+    "launcher.credits.rules_btn": "★ Como Participar e Regras",
+    "launcher.tooltip.credits_rules": "Ver regras exatas, insígnias, caminhos no Reddit e GitHub, múltiplas seções e termos de jogo limpo.",
+    "launcher.credits.cat_community": "Reddit e Comunidade",
+    "launcher.credits.sec_community": "AJUDANTES DO REDDIT E COMUNIDADE  •  r/ShadowHeartsNocturne",
+    "launcher.credits.rules_title": "COMO APARECER  •  INSÍGNIAS, REGRAS E TERMOS",
+    "launcher.credits.rule_supporters_t": "Apoiadores e Doadores (Opcional)",
+    "launcher.credits.rule_supporters_d": "Agradecimento voluntário para apoiadores via PayPal que escolherem um apelido. Doações nunca compram vantagens ou conteúdo.",
+    "launcher.credits.rule_testers_t": "Playtesters (1+) e Bug Hunters (5+ Relatos Verificados)",
+    "launcher.credits.rule_testers_d": "Rastreado em GitHub Issues com tag 'confirmed', 'bug' ou 'playtest'. 1+ = Playtester; 5+ = selo duplo Bug Hunter (⚔).",
+    "launcher.credits.rule_modders_t": "Criadores de Mods e Packs HD",
+    "launcher.credits.rule_modders_d": "Adicionados em PRs aceitos em assets/mods/ ou tools/mod_studio/, ou selecionados por packs HD de destaque.",
+    "launcher.credits.rule_translators_t": "Tradutores e Artistas",
+    "launcher.credits.rule_translators_d": "Adicionados em PRs que melhorem assets/lang/*.json ou enviem capas, ícones e artes originais feitas por humanos.",
+    "launcher.credits.rule_community_t": "Ajudantes no Reddit e Comunidade (r/ShadowHeartsNocturne)",
+    "launcher.credits.rule_community_d": "Não usa GitHub? Ajudar jogadores, escrever guias ou testar no r/ShadowHeartsNocturne garante a insígnia Reddit Helper!",
+    "launcher.credits.rule_terms_t": "Múltiplas Seções, Anti-Spam e Privacidade",
+    "launcher.credits.rule_terms_d": "Você pode aparecer em várias seções (★2x/★3x). Spam/duplicados são ignorados, tudo passa por revisão e você pode pedir remoção a qualquer hora."
   }
 }

@@ -1975,16 +1975,24 @@ void test_credits_roster_parse_and_sort() {
       "testers": [
         {"name": "AliceQA", "role": "Bug Hunter", "note": "5 confirmed reports", "url": "https://github.com/AliceQA", "added": "2026-12-02", "count": 5, "manual": false}
       ],
-      "modders": [],
+      "modders": [
+        {"name": "AliceQA", "role": "Mod Maker", "note": "Custom HUD mod", "added": "2026-12-02", "manual": false}
+      ],
       "translators": [],
+      "community_helpers": [
+        {"name": "u/RedditHelper", "role": "Reddit Helper", "note": "Answers setup questions on r/ShadowHeartsNocturne", "url": "https://www.reddit.com/u/RedditHelper", "added": "2026-12-02", "manual": true}
+      ],
       "special_thanks": [
         {"name": "SDL2", "role": "Open Source", "note": "Window & input", "url": "https://www.libsdl.org/", "added": "2026-12-01", "manual": true}
       ]
     })";
     launcher::CreditsRoster r;
     check(launcher::parse_credits_json(sample, r), "parse_credits_json parses valid credits.json");
-    check(r.supporters.size() == 2 && r.testers.size() == 1 && r.testers[0].count == 5 && r.special_thanks.size() == 1,
-          "parse_credits_json populates sections, counts, and URLs accurately");
+    check(r.supporters.size() == 2 && r.testers.size() == 1 && r.testers[0].count == 5 &&
+              r.modders.size() == 1 && r.community_helpers.size() == 1 && r.special_thanks.size() == 1,
+          "parse_credits_json populates all 6 sections, counts, and URLs accurately");
+    check(r.section_count_for("AliceQA") == 2 && r.section_count_for("u/RedditHelper") == 1,
+          "CreditsRoster::section_count_for detects multi-section contributors accurately");
 
     const auto az = launcher::sort_credit_entries(r.supporters, launcher::CreditSort::AlphaAZ);
     check(az.size() == 2 && az[0].name == "AmyPatron" && az[1].name == "ZedPatron",

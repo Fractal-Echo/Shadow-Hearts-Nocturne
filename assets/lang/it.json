@@ -748,6 +748,23 @@
     "launcher.credits.sec_translators": "TRADUTTORI E ARTISTI",
     "launcher.credits.sec_thanks": "RINGRAZIAMENTI SPECIALI E OPEN-SOURCE",
     "launcher.credits.empty_section": "Nessuna voce in questa categoria ancora — collaboratori, tester verificati e sostenitori appariranno qui.",
-    "launcher.credits.footer_invite": "Vuoi testare, segnalare bug confermati (5+ = Bug Hunter), tradurre, creare mod o disegnare? Unisciti a r/ShadowHeartsNocturne o GitHub!"
+    "launcher.credits.footer_invite": "Vuoi ottenere un badge? Clicca '★ Come Apparire e Regole' sopra — aiuta su r/ShadowHeartsNocturne o GitHub (supportati badge in più sezioni)!",
+    "launcher.credits.rules_btn": "★ Come Apparire e Regole",
+    "launcher.tooltip.credits_rules": "Visualizza regole esatte, badge, percorsi Reddit e GitHub, badge multipli e termini di correttezza.",
+    "launcher.credits.cat_community": "Reddit e Community",
+    "launcher.credits.sec_community": "AIUTANTI REDDIT E COMMUNITY  •  r/ShadowHeartsNocturne",
+    "launcher.credits.rules_title": "COME ESSERE INCLUSI  •  BADGE, REGOLE E TERMINI",
+    "launcher.credits.rule_supporters_t": "Sostenitori e Donatori (Volontario)",
+    "launcher.credits.rule_supporters_d": "Ringraziamento volontario per i sostenitori PayPal che scelgono un nickname. Le donazioni non acquistano mai vantaggi o contenuti.",
+    "launcher.credits.rule_testers_t": "Playtester (1+) e Bug Hunter (5+ Segnalazioni Verificate)",
+    "launcher.credits.rule_testers_d": "Tracciati su GitHub Issues con etichetta 'confirmed', 'bug' o 'playtest'. 1+ = Playtester; 5+ = sigillo doppio Bug Hunter (⚔).",
+    "launcher.credits.rule_modders_t": "Creatori di Mod e Pack HD",
+    "launcher.credits.rule_modders_d": "Aggiunti automaticamente con PR unite su assets/mods/ o tools/mod_studio/, o per pack HD della community.",
+    "launcher.credits.rule_translators_t": "Traduttori e Artisti",
+    "launcher.credits.rule_translators_d": "Aggiunti con PR unite su assets/lang/*.json o contributi di copertine, icone e illustrazioni originali fatte da umani.",
+    "launcher.credits.rule_community_t": "Aiutanti Reddit e Community (r/ShadowHeartsNocturne)",
+    "launcher.credits.rule_community_d": "Non usi GitHub? Aiutare i giocatori, scrivere guide o testare su r/ShadowHeartsNocturne fa ottenere il badge Reddit Helper!",
+    "launcher.credits.rule_terms_t": "Badge Multi-Sezione, Anti-Spam e Privacy",
+    "launcher.credits.rule_terms_d": "Puoi apparire in più sezioni (★2x/★3x). Spam e duplicati sono esclusi, ogni aggiornamento è revisionato e puoi chiedere la rimozione in qualsiasi momento."
   }
 }
