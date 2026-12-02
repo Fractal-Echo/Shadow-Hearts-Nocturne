@@ -126,6 +126,22 @@ void LauncherApp::render_memcard_manager(ID2D1RenderTarget *rt, D2D1_RECT_F view
     const float w = view.right - view.left;
     float cy = view.top;
 
+    // Experimental / Beta notice banner (Rule 13)
+    {
+        const D2D1_RECT_F br{x, cy, x + w, cy + 28.0f};
+        if (ID2D1SolidColorBrush *bg = solid_brush(rt, col_rgba(92, 48, 12, 0.72f))) {
+            rt->FillRoundedRectangle(D2D1::RoundedRect(br, 6.0f, 6.0f), bg);
+        }
+        if (ID2D1SolidColorBrush *bd = solid_brush(rt, col_rgba(245, 190, 82, 0.75f))) {
+            rt->DrawRoundedRectangle(D2D1::RoundedRect(br, 6.0f, 6.0f), bd, 1.0f);
+        }
+        draw_text(rt, nocturne::i18n::tr("launcher.beta.banner",
+                      "Experimental / Beta — Use at your own risk"),
+                  fmt_small_, D2D1::RectF(br.left + 12, br.top, br.right - 12, br.bottom),
+                  col_rgba(255, 232, 168), DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+        cy += 36.0f;
+    }
+
     bool busy_now = false;
     float prog_now = 0.0f;
     std::string stage_now;
