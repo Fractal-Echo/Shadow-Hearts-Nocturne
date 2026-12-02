@@ -48,6 +48,7 @@ if hasattr(sys.stderr, "reconfigure"):
 
 PINNED_CREATORS_LOWER = {"nfgodin", "nfganarchy"}
 VERIFIED_ISSUE_LABELS = {"bug", "confirmed", "playtest"}
+FEATURE_ISSUE_LABELS = {"enhancement", "feature", "feature-request"}
 EXCLUDED_ISSUE_LABELS = {"invalid", "duplicate", "spam", "wontfix"}
 
 _VIDEO_RE = re.compile(
@@ -145,12 +146,16 @@ def compute_auto_entries(
     """Compute spam-safe auto-promoted tiered entries grouped by credits.json section key."""
     stars_lower = {s.strip().lower() for s in (stargazers or set()) if s}
 
-    # 1. Count verified playtest / bug issues + screenshot/video evidence per author
+    # 1. Count verified playtest / bug issues + shipped feature requests per author
     issue_counts: Dict[str, int] = {}
     issue_has_img: Dict[str, bool] = {}
     issue_has_vid: Dict[str, bool] = {}
     issue_latest: Dict[str, str] = {}
     issue_display: Dict[str, str] = {}
+
+    feat_counts: Dict[str, int] = {}
+    feat_latest: Dict[str, str] = {}
+    feat_display: Dict[str, str] = {}
 
     for it in issues:
         if "pull_request" in it:
@@ -162,13 +167,25 @@ def compute_auto_entries(
         labels = {(lb.get("name") or "").strip().lower() for lb in (it.get("labels") or [])}
         if labels & EXCLUDED_ISSUE_LABELS:
             continue
-        is_verified = bool(labels & VERIFIED_ISSUE_LABELS) or (state == "closed" and reason == "completed")
-        if not is_verified:
-            continue
         user = (it.get("user") or {}).get("login") or ""
         if _is_ignored_user(user):
             continue
         key = user.lower()
+        created = (it.get("created_at") or today_iso)[:10]
+
+        # Shipped / accepted feature requests (labeled enhancement/feature AND closed as completed)
+        is_shipped_feature = bool(labels & FEATURE_ISSUE_LABELS) and (state == "closed" and reason == "completed")
+        if is_shipped_feature:
+            feat_display[key] = user
+            feat_counts[key] = feat_counts.get(key, 0) + 1
+            if key not in feat_latest or created > feat_latest[key]:
+                feat_latest[key] = created
+            if not (labels & VERIFIED_ISSUE_LABELS):
+                continue
+
+        is_verified = bool(labels & VERIFIED_ISSUE_LABELS) or (state == "closed" and reason == "completed")
+        if not is_verified:
+            continue
         body = it.get("body") or ""
         issue_display[key] = user
         issue_counts[key] = issue_counts.get(key, 0) + 1
@@ -176,9 +193,29 @@ def compute_auto_entries(
             issue_has_vid[key] = True
         if _IMAGE_RE.search(body):
             issue_has_img[key] = True
-        created = (it.get("created_at") or today_iso)[:10]
         if key not in issue_latest or created > issue_latest[key]:
             issue_latest[key] = created
+
+    community_ideas: List[Dict[str, Any]] = []
+    for key, cnt in sorted(feat_counts.items(), key=lambda kv: (-kv[1], kv[0])):
+        login = feat_display[key]
+        if cnt >= 5:
+            ftier, frole = (3, "Grand Visionary")
+        elif cnt >= 3:
+            ftier, frole = (2, "Feature Visionary")
+        else:
+            ftier, frole = (1, "Idea Architect")
+        community_ideas.append({
+            "name": login,
+            "role": frole,
+            "note": f"Proposed {cnt} accepted & shipped feature request{'s' if cnt != 1 else ''} on GitHub Issues.",
+            "url": f"https://github.com/{login}",
+            "added": feat_latest.get(key, today_iso),
+            "count": cnt,
+            "tier": ftier,
+            "stargazer": key in stars_lower,
+            "manual": False,
+        })
 
     testers: List[Dict[str, Any]] = []
     for key, cnt in sorted(issue_counts.items(), key=lambda kv: (-kv[1], kv[0])):
@@ -228,6 +265,7 @@ def compute_auto_entries(
         "testers": testers,
         "modders": [],
         "translators": [],
+        "community_helpers": community_ideas,
         "special_thanks": [],
     }
     for (section, ukey), cnt in sorted(pr_counts.items(), key=lambda kv: (-kv[1], kv[0][1])):

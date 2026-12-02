@@ -33,6 +33,12 @@ def main() -> int:
         {"user": {"login": "SpamTroll"}, "labels": [{"name": "bug"}], "state_reason": "not_planned", "body": "", "created_at": "2026-12-01T00:00:00Z"},
         # Creator NfgOdin -> excluded (pinned in C++)
         {"user": {"login": "NfgOdin"}, "labels": [{"name": "bug"}], "body": "", "created_at": "2026-12-01T00:00:00Z"},
+        # IdeaPerson: 1 shipped enhancement -> Idea Architect (tier 1)
+        {"user": {"login": "IdeaPerson"}, "state": "closed", "state_reason": "completed", "labels": [{"name": "enhancement"}], "body": "Add .DDS!", "created_at": "2026-12-02T00:00:00Z"},
+        # VisionaryUser: 3 shipped feature requests -> Feature Visionary (tier 2)
+        *[{"user": {"login": "VisionaryUser"}, "state": "closed", "state_reason": "completed", "labels": [{"name": "feature"}], "body": "Idea", "created_at": "2026-12-02T00:00:00Z"} for _ in range(3)],
+        # Unaccepted open feature request -> ignored until accepted & shipped!
+        {"user": {"login": "WishlistOnly"}, "state": "open", "labels": [{"name": "enhancement"}], "body": "Remake in UE5", "created_at": "2026-12-02T00:00:00Z"},
     ]
     merged_prs = [
         # LangHero: 5 merged lang PRs -> Tier 3 Grand Archivist
@@ -75,6 +81,11 @@ def main() -> int:
     thx = {e["name"]: e for e in auto["special_thanks"]}
     assert thx["CodeDev"]["role"] == "Engine Architect" and thx["CodeDev"]["tier"] == 3
 
+    comm = {e["name"]: e for e in auto["community_helpers"]}
+    assert comm["IdeaPerson"]["role"] == "Idea Architect" and comm["IdeaPerson"]["tier"] == 1
+    assert comm["VisionaryUser"]["role"] == "Feature Visionary" and comm["VisionaryUser"]["tier"] == 2
+    assert "WishlistOnly" not in comm and "IdeaPerson" not in testers
+
     # Verify manual entries + collective GitHub Stargazers star count update
     existing = {
         "version": 1,
@@ -88,7 +99,9 @@ def main() -> int:
     }
     merged = sync_credits.merge_credits_roster(existing, auto, "2026-12-02", total_stars=420)
     assert len(merged["supporters"]) == 1 and merged["supporters"][0]["name"] == "KindPatron"
-    assert len(merged["community_helpers"]) == 1 and merged["community_helpers"][0]["role"] == "Nemeton Elder"
+    assert len(merged["community_helpers"]) == 3 and merged["community_helpers"][0]["role"] == "Nemeton Elder"
+    assert any(e["name"] == "IdeaPerson" and e["role"] == "Idea Architect" for e in merged["community_helpers"])
+    assert any(e["name"] == "VisionaryUser" and e["role"] == "Feature Visionary" for e in merged["community_helpers"])
     sg_card = [e for e in merged["special_thanks"] if e["name"] == "GitHub Stargazers"][0]
     assert sg_card["count"] == 420
     alice_entries = [e for e in merged["testers"] if e["name"] == "AliceQA"]
