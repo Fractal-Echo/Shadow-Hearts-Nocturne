@@ -782,7 +782,7 @@
     "launcher.credits.tip_name": "Имя: {0}",
     "launcher.credits.tip_medals": "Медали:",
     "launcher.credits.tip_totals": "Всего медалей: {0}  •  Вкладов: {1}",
-    "launcher.credits.sovereign_badge": "♛ Суверен Эмигре — Вклад во всех 5 категориях заслуг!",
+    "launcher.credits.sovereign_badge": "♛ Суверен Эмигре — Вклад во всех 6 категориях заслуг!",
     "launcher.credits.tip_click_profile": "Нажмите на карточку, чтобы открыть профиль ↗",
     "launcher.tooltip.credits_stargazers": "Посмотрите всех Stargazers на GitHub и поставьте звезду репозиторию, чтобы получить значок ★ Stargazer!",
     "launcher.tooltip.credits_community": "Присоединяйтесь к r/ShadowHeartsNocturne на Reddit — публикуйте гайды и помогайте игрокам ради значков Reddit!",
@@ -840,6 +840,10 @@
     "launcher.credits.tip_click_rclick": "ЛКМ: Профиль ↗   •   ПКМ: Подтверждения и цитаты",
     "launcher.credits.tip_rclick_only": "ПКМ: Подтверждения и цитаты",
     "launcher.credits.proof_open_profile": "Открыть профиль ↗",
-    "launcher.credits.proof_title": "{0} — Подтверждения и цитаты"
+    "launcher.credits.proof_title": "{0} — Подтверждения и цитаты",
+    "launcher.credits.cat_features": "Архитекторы идей",
+    "launcher.credits.sec_features": "💡 АРХИТЕКТОРЫ ФУНКЦИЙ И ИДЕЙ",
+    "launcher.credits.rule_features_t": "Архитекторы функций и идей (реализованные запросы)",
+    "launcher.credits.rule_features_d": "Автоучёт принятых и реализованных предложений функций и дополнений. 1+ = Архитектор идей · 3+ = Визионер · 5+ = Великий визионер."
   }
 }

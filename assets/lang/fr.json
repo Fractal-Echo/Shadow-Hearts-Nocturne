@@ -782,7 +782,7 @@
     "launcher.credits.tip_name": "Nom : {0}",
     "launcher.credits.tip_medals": "Médailles :",
     "launcher.credits.tip_totals": "Total médailles : {0}  •  Contributions : {1}",
-    "launcher.credits.sovereign_badge": "♛ Souverain Émigré — A contribué aux 5 catégories de mérite !",
+    "launcher.credits.sovereign_badge": "♛ Souverain Émigré — A contribué aux 6 catégories de mérite !",
     "launcher.credits.tip_click_profile": "Cliquer pour ouvrir le profil ↗",
     "launcher.tooltip.credits_stargazers": "Voir les GitHub Stargazers et ajouter une étoile au dépôt pour obtenir le badge ★ Stargazer !",
     "launcher.tooltip.credits_community": "Rejoignez r/ShadowHeartsNocturne sur Reddit — publiez des guides et aidez les joueurs pour gagner des badges Reddit !",
@@ -840,6 +840,10 @@
     "launcher.credits.tip_click_rclick": "Clic gauche : Profil ↗   •   Clic droit : Preuves et citations",
     "launcher.credits.tip_rclick_only": "Clic droit : Preuves et citations",
     "launcher.credits.proof_open_profile": "Ouvrir profil ↗",
-    "launcher.credits.proof_title": "{0} — Preuves et citations vérifiées"
+    "launcher.credits.proof_title": "{0} — Preuves et citations vérifiées",
+    "launcher.credits.cat_features": "Architectes d'Idées",
+    "launcher.credits.sec_features": "💡 ARCHITECTES DE FONCTIONNALITÉS ET D'IDÉES",
+    "launcher.credits.rule_features_t": "Architectes de Fonctionnalités et d'Idées (Demandes Intégrées)",
+    "launcher.credits.rule_features_d": "Suivi auto des demandes de fonctionnalités/add-ons intégrées. 1+ = Architecte d'Idées · 3+ = Visionnaire · 5+ = Grand Visionnaire."
   }
 }

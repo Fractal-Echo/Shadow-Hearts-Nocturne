@@ -48,8 +48,25 @@ if hasattr(sys.stderr, "reconfigure"):
 
 PINNED_CREATORS_LOWER = {"nfgodin", "nfganarchy"}
 VERIFIED_ISSUE_LABELS = {"bug", "confirmed", "playtest"}
-FEATURE_ISSUE_LABELS = {"enhancement", "feature", "feature-request"}
+FEATURE_ISSUE_LABELS = {"enhancement", "feature", "feature-request", "addon", "add-on", "suggestion"}
 EXCLUDED_ISSUE_LABELS = {"invalid", "duplicate", "spam", "wontfix"}
+
+_FEATURE_TITLE_RE = re.compile(
+    r"(\[\s*(?:feature|enhancement|suggestion|add-?on|request)\s*\]|\bfeature\s+request\b|\badd-?on\s+request\b|\bsuggestion\s*:)",
+    re.IGNORECASE,
+)
+_FEATURE_BODY_RE = re.compile(
+    r"(^\s*could\s+you\s+(?:add|develop|implement|support|make)\b|^\s*please\s+add\b|^\s*feature\s+request\b)",
+    re.IGNORECASE,
+)
+
+
+def _is_feature_request_issue(labels: Set[str], title: str, body: str) -> bool:
+    if labels & FEATURE_ISSUE_LABELS:
+        return True
+    if labels & VERIFIED_ISSUE_LABELS:
+        return False
+    return bool(_FEATURE_TITLE_RE.search(title or "") or _FEATURE_BODY_RE.search(body or ""))
 
 _VIDEO_RE = re.compile(
     r"(\.(mp4|webm|mov|mkv)\b|youtube\.com/(watch|shorts/)|youtu\.be/|streamable\.com/|clips\.twitch\.tv/|vimeo\.com/)",
@@ -231,6 +248,7 @@ def compute_auto_entries(
     feat_counts: Dict[str, int] = {}
     feat_latest: Dict[str, str] = {}
     feat_display: Dict[str, str] = {}
+    feat_evidence: Dict[str, List[Dict[str, str]]] = {}
 
     helper_counts: Dict[str, int] = {}
     helper_latest: Dict[str, str] = {}
@@ -261,12 +279,13 @@ def compute_auto_entries(
         ref_lbl = f"Issue #{num}" if num > 0 else "GitHub Issue"
         quote = _extract_quote(body, title)
 
-        # Shipped / accepted feature requests (labeled enhancement/feature AND closed as completed)
-        is_shipped_feature = bool(labels & FEATURE_ISSUE_LABELS) and (state == "closed" and reason == "completed")
+        # Shipped / accepted feature & add-on requests -> dedicated Feature & Idea Architects category
+        is_feat_issue = _is_feature_request_issue(labels, title, body)
+        is_shipped_feature = is_feat_issue and (state == "closed" and reason == "completed")
         if is_shipped_feature:
             feat_display[key] = user
             feat_counts[key] = feat_counts.get(key, 0) + 1
-            _add_evidence(comm_evidence, key, ref_lbl, html_url, quote)
+            _add_evidence(feat_evidence, key, ref_lbl, html_url, quote)
             if key not in feat_latest or created > feat_latest[key]:
                 feat_latest[key] = created
             if not (labels & VERIFIED_ISSUE_LABELS):
@@ -274,7 +293,7 @@ def compute_auto_entries(
 
         is_substantive_open = (
             (state == "open")
-            and not bool(labels & FEATURE_ISSUE_LABELS)
+            and not is_feat_issue
             and len(body) >= _SUBSTANTIVE_MIN_CHARS
         )
         is_verified = (
@@ -347,43 +366,44 @@ def compute_auto_entries(
                 if key not in issue_latest or created > issue_latest[key]:
                     issue_latest[key] = created
 
-    community_entries: List[Dict[str, Any]] = []
-    all_comm_keys = sorted(
-        set(feat_counts.keys()) | set(helper_counts.keys()),
-        key=lambda k: (-(feat_counts.get(k, 0) + helper_counts.get(k, 0)), k),
-    )
-    for key in all_comm_keys:
-        fcnt = feat_counts.get(key, 0)
-        hcnt = helper_counts.get(key, 0)
-        login = feat_display.get(key) or helper_display.get(key) or key
-        total_c = fcnt + hcnt
-        if fcnt > 0:
-            if fcnt >= 5:
-                ctier, crole = (3, "Grand Visionary")
-            elif fcnt >= 3:
-                ctier, crole = (2, "Feature Visionary")
-            else:
-                ctier, crole = (1, "Idea Architect")
-            note_parts = [f"Proposed {fcnt} accepted & shipped feature request{'s' if fcnt != 1 else ''}"]
-            if hcnt > 0:
-                note_parts.append(f"{hcnt} helpful troubleshooting comment{'s' if hcnt != 1 else ''}")
-            note = " & ".join(note_parts) + " on GitHub Issues."
+    feature_entries: List[Dict[str, Any]] = []
+    for key, fcnt in sorted(feat_counts.items(), key=lambda kv: (-kv[1], kv[0])):
+        login = feat_display[key]
+        if fcnt >= 5:
+            ftier, frole = (3, "Grand Visionary")
+        elif fcnt >= 3:
+            ftier, frole = (2, "Feature Visionary")
         else:
-            if hcnt >= 15:
-                ctier, crole = (3, "Community Pillar")
-            elif hcnt >= 5:
-                ctier, crole = (2, "Senior Field Helper")
-            else:
-                ctier, crole = (1, "Field Helper")
-            note = f"Contributed {hcnt} helpful troubleshooting / reproduction comment{'s' if hcnt != 1 else ''} on community issues."
-        latest = max(feat_latest.get(key, ""), helper_latest.get(key, "")) or today_iso
+            ftier, frole = (1, "Idea Architect")
+        feature_entries.append({
+            "name": login,
+            "role": frole,
+            "note": f"Proposed {fcnt} accepted & shipped feature / add-on request{'s' if fcnt != 1 else ''} on GitHub Issues.",
+            "url": f"https://github.com/{login}",
+            "added": feat_latest.get(key, today_iso),
+            "count": fcnt,
+            "tier": ftier,
+            "stargazer": key in stars_lower,
+            "manual": False,
+            **({"evidence": feat_evidence[key]} if feat_evidence.get(key) else {}),
+        })
+
+    community_entries: List[Dict[str, Any]] = []
+    for key, hcnt in sorted(helper_counts.items(), key=lambda kv: (-kv[1], kv[0])):
+        login = helper_display[key]
+        if hcnt >= 15:
+            ctier, crole = (3, "Community Pillar")
+        elif hcnt >= 5:
+            ctier, crole = (2, "Senior Field Helper")
+        else:
+            ctier, crole = (1, "Field Helper")
         community_entries.append({
             "name": login,
             "role": crole,
-            "note": note,
+            "note": f"Contributed {hcnt} helpful troubleshooting / reproduction comment{'s' if hcnt != 1 else ''} on community issues.",
             "url": f"https://github.com/{login}",
-            "added": latest,
-            "count": total_c,
+            "added": helper_latest.get(key, today_iso),
+            "count": hcnt,
             "tier": ctier,
             "stargazer": key in stars_lower,
             "manual": False,
@@ -453,6 +473,7 @@ def compute_auto_entries(
 
     by_section: Dict[str, List[Dict[str, Any]]] = {
         "testers": testers,
+        "feature_architects": feature_entries,
         "modders": [],
         "translators": [],
         "community_helpers": community_entries,
@@ -485,7 +506,7 @@ def merge_credits_roster(
     """Merge auto-generated entries into existing credits.json while preserving all manual entries."""
     out = json.loads(json.dumps(existing))
     out["version"] = int(out.get("version") or 1)
-    for sec_key in ("supporters", "testers", "modders", "translators", "community_helpers", "special_thanks"):
+    for sec_key in ("supporters", "testers", "feature_architects", "modders", "translators", "community_helpers", "special_thanks"):
         cur_list = list(out.get(sec_key) or [])
         manual_items = [e for e in cur_list if e.get("manual", True)]
         manual_names: Set[str] = {(e.get("name") or "").strip().lower() for e in manual_items}

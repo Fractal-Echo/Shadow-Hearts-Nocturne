@@ -81,10 +81,12 @@ def main() -> int:
     thx = {e["name"]: e for e in auto["special_thanks"]}
     assert thx["CodeDev"]["role"] == "Engine Architect" and thx["CodeDev"]["tier"] == 3
 
+    feats = {e["name"]: e for e in auto["feature_architects"]}
+    assert feats["IdeaPerson"]["role"] == "Idea Architect" and feats["IdeaPerson"]["tier"] == 1
+    assert feats["VisionaryUser"]["role"] == "Feature Visionary" and feats["VisionaryUser"]["tier"] == 2
+    assert "WishlistOnly" not in feats and "IdeaPerson" not in testers
     comm = {e["name"]: e for e in auto["community_helpers"]}
-    assert comm["IdeaPerson"]["role"] == "Idea Architect" and comm["IdeaPerson"]["tier"] == 1
-    assert comm["VisionaryUser"]["role"] == "Feature Visionary" and comm["VisionaryUser"]["tier"] == 2
-    assert "WishlistOnly" not in comm and "IdeaPerson" not in testers
+    assert "IdeaPerson" not in comm and "VisionaryUser" not in comm
 
     # Verify manual entries + collective GitHub Stargazers star count update
     existing = {
@@ -92,6 +94,7 @@ def main() -> int:
         "updated": "2026-12-01",
         "supporters": [{"name": "KindPatron", "role": "Supporter", "note": "Thank you!", "manual": True}],
         "testers": [{"name": "AliceQA", "role": "Lead Tester", "note": "Custom manual credit", "manual": True}],
+        "feature_architects": [],
         "modders": [],
         "translators": [],
         "community_helpers": [{
@@ -105,10 +108,10 @@ def main() -> int:
     }
     merged = sync_credits.merge_credits_roster(existing, auto, "2026-12-02", total_stars=420)
     assert len(merged["supporters"]) == 1 and merged["supporters"][0]["name"] == "KindPatron"
-    assert len(merged["community_helpers"]) == 3 and merged["community_helpers"][0]["role"] == "Nemeton Elder"
+    assert len(merged["community_helpers"]) == 1 and merged["community_helpers"][0]["role"] == "Nemeton Elder"
     assert merged["community_helpers"][0].get("avatar_url") == "https://styles.redditmedia.com/t5_abc/styles/profileIcon_1.png"
-    assert any(e["name"] == "IdeaPerson" and e["role"] == "Idea Architect" for e in merged["community_helpers"])
-    assert any(e["name"] == "VisionaryUser" and e["role"] == "Feature Visionary" for e in merged["community_helpers"])
+    assert any(e["name"] == "IdeaPerson" and e["role"] == "Idea Architect" for e in merged["feature_architects"])
+    assert any(e["name"] == "VisionaryUser" and e["role"] == "Feature Visionary" for e in merged["feature_architects"])
     sg_card = [e for e in merged["special_thanks"] if e["name"] == "GitHub Stargazers"][0]
     assert sg_card["count"] == 420
     alice_entries = [e for e in merged["testers"] if e["name"] == "AliceQA"]

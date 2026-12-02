@@ -782,7 +782,7 @@
     "launcher.credits.tip_name": "Nome: {0}",
     "launcher.credits.tip_medals": "Medaglie:",
     "launcher.credits.tip_totals": "Medaglie totali: {0}  •  Contributi: {1}",
-    "launcher.credits.sovereign_badge": "♛ Sovrano Émigré — Ha contribuito in tutte e 5 le categorie di merito!",
+    "launcher.credits.sovereign_badge": "♛ Sovrano Émigré — Ha contribuito in tutte e 6 le categorie di merito!",
     "launcher.credits.tip_click_profile": "Clicca per aprire il profilo ↗",
     "launcher.tooltip.credits_stargazers": "Visualizza tutti i GitHub Stargazers e metti una stella al repo per ottenere il badge ★ Stargazer!",
     "launcher.tooltip.credits_community": "Unisciti a r/ShadowHeartsNocturne su Reddit — pubblica guide e aiuta i giocatori per ottenere badge Reddit!",
@@ -840,6 +840,10 @@
     "launcher.credits.tip_click_rclick": "Clic sx: Apri profilo ↗   •   Clic dx: Prove e citazioni",
     "launcher.credits.tip_rclick_only": "Clic dx: Prove e citazioni",
     "launcher.credits.proof_open_profile": "Apri profilo ↗",
-    "launcher.credits.proof_title": "{0} — Prove e citazioni verificate"
+    "launcher.credits.proof_title": "{0} — Prove e citazioni verificate",
+    "launcher.credits.cat_features": "Architetti di Funzioni",
+    "launcher.credits.sec_features": "💡 ARCHITETTI DI FUNZIONI E IDEE",
+    "launcher.credits.rule_features_t": "Architetti di Funzioni e Idee (Richieste Implementate)",
+    "launcher.credits.rule_features_d": "Tracciato automaticamente per richieste di funzioni/add-on implementate. 1+ = Architetto di Idee · 3+ = Visionario · 5+ = Gran Visionario."
   }
 }

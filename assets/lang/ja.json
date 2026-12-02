@@ -782,7 +782,7 @@
     "launcher.credits.tip_name": "名前: {0}",
     "launcher.credits.tip_medals": "メダル:",
     "launcher.credits.tip_totals": "合計メダル: {0}  •  貢献数: {1}",
-    "launcher.credits.sovereign_badge": "♛ エミグレ・ソブリン — 全5つの実績カテゴリで貢献！",
+    "launcher.credits.sovereign_badge": "♛ エミグレ・ソブリン — 全6つの実績カテゴリで貢献！",
     "launcher.credits.tip_click_profile": "カードをクリックしてプロフィールを開く ↗",
     "launcher.tooltip.credits_stargazers": "GitHub Stargazers一覧を表示し、リポジトリにスターを付けて ★ Stargazer バッジを獲得しよう！",
     "launcher.tooltip.credits_community": "Redditのr/ShadowHeartsNocturneに参加 — ガイド投稿やサポートでRedditバッジを獲得しよう！",
@@ -840,6 +840,10 @@
     "launcher.credits.tip_click_rclick": "左クリック：プロフィール ↗   •   右クリック：実績と引用",
     "launcher.credits.tip_rclick_only": "右クリック：実績と引用",
     "launcher.credits.proof_open_profile": "プロフィールを開く ↗",
-    "launcher.credits.proof_title": "{0} — 認定実績と引用"
+    "launcher.credits.proof_title": "{0} — 認定実績と引用",
+    "launcher.credits.cat_features": "機能・アイデア提案者",
+    "launcher.credits.sec_features": "💡 機能・アイデア提案者",
+    "launcher.credits.rule_features_t": "機能・アイデア提案者（実装済みリクエスト）",
+    "launcher.credits.rule_features_d": "採用・実装された機能/アドオン提案を自動記録。1件+＝アイデア設計者・3件+＝ビジョナリー・5件+＝グランドビジョナリー。"
   }
 }

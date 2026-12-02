@@ -782,7 +782,7 @@
     "launcher.credits.tip_name": "Name: {0}",
     "launcher.credits.tip_medals": "Medaillen:",
     "launcher.credits.tip_totals": "Medaillen gesamt: {0}  •  Beiträge: {1}",
-    "launcher.credits.sovereign_badge": "♛ Émigré-Souverän — Beiträge in allen 5 Verdienstkategorien!",
+    "launcher.credits.sovereign_badge": "♛ Émigré-Souverän — Beiträge in allen 6 Verdienstkategorien!",
     "launcher.credits.tip_click_profile": "Klicken, um Profil zu öffnen ↗",
     "launcher.tooltip.credits_stargazers": "Alle GitHub Stargazers ansehen und das Repo mit einem Stern markieren für das ★ Stargazer-Abzeichen!",
     "launcher.tooltip.credits_community": "Tritt r/ShadowHeartsNocturne auf Reddit bei — poste Guides und hilf Spielern für Reddit-Abzeichen!",
@@ -840,6 +840,10 @@
     "launcher.credits.tip_click_rclick": "Linksklick: Profil ↗   •   Rechtsklick: Nachweise & Zitate",
     "launcher.credits.tip_rclick_only": "Rechtsklick: Nachweise & Zitate",
     "launcher.credits.proof_open_profile": "Profil öffnen ↗",
-    "launcher.credits.proof_title": "{0} — Verifizierte Nachweise & Zitate"
+    "launcher.credits.proof_title": "{0} — Verifizierte Nachweise & Zitate",
+    "launcher.credits.cat_features": "Feature- & Ideen-Architekten",
+    "launcher.credits.sec_features": "💡 FEATURE- & IDEEN-ARCHITEKTEN",
+    "launcher.credits.rule_features_t": "Feature- & Ideen-Architekten (Umgesetzte Wünsche)",
+    "launcher.credits.rule_features_d": "Automatisch erfasst bei umgesetzten Feature-/Add-on-Vorschlägen. 1+ = Ideen-Architekt · 3+ = Feature-Visionär · 5+ = Groß-Visionär."
   }
 }

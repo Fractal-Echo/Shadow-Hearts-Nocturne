@@ -782,7 +782,7 @@
     "launcher.credits.tip_name": "名称：{0}",
     "launcher.credits.tip_medals": "勋章：",
     "launcher.credits.tip_totals": "总勋章数：{0}  •  贡献次数：{1}",
-    "launcher.credits.sovereign_badge": "♛ 密教君主 — 在全部 5 个荣誉类别中均有贡献！",
+    "launcher.credits.sovereign_badge": "♛ 密教君主 — 在全部 6 个荣誉类别中均有贡献！",
     "launcher.credits.tip_click_profile": "点击卡片打开个人主页 ↗",
     "launcher.tooltip.credits_stargazers": "查看所有 GitHub Stargazers 并为仓库点星，即可在个人卡片获得 ★ Stargazer 徽章！",
     "launcher.tooltip.credits_community": "加入 Reddit 的 r/ShadowHeartsNocturne — 发布攻略并帮助玩家即可赢得分级 Reddit 徽章！",
@@ -840,6 +840,10 @@
     "launcher.credits.tip_click_rclick": "左键：打开主页 ↗   •   右键：勋章依据与引用",
     "launcher.credits.tip_rclick_only": "右键：勋章依据与引用",
     "launcher.credits.proof_open_profile": "打开主页 ↗",
-    "launcher.credits.proof_title": "{0} — 勋章依据与引用"
+    "launcher.credits.proof_title": "{0} — 勋章依据与引用",
+    "launcher.credits.cat_features": "功能与创意提案者",
+    "launcher.credits.sec_features": "💡 功能与创意提案者",
+    "launcher.credits.rule_features_t": "功能与创意提案者（已实装建议）",
+    "launcher.credits.rule_features_d": "自动记录已采纳并实装的功能/扩展建议。1+ = 创意建筑师 · 3+ = 功能远见者 · 5+ = 宏图远见者。"
   }
 }

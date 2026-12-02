@@ -782,7 +782,7 @@
     "launcher.credits.tip_name": "이름: {0}",
     "launcher.credits.tip_medals": "메달:",
     "launcher.credits.tip_totals": "총 메달: {0}  •  기여 수: {1}",
-    "launcher.credits.sovereign_badge": "♛ 에미그레 소버린 — 5개 공로 카테고리 모두 기여!",
+    "launcher.credits.sovereign_badge": "♛ 에미그레 소버린 — 6개 공로 카테고리 모두 기여!",
     "launcher.credits.tip_click_profile": "카드를 클릭하여 프로필 열기 ↗",
     "launcher.tooltip.credits_stargazers": "모든 GitHub 스타게이저를 보고 저장소에 스타를 눌러 ★ Stargazer 배지를 획득하세요!",
     "launcher.tooltip.credits_community": "Reddit r/ShadowHeartsNocturne에 참여하여 가이드 작성과 도움으로 Reddit 배지를 획득하세요!",
@@ -840,6 +840,10 @@
     "launcher.credits.tip_click_rclick": "좌클릭: 프로필 ↗   •   우클릭: 증빙 및 인용",
     "launcher.credits.tip_rclick_only": "우클릭: 증빙 및 인용",
     "launcher.credits.proof_open_profile": "프로필 열기 ↗",
-    "launcher.credits.proof_title": "{0} — 검증된 증빙 및 인용"
+    "launcher.credits.proof_title": "{0} — 검증된 증빙 및 인용",
+    "launcher.credits.cat_features": "기능·아이디어 제안자",
+    "launcher.credits.sec_features": "💡 기능 및 아이디어 제안자",
+    "launcher.credits.rule_features_t": "기능 및 아이디어 제안자 (구현된 요청)",
+    "launcher.credits.rule_features_d": "채택 및 구현된 기능/애드온 요청을 자동 추적합니다. 1+ = 아이디어 설계자 · 3+ = 비저너리 · 5+ = 그랜드 비저너리."
   }
 }

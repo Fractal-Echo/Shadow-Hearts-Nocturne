@@ -43,39 +43,6 @@
       ]
     },
     {
-      "name": "vdlex0",
-      "role": "Bug Hunter",
-      "note": "Contributed 4 playtest/bug reports + 2 detailed follow-ups on GitHub Issues.",
-      "url": "https://github.com/vdlex0",
-      "added": "2026-12-01",
-      "count": 6,
-      "tier": 3,
-      "stargazer": false,
-      "manual": false,
-      "evidence": [
-        {
-          "ref": "Issue #19",
-          "url": "https://github.com/NfgOdin/Shadow-Hearts-Nocturne/issues/19",
-          "quote": "hi this is not working as expected. when activated, the FF is paused during out of battle gameplay."
-        },
-        {
-          "ref": "Issue #16",
-          "url": "https://github.com/NfgOdin/Shadow-Hearts-Nocturne/issues/16",
-          "quote": "there is an issue when i have a switch controller plugged in (EasySMX10). I open the launcher and its like its selecting the first option that appears."
-        },
-        {
-          "ref": "Issue #14",
-          "url": "https://github.com/NfgOdin/Shadow-Hearts-Nocturne/issues/14",
-          "quote": "Could you develop mods or in-built ones that allow us to change options for the judgment ring across all shadow heart games?"
-        },
-        {
-          "ref": "Issue #13",
-          "url": "https://github.com/NfgOdin/Shadow-Hearts-Nocturne/issues/13",
-          "quote": "Feature request: auto-suspend Fast-Forward (F3) during Judgment Ring With F3 toggled on, Judgment Ring timing becomes unplayable until I notice and turn it off."
-        }
-      ]
-    },
-    {
       "name": "Wontell",
       "role": "Bug Hunter",
       "note": "Contributed 4 playtest/bug reports + 2 detailed follow-ups (with screenshot proof) on GitHub Issues.",
@@ -138,6 +105,39 @@
           "ref": "Comment on #27",
           "url": "https://github.com/NfgOdin/Shadow-Hearts-Nocturne/issues/27#issuecomment-7344443623",
           "quote": "When I tested out the early build with unlocked fps the game breaking bug was the cutscene freezes."
+        }
+      ]
+    },
+    {
+      "name": "vdlex0",
+      "role": "Playtester",
+      "note": "Contributed 2 playtest/bug reports + 2 detailed follow-ups on GitHub Issues.",
+      "url": "https://github.com/vdlex0",
+      "added": "2026-12-01",
+      "count": 4,
+      "tier": 1,
+      "stargazer": false,
+      "manual": false,
+      "evidence": [
+        {
+          "ref": "Issue #19",
+          "url": "https://github.com/NfgOdin/Shadow-Hearts-Nocturne/issues/19",
+          "quote": "hi this is not working as expected. when activated, the FF is paused during out of battle gameplay."
+        },
+        {
+          "ref": "Issue #16",
+          "url": "https://github.com/NfgOdin/Shadow-Hearts-Nocturne/issues/16",
+          "quote": "there is an issue when i have a switch controller plugged in (EasySMX10). I open the launcher and its like its selecting the first option that appears."
+        },
+        {
+          "ref": "Comment on #13",
+          "url": "https://github.com/NfgOdin/Shadow-Hearts-Nocturne/issues/13#issuecomment-7312664003",
+          "quote": "hi this is not working as expected. when activated, the FF is paused during out of battle gameplay."
+        },
+        {
+          "ref": "Comment on #19",
+          "url": "https://github.com/NfgOdin/Shadow-Hearts-Nocturne/issues/19#issuecomment-7314377472",
+          "quote": "i want to add that this is affecting Shadow Hearts 1 primarily. shadow hearts covenant works fine, but also slows down during menus in options and tutorials."
         }
       ]
     },
@@ -243,42 +243,6 @@
           "ref": "Issue #25",
           "url": "https://github.com/NfgOdin/Shadow-Hearts-Nocturne/issues/25",
           "quote": "I've got a couple of HD texture packs that are in .DDS format and not PNG. Any chance these could be supported?"
-        }
-      ]
-    },
-    {
-      "name": "gadesx",
-      "role": "Playtester",
-      "note": "Contributed 1 verified playtest / bug report on GitHub Issues.",
-      "url": "https://github.com/gadesx",
-      "added": "2026-11-28",
-      "count": 1,
-      "tier": 1,
-      "stargazer": false,
-      "manual": false,
-      "evidence": [
-        {
-          "ref": "Issue #8",
-          "url": "https://github.com/NfgOdin/Shadow-Hearts-Nocturne/issues/8",
-          "quote": "I don't know if it's possible to support translations like: Shadow Hearts 1 (spanish) by holy_3051 Shadow Hearts: Covenant (spanish) by holy_3051"
-        }
-      ]
-    },
-    {
-      "name": "granfalloon",
-      "role": "Playtester",
-      "note": "Contributed 1 verified playtest / bug report on GitHub Issues.",
-      "url": "https://github.com/granfalloon",
-      "added": "2026-11-26",
-      "count": 1,
-      "tier": 1,
-      "stargazer": false,
-      "manual": false,
-      "evidence": [
-        {
-          "ref": "Issue #3",
-          "url": "https://github.com/NfgOdin/Shadow-Hearts-Nocturne/issues/3",
-          "quote": "What a miracle it is to find this but I have to ask since I did not see it listed, are there plans for SH2 DC integration?"
         }
       ]
     },
@@ -442,6 +406,67 @@
       "url": "https://www.reddit.com/r/ShadowHeartsNocturne/",
       "added": "2026-12-01",
       "manual": true
+    }
+  ],
+  "feature_architects": [
+    {
+      "name": "vdlex0",
+      "role": "Idea Architect",
+      "note": "Proposed 2 accepted & shipped feature / add-on requests on GitHub Issues.",
+      "url": "https://github.com/vdlex0",
+      "added": "2026-11-30",
+      "count": 2,
+      "tier": 1,
+      "stargazer": false,
+      "manual": false,
+      "evidence": [
+        {
+          "ref": "Issue #14",
+          "url": "https://github.com/NfgOdin/Shadow-Hearts-Nocturne/issues/14",
+          "quote": "Could you develop mods or in-built ones that allow us to change options for the judgment ring across all shadow heart games?"
+        },
+        {
+          "ref": "Issue #13",
+          "url": "https://github.com/NfgOdin/Shadow-Hearts-Nocturne/issues/13",
+          "quote": "Feature request: auto-suspend Fast-Forward (F3) during Judgment Ring With F3 toggled on, Judgment Ring timing becomes unplayable until I notice and turn it off."
+        }
+      ]
+    },
+    {
+      "name": "gadesx",
+      "role": "Idea Architect",
+      "note": "Proposed 1 accepted & shipped feature / add-on request on GitHub Issues.",
+      "url": "https://github.com/gadesx",
+      "added": "2026-11-28",
+      "count": 1,
+      "tier": 1,
+      "stargazer": false,
+      "manual": false,
+      "evidence": [
+        {
+          "ref": "Issue #8",
+          "url": "https://github.com/NfgOdin/Shadow-Hearts-Nocturne/issues/8",
+          "quote": "I don't know if it's possible to support translations like: Shadow Hearts 1 (spanish) by holy_3051 Shadow Hearts: Covenant (spanish) by holy_3051"
+        }
+      ]
+    },
+    {
+      "name": "granfalloon",
+      "role": "Idea Architect",
+      "note": "Proposed 1 accepted & shipped feature / add-on request on GitHub Issues.",
+      "url": "https://github.com/granfalloon",
+      "added": "2026-11-26",
+      "count": 1,
+      "tier": 1,
+      "stargazer": false,
+      "manual": false,
+      "evidence": [
+        {
+          "ref": "Issue #3",
+          "url": "https://github.com/NfgOdin/Shadow-Hearts-Nocturne/issues/3",
+          "quote": "What a miracle it is to find this but I have to ask since I did not see it listed, are there plans for SH2 DC integration?"
+        }
+      ]
     }
   ]
 }

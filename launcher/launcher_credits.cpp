@@ -245,6 +245,7 @@ int CreditsRoster::section_count_for(const std::string &handle) const {
     int n = 0;
     if (has_handle_in(supporters, low)) ++n;
     if (has_handle_in(testers, low)) ++n;
+    if (has_handle_in(feature_architects, low)) ++n;
     if (has_handle_in(modders, low)) ++n;
     if (has_handle_in(translators, low)) ++n;
     if (has_handle_in(community_helpers, low)) ++n;
@@ -311,6 +312,9 @@ bool parse_credits_json(const std::string &json_text, CreditsRoster &out_roster)
             saw_known = true;
         } else if (key == "testers") {
             parse_credit_array(json_text, i, CreditCategory::Testers, parsed.testers);
+            saw_known = true;
+        } else if (key == "feature_architects") {
+            parse_credit_array(json_text, i, CreditCategory::FeatureArchitects, parsed.feature_architects);
             saw_known = true;
         } else if (key == "modders") {
             parse_credit_array(json_text, i, CreditCategory::Modders, parsed.modders);
@@ -434,25 +438,26 @@ bool is_collective_credit_entry(const std::string &name) {
 namespace {
 
 bool is_merit_category(CreditCategory cat) noexcept {
-    return cat == CreditCategory::Testers || cat == CreditCategory::Modders ||
-           cat == CreditCategory::Translators || cat == CreditCategory::CommunityHelpers ||
-           cat == CreditCategory::SpecialThanks;
+    return cat == CreditCategory::Testers || cat == CreditCategory::FeatureArchitects ||
+           cat == CreditCategory::Modders || cat == CreditCategory::Translators ||
+           cat == CreditCategory::CommunityHelpers || cat == CreditCategory::SpecialThanks;
 }
 
 int merit_bit(CreditCategory cat) noexcept {
     switch (cat) {
     case CreditCategory::Testers: return 1 << 0;
-    case CreditCategory::Modders: return 1 << 1;
-    case CreditCategory::Translators: return 1 << 2;
-    case CreditCategory::CommunityHelpers: return 1 << 3;
-    case CreditCategory::SpecialThanks: return 1 << 4;
+    case CreditCategory::FeatureArchitects: return 1 << 1;
+    case CreditCategory::Modders: return 1 << 2;
+    case CreditCategory::Translators: return 1 << 3;
+    case CreditCategory::CommunityHelpers: return 1 << 4;
+    case CreditCategory::SpecialThanks: return 1 << 5;
     default: return 0;
     }
 }
 
-int count_bits5(int mask) noexcept {
+int count_bits6(int mask) noexcept {
     int n = 0;
-    for (int i = 0; i < 5; ++i) if (mask & (1 << i)) ++n;
+    for (int i = 0; i < 6; ++i) if (mask & (1 << i)) ++n;
     return n;
 }
 
@@ -510,14 +515,15 @@ std::vector<MergedCreditPerson> build_all_merged_people(const CreditsRoster &ros
 
     ingest(roster.supporters, CreditCategory::Supporters);
     ingest(roster.testers, CreditCategory::Testers);
+    ingest(roster.feature_architects, CreditCategory::FeatureArchitects);
     ingest(roster.modders, CreditCategory::Modders);
     ingest(roster.translators, CreditCategory::Translators);
     ingest(roster.community_helpers, CreditCategory::CommunityHelpers);
     ingest(roster.special_thanks, CreditCategory::SpecialThanks);
 
     for (std::size_t i = 0; i < people.size(); ++i) {
-        people[i].merit_category_count = count_bits5(merit_masks[i]);
-        people[i].all_merit_categories = (people[i].merit_category_count == 5);
+        people[i].merit_category_count = count_bits6(merit_masks[i]);
+        people[i].all_merit_categories = (people[i].merit_category_count == 6);
     }
     return people;
 }
@@ -787,6 +793,7 @@ D2D1_COLOR_F credit_category_color(CreditCategory cat) {
     switch (cat) {
     case CreditCategory::Supporters: return col_rgba(226, 92, 118);
     case CreditCategory::Testers: return col_rgba(236, 190, 82);
+    case CreditCategory::FeatureArchitects: return col_rgba(78, 206, 245);
     case CreditCategory::Modders: return col_rgba(164, 134, 244);
     case CreditCategory::Translators: return col_rgba(88, 202, 180);
     case CreditCategory::CommunityHelpers: return col_rgba(244, 146, 72);
@@ -799,6 +806,7 @@ const char *credit_badge_glyph(const MergedCreditBadge &b) {
     case CreditCategory::Supporters: return "♥";
     case CreditCategory::Testers:
         return (b.tier >= 4 || b.count >= 15) ? "★" : ((b.tier >= 3 || b.count >= 5) ? "⚔" : "◈");
+    case CreditCategory::FeatureArchitects: return "💡";
     case CreditCategory::Modders: return "⚙";
     case CreditCategory::Translators: return "✦";
     case CreditCategory::CommunityHelpers: return "✧";
@@ -966,6 +974,7 @@ void LauncherApp::render_credits_view(ID2D1RenderTarget *rt, D2D1_RECT_F view, c
     };
     const std::size_t n_sup = non_collective_count(credits_roster_.supporters);
     const std::size_t n_tst = non_collective_count(credits_roster_.testers);
+    const std::size_t n_fea = non_collective_count(credits_roster_.feature_architects);
     const std::size_t n_mod = non_collective_count(credits_roster_.modders);
     const std::size_t n_trn = non_collective_count(credits_roster_.translators);
     const std::size_t n_com = non_collective_count(credits_roster_.community_helpers);
@@ -978,11 +987,13 @@ void LauncherApp::render_credits_view(ID2D1RenderTarget *rt, D2D1_RECT_F view, c
         std::string label;
         std::size_t count;
     };
-    const CatTab cats[7] = {
+    const CatTab cats[8] = {
         {CreditCategory::All, "cred_cat_all",
          nocturne::i18n::tr("launcher.credits.cat_all", "All"), n_all},
         {CreditCategory::Testers, "cred_cat_tst",
          nocturne::i18n::tr("launcher.credits.cat_testers", "Testers & Bug Hunters"), n_tst},
+        {CreditCategory::FeatureArchitects, "cred_cat_fea",
+         nocturne::i18n::tr("launcher.credits.cat_features", "Feature & Idea Architects"), n_fea},
         {CreditCategory::Modders, "cred_cat_mod",
          nocturne::i18n::tr("launcher.credits.cat_modders", "Mod & Pack Makers"), n_mod},
         {CreditCategory::Translators, "cred_cat_trn",
@@ -997,7 +1008,7 @@ void LauncherApp::render_credits_view(ID2D1RenderTarget *rt, D2D1_RECT_F view, c
 
     float px = x0;
     const float pill_h = 25.0f;
-    for (int i = 0; i < 7; ++i) {
+    for (int i = 0; i < 8; ++i) {
         const std::string lbl = cats[i].label + " (" + std::to_string(cats[i].count) + ")";
         const float pw = std::clamp(static_cast<float>(lbl.size()) * 7.0f + 20.0f, 68.0f, 198.0f);
         if (px + pw > x1 && px > x0) {
@@ -1202,8 +1213,9 @@ void LauncherApp::render_credits_view(ID2D1RenderTarget *rt, D2D1_RECT_F view, c
             const char *key;
             const char *fallback;
         };
-        const SecDef secs[6] = {
+        const SecDef secs[7] = {
             {CreditCategory::Testers, "launcher.credits.sec_testers", "◈ TESTERS & BUG HUNTERS"},
+            {CreditCategory::FeatureArchitects, "launcher.credits.sec_features", "💡 FEATURE & IDEA ARCHITECTS"},
             {CreditCategory::Modders, "launcher.credits.sec_modders", "⚙ MOD & HD PACK MAKERS"},
             {CreditCategory::Translators, "launcher.credits.sec_translators", "✦ TRANSLATORS & ARTISTS"},
             {CreditCategory::CommunityHelpers, "launcher.credits.sec_community", "✧ REDDIT & COMMUNITY HELPERS"},
@@ -1393,7 +1405,7 @@ void LauncherApp::render_credit_hover_card(ID2D1RenderTarget *rt, float w, float
     int shown = 0;
     if (p.all_merit_categories && shown < 7) {
         draw_text(rt, nocturne::i18n::tr("launcher.credits.sovereign_badge",
-                  "♛ Émigré Sovereign — Contributed across all 5 merit categories!"),
+                  "♛ Émigré Sovereign — Contributed across all 6 merit categories!"),
                   fmt_small_, D2D1::RectF(lx, y, rx, y + 17.0f), col_rgba(250, 212, 92));
         y += 18.0f;
         ++shown;
@@ -1465,13 +1477,16 @@ void LauncherApp::render_credits_rules_modal(ID2D1RenderTarget *rt, float w, flo
         std::string title;
         std::string desc;
     };
-    const RuleLine lines[6] = {
+    const RuleLine lines[7] = {
         {"♥", col_rgba(226, 92, 118),
          nocturne::i18n::tr("launcher.credits.rule_supporters_t", "Supporters & Donators (Voluntary Opt-In)"),
          nocturne::i18n::tr("launcher.credits.rule_supporters_d", "Voluntary thank-you list for PayPal supporters who opt in with a chosen handle. Donations never buy perks, content, or priority.")},
         {"◈", col_rgba(236, 190, 82),
          nocturne::i18n::tr("launcher.credits.rule_testers_t", "Playtesters (1+) & Bug Hunters (5+ Verified Issues)"),
          nocturne::i18n::tr("launcher.credits.rule_testers_d", "Auto-tracked on GitHub Issues labeled 'confirmed', 'bug', or 'playtest'. 1+ = Playtester; 5+ = upgraded to double-ring Bug Hunter (⚔).")},
+        {"💡", col_rgba(78, 206, 245),
+         nocturne::i18n::tr("launcher.credits.rule_features_t", "Feature & Idea Architects (Shipped Requests)"),
+         nocturne::i18n::tr("launcher.credits.rule_features_d", "Auto-tracked on accepted & shipped feature/add-on requests. 1+ = Idea Architect · 3+ = Feature Visionary · 5+ = Grand Visionary (double-ring).")},
         {"⚙", col_rgba(164, 134, 244),
          nocturne::i18n::tr("launcher.credits.rule_modders_t", "Mod & HD Pack Makers"),
          nocturne::i18n::tr("launcher.credits.rule_modders_d", "Auto-added on merged GitHub PRs to assets/mods/ or tools/mod_studio/, or curated for standout community HD texture/FMV packs.")},
@@ -1483,15 +1498,15 @@ void LauncherApp::render_credits_rules_modal(ID2D1RenderTarget *rt, float w, flo
          nocturne::i18n::tr("launcher.credits.rule_community_d", "1+ helpful post = Reddit Voice · 5+ = Reddit Regular · 15+ = Reddit Pillar (double-ring). Link your u/ handle via Request Credit to merge with GitHub!")},
         {"♛", pal.accent,
          nocturne::i18n::tr("launcher.credits.rule_terms_t", "Category Podiums, Multi-Category Legends & Émigré Sovereign"),
-         nocturne::i18n::tr("launcher.credits.rule_terms_d", "Each merit category ranks #1 Gold / #2 Silver / #3 Copper. 2+ categories = Multi-Category Legend; all 5 merit categories = ♛ Émigré Sovereign (never paywalled).")},
+         nocturne::i18n::tr("launcher.credits.rule_terms_d", "Each merit category ranks #1 Gold / #2 Silver / #3 Copper. 2+ categories = Multi-Category Legend; all 6 merit categories = ♛ Émigré Sovereign (never paywalled).")},
     };
 
     const float avail_h = (box.bottom - 52.0f) - y;
-    const float leg_h = 62.0f;
-    const float row_gap = 5.0f;
-    const float row_h = std::clamp((avail_h - leg_h - 8.0f - row_gap * 6.0f) / 6.0f, 58.0f, 72.0f);
+    const float leg_h = 56.0f;
+    const float row_gap = 4.0f;
+    const float row_h = std::clamp((avail_h - leg_h - 8.0f - row_gap * 7.0f) / 7.0f, 48.0f, 64.0f);
 
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < 7; ++i) {
         const D2D1_RECT_F rr{x0, y, x1, y + row_h};
         const bool hov = (mouse_pt_.x >= rr.left && mouse_pt_.x <= rr.right &&
                           mouse_pt_.y >= rr.top && mouse_pt_.y <= rr.bottom);
@@ -1524,7 +1539,7 @@ void LauncherApp::render_credits_rules_modal(ID2D1RenderTarget *rt, float w, flo
         }
         const std::string leg_t = nocturne::i18n::tr("launcher.credits.legend_title", "ICON & SEAL LEGEND");
         const std::string leg_b = nocturne::i18n::tr("launcher.credits.legend_body",
-            "#1 Gold · #2 Silver · #3 Copper Podiums  •  ♛ Émigré Sovereign (all 5 merit categories)  •  ♥ Supporter · ◈ Tester · ⚔ Bug Hunter (5+) · ⚙ Modder · ✦ Translator · ✧ Reddit (1+/5+/15+) · ❖ Code · ★ Stargazer");
+            "#1 Gold · #2 Silver · #3 Copper Podiums  •  ♛ Émigré Sovereign (all 6 merit categories)  •  ♥ Supporter · ◈ Tester · ⚔ Bug Hunter (5+) · 💡 Ideas · ⚙ Modder · ✦ Translator · ✧ Reddit · ❖ Code · ★ Stargazer");
         draw_text(rt, leg_t, fmt_pill_, D2D1::RectF(leg.left + 12.0f, leg.top + 5.0f, leg.right - 12.0f, leg.top + 21.0f), pal.accent);
         draw_text(rt, leg_b, fmt_small_, D2D1::RectF(leg.left + 12.0f, leg.top + 22.0f, leg.right - 12.0f, leg.bottom - 4.0f), pal.text_dim);
         register_tooltip(leg, leg_t + "\n" + leg_b);
