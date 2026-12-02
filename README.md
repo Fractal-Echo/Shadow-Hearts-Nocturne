@@ -1,95 +1,74 @@
 <div align="center">
 
-# 🌙 Shadow Hearts: Nocturne
+# Shadow Hearts: Nocturne
 
 ## Nightly Edition (`nightly`)
 
-**Native Windows PC Port of the *Émigré Collection* (*Koudelka* & *Shadow Hearts* 1–3, PS1 + PS2) — Bleeding-Edge Pre-Release**
+**Open-Source C++20 Static Recompilation & Native Windows Runtime for *Koudelka* (PS1) and *Shadow Hearts* 1–3 (PS2) — Active Beta**
 
 [![Branch: Nightly](https://img.shields.io/badge/Branch-nightly-9B1B30?style=for-the-badge)](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/tree/nightly)
 [![Windows CI](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/actions/workflows/ci.yml/badge.svg)](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/actions/workflows/ci.yml)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-0078D6?style=for-the-badge&logo=windows)](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/releases/download/v1.0.0/Nocturne-main-v1.0.0-Win.zip)
 [![Release](https://img.shields.io/github/v/release/NfgOdin/Shadow-Hearts-Nocturne?style=for-the-badge&color=9B1B30&label=Latest%20Release)](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/releases/download/v1.0.0/Nocturne-main-v1.0.0-Win.zip)
 [![License: MIT](https://img.shields.io/badge/License-MIT-C8A45D?style=for-the-badge)](LICENSE)
-[![Games](https://img.shields.io/badge/%C3%89migr%C3%A9%20Collection-Koudelka%20%7C%20SH1%20%7C%20SH2%20%7C%20SH3-2B1B3D?style=for-the-badge)](#supported-collection-titles)
 [![Reddit: r/ShadowHeartsNocturne](https://img.shields.io/badge/Reddit-r%2FShadowHeartsNocturne-FF4500?style=for-the-badge&logo=reddit&logoColor=white)](https://www.reddit.com/r/ShadowHeartsNocturne/)
 
 <br>
 
-[![Download Latest Release (Nocturne-main-v1.0.0-Win.zip)](https://img.shields.io/badge/%E2%AC%87%20DOWNLOAD%20LATEST%20RELEASE-Nocturne--main--v1.0.0--Win.zip-9B1B30?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/releases/download/v1.0.0/Nocturne-main-v1.0.0-Win.zip)
+[![Download Latest Release (Nocturne-main-v1.0.0-Win.zip)](https://img.shields.io/badge/DOWNLOAD%20LATEST%20RELEASE-Nocturne--main--v1.0.0--Win.zip-9B1B30?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/releases/download/v1.0.0/Nocturne-main-v1.0.0-Win.zip)
 
-<sub><b>1-Click Portable Download (Quiver-Compatible):</b> Unzip anywhere and double-click <code>Shadow Hearts Nocturne.exe</code> — the built-in <b>3-Step Setup Walkthrough</b> opens automatically on first run (you do <b>not</b> need to download the background <code>engine-*</code> auto-updater releases).</sub>
+<sub><b>Portable Download:</b> Unzip anywhere and run <code>Shadow Hearts Nocturne.exe</code> — the built-in setup walkthrough handles local disc unpacking and <code>game.dll</code> compilation (you do not need to download the background <code>engine-*</code> updater releases).</sub>
 
 <br>
 
-*Unified inside a single 1890s Gothic Direct2D Soul Chronicle Hub (`Shadow Hearts Nocturne.exe`), powered by native C++20 static recompilation (`psxrecomp` + customized `ps2-native-recomp`) with a Shared Engine + Per-Game `game.dll` architecture for fast Quick Updates, a clean-room *Covenant* Director's Cut Upgrader, *Koudelka* high-poly `.glb` 3D Model Swaps, Online & LAN Co-op (Beta), a 4-Layer Lua/C++ Mod Engine, an interactive Grimoire Archives Library, and the opt-in Soul Tarot Card Game (Beta).*
+*Built with C++20 static recompilation ([`recomp/`](recomp/) — `psxrecomp`, `eerecomp`, `vurecomp`) and custom native PS1/PS2 runtimes ([`psxruntime/`](psxruntime/), [`runtime/`](runtime/)). Each game's retail executable is statically recompiled locally on your PC into a native `game.dll`.*
 
-[**✨ What's New**](#whats-new-in-nightly-vs-main) · [**🏁 Stable Release (`main`)**](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/tree/main) · [**⬇ Direct Download (`Nocturne-main-v1.0.0-Win.zip`)**](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/releases/download/v1.0.0/Nocturne-main-v1.0.0-Win.zip) · [**🚀 Quick Start**](#quick-start-5-minutes-to-play) · [**🏆 Credits & How to Join**](#-credits-notable-mentions--how-to-get-featured) · [**💬 Reddit (`r/ShadowHeartsNocturne`)**](https://www.reddit.com/r/ShadowHeartsNocturne/) · [**🛠 FAQ**](#troubleshooting--faq)
+[**Honest Status & Transparency**](#transparency--honest-playability-status) · [**Quick Start**](#quick-start-5-minutes-to-play) · [**What's New**](#whats-new-in-nightly-vs-main) · [**Stable (`main`)**](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/tree/main) · [**Credits**](#-credits-notable-mentions--how-to-get-featured) · [**Reddit (`r/ShadowHeartsNocturne`)**](https://www.reddit.com/r/ShadowHeartsNocturne/) · [**FAQ**](#troubleshooting--faq)
 
 </div>
 
 ---
 
-> [!NOTE]
-> **What the `nightly` Branch Is For**
-> `nightly` is the **active pre-release integration branch** for Shadow Hearts: Nocturne. New features, netcode tuning, bug fixes, and localization updates land here first for community playtesting before being promoted to the [**Stable Release (`main`)**](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/tree/main) branch.
->
-> You can opt into Nightly updates anytime via **Launcher → Tools → Updates → Channel: Nightly → Quick Update**. Active experimental work-in-progress branches targeting `nightly` include [`retro-achievements`](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/tree/retro-achievements) and [`coop-tuning`](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/tree/coop-tuning).
+## Transparency & Honest Playability Status
 
----
+Before downloading or judging this repository, here are the plain facts:
 
-## ✨ What's New in Nightly (vs. `main`)
+1. **This is NOT a PCSX2 or DuckStation wrapper.** Every line of the PS1/PS2 static recompilers ([`recomp/psxrecomp/`](recomp/psxrecomp/), [`recomp/eerecomp/`](recomp/eerecomp/), [`recomp/vurecomp/`](recomp/vurecomp/)) and custom hardware runtimes ([`psxruntime/`](psxruntime/), [`runtime/`](runtime/)) is MIT-licensed C++20 right here in this repository. Your retail discs are lifted ahead-of-time into C++ and compiled locally into `games\<slug>\game.dll`. *(Mentions of PCSX2/DuckStation below refer only to optional importers for converting your existing memory cards or texture packs.)*
+2. **This is an AI-assisted fan project.** AI coding tools have been used heavily to help bridge knowledge gaps across PS1/PS2 hardware, shaders, and Win32/Direct2D tooling. Everything is open-source so anyone can inspect, audit, fork, or criticize the code directly.
+3. **Active Beta — none of the 4 games are certified "100% bug-free start-to-finish" yet.** Current development priority is strictly **start-to-finish playability, visual/audio accuracy, and stability**. All experimental extras (Co-op, HD Packs, PGXP, HDR, heavy Post-FX, Cheats, Soul Tarot, Gameplay Mods) are **disabled and hidden by default** behind the opt-in `Experimental / Beta Features` toggle.
 
-Compared to the current [`main`](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/tree/main) release, **Nightly Edition** adds:
-
-- **1-Click Launcher Bug Reporter & Official Reddit Community (`r/ShadowHeartsNocturne`)** — Click the top-bar **Bug** icon in `Shadow Hearts Nocturne.exe` to collect hardware, disc serials, settings, and privacy-scrubbed logs (`<USER>` redacted; zero ROMs or saves) into a portable `bug_reports/*.md` file and pre-filled GitHub Issue, or click **Reddit** to join [r/ShadowHeartsNocturne](https://www.reddit.com/r/ShadowHeartsNocturne/).
-- **Native `.DDS` HD Texture Support & Built-In PCSX2 Pack Converter *(Beta)*** — Zero-dependency C++20 `.DDS` decoder (RGBA8/BGRA8/RGB24/L8/LA8 + BC1/DXT1, BC2/DXT3, BC3/DXT5, BC4, BC5, and full 8-mode BC7) plus native multi-threaded `engine/nocturne_texconv.exe` & Launcher **Import / Convert PCSX2 Pack (.dds / .png)** workflow (#25).
-- **Drop-In PS2 `.pnach` & PS1 GameShark `.txt` Cheat Engine *(Beta)*** — Drop `.pnach` (PS2) or GameShark `.txt`/`.cht` (PS1 *Koudelka*) cheat files into `games\<slug>\cheats\`, toggle named `[Sections]` in the Launcher, and play safely with automatic Achievement pause & Co-op disable (#26).
-- **8-Tab Nocturne Mod Studio (`Launch Mod Studio.cmd` / `mod-studio` branch)** — Expanded with **Cheats Studio (`.pnach` / PS1 `.txt`)** and **PCSX2 `.DDS` Converter** tabs plus modular helpers under `tools/mod_studio/`.
-- **Shadow Hearts 1 Ultrawide, Deinterlacing & Covenant DC Upgrader Fixes** — Fixed SH1 2D field-room aspect/character alignment & battle UI scaling at 21:9/32:9 (#22), fixed inverted `g_odd_field` deinterlace jitter & blurry 1× field blend (#20), and added dynamic `FIELD.BIN` Tailor patching + PAL guard + idempotency in `sh2_dc_upgrade.py` (#23).
-- **Experimental / Beta Safe-Mode Gate (`OFF` by default)** — Opt-in **Experimental / Beta Features** toggle in Launcher & `F1` Settings keeps un-greenlit graphics (PGXP, Native scRGB HDR, Real-Time FMV Enhancer, heavy Post-FX), HD Packs, Cheats, Turbo/Ring Auto-Pause, Co-op, and Gameplay Mods safely hidden and forced `OFF` until opted into.
-- **PAL Region Support & Optional `xdelta3` Patcher** — Recognizes PAL serials across the Émigré Collection with automatic 50 Hz PAL timing (`--ntsc` override), dynamic `MWo3`/`.CPX` overlay support for SH2/SH3, and optional `--patch` / `--patch1` / `--patch2` `xdelta3` fan-translation patching during build.
-- **1-Click PCSX2 / DuckStation Save Importer & Pre-DC Auto-Backup** — Import standard 8 MB PCSX2 `.ps2` or 128 KB DuckStation/PS1 `.mcr`/`.mcd`/`.srm` memory cards straight from **Launcher → Saves** with header/size validation and automatic timestamped backup of your existing memory card, plus automatic `memcard.ps2` snapshotting before every Director's Cut upgrade (`sh2_dc_upgrade.py`).
-- **100% 10-Language UI Localization (`EN` / `ES` / `IT` / `FR` / `DE` / `PT-BR` / `JA` / `RU` / `KO` / `ZH-CN`)** — Shared UTF-8 localization engine across the Soul Chronicle Hub, Launcher pages, F1 Settings, tooltips, and PS1/PS2 achievement unlock toasts, with crisp vector flags in the Launcher switcher (community PRs welcome to polish `ru`, `ko`, and `zh-CN`!).
-- **Chord Hotkeys, Safer Quick-Saves & Custom Cover Art** — Customizable hotkey chords (including gamepad `L3` toggle / `R3` hold Turbo Fast-Forward), safer `Ctrl+Numpad 0–9` quick-save & `Shift+Numpad 0–9` quick-load states, and custom per-game cover art on the Launcher Home screen.
-- **Co-op Netcode & Desync Recovery Overhaul (Beta)** — Frame-matched `SyncHash` ring buffer for automatic `<1s` desync self-heal, 8-frame UDP input redundancy, semantic *Koudelka* `SyncHash` (eliminating false resyncs), Host-only memory card mirroring, locked 60 Hz spectator / capped 2× catch-up pacing, and cleaner battle-turn handoffs.
-- **Standalone *Koudelka* Durability Mod & Mod Engine Fixes** — New standalone Nocturne Durability Mod displaying the currently highlighted weapon's durability in Equip/Battle menus, plus heap-relocated controller scanning.
-- **Émigré Collection Polish & Stability Fixes** — Unified **Émigré Collection** branding across the Launcher & all 10 language packs, SH3-as-SH1 matcher fix, *Koudelka* `Start+Select` soft-reset & PGXP 2D bleed fixes, `sh2_build.py` `INSTALL_DIR` fix (#10), and clean headless/no-audio shutdown.
-- **Full-Stack Stability, 3D Filtering & FMV/QoL Hardening *(Nightly)*** — Hardened PS2/PS1 save-state round-trips (SIF/IOPUTY v12, SPU1/MDEC bounds, DuckStation `0xA1` deleted `.mcr` block reuse, PS2 tray-open disc swap pulse), fixed 3D Anisotropic Filtering / Bilinear / Lanczos-2 SSAA downsampling & live shader cache invalidation, added realistic CGI `--preset crisp-film` to `scripts/upscale_fmvs.py` (#21), hardened non-pausing F1 menu & lobby flag forwarding in PS2 Co-op, and added the opt-in `[BETA]` `KoudelkaQoL` Save-Room HUD Lua mod (#20).
-
----
-
-⭐ **If this project helps you, please star the repo — it helps more people find it.**
-
-> *"Companies move on and let classics fade into shelves and old hardware. This was built by fans who refused to let them disappear—one late night and one stubborn bug at a time. If it brought back even one memory you thought was gone, a dollar goes a long way toward keeping the lights on and the servers running."*
->
-> — **NfgOdin**
-
-[![Donate via PayPal](https://img.shields.io/badge/Donate_via_PayPal-00457C?style=for-the-badge&logo=paypal&logoColor=white)](https://www.paypal.com/donate/?hosted_button_id=JDKMLHCTTYAGE)
-
-<sub>Donations are voluntary gifts that support development time and Co-op relay server hosting. They are not a purchase: they buy no game content, access, builds, or perks. Everything in this repository is and will remain free and open-source.</sub>
-
----
+| Title | Platform | Current Honest Status | What We Need Most |
+|---|---|---|---|
+| **Koudelka** | PS1 (4 discs, NTSC-U) | **Active Beta** — boots, plays, 4-disc swap, D3D11/SW GPU, SPU1/XA audio working; ongoing visual/PGXP & late-game polish | Full start-to-finish playthrough reports & edge-case bug snapshots (`F1`) |
+| **Shadow Hearts** | PS2 (NTSC-U / PAL) | **Active Beta** — boots, plays, Hor+ widescreen, 2D field alignment fixes; needs full playthrough verification | Late-game & cutscene/battle regression testing |
+| **Shadow Hearts: Covenant** | PS2 (2 discs, NTSC-U / PAL) | **Active Beta** — boots, plays, dynamic `MWo3` overlays, 2-disc swap; optional DC upgrader is experimental | Full Disc 1 → Disc 2 playthrough verification |
+| **Shadow Hearts: From the New World** | PS2 (NTSC-U / PAL) | **Active Beta** — boots, plays, dynamic `.CPX` overlays; least playtested of the four | End-to-end playthrough testing & bug reports |
 
 > [!IMPORTANT]
 > **Legal Notice — Bring Your Own Discs (BYOD):**
 > This repository and its releases contain **ZERO** copyrighted game code, Sony BIOS files, disc images, extracted binaries, overlays, textures, audio, or saves. You must supply your own legally dumped retail disc images (`.iso`, `.chd`, `.cso`, or `.bin`/`.cue`). Each game's code is statically recompiled **locally on your own PC** into `games\<slug>\game.dll`.
 
----
-
 > [!NOTE]
-> **Artwork Policy — 100% Procedural Vector Defaults & Call for Community Artists:**
-> The Launcher ships with **zero bundled AI artwork and zero copyrighted retail art** — game tiles default to clean, procedural Direct2D **Gothic Crest** emblems (players can drop in their own custom covers anytime via **Change Cover Art** on the Home Hub or `games\<slug>\cover.png`), language flags are procedural vectors, and the opt-in **Soul Tarot *(Beta)*** card game renders procedural gothic tarot faces by default (with custom card-art pack support).
->
-> **Artists welcome!** If you're a human artist who wants to contribute original cover art, Soul Tarot card illustrations, or icons for the Launcher, please open a [GitHub Issue](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/issues) or Pull Request—we are more than happy to include your work with full credit in the Launcher and README.
+> **Artwork Policy — Zero Bundled AI Art:**
+> The Launcher ships with **zero bundled AI artwork and zero copyrighted retail art** — game tiles, flags, and optional tarot cards default to procedural Direct2D vector art (with support for your own custom covers). Human artists are always welcome to contribute original art via PR/Issues with full credit.
 
 ---
 
-> [!WARNING]
-> **Active Beta Software — Nothing Is 100% Tested or Bug-Free!**
-> **Shadow Hearts: Nocturne** is an **ongoing, community-tested Beta project**. Nothing in this collection is considered "100% stable" or completely bug-free—every game, graphics option, mod layer, upgrader, and Co-op feature still needs real-world playtesting across different PCs and full playthroughs.
->
-> **We genuinely need testers!** If you run into crashes, visual glitches, audio quirks, Co-op desyncs, or broken UI, please report them on [GitHub Issues](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/issues) (include your commit hash from **Launcher → Tools → Updates**, your GPU/OS, and logs from `games\<slug>\logs\` or `F9` in PS2 / `F10` in Co-op). Use **Launcher → Tools → Updates → Quick Update** to grab fixes quickly!
+<a id="whats-new-in-nightly-vs-main"></a>
+<details>
+<summary><b>What's New in Nightly (vs. <code>main</code>) — Click to expand changelog</b></summary>
+
+> `nightly` is the pre-release integration branch for community playtesting before promotion to [`main`](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/tree/main). Opt in via **Launcher → Tools → Updates → Channel: Nightly → Quick Update**.
+
+- **1-Click Bug Reporter (`F1 → Capture Bug Snapshot` & Launcher Bug Icon):** Collects hardware, disc serials, active settings, and privacy-scrubbed logs (`<USER>` redacted; zero ROMs or saves) into `bug_reports\*.md` + screenshot for GitHub Issues.
+- **Experimental / Beta Safe-Mode Gate (`OFF` by default):** Keeps un-greenlit graphics (PGXP, Native scRGB HDR, Real-Time FMV Enhancer, heavy Post-FX), HD Packs, Cheats, Turbo/Ring Auto-Pause, Co-op, and Gameplay Mods hidden and forced `OFF` until explicitly opted into.
+- **Shadow Hearts 1 Ultrawide, Deinterlacing & Covenant DC Upgrader Fixes:** Fixed SH1 2D field-room aspect/character alignment & battle UI scaling at 21:9/32:9 (#22), fixed inverted `g_odd_field` deinterlace jitter & blurry 1× field blend (#20), and hardened `FIELD.BIN` Tailor patching + PAL guard in `sh2_dc_upgrade.py` (#23).
+- **PS1 & PS2 Stability, Filtering & Save-State Hardening:** Hardened save-state round-trips (SIF/IOPUTY v12, SPU1/MDEC bounds, DuckStation `0xA1` deleted `.mcr` block reuse, PS2 tray-open disc swap pulse), fixed 3D Anisotropic/Bilinear/Lanczos-2 filtering, fixed Koudelka Auto aspect stretching & PGXP vertex loss on interpreted MFC2/LW load-delay, and unified the PS1/PS2 `F1` Quick Menu.
+- **PAL Region Support & Optional `xdelta3` Patcher:** Recognizes PAL serials across all 4 games with automatic 50 Hz PAL timing (`--ntsc` override), dynamic `MWo3`/`.CPX` overlay support, and optional `--patch` / `--patch1` / `--patch2` `xdelta3` patching.
+- **1-Click Memory Card Importer & Pre-Upgrade Backups:** Import standard 8 MB `.ps2` or 128 KB `.mcr`/`.mcd`/`.srm` memory cards from **Launcher → Saves** with header/size validation and automatic timestamped backups.
+- **Optional Beta Tooling:** Native `.DDS` HD texture decoder & converter (#25), drop-in `.pnach` / GameShark `.txt` cheat engine (#26), 10-language UI localization (`assets/lang/`), Co-op netcode desync recovery updates, and 8-tab Nocturne Mod Studio (`Launch Mod Studio.cmd`).
+
+</details>
 
 ---
 
@@ -765,4 +744,4 @@ Want to talk about **Shadow Hearts: Nocturne**, share your **mods or HD texture/
 
 - Built on **MIT-licensed** static recompilation foundations (`psxrecomp` + customized `ps2-native-recomp`), **SDL2**, **wgpu-native**, **Direct2D / DirectWrite / D3D11**, **Lua 5.4**, **cgltf**, **stb_image**, and **LZ4**.
 - *Koudelka*, *Shadow Hearts*, *Shadow Hearts: Covenant*, and *Shadow Hearts: From the New World* are trademarks of their respective copyright holders (Sacnoth / Nautilus / Aruze / Midway / XSEED). This project is an independent, clean-room technical preservation effort and contains **zero** copyrighted game assets.
-- Released under the [MIT License](LICENSE).
+- Everything in this repository is free and open-source under the [MIT License](LICENSE). If you'd like to voluntarily chip in toward Co-op relay hosting or dev time, an optional [PayPal tip jar](https://www.paypal.com/donate/?hosted_button_id=JDKMLHCTTYAGE) is available (strictly voluntary — buys no builds, features, or perks).
