@@ -2012,6 +2012,18 @@ void test_credits_roster_parse_and_sort() {
     launcher::CreditsRoster bad;
     check(!launcher::parse_credits_json("not valid json{{{", bad),
           "parse_credits_json safely rejects malformed JSON");
+
+    // Verify merged per-person grid deduplication, multi-badge stacking, Featured (Supporters first) & AlphaAZ sort
+    const auto featured = launcher::build_merged_credit_people(r, launcher::CreditCategory::All, launcher::CreditSort::Featured);
+    check(featured.size() == 5, "build_merged_credit_people merges AliceQA (Tester + Modder) into 1 tile");
+    check(featured[0].is_supporter && featured[1].is_supporter,
+          "Featured sort pins Supporters first right below Creators");
+    const auto az_people = launcher::build_merged_credit_people(r, launcher::CreditCategory::All, launcher::CreditSort::AlphaAZ);
+    check(az_people.size() == 5 && az_people[0].name == "AliceQA" && az_people[0].badges.size() == 2 && az_people[0].stargazer,
+          "AlphaAZ sort puts AliceQA first with both Tester & Modder badges + Stargazer flair combined on 1 tile");
+    const auto mod_only = launcher::build_merged_credit_people(r, launcher::CreditCategory::Modders, launcher::CreditSort::Featured);
+    check(mod_only.size() == 1 && mod_only[0].name == "AliceQA",
+          "Category filter returns only people holding a badge in that category");
 }
 
 }  // namespace

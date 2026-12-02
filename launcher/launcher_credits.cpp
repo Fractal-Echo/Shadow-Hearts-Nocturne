@@ -5,6 +5,7 @@
 #include <cctype>
 #include <fstream>
 #include <sstream>
+#include <unordered_map>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -316,6 +317,79 @@ std::vector<CreditEntry> sort_credit_entries(const std::vector<CreditEntry> &ent
     return out;
 }
 
+std::vector<MergedCreditPerson> build_merged_credit_people(const CreditsRoster &roster,
+                                                           CreditCategory filter,
+                                                           CreditSort sort_mode) {
+    std::vector<MergedCreditPerson> people;
+    std::unordered_map<std::string, std::size_t> by_handle;
+
+    auto ingest = [&](const std::vector<CreditEntry> &list, CreditCategory cat) {
+        for (const auto &e : list) {
+            const std::string key = to_lower_ascii(e.name);
+            if (key.empty()) continue;
+            auto it = by_handle.find(key);
+            if (it == by_handle.end()) {
+                by_handle[key] = people.size();
+                MergedCreditPerson p;
+                p.name = e.name;
+                p.url = e.url;
+                p.newest_added = e.added;
+                people.push_back(std::move(p));
+                it = by_handle.find(key);
+            }
+            MergedCreditPerson &p = people[it->second];
+            if (p.url.empty() && !e.url.empty()) p.url = e.url;
+            if (e.added > p.newest_added) p.newest_added = e.added;
+            if (cat == CreditCategory::Supporters) p.is_supporter = true;
+            if (e.stargazer) p.stargazer = true;
+            const int eff_tier = (cat == CreditCategory::Testers && e.count >= 15) ? std::max(e.tier, 4)
+                               : ((cat == CreditCategory::Testers && e.count >= 5) ? std::max(e.tier, 3) : e.tier);
+            if (eff_tier > p.highest_tier) p.highest_tier = eff_tier;
+            p.badges.push_back({cat, e.role, e.note, e.count, eff_tier});
+        }
+    };
+
+    // Strict priority order: Supporters -> Testers -> Modders -> Translators -> Community -> Special Thanks
+    ingest(roster.supporters, CreditCategory::Supporters);
+    ingest(roster.testers, CreditCategory::Testers);
+    ingest(roster.modders, CreditCategory::Modders);
+    ingest(roster.translators, CreditCategory::Translators);
+    ingest(roster.community_helpers, CreditCategory::CommunityHelpers);
+    ingest(roster.special_thanks, CreditCategory::SpecialThanks);
+
+    if (filter != CreditCategory::All) {
+        std::vector<MergedCreditPerson> filtered;
+        for (auto &p : people) {
+            bool match = false;
+            for (const auto &b : p.badges) {
+                if (b.category == filter) { match = true; break; }
+            }
+            if (match) filtered.push_back(std::move(p));
+        }
+        people = std::move(filtered);
+    }
+
+    if (sort_mode == CreditSort::AlphaAZ) {
+        std::stable_sort(people.begin(), people.end(), [](const MergedCreditPerson &a, const MergedCreditPerson &b) {
+            return to_lower_ascii(a.name) < to_lower_ascii(b.name);
+        });
+    } else if (sort_mode == CreditSort::Newest) {
+        std::stable_sort(people.begin(), people.end(), [](const MergedCreditPerson &a, const MergedCreditPerson &b) {
+            if (a.newest_added != b.newest_added) return a.newest_added > b.newest_added;
+            return to_lower_ascii(a.name) < to_lower_ascii(b.name);
+        });
+    } else {
+        // Featured: Supporters always first, then highest tier / multi-badge count, then A-Z
+        std::stable_sort(people.begin(), people.end(), [](const MergedCreditPerson &a, const MergedCreditPerson &b) {
+            if (a.is_supporter != b.is_supporter) return a.is_supporter > b.is_supporter;
+            if (a.highest_tier != b.highest_tier) return a.highest_tier > b.highest_tier;
+            if (a.badges.size() != b.badges.size()) return a.badges.size() > b.badges.size();
+            return to_lower_ascii(a.name) < to_lower_ascii(b.name);
+        });
+    }
+    return people;
+}
+
 bool fetch_github_credits(const std::string &channel, CreditsRoster &out_roster) {
 #ifdef _WIN32
     using FnUrlDownloadToFileW = HRESULT(WINAPI *)(void *, LPCWSTR, LPCWSTR, DWORD, void *);
@@ -558,114 +632,123 @@ void LauncherApp::render_credits_view(ID2D1RenderTarget *rt, D2D1_RECT_F view, c
         y += 94.0f;
     }
 
-    // 2b. 6 Ordered Community Sections — each with its own bespoke badge crest & honor card styling!
-    struct SectionSpec {
-        CreditCategory cat;
-        std::string heading;
-        D2D1_COLOR_F badge_col;
-        const char *crest_glyph;
-        const std::vector<CreditEntry> *list;
-    };
-    const SectionSpec sections[6] = {
-        {CreditCategory::Supporters,
-         nocturne::i18n::tr("launcher.credits.sec_supporters", "SUPPORTERS & DONATORS  •  VOLUNTARY THANK YOU"),
-         col_rgba(226, 92, 118), "♥", &credits_roster_.supporters},
-        {CreditCategory::Testers,
-         nocturne::i18n::tr("launcher.credits.sec_testers", "PLAYTESTERS & BUG HUNTERS"),
-         col_rgba(236, 190, 82), "◈", &credits_roster_.testers},
-        {CreditCategory::Modders,
-         nocturne::i18n::tr("launcher.credits.sec_modders", "MOD & HD PACK MAKERS"),
-         col_rgba(164, 134, 244), "⚙", &credits_roster_.modders},
-        {CreditCategory::Translators,
-         nocturne::i18n::tr("launcher.credits.sec_translators", "TRANSLATORS & ARTISTS"),
-         col_rgba(88, 202, 180), "✦", &credits_roster_.translators},
-        {CreditCategory::CommunityHelpers,
-         nocturne::i18n::tr("launcher.credits.sec_community", "REDDIT & COMMUNITY HELPERS  •  r/ShadowHeartsNocturne"),
-         col_rgba(244, 146, 72), "✧", &credits_roster_.community_helpers},
-        {CreditCategory::SpecialThanks,
-         nocturne::i18n::tr("launcher.credits.sec_thanks", "SPECIAL THANKS & OPEN-SOURCE FOUNDATIONS"),
-         col_rgba(166, 188, 218), "❖", &credits_roster_.special_thanks},
-    };
-
-    int btn_seq = 0;
-    for (int s = 0; s < 6; ++s) {
-        if (credits_filter_ != CreditCategory::All && credits_filter_ != sections[s].cat) continue;
-        const auto sorted = sort_credit_entries(*sections[s].list, credits_sort_);
-        if (sorted.empty()) {
-            if (credits_filter_ == CreditCategory::All) continue;
-            draw_text(rt, sections[s].heading, fmt_pill_, D2D1::RectF(x0 + 2.0f, y, x1, y + 18.0f), sections[s].badge_col);
-            y += 24.0f;
-            draw_text(rt, nocturne::i18n::tr("launcher.credits.empty_section",
-                      "No entries in this category yet — contributors, verified testers, and opt-in supporters appear here as the community grows!"),
-                      fmt_body_, D2D1::RectF(x0 + 6.0f, y, x1 - 6.0f, y + 40.0f), pal.text_dim);
-            y += 48.0f;
-            continue;
+    // 2b. Compact Multi-Column Community Grid (deduplicated per person with all earned badge icons underneath!)
+    auto category_color = [](CreditCategory cat) -> D2D1_COLOR_F {
+        switch (cat) {
+        case CreditCategory::Supporters: return col_rgba(226, 92, 118);
+        case CreditCategory::Testers: return col_rgba(236, 190, 82);
+        case CreditCategory::Modders: return col_rgba(164, 134, 244);
+        case CreditCategory::Translators: return col_rgba(88, 202, 180);
+        case CreditCategory::CommunityHelpers: return col_rgba(244, 146, 72);
+        default: return col_rgba(166, 188, 218);
         }
+    };
+    auto badge_glyph = [](const MergedCreditBadge &b) -> const char * {
+        switch (b.category) {
+        case CreditCategory::Supporters: return "♥";
+        case CreditCategory::Testers: return (b.tier >= 4 || b.count >= 15) ? "★" : ((b.tier >= 3 || b.count >= 5) ? "⚔" : "◈");
+        case CreditCategory::Modders: return "⚙";
+        case CreditCategory::Translators: return "✦";
+        case CreditCategory::CommunityHelpers: return "✧";
+        default: return "❖";
+        }
+    };
 
-        draw_text(rt, sections[s].heading + "  (" + std::to_string(sorted.size()) + ")",
-                  fmt_pill_, D2D1::RectF(x0 + 2.0f, y, x1, y + 18.0f), sections[s].badge_col);
-        y += 22.0f;
+    const auto people = build_merged_credit_people(credits_roster_, credits_filter_, credits_sort_);
+    if (people.empty()) {
+        draw_text(rt, nocturne::i18n::tr("launcher.credits.empty_section",
+                  "No entries in this category yet — contributors, verified testers, and opt-in supporters appear here as the community grows!"),
+                  fmt_body_, D2D1::RectF(x0 + 6.0f, y, x1 - 6.0f, y + 40.0f), pal.text_dim);
+        y += 48.0f;
+    } else {
+        const int cols = (w >= 780.0f) ? 4 : ((w >= 540.0f) ? 3 : 2);
+        const float gap_x = 10.0f;
+        const float gap_y = 10.0f;
+        const float tile_w = (w - gap_x * static_cast<float>(cols - 1)) / static_cast<float>(cols);
+        const float tile_h = 74.0f;
 
-        const float card_h = 68.0f;
-        const float gap = 8.0f;
-        for (const auto &e : sorted) {
-            const D2D1_RECT_F er{x0, y, x1, y + card_h};
-            if (er.bottom >= scroll_view.top - 10.0f && er.top <= scroll_view.bottom + 10.0f) {
-                const D2D1_ROUNDED_RECT err = D2D1::RoundedRect(er, 9.0f, 9.0f);
-                // Bespoke section-tinted Honor Card gradient + border
-                fill_hgrad_rounded(rt, err, with_a(sections[s].badge_col, 0.14f), pal.card_bg);
-                if (ID2D1SolidColorBrush *bd = solid_brush(rt, with_a(sections[s].badge_col, 0.58f))) {
-                    rt->DrawRoundedRectangle(err, bd, 1.15f);
+        for (std::size_t idx = 0; idx < people.size(); ++idx) {
+            const auto &p = people[idx];
+            const int col = static_cast<int>(idx) % cols;
+            const int row = static_cast<int>(idx) / cols;
+            const float tx = x0 + static_cast<float>(col) * (tile_w + gap_x);
+            const float ty = y + static_cast<float>(row) * (tile_h + gap_y);
+            const D2D1_RECT_F tr{tx, ty, tx + tile_w, ty + tile_h};
+
+            if (tr.bottom >= scroll_view.top - 12.0f && tr.top <= scroll_view.bottom + 12.0f) {
+                const D2D1_COLOR_F primary_col = p.badges.empty() ? pal.accent : category_color(p.badges[0].category);
+                const std::string tid = "cred_tile_" + std::to_string(idx);
+                const bool hov = (hovered_id_ == tid || (gamepad_nav_active_ && focused_id_ == tid));
+                const bool has_url = is_safe_http_url(p.url);
+                const D2D1_ROUNDED_RECT trr = D2D1::RoundedRect(tr, 9.0f, 9.0f);
+
+                fill_hgrad_rounded(rt, trr, with_a(primary_col, hov ? 0.24f : 0.12f), pal.card_bg);
+                if (ID2D1SolidColorBrush *bd = solid_brush(rt, hov ? pal.border_hi : with_a(primary_col, 0.52f))) {
+                    rt->DrawRoundedRectangle(trr, bd, hov ? 1.5f : 1.0f);
                 }
 
-                // Section Crest Medallion (Tier 3+ / Bug Hunters / Supporters earn the prestigious double-ring seal!)
-                const bool is_elite_tester = (sections[s].cat == CreditCategory::Testers && (e.tier >= 4 || e.count >= 15));
-                const bool is_bug_hunter = (sections[s].cat == CreditCategory::Testers && (e.tier >= 3 || e.count >= 5));
-                const bool double_ring = (e.tier >= 3 || is_bug_hunter || sections[s].cat == CreditCategory::Supporters);
-                const char *glyph = is_elite_tester ? "★" : (is_bug_hunter ? "⚔" : sections[s].crest_glyph);
-                draw_crest_medallion(D2D1::RectF(er.left + 12.0f, er.top + 14.0f, er.left + 52.0f, er.top + 54.0f),
-                                     sections[s].badge_col, glyph, double_ring);
+                // Top row: Name (centered or left-aligned cleanly)
+                draw_text(rt, p.name, fmt_card_title_,
+                          D2D1::RectF(tr.left + 10.0f, tr.top + 8.0f, tr.right - 10.0f, tr.top + 30.0f),
+                          hov ? col_rgba(255, 252, 240) : col_rgba(244, 240, 230),
+                          DWRITE_TEXT_ALIGNMENT_CENTER);
 
-                const bool has_url = is_safe_http_url(e.url);
-                const float text_left = er.left + 64.0f;
-                const float text_right = has_url ? (er.right - 96.0f) : (er.right - 14.0f);
+                // Bottom row: All earned badge crests centered horizontally under their name!
+                const float icon_sz = 26.0f;
+                const float icon_gap = 6.0f;
+                const int n_badges = static_cast<int>(p.badges.size()) + (p.stargazer ? 1 : 0);
+                const int max_vis = std::max(1, static_cast<int>((tile_w - 16.0f + icon_gap) / (icon_sz + icon_gap)));
+                const int draw_n = std::min(n_badges, max_vis);
+                const float strip_w = static_cast<float>(draw_n) * icon_sz + static_cast<float>(std::max(0, draw_n - 1)) * icon_gap;
+                float bx = tr.left + (tile_w - strip_w) * 0.5f;
+                const float by = tr.top + 38.0f;
 
-                // Name + Multi-section badge + Stargazer ★ flair + Role pill on top line
-                const int multi_sec = credits_roster_.section_count_for(e.name);
-                std::string display_name = e.name;
-                if (multi_sec >= 2) display_name += "  ★" + std::to_string(multi_sec) + "x";
-                draw_text(rt, display_name, fmt_card_title_,
-                          D2D1::RectF(text_left, er.top + 9.0f, text_left + std::min(340.0f, w * 0.44f), er.top + 31.0f),
-                          col_rgba(250, 246, 236));
-                if (!e.role.empty()) {
-                    std::string badge_txt = e.stargazer ? ("★ " + e.role) : e.role;
-                    if (e.count > 0) badge_txt += "  •  " + std::to_string(e.count);
-                    draw_text(rt, badge_txt, fmt_pill_,
-                              D2D1::RectF(text_left + std::min(346.0f, w * 0.45f), er.top + 11.0f, text_right, er.top + 29.0f),
-                              sections[s].badge_col, DWRITE_TEXT_ALIGNMENT_TRAILING);
+                int drawn = 0;
+                for (const auto &b : p.badges) {
+                    if (drawn >= draw_n) break;
+                    const bool dbl = (b.tier >= 3 || b.category == CreditCategory::Supporters);
+                    draw_crest_medallion(D2D1::RectF(bx, by, bx + icon_sz, by + icon_sz),
+                                         category_color(b.category), badge_glyph(b), dbl);
+                    bx += icon_sz + icon_gap;
+                    ++drawn;
                 }
-                if (!e.note.empty()) {
-                    draw_text(rt, e.note, fmt_small_,
-                              D2D1::RectF(text_left, er.top + 34.0f, text_right, er.bottom - 6.0f),
-                              pal.text_dim);
+                if (p.stargazer && drawn < draw_n) {
+                    draw_crest_medallion(D2D1::RectF(bx, by, bx + icon_sz, by + icon_sz),
+                                         pal.accent, "★", false);
+                }
+
+                // Click whole tile to open profile URL (if present)
+                if (has_url) {
+                    const std::wstring wurl = utf8_to_wide(p.url);
+                    hits_.push_back({tid, tr, [this, wurl]() {
+                        audio_.play(SoundCue::TabSwitch);
+                        ShellExecuteW(hwnd_, L"open", wurl.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                    }, nullptr, false});
+                } else {
+                    hits_.push_back({tid, tr, []() {}, nullptr, false});
+                }
+
+                // Rich hover tooltip with full contribution breakdown across every earned badge!
+                std::string tip = p.name;
+                for (const auto &b : p.badges) {
+                    tip += "\n";
+                    tip += badge_glyph(b);
+                    tip += " ";
+                    tip += b.role.empty() ? "Contributor" : b.role;
+                    if (b.count > 0) tip += " (" + std::to_string(b.count) + ")";
+                    if (!b.note.empty()) tip += " — " + b.note;
+                }
+                if (p.stargazer) {
+                    tip += "\n★ GitHub Stargazer";
                 }
                 if (has_url) {
-                    const std::string bid = "cred_link_" + std::to_string(btn_seq++);
-                    const D2D1_RECT_F lr{er.right - 84.0f, er.top + 19.0f, er.right - 12.0f, er.bottom - 19.0f};
-                    const std::wstring wurl = utf8_to_wide(e.url);
-                    draw_button(rt, bid, lr,
-                                nocturne::i18n::tr("launcher.links.open", "Open") + " ↗",
-                                with_a(sections[s].badge_col, 0.18f), with_a(sections[s].badge_col, 0.72f),
-                                pal.text, false, [this, wurl]() {
-                                    audio_.play(SoundCue::TabSwitch);
-                                    ShellExecuteW(hwnd_, L"open", wurl.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-                                });
-                    register_tooltip(lr, e.url);
+                    tip += "\n" + p.url;
                 }
+                register_tooltip(tr, tip);
             }
-            y += card_h + gap;
         }
-        y += 8.0f;
+        const int total_rows = (static_cast<int>(people.size()) + cols - 1) / cols;
+        y += static_cast<float>(total_rows) * (tile_h + gap_y) + 6.0f;
     }
 
     // Quiet community invite footer

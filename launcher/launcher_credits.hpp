@@ -71,6 +71,30 @@ bool parse_credits_json(const std::string &json_text, CreditsRoster &out_roster)
 // Load bundled assets/credits.json from the Nocturne root directory.
 CreditsRoster load_bundled_credits(const std::filesystem::path &root_dir);
 
+struct MergedCreditBadge {
+    CreditCategory category = CreditCategory::SpecialThanks;
+    std::string role;
+    std::string note;
+    int count = 0;
+    int tier = 1;
+};
+
+struct MergedCreditPerson {
+    std::string name;
+    std::string url;
+    std::string newest_added;
+    bool is_supporter = false;
+    bool stargazer = false;
+    int highest_tier = 1;
+    std::vector<MergedCreditBadge> badges;
+};
+
+// Build a deduplicated per-person list combining all badges across sections, filtered and sorted.
+// Featured order pins Supporters first, then highest tier / badge count, then A-Z.
+std::vector<MergedCreditPerson> build_merged_credit_people(const CreditsRoster &roster,
+                                                           CreditCategory filter,
+                                                           CreditSort sort_mode);
+
 // Sort a copy of a section's entries according to the active CreditSort mode.
 std::vector<CreditEntry> sort_credit_entries(const std::vector<CreditEntry> &entries, CreditSort mode);
 
