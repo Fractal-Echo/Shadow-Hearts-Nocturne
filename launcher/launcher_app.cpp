@@ -264,6 +264,9 @@ LauncherApp::~LauncherApp() {
     if (update_thread_.joinable()) {
         update_thread_.join();
     }
+    if (quick_upd_thread_.joinable()) {
+        quick_upd_thread_.join();
+    }
     if (catalog_thread_.joinable()) {
         catalog_thread_.join();
     }
@@ -1915,6 +1918,7 @@ void LauncherApp::render_frame(ID2D1RenderTarget *rt, float w, float h) {
     render_focus_ring(rt, pal);
     render_status_toast(rt, w, h, pal);
     render_launcher_settings_modal(rt, w, h, pal);
+    render_quick_update_modal(rt, w, h, pal);
     render_lang_popup(rt, w, h, pal);
     render_hover_tooltip(rt, w, h, pal);
     render_lightbox(rt, w, h, pal);

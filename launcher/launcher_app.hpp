@@ -229,6 +229,8 @@ private:
     void show_toast(const std::string &msg);
     void open_in_explorer(const std::filesystem::path &path);
     void start_update_check();
+    void start_quick_update();
+    void render_quick_update_modal(ID2D1RenderTarget *rt, float w, float h, const Palette &pal);
     void start_mod_catalog_fetch();
     void start_mod_catalog_install(const std::string &mod_id);
     void start_anim_timer();
@@ -354,6 +356,17 @@ private:
     std::mutex update_mu_;
     std::thread update_thread_;
     UpdateCheckResult update_info_;
+
+    // In-Launcher Quick Update Progress Modal state (download & verify before ~0.5s swap/relaunch)
+    std::mutex quick_upd_mu_;
+    std::thread quick_upd_thread_;
+    bool quick_upd_open_ = false;
+    bool quick_upd_running_ = false;
+    bool quick_upd_failed_ = false;
+    float quick_upd_progress_ = 0.0f;
+    std::string quick_upd_stage_;
+    std::string quick_upd_detail_;
+    std::string quick_upd_error_;
 
     // Background GitHub Mod Catalog browser & 1-click installer state
     std::mutex catalog_mu_;

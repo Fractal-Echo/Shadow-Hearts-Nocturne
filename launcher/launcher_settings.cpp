@@ -1156,31 +1156,7 @@ void LauncherApp::render_updates_view(ID2D1RenderTarget *rt, D2D1_RECT_F area, c
     draw_button(rt, "upd_install_now", D2D1::RectF(ac.left + 16, ay, ac.left + 16 + bw, ay + 44),
                 upd_lbl, hi_upd ? with_a(pal.accent_crimson, 0.80f) : with_a(pal.accent_crimson, 0.40f),
                 hi_upd ? pal.accent : pal.border_hi, pal.text, hi_upd, [this]() {
-                    std::error_code ec;
-                    const std::wstring wch = (global_cfg_.update_channel == "nightly") ? L"nightly" : L"main";
-                    const std::filesystem::path sr = state_.paths.scripts_root.empty() ? state_.paths.root_dir : state_.paths.scripts_root;
-                    if (std::filesystem::is_regular_file(state_.paths.update_script, ec)) {
-                        wchar_t self_exe[MAX_PATH * 4] = {};
-                        GetModuleFileNameW(nullptr, self_exe, static_cast<DWORD>(std::size(self_exe)));
-                        const std::filesystem::path py = sr / "tools" / "portable" / "python" / "python.exe";
-                        const std::wstring py_exe = std::filesystem::is_regular_file(py, ec) ? py.wstring() : L"python.exe";
-                        std::wstring params = L"\"" + state_.paths.update_script.wstring() +
-                                              L"\" --self-update --relaunch --channel " + wch +
-                                              L" --wait-pid " + std::to_wstring(GetCurrentProcessId());
-                        if (self_exe[0] != L'\0') params += L" --launcher-exe \"" + std::wstring(self_exe) + L"\"";
-                        ShellExecuteW(nullptr, L"open", py_exe.c_str(), params.c_str(), sr.c_str(), SW_HIDE);
-                        if (hwnd_) PostMessageW(hwnd_, WM_CLOSE, 0, 0);
-                        return;
-                    }
-                    if (state_.paths.build_cmd.empty() || !std::filesystem::is_regular_file(state_.paths.build_cmd, ec)) {
-                        show_toast(nocturne::i18n::tr("launcher.updates.missing_toast",
-                            "Updater script not found — re-run Install Shadow Hearts Nocturne.cmd (saves preserved) or check launcher.ini."));
-                        return;
-                    }
-                    const std::wstring params = L"/c \"timeout /t 1 /nobreak >nul & call \"" +
-                                                state_.paths.build_cmd.wstring() + L"\" update --non-interactive --relaunch --channel " + wch + L"\"";
-                    ShellExecuteW(nullptr, L"open", L"cmd.exe", params.c_str(), sr.c_str(), SW_SHOWNORMAL);
-                    if (hwnd_) PostMessageW(hwnd_, WM_CLOSE, 0, 0);
+                    start_quick_update();
                 });
     ay += 58.0f;
 
@@ -1190,6 +1166,287 @@ void LauncherApp::render_updates_view(ID2D1RenderTarget *rt, D2D1_RECT_F area, c
                     audio_.play(SoundCue::TabSwitch);
                     open_setup_wizard(-1);
                 });
+}
+
+void LauncherApp::start_quick_update() {
+    std::error_code ec;
+    const std::string ch = (global_cfg_.update_channel == "nightly") ? "nightly" : "main";
+    const std::wstring wch = (ch == "nightly") ? L"nightly" : L"main";
+    const std::filesystem::path sr = state_.paths.scripts_root.empty() ? state_.paths.root_dir : state_.paths.scripts_root;
+
+    if (!std::filesystem::is_regular_file(state_.paths.update_script, ec)) {
+        if (state_.paths.build_cmd.empty() || !std::filesystem::is_regular_file(state_.paths.build_cmd, ec)) {
+            show_toast(nocturne::i18n::tr("launcher.updates.missing_toast",
+                "Updater script not found — re-run Install Shadow Hearts Nocturne.cmd (saves preserved) or check launcher.ini."));
+            return;
+        }
+        const std::wstring params = L"/c \"timeout /t 1 /nobreak >nul & call \"" +
+                                    state_.paths.build_cmd.wstring() + L"\" update --non-interactive --relaunch --channel " + wch + L"\"";
+        ShellExecuteW(nullptr, L"open", L"cmd.exe", params.c_str(), sr.c_str(), SW_SHOWNORMAL);
+        if (hwnd_) PostMessageW(hwnd_, WM_CLOSE, 0, 0);
+        return;
+    }
+
+    {
+        std::lock_guard<std::mutex> lk(quick_upd_mu_);
+        if (quick_upd_running_) return;
+        quick_upd_open_ = true;
+        quick_upd_running_ = true;
+        quick_upd_failed_ = false;
+        quick_upd_progress_ = 0.03f;
+        quick_upd_stage_ = nocturne::i18n::tr("launcher.updates.modal_stage_init", "Preparing update...");
+        quick_upd_detail_ = nocturne::i18n::tr_fmt("launcher.updates.checking_chan", "Checking GitHub ({0})...", {ch});
+        quick_upd_error_.clear();
+    }
+    if (quick_upd_thread_.joinable()) {
+        quick_upd_thread_.join();
+    }
+    start_anim_timer();
+    if (hwnd_) InvalidateRect(hwnd_, nullptr, FALSE);
+
+    wchar_t self_exe_buf[MAX_PATH * 4] = {};
+    GetModuleFileNameW(nullptr, self_exe_buf, static_cast<DWORD>(std::size(self_exe_buf)));
+    const std::wstring self_exe(self_exe_buf);
+    const std::filesystem::path py = sr / "tools" / "portable" / "python" / "python.exe";
+    const std::wstring py_exe = std::filesystem::is_regular_file(py, ec) ? py.wstring() : L"python.exe";
+    const std::filesystem::path script = state_.paths.update_script;
+    const DWORD my_pid = GetCurrentProcessId();
+    const std::filesystem::path stage_dir =
+        std::filesystem::temp_directory_path(ec) / ("nocturne_upd_stage_" + std::to_string(my_pid));
+    HWND target_hwnd = hwnd_;
+
+    quick_upd_thread_ = std::thread([this, sr, py_exe, script, wch, self_exe, my_pid, stage_dir, target_hwnd]() {
+        std::error_code tec;
+        std::filesystem::remove_all(stage_dir, tec);
+        std::filesystem::create_directories(stage_dir, tec);
+
+        SECURITY_ATTRIBUTES sa{};
+        sa.nLength = sizeof(sa);
+        sa.bInheritHandle = TRUE;
+        HANDLE h_read = nullptr, h_write = nullptr;
+        if (!CreatePipe(&h_read, &h_write, &sa, 0)) {
+            std::lock_guard<std::mutex> lk(quick_upd_mu_);
+            quick_upd_running_ = false;
+            quick_upd_failed_ = true;
+            quick_upd_error_ = "Failed to create updater pipe.";
+            if (target_hwnd && IsWindow(target_hwnd)) InvalidateRect(target_hwnd, nullptr, FALSE);
+            return;
+        }
+        SetHandleInformation(h_read, HANDLE_FLAG_INHERIT, 0);
+
+        std::wstring cmd = L"\"" + py_exe + L"\" -X utf8 -u \"" + script.wstring() +
+                           L"\" --stage-update --channel " + wch +
+                           L" --stage-dir \"" + stage_dir.wstring() + L"\"";
+        STARTUPINFOW si{};
+        si.cb = sizeof(si);
+        si.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
+        si.hStdOutput = h_write;
+        si.hStdError = h_write;
+        si.wShowWindow = SW_HIDE;
+        PROCESS_INFORMATION pi{};
+        std::vector<wchar_t> cmd_buf(cmd.begin(), cmd.end());
+        cmd_buf.push_back(L'\0');
+
+        const BOOL ok = CreateProcessW(nullptr, cmd_buf.data(), nullptr, nullptr, TRUE,
+                                       CREATE_NO_WINDOW, nullptr, sr.c_str(), &si, &pi);
+        CloseHandle(h_write);
+        if (!ok) {
+            CloseHandle(h_read);
+            std::lock_guard<std::mutex> lk(quick_upd_mu_);
+            quick_upd_running_ = false;
+            quick_upd_failed_ = true;
+            quick_upd_error_ = "Failed to launch portable Python updater.";
+            if (target_hwnd && IsWindow(target_hwnd)) InvalidateRect(target_hwnd, nullptr, FALSE);
+            return;
+        }
+
+        auto handle_line = [&](const std::string &line) {
+            constexpr const char *kPrefix = "NOCTURNE_UPD|";
+            if (line.rfind(kPrefix, 0) != 0) return;
+            const std::string rest = line.substr(std::strlen(kPrefix));
+            const std::size_t p1 = rest.find('|');
+            if (p1 == std::string::npos) return;
+            const std::size_t p2 = rest.find('|', p1 + 1);
+            if (p2 == std::string::npos) return;
+            const int pct = std::atoi(rest.substr(0, p1).c_str());
+            const std::string st = rest.substr(p1 + 1, p2 - p1 - 1);
+            const std::string det = rest.substr(p2 + 1);
+
+            std::lock_guard<std::mutex> lk(quick_upd_mu_);
+            if (pct < 0 || st == "error") {
+                quick_upd_failed_ = true;
+                quick_upd_error_ = det.empty() ? "Update failed." : det;
+            } else {
+                quick_upd_progress_ = std::clamp(static_cast<float>(pct) / 100.0f, 0.0f, 1.0f);
+                if (st == "check") quick_upd_stage_ = nocturne::i18n::tr("launcher.updates.modal_stage_check", "Checking GitHub");
+                else if (st == "source") quick_upd_stage_ = nocturne::i18n::tr("launcher.updates.modal_stage_source", "Syncing Scripts & Assets");
+                else if (st == "release" || st == "download") quick_upd_stage_ = nocturne::i18n::tr("launcher.updates.modal_stage_download", "Downloading Engine Update");
+                else if (st == "verify") quick_upd_stage_ = nocturne::i18n::tr("launcher.updates.modal_stage_verify", "Verifying SHA-256");
+                else if (st == "extract") quick_upd_stage_ = nocturne::i18n::tr("launcher.updates.modal_stage_extract", "Extracting Binaries");
+                else if (st == "ready" || st == "fallback") quick_upd_stage_ = nocturne::i18n::tr("launcher.updates.modal_stage_apply", "Applying & Restarting");
+                quick_upd_detail_ = det;
+            }
+            if (target_hwnd && IsWindow(target_hwnd)) InvalidateRect(target_hwnd, nullptr, FALSE);
+        };
+
+        std::string pending;
+        char buf[1024];
+        DWORD got = 0;
+        while (ReadFile(h_read, buf, sizeof(buf), &got, nullptr) && got > 0) {
+            pending.append(buf, got);
+            std::size_t nl = 0;
+            while ((nl = pending.find('\n')) != std::string::npos) {
+                std::string ln = pending.substr(0, nl);
+                if (!ln.empty() && ln.back() == '\r') ln.pop_back();
+                handle_line(ln);
+                pending.erase(0, nl + 1);
+            }
+        }
+        if (!pending.empty()) {
+            if (pending.back() == '\r') pending.pop_back();
+            handle_line(pending);
+        }
+        CloseHandle(h_read);
+        WaitForSingleObject(pi.hProcess, INFINITE);
+        DWORD exit_code = 1;
+        GetExitCodeProcess(pi.hProcess, &exit_code);
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+
+        bool failed = (exit_code != 0);
+        {
+            std::lock_guard<std::mutex> lk(quick_upd_mu_);
+            if (quick_upd_failed_) failed = true;
+            if (failed) {
+                quick_upd_running_ = false;
+                quick_upd_failed_ = true;
+                if (quick_upd_error_.empty()) {
+                    quick_upd_error_ = "Update stage failed (exit code " + std::to_string(exit_code) + ").";
+                }
+            } else {
+                quick_upd_progress_ = 1.0f;
+                quick_upd_stage_ = nocturne::i18n::tr("launcher.updates.modal_stage_apply", "Applying & Restarting");
+                if (quick_upd_detail_.empty()) {
+                    quick_upd_detail_ = nocturne::i18n::tr("launcher.updates.modal_restarting", "Swapping verified files & relaunching...");
+                }
+            }
+        }
+        if (target_hwnd && IsWindow(target_hwnd)) InvalidateRect(target_hwnd, nullptr, FALSE);
+        if (failed) {
+            std::filesystem::remove_all(stage_dir, tec);
+            return;
+        }
+
+        // Brief ~0.5s handoff: Stage 2 swaps the already-downloaded & verified files and relaunches immediately.
+        Sleep(180);
+        std::wstring swap_params = L"-X utf8 \"" + script.wstring() +
+                                   L"\" --self-update --relaunch --channel " + wch +
+                                   L" --staged-dir \"" + stage_dir.wstring() + L"\"" +
+                                   L" --wait-pid " + std::to_wstring(my_pid);
+        if (!self_exe.empty()) {
+            swap_params += L" --launcher-exe \"" + self_exe + L"\"";
+        }
+        ShellExecuteW(nullptr, L"open", py_exe.c_str(), swap_params.c_str(), sr.c_str(), SW_HIDE);
+        if (target_hwnd && IsWindow(target_hwnd)) {
+            PostMessageW(target_hwnd, WM_CLOSE, 0, 0);
+        }
+    });
+}
+
+void LauncherApp::render_quick_update_modal(ID2D1RenderTarget *rt, float w, float h, const Palette &pal) {
+    bool open = false, running = false, failed = false;
+    float prog = 0.0f;
+    std::string stage, detail, err;
+    {
+        std::lock_guard<std::mutex> lk(quick_upd_mu_);
+        open = quick_upd_open_;
+        running = quick_upd_running_;
+        failed = quick_upd_failed_;
+        prog = quick_upd_progress_;
+        stage = quick_upd_stage_;
+        detail = quick_upd_detail_;
+        err = quick_upd_error_;
+    }
+    if (!open) return;
+
+    // Dim backdrop & swallow underlying clicks while modal is visible
+    if (ID2D1SolidColorBrush *scrim = solid_brush(rt, col_rgba(5, 4, 10, 0.76f))) {
+        rt->FillRectangle(D2D1::RectF(0, 0, w, h), scrim);
+    }
+    // Register full-screen modal blocker so clicks behind the modal cannot trigger background buttons
+    hits_.clear();
+
+    const float mw = std::min(560.0f, w - 64.0f);
+    const float mh = failed ? 256.0f : 224.0f;
+    const float mx = (w - mw) * 0.5f;
+    const float my = (h - mh) * 0.5f;
+    const D2D1_RECT_F card{mx, my, mx + mw, my + mh};
+
+    if (ID2D1SolidColorBrush *bg = solid_brush(rt, col_rgba(15, 14, 24, 0.98f))) {
+        rt->FillRoundedRectangle(D2D1::RoundedRect(card, 14, 14), bg);
+    }
+    if (ID2D1SolidColorBrush *bdr = solid_brush(rt, failed ? pal.warn : pal.border_hi)) {
+        rt->DrawRoundedRectangle(D2D1::RoundedRect(card, 14, 14), bdr, 1.5f);
+    }
+
+    float cy = my + 22.0f;
+    const float ix = mx + 24.0f;
+    const float iw = mw - 48.0f;
+    float tx = ix;
+    if (running && !failed) {
+        draw_spinner(rt, ix + 11.0f, cy + 13.0f, 9.0f, pal, 2.2f);
+        tx = ix + 30.0f;
+    }
+    const std::string title = failed
+        ? nocturne::i18n::tr("launcher.updates.modal_title_err", "Quick Update Failed")
+        : nocturne::i18n::tr("launcher.updates.modal_title", "Updating Shadow Hearts: Nocturne");
+    draw_text(rt, title, fmt_h2_, D2D1::RectF(tx, cy, mx + mw - 24.0f, cy + 28.0f), failed ? pal.warn : pal.accent);
+    cy += 38.0f;
+
+    if (!failed) {
+        const int pct_i = std::clamp(static_cast<int>(prog * 100.0f + 0.5f), 0, 100);
+        char pct_buf[16];
+        std::snprintf(pct_buf, sizeof(pct_buf), "%d%%", pct_i);
+        draw_text(rt, stage, fmt_card_title_, D2D1::RectF(ix, cy, ix + iw - 56.0f, cy + 22.0f), pal.text);
+        draw_text(rt, pct_buf, fmt_card_title_, D2D1::RectF(ix + iw - 56.0f, cy, ix + iw, cy + 22.0f), pal.accent,
+                  DWRITE_TEXT_ALIGNMENT_TRAILING);
+        cy += 30.0f;
+
+        draw_activity_bar(rt, D2D1::RectF(ix, cy, ix + iw, cy + 14.0f), prog, running, false, pal);
+        cy += 26.0f;
+
+        draw_text(rt, detail, fmt_body_, D2D1::RectF(ix, cy, ix + iw, cy + 40.0f), pal.text_dim,
+                  DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_NEAR, false);
+        cy += 44.0f;
+
+        draw_text(rt, nocturne::i18n::tr("launcher.updates.modal_note",
+                                         "Downloading & verifying inside the Launcher — it will close briefly (~0.5s) to swap files and restart."),
+                  fmt_small_, D2D1::RectF(ix, cy, ix + iw, cy + 32.0f), with_a(pal.text_dim, 0.80f),
+                  DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_NEAR, false);
+    } else {
+        draw_text(rt, err, fmt_body_, D2D1::RectF(ix, cy, ix + iw, cy + 88.0f), pal.text,
+                  DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_NEAR, false);
+        const float by = my + mh - 56.0f;
+        const float bw = (iw - 12.0f) * 0.5f;
+        const D2D1_RECT_F r_retry{ix, by, ix + bw, by + 36.0f};
+        const D2D1_RECT_F r_close{ix + bw + 12.0f, by, ix + iw, by + 36.0f};
+        draw_button(rt, "qupd_retry", r_retry,
+                    nocturne::i18n::tr("launcher.updates.modal_retry", "Retry Update"),
+                    with_a(pal.accent_crimson, 0.78f), pal.accent, pal.text, true, [this]() {
+                        audio_.play(SoundCue::Click);
+                        start_quick_update();
+                    });
+        register_tooltip(r_retry, nocturne::i18n::tr("launcher.updates.modal_retry_tip", "Retry downloading and verifying the update."));
+        draw_button(rt, "qupd_close", r_close,
+                    nocturne::i18n::tr("launcher.updates.modal_close", "Close"),
+                    pal.card_bg, pal.border, pal.text_dim, false, [this]() {
+                        audio_.play(SoundCue::Click);
+                        std::lock_guard<std::mutex> lk(quick_upd_mu_);
+                        quick_upd_open_ = false;
+                        quick_upd_failed_ = false;
+                    });
+        register_tooltip(r_close, nocturne::i18n::tr("launcher.updates.modal_close_tip", "Dismiss this update error dialog."));
+    }
 }
 
 }  // namespace launcher
