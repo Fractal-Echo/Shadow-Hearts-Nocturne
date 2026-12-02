@@ -154,10 +154,12 @@ static std::string probe_disc_serial_native(const std::filesystem::path &p) {
     static constexpr const char *kKnownSerials[] = {
         "SLUS_010.51", "SLUS_011.00", "SLUS_011.01", "SLUS_011.02",
         "SLES_028.97", "SLES_128.97", "SLES_228.97", "SLES_328.97",
-        "SLUS_203.47", "SLES_506.77", "SLES_508.22",
-        "SLUS_210.41", "SLUS_210.44", "SLES_820.30", "SLES_820.31",
-        "SLPS_732.14",
-        "SLUS_213.26", "SLES_547.11",
+        "SLES_029.01", "SLES_129.01", "SLES_229.01", "SLES_329.01",
+        "SLPS_024.60", "SLPS_024.61", "SLPS_024.62", "SLPS_024.63",
+        "SLUS_203.47", "SLES_506.77", "SLES_508.22", "SLPS_250.41", "SLPS_734.18",
+        "SLUS_210.41", "SLUS_210.44", "SLES_820.30", "SLES_820.31", "SLPS_253.34", "SLPS_253.35",
+        "SLPS_732.14", "SLPS_732.15", "SLPM_732.14", "SLPM_732.15", "SLPM_658.88",
+        "SLUS_213.26", "SLES_547.11", "SLPM_660.70", "SLPM_660.71",
     };
     for (const char *ser : kKnownSerials) {
         if (buf.find(ser) != std::string::npos) return ser;
@@ -197,18 +199,29 @@ static NativeScanResult native_scan_folder_for_discs(const std::filesystem::path
                 if (!ser.empty()) {
                     if (ser.rfind("SLUS_010", 0) == 0 || ser.rfind("SLUS_011", 0) == 0 ||
                         ser.rfind("SLES_028", 0) == 0 || ser.rfind("SLES_128", 0) == 0 ||
-                        ser.rfind("SLES_228", 0) == 0 || ser.rfind("SLES_328", 0) == 0) {
+                        ser.rfind("SLES_228", 0) == 0 || ser.rfind("SLES_328", 0) == 0 ||
+                        ser.rfind("SLES_029", 0) == 0 || ser.rfind("SLES_129", 0) == 0 ||
+                        ser.rfind("SLES_229", 0) == 0 || ser.rfind("SLES_329", 0) == 0 ||
+                        ser.rfind("SLPS_024.6", 0) == 0) {
                         if (out.koudelka_dir.empty()) out.koudelka_dir = p.parent_path().string();
                         continue;
                     }
-                    if (ser == "SLUS_203.47" || ser == "SLES_506.77" || ser == "SLES_508.22") { if (out.sh1.empty()) out.sh1 = full; continue; }
-                    if (ser == "SLUS_210.41" || ser == "SLES_820.30") { if (out.sh2_d1.empty()) out.sh2_d1 = full; continue; }
-                    if (ser == "SLUS_210.44" || ser == "SLES_820.31") { if (out.sh2_d2.empty()) out.sh2_d2 = full; continue; }
-                    if (ser == "SLUS_213.26" || ser == "SLES_547.11") { if (out.sh3.empty()) out.sh3 = full; continue; }
-                    if (ser == "SLPS_732.14") {
-                        const bool is_d2 = (low_name.find("disc 2") != std::string::npos || low_name.find("disc2") != std::string::npos || low_name.find("d2") != std::string::npos || low_name.find("(2)") != std::string::npos);
-                        const bool is_en_hack = (low_name.find("covenant") != std::string::npos || low_name.find("undub") != std::string::npos || low_name.find("english") != std::string::npos || low_name.find("hack") != std::string::npos);
-                        if (is_en_hack) {
+                    if (ser == "SLUS_203.47" || ser == "SLES_506.77" || ser == "SLES_508.22" ||
+                        ser == "SLPS_250.41" || ser == "SLPS_734.18") { if (out.sh1.empty()) out.sh1 = full; continue; }
+                    if (ser == "SLUS_210.41" || ser == "SLES_820.30" || ser == "SLPS_253.34") { if (out.sh2_d1.empty()) out.sh2_d1 = full; continue; }
+                    if (ser == "SLUS_210.44" || ser == "SLES_820.31" || ser == "SLPS_253.35") { if (out.sh2_d2.empty()) out.sh2_d2 = full; continue; }
+                    if (ser == "SLUS_213.26" || ser == "SLES_547.11" ||
+                        ser == "SLPM_660.70" || ser == "SLPM_660.71") { if (out.sh3.empty()) out.sh3 = full; continue; }
+                    if (ser == "SLPS_732.14" || ser == "SLPS_732.15" ||
+                        ser == "SLPM_732.14" || ser == "SLPM_732.15" || ser == "SLPM_658.88") {
+                        const bool is_d2 = (ser == "SLPS_732.15" || ser == "SLPM_732.15") ||
+                            (low_name.find("disc 2") != std::string::npos || low_name.find("disc2") != std::string::npos || low_name.find("d2") != std::string::npos || low_name.find("(2)") != std::string::npos);
+                        const bool is_standalone_hack =
+                            (low_name.find("covenant") != std::string::npos || low_name.find("undub") != std::string::npos ||
+                             low_name.find("english") != std::string::npos || low_name.find("chinese") != std::string::npos ||
+                             low_name.find("chs") != std::string::npos || low_name.find("cht") != std::string::npos ||
+                             low_name.find("hack") != std::string::npos);
+                        if (is_standalone_hack) {
                             if (is_d2) { if (out.sh2_d2.empty()) out.sh2_d2 = full; }
                             else { if (out.sh2_d1.empty()) out.sh2_d1 = full; }
                         } else if (is_d2) {

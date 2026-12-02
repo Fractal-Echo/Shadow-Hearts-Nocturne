@@ -73,6 +73,13 @@ PS2_SERIAL_TO_SLOT = {
     "SLES_820.30": "sh2_d1",
     "SLES_820.31": "sh2_d2",
     "SLES_547.11": "sh3",
+    # NTSC-J (Japan — Original & PlayStation 2 the Best, Redump-verified)
+    "SLPS_250.41": "sh1",
+    "SLPS_734.18": "sh1",
+    "SLPS_253.34": "sh2_d1",
+    "SLPS_253.35": "sh2_d2",
+    "SLPM_660.70": "sh3",
+    "SLPM_660.71": "sh3",
 }
 
 
@@ -236,17 +243,16 @@ def scan_folder_for_discs(folder: str, max_depth: int = 4) -> dict:
                     found[slot] = path
                 continue
 
-            # Detect Japanese Shadow Hearts II Director's Cut (SLPS_732.14, PVD marker '0'/'1')
-            # Note: standalone English-patched / UnDub Covenant DC hacks (e.g. "Director's Cut v0.3.2 UnDub")
-            # route to sh2_d1/sh2_d2 so the Setup Wizard builds them directly as Covenant.
-            if serial == "SLPS_732.14" and probe_target:
+            # Detect Japanese Shadow Hearts II Director's Cut (SLPS_732.14 / SLPS_732.15 / SLPM_732.14 / SLPM_732.15)
+            # Standalone English/Chinese/UnDub Covenant DC hacks route to sh2_d1/sh2_d2 for direct building.
+            if serial in ("SLPS_732.14", "SLPS_732.15", "SLPM_732.14", "SLPM_732.15", "SLPM_658.88") and probe_target:
                 try:
                     import sh2_prepare_overlays as _po
                     mk = _po.read_pvd_disc_marker(probe_target)
                     bn_low = os.path.basename(path).lower()
-                    is_d2 = (mk == "1") or bool(re.search(r"(disc|disk|cd)\s*2|\(2\)|_2\b|-2\b", bn_low))
-                    is_en_hack = any(k in bn_low for k in ("covenant", "undub", "english", "hack"))
-                    if is_en_hack:
+                    is_d2 = (serial in ("SLPS_732.15", "SLPM_732.15")) or (mk == "1") or bool(re.search(r"(disc|disk|cd)\s*2|\(2\)|_2\b|-2\b", bn_low))
+                    is_standalone_hack = any(k in bn_low for k in ("covenant", "undub", "english", "chinese", "chs", "cht", "hack"))
+                    if is_standalone_hack:
                         slot = "sh2_d2" if is_d2 else "sh2_d1"
                     else:
                         slot = "sh2_dc_d2" if is_d2 else "sh2_dc_d1"
