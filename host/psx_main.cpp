@@ -1285,9 +1285,12 @@ debug_hud::Snapshot build_psx_debug_hud_snapshot(
         if (gpu.pgxp_enabled) {
             const std::uint64_t total_pgxp = gpu.pgxp_hits + gpu.pgxp_misses;
             const double hit_pct = total_pgxp > 0 ? (100.0 * static_cast<double>(gpu.pgxp_hits) / static_cast<double>(total_pgxp)) : 100.0;
-            std::snprintf(buf, sizeof(buf), "%.1f%% hit  (%llu / %llu)",
-                          hit_pct, static_cast<unsigned long long>(gpu.pgxp_hits), static_cast<unsigned long long>(total_pgxp));
-            sec.rows.push_back({"GTE PGXP", buf, debug_hud::Tone::Good});
+            const bool low_pgxp = (total_pgxp >= 100u && hit_pct < 95.0);
+            std::snprintf(buf, sizeof(buf), "%.1f%% hit  (%llu / %llu)%s",
+                          hit_pct, static_cast<unsigned long long>(gpu.pgxp_hits),
+                          static_cast<unsigned long long>(total_pgxp),
+                          low_pgxp ? "  [LOW!]" : "");
+            sec.rows.push_back({"GTE PGXP", buf, low_pgxp ? debug_hud::Tone::Warn : debug_hud::Tone::Good});
         }
 
         std::snprintf(buf, sizeof(buf), "%s  •  %llu blocks",
@@ -2082,6 +2085,14 @@ int main(int argc, char **argv) {
                     static_cast<unsigned long long>(mdec.blocks_decoded),
                     static_cast<unsigned long long>(xa_sectors_total),
                     sys.cdrom.active_disc(), fw, fh);
+        const std::uint64_t total_pgxp = gpu.pgxp_hits + gpu.pgxp_misses;
+        if (gpu.pgxp_enabled && mdec.blocks_decoded == 0 && total_pgxp >= 200u) {
+            const double hit_pct = 100.0 * static_cast<double>(gpu.pgxp_hits) / static_cast<double>(total_pgxp);
+            if (hit_pct < 95.0) {
+                std::fprintf(stderr, "[PGXP-WARN] low 3D PGXP hit rate: %.1f%% (%llu/%llu) — check interpreter/memory/recomp PGXP propagation!\n",
+                             hit_pct, static_cast<unsigned long long>(gpu.pgxp_hits), static_cast<unsigned long long>(total_pgxp));
+            }
+        }
         std::fflush(stdout);
         return 0;
     }
