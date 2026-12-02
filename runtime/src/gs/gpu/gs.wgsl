@@ -836,7 +836,8 @@ override SHARP: u32 = 0u;
 override SHARP_3D: bool = false;
 var<private> sharp_sprite: bool = false;
 var<private> crisp_aa_sprite: bool = false;
-var<private> sprite_uv_clamp: bool = false;
+var<private> sprite_clamp_u: bool = false;
+var<private> sprite_clamp_v: bool = false;
 var<private> sprite_u_lo: i32 = 0;
 var<private> sprite_u_hi: i32 = 0;
 var<private> sprite_v_lo: i32 = 0;
@@ -953,11 +954,13 @@ fn sample(s: Setup, uin: f32, vin: f32, k: u32) -> u32 {
     var ix1 = x0 + 1;
     var iy0 = y0;
     var iy1 = y0 + 1;
-    if (sprite_uv_clamp) {
-        // Clamp 2x2 bilinear taps strictly inside the 2D sprite/quad's native texel rect so
-        // upscaled 2x-8K background tiles and font sheets never bleed into adjacent VRAM padding.
+    if (sprite_clamp_u) {
+        // Clamp 2x2 bilinear U taps strictly inside the 2D sprite/quad's native texel rect so
+        // upscaled 2x-8K background/water tiles and font sheets never bleed into adjacent VRAM padding.
         ix0 = clamp(ix0, sprite_u_lo, sprite_u_hi);
         ix1 = clamp(ix1, sprite_u_lo, sprite_u_hi);
+    }
+    if (sprite_clamp_v) {
         iy0 = clamp(iy0, sprite_v_lo, sprite_v_hi);
         iy1 = clamp(iy1, sprite_v_lo, sprite_v_hi);
     }
@@ -1529,7 +1532,8 @@ fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
     var at: Attr;
     sharp_sprite = false;
     crisp_aa_sprite = false;
-    sprite_uv_clamp = false;
+    sprite_clamp_u = false;
+    sprite_clamp_v = false;
     tri_aniso_on = false;
     switch kind {
         case 0u {
@@ -1628,12 +1632,23 @@ fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
                     u0 = u0 / q0 * twf; u1 = u1 / q1 * twf; u2 = u2 / q2 * twf;
                     v0 = v0 / q0 * thf; v1 = v1 / q1 * thf; v2 = v2 / q2 * thf;
                 }
-                sprite_u_lo = i32(floor(min(u0, min(u1, u2))));
-                sprite_u_hi = max(sprite_u_lo, i32(ceil(max(u0, max(u1, u2)))) - 1);
-                sprite_v_lo = i32(floor(min(v0, min(v1, v2))));
-                sprite_v_hi = max(sprite_v_lo, i32(ceil(max(v0, max(v1, v2)))) - 1);
-                // Only clamp non-repeating sprites so tiled scrolling backgrounds wrap seamlessly.
-                sprite_uv_clamp = (mode(s, 24u, 2u) != 0u) && (mode(s, 26u, 2u) != 0u);
+                let u_min = min(u0, min(u1, u2));
+                let u_max = max(u0, max(u1, u2));
+                let v_min = min(v0, min(v1, v2));
+                let v_max = max(v0, max(v1, v2));
+                sprite_u_lo = i32(floor(u_min));
+                sprite_u_hi = max(sprite_u_lo, i32(ceil(u_max)) - 1);
+                sprite_v_lo = i32(floor(v_min));
+                sprite_v_hi = max(sprite_v_lo, i32(ceil(v_max)) - 1);
+                // Clamp non-repeating axes AND sub-rect 2D tiles (even under default WMS/WMT=REPEAT,
+                // e.g. SH1 water/background tiles cut from POT atlases) while letting scrolling/wrapping
+                // full-texture backgrounds wrap seamlessly.
+                let twf_c = f32(1u << s.tw);
+                let thf_c = f32(1u << s.th);
+                let u_subrect = (u_min >= -0.01) && (u_max <= twf_c + 0.01) && ((u_max - u_min) < twf_c - 0.5);
+                let v_subrect = (v_min >= -0.01) && (v_max <= thf_c + 0.01) && ((v_max - v_min) < thf_c - 0.5);
+                sprite_clamp_u = (mode(s, 24u, 2u) != 0u) || u_subrect;
+                sprite_clamp_v = (mode(s, 26u, 2u) != 0u) || v_subrect;
                 crisp_aa_sprite = (SHARP == 3u);
             } else if (((s.flags >> 16u) & 31u) > 1u && has(s, F_TME) && !has(s, F_FST) && !rect && !upscaled_source) {
                 // Analytical texel-space Jacobian per output pixel for 3D Anisotropic Filtering.
@@ -1703,8 +1718,8 @@ fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
             // (including 480i interlaced 2:1 glyphs and scaled headers/banners), clamped to the sprite's own texel rect.
             let sprite_2d_eligible = SCALE > 1u && has(s, F_TME) && !is_hd_override && !upscaled_source && !rt_copy && !mip_levels(s);
             crisp_aa_sprite = SHARP == 3u && sprite_2d_eligible;
-            sprite_uv_clamp = sprite_2d_eligible && (has(s, F_BILINEAR) || crisp_aa_sprite);
-            if (sprite_uv_clamp) {
+            let want_sprite_clamp = sprite_2d_eligible && (has(s, F_BILINEAR) || crisp_aa_sprite);
+            if (want_sprite_clamp) {
                 var ua = a.x;
                 var ub = b.x;
                 var va = a.y;
@@ -1724,10 +1739,20 @@ fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
                     va = va / q * f32(1u << s.th);
                     vb = vb / q * f32(1u << s.th);
                 }
-                sprite_u_lo = i32(floor(min(ua, ub)));
-                sprite_u_hi = max(sprite_u_lo, i32(ceil(max(ua, ub))) - 1);
-                sprite_v_lo = i32(floor(min(va, vb)));
-                sprite_v_hi = max(sprite_v_lo, i32(ceil(max(va, vb))) - 1);
+                let u_min = min(ua, ub);
+                let u_max = max(ua, ub);
+                let v_min = min(va, vb);
+                let v_max = max(va, vb);
+                sprite_u_lo = i32(floor(u_min));
+                sprite_u_hi = max(sprite_u_lo, i32(ceil(u_max)) - 1);
+                sprite_v_lo = i32(floor(v_min));
+                sprite_v_hi = max(sprite_v_lo, i32(ceil(v_max)) - 1);
+                let twf_c = f32(1u << s.tw);
+                let thf_c = f32(1u << s.th);
+                let u_subrect = (u_min >= -0.01) && (u_max <= twf_c + 0.01) && ((u_max - u_min) < twf_c - 0.5);
+                let v_subrect = (v_min >= -0.01) && (v_max <= thf_c + 0.01) && ((v_max - v_min) < thf_c - 0.5);
+                sprite_clamp_u = (mode(s, 24u, 2u) != 0u) || u_subrect;
+                sprite_clamp_v = (mode(s, 26u, 2u) != 0u) || v_subrect;
             }
             if (point && !crisp_aa_sprite && abs(du) >= abs(dx) * 0.999) {
                 ux = f32(x);

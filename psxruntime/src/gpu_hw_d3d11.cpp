@@ -1342,7 +1342,8 @@ bool GpuHwBackend::copy_vram_rect(std::uint16_t *vram_1x, int sx, int sy, int dx
             const std::uint16_t r5 = static_cast<std::uint16_t>(px[0] >> 3);
             const std::uint16_t g5 = static_cast<std::uint16_t>(px[1] >> 3);
             const std::uint16_t b5 = static_cast<std::uint16_t>(px[2] >> 3);
-            const std::uint16_t stp = (px[3] >= 128u) ? 0x8000u : 0u;
+            // Match sync_rt_rect_to_vram: opaque RT pixels have alpha=255 (bit 15 = 0 unless semi-transparent alpha ~128)
+            const std::uint16_t stp = (px[3] >= 64u && px[3] < 200u) ? 0x8000u : 0u;
             dst_row[tx] = static_cast<std::uint16_t>(r5 | (g5 << 5) | (b5 << 10) | stp | mask_or);
         }
     }
