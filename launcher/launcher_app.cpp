@@ -1951,8 +1951,10 @@ void LauncherApp::render_frame(ID2D1RenderTarget *rt, float w, float h) {
             case Page::Trophies:
             case Page::RingDojo:
             case Page::Library:
-            case Page::CardAlbum:
                 render_archives(rt, content, pal);
+                break;
+            case Page::CardAlbum:
+                render_card_album(rt, content, pal);
                 break;
             case Page::SavesMedia: render_saves_media(rt, content, pal); break;
             case Page::Tools: render_tools(rt, content, pal); break;

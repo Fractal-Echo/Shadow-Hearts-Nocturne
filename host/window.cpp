@@ -1423,8 +1423,8 @@ void poll_port(int port) {
     ps2::set_pad_axis(2, lx, port);
     ps2::set_pad_axis(3, ly, port);
 
-    // In-Game Square-to-Challenge NPC Duelist on UI thread — ONLY in mapped NPC hub locations!
-    if (port == 0) {
+    // In-Game Square-to-Challenge NPC Duelist on UI thread — ONLY in mapped NPC hub locations (Soul Tarot [BETA])!
+    if (port == 0 && g_experimental_beta.load(std::memory_order_relaxed)) {
         static bool s_ps2_prev_sq = false;
         static std::string s_last_npc_hint_stage;
         cards::SeriesGame sg = cards::SeriesGame::ShadowHearts1;
@@ -2521,23 +2521,25 @@ void poll_achievements_emulation() {
                 : ((g_game_title.find("Covenant") != std::string::npos) ? cards::SeriesGame::Covenant
                                                                         : cards::SeriesGame::ShadowHearts1);
 
+            const bool tarot_beta_on = g_experimental_beta.load(std::memory_order_relaxed);
             for (const auto &u : newly_unlocked) {
                 if (g_coop.active()) {
                     g_coop.share_trophy_unlock(u.first, u.second);
                 }
-                if (ensure_ps2_cards()) {
+                if (tarot_beta_on && ensure_ps2_cards()) {
                     s_ps2_cards.reload_if_changed();
                     const int cat = ((ps2::frames_run() & 1u) == 0u)
                         ? static_cast<int>(cards::CardCategory::MainCharacter)
                         : static_cast<int>(cards::CardCategory::Npc);
                     const auto drop = s_ps2_cards.roll_single_card(sg, 1, "Trophy: " + u.second, {}, cat, false);
                     if (const auto *def = cards::find_card_def(drop.card_id)) {
-                        set_notice("Card Earned! [" + cards::variant_label(drop.rarity, drop.foil) + "] " + def->name);
+                        set_notice("Soul Tarot Earned! [" + cards::variant_label(drop.rarity, drop.foil) + "] " + def->name);
                     }
                 }
             }
 
-            // Automatic Battle Victory Card Drops across SH1, Covenant, and From the New World
+            // Automatic Battle Victory Soul Tarot [BETA] Card Drops across SH1, Covenant, and From the New World
+            if (tarot_beta_on) {
             std::uint32_t cur_bw = 0u;
             bool bw_valid = false;
             if (sg == cards::SeriesGame::ShadowHearts1) {
@@ -2568,12 +2570,13 @@ void poll_achievements_emulation() {
                             : static_cast<int>(cards::CardCategory::Beast);
                         const auto drop = s_ps2_cards.roll_single_card(sg, 0, "Battle Drop", {}, bcat, false);
                         if (const auto *def = cards::find_card_def(drop.card_id)) {
-                            set_notice("Card Drop! [" + cards::variant_label(drop.rarity, drop.foil) + "] " + def->name);
+                            set_notice("Soul Tarot Drop! [" + cards::variant_label(drop.rarity, drop.foil) + "] " + def->name);
                         }
                     }
                 } else if (cur_bw < s_ps2_prev_bw) {
                     s_ps2_prev_bw = cur_bw;  // Save state or new game loaded
                 }
+            }
             }
         }
     }

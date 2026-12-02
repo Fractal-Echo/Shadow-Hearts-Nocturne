@@ -311,7 +311,7 @@ void LauncherApp::render_archives(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
     // Synchronize archives_subtab_ when navigated directly via Page enum (e.g. launcher_test.cpp)
     if (page_ == Page::RingDojo) archives_subtab_ = 2;
     else if (page_ == Page::Library) archives_subtab_ = 3;
-    else if (page_ == Page::CardAlbum && !card_album_from_trilogy_) archives_subtab_ = 4;
+    if (archives_subtab_ > 3) archives_subtab_ = 0;
 
     const float pad = 24.0f;
     const float bar_h = 46.0f;
@@ -324,7 +324,7 @@ void LauncherApp::render_archives(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
         std::string label;
         std::string tip;
     };
-    const ArchTab tabs[5] = {
+    const ArchTab tabs[4] = {
         {"arch_tab_0", 0, nocturne::i18n::tr("launcher.archives.trophies", "Trophies"),
          nocturne::i18n::tr("launcher.tooltip.arch_trophies", "View unlocked and hidden achievements for this title.")},
         {"arch_tab_1", 1, nocturne::i18n::tr("launcher.archives.screenshots", "Screenshots"),
@@ -333,12 +333,10 @@ void LauncherApp::render_archives(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
          nocturne::i18n::tr("launcher.tooltip.arch_dojo", "Practice Judgment Ring timing with zero-latency feedback.")},
         {"arch_tab_3", 3, nocturne::i18n::tr("launcher.archives.grimoire", "Grimoire"),
          nocturne::i18n::tr("launcher.tooltip.arch_grimoire", "Read bundled manuals, lore compendiums, and strategy guides.")},
-        {"arch_tab_4", 4, nocturne::i18n::tr("launcher.archives.cards", "Card Album"),
-         nocturne::i18n::tr("launcher.tooltip.arch_cards", "Collectible Card Binder, Deck Builder, and Judgment Ring Duel.")},
     };
 
     float tx = x;
-    for (int i = 0; i < 5; ++i) {
+    for (int i = 0; i < 4; ++i) {
         const bool active = (archives_subtab_ == tabs[i].idx);
         const float tw = 148.0f;
         const D2D1_RECT_F tr{tx, y0, tx + tw, y0 + 32.0f};
@@ -356,12 +354,6 @@ void LauncherApp::render_archives(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                             dojo_last_tick_ms_ = GetTickCount64();
                         } else if (i == 3) {
                             page_ = Page::Library;
-                        } else if (i == 4) {
-                            card_collection_.reload_if_changed();
-                            card_album_from_trilogy_ = false;
-                            card_album_scroll_ = 0.0f;
-                            card_inspect_id_.clear();
-                            page_ = Page::CardAlbum;
                         }
                     });
         register_tooltip(tr, tabs[i].tip);

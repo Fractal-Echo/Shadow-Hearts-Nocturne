@@ -3651,20 +3651,22 @@ int main(int argc, char **argv) {
                     if (coop_session.active()) {
                         coop_session.share_trophy_unlock(u.first, u.second);
                     }
-                    // Single-card reward on Trophy unlock (personal per-player roll: Main Characters & NPCs)
-                    kdl_cards.reload_if_changed();
-                    const int trophy_cat = ((sys.frame_count & 1u) == 0u)
-                        ? static_cast<int>(cards::CardCategory::MainCharacter)
-                        : static_cast<int>(cards::CardCategory::Npc);
-                    const auto drop = kdl_cards.roll_single_card(
-                        cards::SeriesGame::Koudelka, 1, "Trophy: " + u.second, {}, trophy_cat, false);
-                    if (const auto *def = cards::find_card_def(drop.card_id)) {
-                        show_toast("Card Earned! [" + cards::variant_label(drop.rarity, drop.foil) + "] " + def->name);
+                    // Single-card reward on Trophy unlock (Soul Tarot [BETA] — only active when Experimental / Beta is ON)
+                    if (cfg.experimental_beta != 0) {
+                        kdl_cards.reload_if_changed();
+                        const int trophy_cat = ((sys.frame_count & 1u) == 0u)
+                            ? static_cast<int>(cards::CardCategory::MainCharacter)
+                            : static_cast<int>(cards::CardCategory::Npc);
+                        const auto drop = kdl_cards.roll_single_card(
+                            cards::SeriesGame::Koudelka, 1, "Trophy: " + u.second, {}, trophy_cat, false);
+                        if (const auto *def = cards::find_card_def(drop.card_id)) {
+                            show_toast("Soul Tarot Earned! [" + cards::variant_label(drop.rarity, drop.foil) + "] " + def->name);
+                        }
                     }
                 }
-                // Live Koudelka battle victory drops & hidden map card pickups
+                // Live Koudelka Soul Tarot [BETA] battle victory drops, hidden map pickups & [Square] NPC duels
                 const psx_ach::PartySnapshot csnap = psx_ach::inspect_ram(sys.mem.ram);
-                if (csnap.valid && csnap.playtime_frames > 60u) {
+                if (cfg.experimental_beta != 0 && csnap.valid && csnap.playtime_frames > 60u) {
                     const std::uint64_t cur_exp =
                         static_cast<std::uint64_t>(csnap.exp[0]) +
                         static_cast<std::uint64_t>(csnap.exp[1]) +

@@ -432,7 +432,7 @@ private:
     // Collectible Card Binder, Deck Builder & Judgment Ring Duel
     cards::Collection card_collection_;
     bool card_album_from_trilogy_ = true;
-    int card_view_mode_ = 0;         // 0 = 3-Ring Binder, 1 = Deck Builder, 2 = Judgment Ring Duel
+    int card_view_mode_ = 2;         // 0 = 3-Ring Binder, 1 = Deck Builder, 2 = Judgment Ring Duel (default)
     int card_game_filter_ = -1;      // -1 = All, 0..3 = SeriesGame
     int card_cat_filter_ = -1;       // -1 = All, 0 = Main Characters, 1 = NPCs, 2 = Beasts
     int card_rarity_filter_ = -1;    // -1 = All, 0..4 = Fixed Rarity, 5 = Foil, 6 = Animated
