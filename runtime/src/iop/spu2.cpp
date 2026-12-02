@@ -446,7 +446,12 @@ void feed_input(int core) {
     while (!k.transfers.empty() && k.input_count + 256 <= kInputFrames) {
         Transfer &t = k.transfers.front();
         const std::uint32_t chunk = std::min<std::uint32_t>(t.bytes, 1024);
-        const std::uint32_t frames = std::max<std::uint32_t>(chunk / 4, 1);
+        if (chunk < 4u) {
+            t.bytes = 0;
+            k.transfers.pop_front();
+            continue;
+        }
+        const std::uint32_t frames = chunk / 4u;
         const std::uint8_t *src = ram_ptr(t.madr);
         // A block that runs over the end of the IOP's memory (only a bad address does that): read round to the start, as the
         // mirrored memory would, instead of up to 1 KiB past the array (its padding is 16 bytes).

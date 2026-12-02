@@ -1281,7 +1281,8 @@ void install_sysclib() {
     });
     def("sysclib", 40, "_wmemcopy", [copy](Cpu &c) { copy(arg(c, 0), arg(c, 1), arg(c, 2)); c.r[2] = arg(c, 0); });
     def("sysclib", 41, "_wmemset", [](Cpu &c) {
-        for (std::uint32_t i = 0; i < arg(c, 2); i += 4) write32(arg(c, 0) + i, arg(c, 1));
+        const std::uint32_t n = std::min<std::uint32_t>(arg(c, 2), iop::kRamSize) & ~3u;
+        for (std::uint32_t i = 0; i < n; i += 4) write32(arg(c, 0) + i, arg(c, 1));
         c.r[2] = arg(c, 0);
     });
     def("sysclib", 42, "vsprintf", [](Cpu &c) {

@@ -277,7 +277,7 @@ bool Mdec::decode_block(std::size_t &hw_pos, std::int16_t blk[64], const std::ui
         const std::uint16_t ac_hw = in_halfwords[hw_pos++];
         if (ac_hw == 0xFE00u) break;
         k += ((ac_hw >> 10) & 0x3Fu) + 1;
-        if (k >= 64) continue;
+        if (k >= 64) break;
         const std::int32_t ac_val = sign_extend10(ac_hw);
         std::int32_t val = 0;
         if (q_scale == 0) {

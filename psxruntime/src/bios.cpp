@@ -873,10 +873,10 @@ void Bios::call_b0(System &sys, std::uint32_t fn) {
         if (blk < 0 && create) {
             const std::uint32_t blocks_needed = std::max(1u, (r[5] >> 16) & 0xFFFFu);
             auto &mc = sys.hw.memcards[slot];
-            // Find `blocks_needed` free blocks in 1..15
+            // Find `blocks_needed` free or deleted blocks in 1..15 (PS1/DuckStation marks erased blocks 0xA1..0xA3)
             std::vector<int> free_blks;
             for (int b = 1; b <= 15 && free_blks.size() < blocks_needed; ++b) {
-                if (mc.data[b * 128] == 0xA0u) free_blks.push_back(b);
+                if ((mc.data[b * 128] & 0xF0u) == 0xA0u) free_blks.push_back(b);
             }
             if (free_blks.size() < blocks_needed) {
                 r[2] = 0xFFFFFFFFu;

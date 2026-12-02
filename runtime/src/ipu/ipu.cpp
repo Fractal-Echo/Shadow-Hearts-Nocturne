@@ -907,6 +907,7 @@ void write32(std::uint32_t a, std::uint32_t v) {
             g_skip_dump = g_after_bclr = false;
             g_busy = g_decoding = false;
             g_th0 = g_th1 = 0;
+            g_ctrl &= ~(0xC000u);  // Clear ECD (bit 14) and SCD (bit 15) on IPU_CTRL.RST
         }
         g_ctrl = (g_ctrl & ~0x3FFF0000u) | (v & 0x3FFF0000u);
         break;

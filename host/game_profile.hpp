@@ -43,7 +43,8 @@ inline bool set_active_ps2_game_from_id(std::string_view id) noexcept {
     }
     if (id == "sh2" || id == "SH2" || id == "sh2-covenant" || id == "SLUS_210.41" || id == "SLUS-21041" ||
         id == "SLUS_210.44" || id == "SLUS-21044" || id == "SLES_820.30" || id == "SLES-82030" ||
-        id == "SLES_820.31" || id == "SLES-82031") {
+        id == "SLES_820.31" || id == "SLES-82031" || id == "SLPS_732.14" || id == "SLPS-73214" ||
+        id == "SLPM_658.88" || id == "SLPM-65888") {
         set_active_ps2_game(Ps2GameProfile::Sh2);
         return true;
     }

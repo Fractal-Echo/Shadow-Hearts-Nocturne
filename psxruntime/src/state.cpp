@@ -166,6 +166,9 @@ bool load_state_stream(std::istream &ifs, System &sys, Gpu &gpu, Mdec &mdec, Spu
     for (auto &v : spu.voices) {
         v.block_idx = std::clamp(v.block_idx, 0, 28);
         v.cur_addr &= Spu::kSpuRamMask;
+        if (static_cast<std::uint8_t>(v.phase) > static_cast<std::uint8_t>(Spu::EnvPhase::Release)) {
+            v.phase = Spu::EnvPhase::Off;
+        }
     }
     if (clear_audio) spu.clear_xa_queue();
     spu.rebuild_active_voice_mask();

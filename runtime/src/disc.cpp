@@ -159,10 +159,9 @@ bool open(const std::string &name, std::uint64_t size, Reader reader, Probe prob
     g_index1.clear();
     g_indexed = false;
     index_layer(16, 0);
-    std::uint8_t pvd[kSector];
-    read(16, 1, pvd);
-    const std::uint32_t layer0 = u32(pvd + 80);
-    for (std::uint32_t s = layer0; s < layer0 + 64 && static_cast<std::uint64_t>(s) * kSector < g_size; ++s) {
+    std::uint8_t pvd[kSector]{};
+    const std::uint32_t layer0 = read(16, 1, pvd) ? u32(pvd + 80) : 0u;
+    for (std::uint32_t s = layer0; layer0 != 0u && s < layer0 + 64 && static_cast<std::uint64_t>(s) * kSector < g_size; ++s) {
         std::uint8_t probe[kSector];
         if (read(s, 1, probe) && std::memcmp(probe, "\x01" "CD001", 6) == 0) {
             g_layer1 = s - 16;
@@ -201,6 +200,7 @@ bool switch_disc(int index) {
         return false;
     }
     g_active_disc = index;
+    g_tray_open_vblanks.store(15, std::memory_order_relaxed);
     std::fprintf(stderr, "[disc] seamlessly switched to Disc %d (%s)\n", index + 1, target.c_str());
     return true;
 }

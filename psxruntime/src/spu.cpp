@@ -297,8 +297,10 @@ void Spu::sample_one_48k(std::int16_t &out_l, std::int16_t &out_r) {
                 rev_in_r += vr;
             }
 
-            // Advance pitch counter (scaled from 44.1 kHz to 48 kHz: * 441 / 480 = * 147 / 160)
-            const std::uint32_t step = (std::min<std::uint32_t>(v.pitch, 0x3FFFu) * 147u) / 160u;
+            // Advance pitch counter (scaled from 44.1 kHz to 48 kHz: * 441 / 480 = * 147 / 160;
+            // clamp to PS1 max 0x4000 and guarantee step >= 1 when pitch > 0 so pitch == 1 never freezes).
+            const std::uint32_t clamped_pitch = std::min<std::uint32_t>(v.pitch, 0x4000u);
+            const std::uint32_t step = clamped_pitch ? std::max<std::uint32_t>(1u, (clamped_pitch * 147u + 80u) / 160u) : 0u;
             v.pitch_counter += step;
             v.block_idx += static_cast<int>(v.pitch_counter >> 12);
             v.pitch_counter &= 0xFFFu;
