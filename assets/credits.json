@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "updated": "2026-12-02",
+  "note": "Creators (The NfgBro's — NfgOdin & NfgAnarchy) are pinned in C++ at the top of the Credits page. Supporters are manual opt-in thank-yous. Testers, Bug Hunters, Mod Makers, Translators & Artists are auto-updated via scripts/sync_credits.py while preserving all manual entries.",
+  "supporters": [],
+  "testers": [],
+  "modders": [],
+  "translators": [],
+  "special_thanks": [
+    {
+      "name": "Shadow Hearts & Koudelka Community",
+      "role": "Community",
+      "note": "Dedicated fans keeping Sacnoth & Nautilus's gothic JRPG legacy alive across r/ShadowHeartsNocturne and beyond.",
+      "url": "https://www.reddit.com/r/ShadowHeartsNocturne/",
+      "added": "2026-12-01",
+      "manual": true
+    },
+    {
+      "name": "SDL2",
+      "role": "Open Source",
+      "note": "Cross-platform windowing, low-latency 250 Hz gamepad input, and WASAPI audio output.",
+      "url": "https://www.libsdl.org/",
+      "added": "2026-12-01",
+      "manual": true
+    },
+    {
+      "name": "wgpu-native",
+      "role": "Open Source",
+      "note": "Modern Vulkan / D3D12 WebGPU compute & rasterization backend powering the PS2 GS renderer.",
+      "url": "https://github.com/gfx-rs/wgpu-native",
+      "added": "2026-12-01",
+      "manual": true
+    },
+    {
+      "name": "Lua 5.4",
+      "role": "Open Source",
+      "note": "Embedded sandboxed scripting engine driving Layer 3 gameplay mods and custom HUD overlays.",
+      "url": "https://www.lua.org/",
+      "added": "2026-12-01",
+      "manual": true
+    },
+    {
+      "name": "llvm-mingw & Clang",
+      "role": "Open Source",
+      "note": "Portable C++20 compiler toolchain enabling local static recompilation on fresh Windows PCs.",
+      "url": "https://github.com/mstorsjo/llvm-mingw",
+      "added": "2026-12-01",
+      "manual": true
+    }
+  ]
+}

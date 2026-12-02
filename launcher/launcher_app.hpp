@@ -5,6 +5,7 @@
 
 #include "launcher_audio.hpp"
 #include "launcher_bugreport.hpp"
+#include "launcher_credits.hpp"
 #include "launcher_data.hpp"
 #include "library_reader.hpp"
 #include "ring_dojo.hpp"
@@ -13,6 +14,7 @@
 #include "coop_net.hpp"
 #include "coop_session.hpp"
 
+#include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -508,6 +510,23 @@ private:
     std::vector<std::string> setup_log_lines_;
     std::mutex setup_mu_;
     std::thread setup_thread_;
+
+    // Credits & Notable Mentions (launcher_credits.cpp)
+    int links_subtab_ = 0;  // 0 = Links & Info, 1 = Credits & Notable Mentions
+    bool credits_loaded_ = false;
+    bool credits_remote_attempted_ = false;
+    CreditsRoster credits_roster_;
+    CreditsRoster credits_pending_roster_;
+    bool credits_has_pending_ = false;
+    CreditCategory credits_filter_ = CreditCategory::All;
+    CreditSort credits_sort_ = CreditSort::Featured;
+    float credits_scroll_ = 0.0f;
+    float credits_max_scroll_ = 0.0f;
+    std::atomic<bool> credits_fetching_{false};
+    std::mutex credits_mtx_;
+    std::thread credits_fetch_thread_;
+    void ensure_credits_loaded(bool force_github_refresh);
+    void render_credits_view(ID2D1RenderTarget *rt, D2D1_RECT_F view, const Palette &pal);
 };
 
 }  // namespace launcher

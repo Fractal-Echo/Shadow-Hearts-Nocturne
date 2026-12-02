@@ -1964,6 +1964,40 @@ void test_emulator_memcard_importer() {
     std::filesystem::remove_all(tmp_root, ec);
 }
 
+void test_credits_roster_parse_and_sort() {
+    const std::string sample = R"({
+      "version": 1,
+      "updated": "2026-12-02",
+      "supporters": [
+        {"name": "ZedPatron", "role": "Supporter", "note": "Keep it going!", "added": "2026-12-01", "manual": true},
+        {"name": "AmyPatron", "role": "Supporter", "note": "Love SH2!", "added": "2026-12-02", "manual": true}
+      ],
+      "testers": [
+        {"name": "AliceQA", "role": "Bug Hunter", "note": "5 confirmed reports", "url": "https://github.com/AliceQA", "added": "2026-12-02", "count": 5, "manual": false}
+      ],
+      "modders": [],
+      "translators": [],
+      "special_thanks": [
+        {"name": "SDL2", "role": "Open Source", "note": "Window & input", "url": "https://www.libsdl.org/", "added": "2026-12-01", "manual": true}
+      ]
+    })";
+    launcher::CreditsRoster r;
+    check(launcher::parse_credits_json(sample, r), "parse_credits_json parses valid credits.json");
+    check(r.supporters.size() == 2 && r.testers.size() == 1 && r.testers[0].count == 5 && r.special_thanks.size() == 1,
+          "parse_credits_json populates sections, counts, and URLs accurately");
+
+    const auto az = launcher::sort_credit_entries(r.supporters, launcher::CreditSort::AlphaAZ);
+    check(az.size() == 2 && az[0].name == "AmyPatron" && az[1].name == "ZedPatron",
+          "sort_credit_entries AlphaAZ sorts case-insensitively A-Z");
+    const auto newest = launcher::sort_credit_entries(r.supporters, launcher::CreditSort::Newest);
+    check(newest.size() == 2 && newest[0].name == "AmyPatron" && newest[1].name == "ZedPatron",
+          "sort_credit_entries Newest puts most recent YYYY-MM-DD first");
+
+    launcher::CreditsRoster bad;
+    check(!launcher::parse_credits_json("not valid json{{{", bad),
+          "parse_credits_json safely rejects malformed JSON");
+}
+
 }  // namespace
 
 int main(int argc, char **argv) {
@@ -1983,6 +2017,7 @@ int main(int argc, char **argv) {
     test_turbo_ring_pause();
     test_bug_reporter_collector_and_redaction();
     test_emulator_memcard_importer();
+    test_credits_roster_parse_and_sort();
     test_headless_d2d_renders(dump_dir);
 
     if (SUCCEEDED(hr)) CoUninitialize();

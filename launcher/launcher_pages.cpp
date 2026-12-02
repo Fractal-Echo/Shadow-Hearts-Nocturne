@@ -398,7 +398,41 @@ void LauncherApp::render_links(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pa
                   D2D1::RectF(x0, y, x1, y + 36.0f), pal.text,
                   DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
     }
-    y += 46.0f;
+    y += 42.0f;
+
+    // 2-Tab Bar: [Links & Info] | [Credits & Notable Mentions]
+    {
+        const D2D1_RECT_F t0{x0, y, x0 + 176.0f, y + 32.0f};
+        const D2D1_RECT_F t1{t0.right + 10.0f, y, t0.right + 244.0f, y + 32.0f};
+        draw_button(rt, "links_tab_info", t0,
+                    nocturne::i18n::tr("launcher.links.tab_info", "Links & Info"),
+                    links_subtab_ == 0 ? with_a(pal.accent_crimson, 0.72f) : pal.card_bg,
+                    links_subtab_ == 0 ? pal.border_hi : pal.border,
+                    links_subtab_ == 0 ? col_rgba(255, 250, 236) : pal.text_dim, false, [this]() {
+                        audio_.play(SoundCue::TabSwitch);
+                        links_subtab_ = 0;
+                    });
+        register_tooltip(t0, nocturne::i18n::tr("launcher.tooltip.links_tab_info",
+            "Project overview, Reddit community, GitHub repository, bug reporter, releases, and voluntary PayPal support."));
+
+        draw_button(rt, "links_tab_credits", t1,
+                    nocturne::i18n::tr("launcher.links.tab_credits", "Credits & Notable Mentions"),
+                    links_subtab_ == 1 ? with_a(pal.accent_crimson, 0.72f) : pal.card_bg,
+                    links_subtab_ == 1 ? pal.border_hi : pal.border,
+                    links_subtab_ == 1 ? col_rgba(255, 250, 236) : pal.text_dim, false, [this]() {
+                        audio_.play(SoundCue::TabSwitch);
+                        links_subtab_ = 1;
+                        credits_scroll_ = 0.0f;
+                    });
+        register_tooltip(t1, nocturne::i18n::tr("launcher.tooltip.links_tab_credits",
+            "Scrollable Credits & Notable Mentions: Creators, Supporters, Playtesters & Bug Hunters, Mod Makers, Translators & Artists."));
+        y += 42.0f;
+    }
+
+    if (links_subtab_ == 1) {
+        render_credits_view(rt, D2D1::RectF(x0, y, x1, area.bottom - 16.0f), pal);
+        return;
+    }
 
     // ABOUT / CREATORS card
     draw_text(rt, nocturne::i18n::tr("launcher.links.section_about", "ABOUT"), fmt_pill_,

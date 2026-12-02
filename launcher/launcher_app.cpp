@@ -276,6 +276,9 @@ LauncherApp::~LauncherApp() {
     if (setup_thread_.joinable()) {
         setup_thread_.join();
     }
+    if (credits_fetch_thread_.joinable()) {
+        credits_fetch_thread_.join();
+    }
     release_device_resources();
     const DWRITE_TRIMMING no_trim{DWRITE_TRIMMING_GRANULARITY_NONE, 0, 0};
     for (auto &kv : trim_signs_) {
@@ -3214,6 +3217,8 @@ LRESULT LauncherApp::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             tools_mods_scroll_ = std::clamp(tools_mods_scroll_ - (delta > 0 ? 60.0f : -60.0f), 0.0f, tools_mods_max_scroll_);
         } else if (page_ == Page::Library) {
             library_scroll_ = std::clamp(library_scroll_ - (delta > 0 ? 64.0f : -64.0f), 0.0f, library_max_scroll_);
+        } else if (page_ == Page::Links && links_subtab_ == 1) {
+            credits_scroll_ = std::clamp(credits_scroll_ - (delta > 0 ? 60.0f : -60.0f), 0.0f, credits_max_scroll_);
         } else if (page_ == Page::CardAlbum && card_inspect_id_.empty()) {
             if (card_view_mode_ == 0) {
                 card_binder_spread_ = std::clamp(card_binder_spread_ + (delta > 0 ? -1 : 1), 0, card_binder_max_spread_);
