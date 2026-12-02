@@ -77,5 +77,5 @@ This document tracks **verified, real-world playthrough progress** for all four 
 ## How to Submit a Verification or Bug Report
 
 1. **Test with `Experimental / Beta Features` turned `OFF`** (the default safe-mode baseline) so reports reflect core playability.
-2. **If you hit a bug:** Press `F1` → **Capture Bug Snapshot** in-game (saves a privacy-scrubbed report + screenshot to `bug_reports\`), then open a [GitHub Issue](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/issues).
-3. **If you clear a milestone cleanly:** Open a quick GitHub Issue or PR updating the row above with your build commit hash (from **Launcher → Tools → Updates**), GPU/OS, and disc region (`NTSC-U` or `PAL`).
+2. **If you hit a bug:** Press `F1` → **Capture Bug Snapshot** in-game (saves a privacy-scrubbed report + screenshot to `bug_reports\`), then submit a [**Bug Report**](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/issues/new?template=bug_report.yml).
+3. **If you clear a milestone cleanly (or finish a playtest session):** Use the 1-click [**Playtest & Playability Milestone Report**](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/issues/new?template=playtest.yml) form (include your build commit hash from **Launcher → Tools → Updates**, GPU/OS, and disc region) or open a PR updating the row above.
