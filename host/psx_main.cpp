@@ -522,7 +522,7 @@ inline std::uint16_t g_psx_raw_pad_mask = 0u;
 inline bool g_psx_block_pad_until_release = false;
 
 constexpr const char *kPsxAspectLabels[7] = {
-    "Auto (Fill Window)",
+    "Auto (Native 4:3)",
     "4:3 Original",
     "16:10 Widescreen",
     "16:9 Widescreen",
@@ -3982,7 +3982,7 @@ int main(int argc, char **argv) {
             int win_w = 0, win_h = 0;
             SDL_GetWindowSizeInPixels(window, &win_w, &win_h);
             SDL_Rect dst = {0, 0, win_w, win_h};
-            if (vex.aspect_mode >= 1 && vex.aspect_mode <= 5 && win_w > 0 && win_h > 0) {
+            if (vex.aspect_mode >= 0 && vex.aspect_mode <= 5 && win_w > 0 && win_h > 0) {
                 double target_ar = 4.0 / 3.0;
                 if (vex.aspect_mode == 2) target_ar = 16.0 / 10.0;
                 else if (vex.aspect_mode == 3) target_ar = 16.0 / 9.0;
@@ -4115,7 +4115,7 @@ int main(int argc, char **argv) {
             SDL_RenderClear(renderer);
 
             SDL_Rect dst = {0, 0, win_w, win_h};
-            if (vex.aspect_mode >= 1 && vex.aspect_mode <= 5 && win_w > 0 && win_h > 0) {
+            if (vex.aspect_mode >= 0 && vex.aspect_mode <= 5 && win_w > 0 && win_h > 0) {
                 double target_ar = 4.0 / 3.0;
                 if (vex.aspect_mode == 2) target_ar = 16.0 / 10.0;
                 else if (vex.aspect_mode == 3) target_ar = 16.0 / 9.0;
