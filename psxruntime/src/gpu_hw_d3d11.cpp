@@ -1420,7 +1420,9 @@ void GpuHwBackend::sync_rt_rect_to_vram(std::uint16_t *vram_1x, int sx, int sy, 
             const std::uint16_t r5 = static_cast<std::uint16_t>(px[0] >> 3);
             const std::uint16_t g5 = static_cast<std::uint16_t>(px[1] >> 3);
             const std::uint16_t b5 = static_cast<std::uint16_t>(px[2] >> 3);
-            const std::uint16_t stp = (px[3] >= 128u) ? 0x8000u : 0u;
+            // Opaque RT pixels have alpha=255 (bit 15 = 0 unless semi-transparent alpha ~128);
+            // avoid falsely setting PS1 STP/mask bit 15 on 100% of opaque/cleared pixels.
+            const std::uint16_t stp = (px[3] >= 64u && px[3] < 200u) ? 0x8000u : 0u;
             dst_row[tx] = static_cast<std::uint16_t>(r5 | (g5 << 5) | (b5 << 10) | stp);
         }
     }
@@ -1437,7 +1439,7 @@ void GpuHwBackend::draw_triangle(const HwVertex &v0, const HwVertex &v1, const H
 #ifdef _WIN32
     if (!impl_->available) return;
     const bool textured = (v0.flags & 1u) != 0u;
-    if (textured && v0.tex_depth == 2u && vram_1x) {
+    if (textured && (v0.tex_depth == 2u || v0.tex_depth == 3u) && vram_1x) {
         // 15-bit direct Render-to-Texture feedback (e.g. Koudelka battle transition zoom/swirl):
         // If the sampled VRAM region contains live hardware-rendered pixels in rt_tex, sync the
         // overlapping rt_drawn tiles of that texture page back to vram_1x once before sampling!
@@ -2307,14 +2309,14 @@ float4 ps_glb(GlbPSIn i) : SV_Target {
         float bones[model_swap::kMaxSkinBones][16];
     };
 
-    // 1. Lazy-init D3D11 .glb pipeline once
+    // 1. Lazy-init D3D11 .glb pipeline once (vs_4_0/ps_4_0 for FL 10.0/10.1 hardware compatibility)
     if (!impl_->glb_pipeline_init_attempted) {
         impl_->glb_pipeline_init_attempted = true;
         ComPtr<ID3DBlob> vs_blob, ps_blob, err_blob;
         if (SUCCEEDED(D3DCompile(kGlbHlsl, std::strlen(kGlbHlsl), "glb.hlsl", nullptr, nullptr,
-                                 "vs_glb", "vs_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &vs_blob, &err_blob)) &&
+                                 "vs_glb", "vs_4_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &vs_blob, &err_blob)) &&
             SUCCEEDED(D3DCompile(kGlbHlsl, std::strlen(kGlbHlsl), "glb.hlsl", nullptr, nullptr,
-                                 "ps_glb", "ps_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &ps_blob, &err_blob))) {
+                                 "ps_glb", "ps_4_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &ps_blob, &err_blob))) {
             impl_->device->CreateVertexShader(vs_blob->GetBufferPointer(), vs_blob->GetBufferSize(), nullptr, &impl_->vs_glb);
             impl_->device->CreatePixelShader(ps_blob->GetBufferPointer(), ps_blob->GetBufferSize(), nullptr, &impl_->ps_glb);
             D3D11_INPUT_ELEMENT_DESC ied[] = {

@@ -225,7 +225,7 @@ inline bool probe_ram(Ps2GameProfile game, const std::uint8_t *ram, std::size_t 
                     sh1->static_frames = 0;
                 } else if (std::fabs(delta) < 0.001f) {
                     ++sh1->static_frames;
-                    if (sh1->static_frames >= 10) {
+                    if (sh1->static_frames >= 6) {
                         sh1->prev_angle = angle;
                         return false;
                     }

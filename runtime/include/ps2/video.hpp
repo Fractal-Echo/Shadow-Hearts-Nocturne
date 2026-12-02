@@ -74,6 +74,9 @@ float hud_pillar_scale();
 bool sh1_2d_field_active();
 bool deinterlace_active();
 std::int32_t lod_bias_fixed();
+bool force_bilinear_3d_active();
+std::uint32_t anisotropic_filtering_level();
+std::uint32_t video_filter_generation();
 
 // True while IPU/FMV video decoding is active (auto-holds 60 Hz so movies never desync).
 bool fmv_active();

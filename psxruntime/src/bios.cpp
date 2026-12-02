@@ -1,5 +1,6 @@
 #include "psx/bios.hpp"
 #include "psx/interpreter.hpp"
+#include "psx/pgxp.hpp"
 #include "psx/system.hpp"
 
 #include <algorithm>
@@ -288,16 +289,20 @@ void Bios::sys_deq_int_rp(System &sys, std::uint32_t priority, std::uint32_t nod
 
 void Bios::invoke_guest_callback(System &sys, std::uint32_t func_pc, std::uint32_t a0, std::uint32_t a1) {
     if (func_pc == 0) return;
-    // Save caller registers across nested callback invocation
+    // Save caller registers (and PGXP register shadow) across nested callback invocation
     const Cpu saved = sys.cpu;
+    decltype(pgxp::state().cpu_reg) saved_pgxp{};
+    const bool save_pgxp = pgxp::is_enabled();
+    if (save_pgxp) std::memcpy(saved_pgxp, pgxp::state().cpu_reg, sizeof(saved_pgxp));
     sys.cpu.flush_load_delay();
     sys.cpu.r[4] = a0;
     sys.cpu.r[5] = a1;
     // Disable nested IRQs inside callback execution
     sys.cpu.cop0[kCop0Sr] &= ~1u;
-    call_guest_function(sys, func_pc, 20000u);
+    call_guest_function(sys, func_pc, 200000u);
     const std::uint64_t spent = sys.cpu.cycles - saved.cycles;
     sys.cpu = saved;
+    if (save_pgxp) std::memcpy(pgxp::state().cpu_reg, saved_pgxp, sizeof(saved_pgxp));
     sys.cpu.cycles += spent;
     sys.cpu.budget -= static_cast<std::int32_t>(spent);
 }
@@ -325,8 +330,11 @@ void Bios::handle_irq_exception(System &sys) {
     if (in_irq_handler_) return;
     in_irq_handler_ = true;
 
-    // Save full CPU context to allow clean restoration on ReturnFromException
+    // Save full CPU context (and PGXP register shadow) to allow clean restoration on ReturnFromException
     const Cpu saved = sys.cpu;
+    decltype(pgxp::state().cpu_reg) saved_pgxp{};
+    const bool save_pgxp = pgxp::is_enabled();
+    if (save_pgxp) std::memcpy(saved_pgxp, pgxp::state().cpu_reg, sizeof(saved_pgxp));
     sys.cpu.flush_load_delay();
     // Push IE/KU stack bits in SR (disable interrupts while in handler)
     const std::uint32_t sr = sys.cpu.cop0[kCop0Sr];
@@ -417,6 +425,7 @@ void Bios::handle_irq_exception(System &sys) {
     // Restore CPU state cleanly, update COP0.CAUSE IP2 from current i_stat & i_mask, and deduct spent cycles
     const std::uint64_t spent = sys.cpu.cycles - saved.cycles;
     sys.cpu = saved;
+    if (save_pgxp) std::memcpy(pgxp::state().cpu_reg, saved_pgxp, sizeof(saved_pgxp));
     sys.cpu.cycles += spent;
     sys.cpu.budget -= static_cast<std::int32_t>(spent);
     sys.hw.update_cpu_irq(sys);

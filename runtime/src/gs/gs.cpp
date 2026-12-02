@@ -48,6 +48,7 @@ namespace {
 alignas(64) std::uint8_t g_memory[kMemorySize];
 
 std::uint64_t g_pmode, g_smode1, g_smode2, g_srfsh, g_synch1, g_synch2, g_syncv;
+std::atomic<std::uint64_t> g_smode2_atomic{0};
 std::uint64_t g_dispfb[2], g_display[2], g_extbuf, g_extdata, g_extwrite, g_bgcolor;
 std::uint64_t g_csr = 0x551B4000ull, g_imr = 0x7F00ull, g_busdir, g_siglblid;
 std::uint32_t g_finish_pending = 0;  // FINISH events that arrived while CSR.FINISH was still set; raised as the game clears the bit
@@ -867,7 +868,7 @@ void write(std::uint32_t reg, std::uint64_t value) {
         // of field polarity (avoiding EE/render-thread g_odd_field phase inversion where games like
         // Shadow Hearts 1 write ofy=0x7908 on even fields and 0x7900 on odd fields).
         std::uint64_t xyoff = value;
-        if (gpu_on() && (g_smode2 & 1u) != 0u && ps2::deinterlace_active()) {
+        if (gpu_on() && (g_smode2_atomic.load(std::memory_order_relaxed) & 1u) != 0u && ps2::deinterlace_active()) {
             const std::uint32_t ofy = static_cast<std::uint32_t>((xyoff >> 32) & 0xFFFFu);
             if ((ofy & 0xFu) == 8u) {
                 xyoff = (xyoff & 0x00000000FFFFFFFFull) | (static_cast<std::uint64_t>((ofy - 8u) & 0xFFFFu) << 32);
@@ -1527,6 +1528,7 @@ void write_privileged(std::uint32_t address, std::uint64_t value) {
     case 0x0020:
         if (trace_display() && value != g_smode2) std::fprintf(stderr, "[gs] smode2 0x%llX\n", static_cast<unsigned long long>(value));
         g_smode2 = value;
+        g_smode2_atomic.store(value, std::memory_order_relaxed);
         break;
     case 0x0030: g_srfsh = value; break;
     case 0x0040: g_synch1 = value; break;

@@ -574,6 +574,9 @@ fn lanczos2_w(x: f32) -> f32 {
 
 fn lanczos2_scene(uv: vec2<f32>) -> vec3<f32> {
     let dim = vec2<f32>(max(f32(blit.width), 1.0), max(f32(blit.height), 1.0));
+    let out_dim = vec2<f32>(max(f32(blit.out_width), 1.0), max(f32(blit.out_height), 1.0));
+    // Widen filter support when downsampling >1x so 4x-8x SSAA properly anti-aliases instead of undersampling.
+    let support = clamp(dim / out_dim, vec2<f32>(1.0), vec2<f32>(4.0));
     let inv = 1.0 / dim;
     let p = uv * dim - vec2<f32>(0.5);
     let base = floor(p);
@@ -594,12 +597,13 @@ fn lanczos2_scene(uv: vec2<f32>) -> vec3<f32> {
 
     let wxs = array<f32, 4>(wx0, wx1, wx2, wx3);
     let wys = array<f32, 4>(wy0, wy1, wy2, wy3);
+    let center_tex = base + vec2<f32>(0.5);
     for (var j: i32 = 0; j < 4; j = j + 1) {
         let wy = wys[j];
-        let py = (base.y + f32(j - 1) + 0.5) * inv.y;
+        let py = (center_tex.y + (f32(j - 1) - f.y) * support.y + f.y) * inv.y;
         for (var i: i32 = 0; i < 4; i = i + 1) {
             let w = wxs[i] * wy;
-            let px = (base.x + f32(i - 1) + 0.5) * inv.x;
+            let px = (center_tex.x + (f32(i - 1) - f.x) * support.x + f.x) * inv.x;
             let s = scene_linear(clamp(vec2<f32>(px, py), vec2<f32>(0.0), vec2<f32>(1.0)));
             acc = acc + s * w;
             wsum = wsum + w;
@@ -619,25 +623,31 @@ fn fs(in: VertexOut) -> @location(0) vec4<f32> {
     if (blit.photo_active != 0u && (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0)) {
         return vec4<f32>(0.0, 0.0, 0.0, 1.0);
     }
+    let is_downsampling = (blit.width > blit.out_width + blit.out_width / 16u ||
+                           blit.height > blit.out_height + blit.out_height / 16u);
+    var used_sharp = false;
     var c: vec3<f32>;
     if ((blit.options & 8u) != 0u) {
         c = lanczos2_scene(uv);
-    } else if (blit.width > blit.out_width + blit.out_width / 16u || blit.height > blit.out_height + blit.out_height / 16u) {
+    } else if (is_downsampling) {
         c = reduced_scene(uv);
     } else if (blit.fsr_upscale != 0u) {
         c = fsr_easu(uv);
     } else if ((blit.options & 4u) != 0u) {
         c = sharp_scene(uv);
+        used_sharp = true;
     } else {
         c = scene(uv);
     }
     if (blit.aa_mode != 0u) {
-        c = apply_fxaa(uv, c, blit.aa_mode);
+        // When super-res downsampling or Lanczos2 SSAA is active, blend FXAA gently so it does not discard SSAA filtering.
+        let fx = apply_fxaa(uv, c, blit.aa_mode);
+        c = select(fx, mix(c, fx, 0.35), is_downsampling || ((blit.options & 8u) != 0u));
     } else if ((blit.options & 1u) != 0u) {
         c = edge_aa(uv, c);
     }
     let cas_amt = max(blit.cas_sharpen, select(0.0, select(0.35, 0.55, blit.fsr_upscale == 2u), blit.fsr_upscale != 0u));
-    if (cas_amt > 0.001) {
+    if (cas_amt > 0.001 && !used_sharp) {
         c = apply_cas(uv, c, cas_amt);
     }
     if (blit.post_bypass != 0u) {

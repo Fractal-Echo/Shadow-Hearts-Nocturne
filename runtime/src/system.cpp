@@ -597,9 +597,22 @@ float effective_present_aspect(const VideoParams &params, float fallback_window_
     return effective_target_aspect(params, fallback_window_aspect);
 }
 
+std::atomic<bool> g_force_bilinear_3d{false};
+std::atomic<std::uint32_t> g_aniso_level{16u};
+std::atomic<std::uint32_t> g_video_filter_gen{1u};
+
 void set_video_params(const VideoParams &params) {
     std::lock_guard<std::mutex> lock(g_video_params_mutex);
+    const bool filter_changed =
+        (g_video_params.force_bilinear_3d != params.force_bilinear_3d) ||
+        (g_video_params.anisotropic_filtering != params.anisotropic_filtering) ||
+        (g_video_params.lod_bias != params.lod_bias);
     g_video_params = params;
+    g_force_bilinear_3d.store(params.force_bilinear_3d, std::memory_order_relaxed);
+    g_aniso_level.store(static_cast<std::uint32_t>(std::clamp(params.anisotropic_filtering, 1, 16)), std::memory_order_relaxed);
+    if (filter_changed) {
+        g_video_filter_gen.fetch_add(1u, std::memory_order_release);
+    }
     g_photo_hide_hud.store(params.photo_mode && params.photo_hide_hud, std::memory_order_relaxed);
     g_fmv_keep_43_active.store(params.fmv_keep_43 && params.aspect_mode != 2, std::memory_order_relaxed);
     g_deinterlace_active.store(params.deinterlace, std::memory_order_relaxed);
@@ -643,6 +656,18 @@ float hud_pillar_scale() {
 
 std::int32_t lod_bias_fixed() {
     return g_lod_bias_fixed.load(std::memory_order_relaxed);
+}
+
+bool force_bilinear_3d_active() {
+    return g_force_bilinear_3d.load(std::memory_order_relaxed);
+}
+
+std::uint32_t anisotropic_filtering_level() {
+    return g_aniso_level.load(std::memory_order_relaxed);
+}
+
+std::uint32_t video_filter_generation() {
+    return g_video_filter_gen.load(std::memory_order_acquire);
 }
 
 void set_video_skip_present(bool skip) {

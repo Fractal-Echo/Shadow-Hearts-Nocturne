@@ -1280,10 +1280,14 @@ fn plot(s: Setup, x: i32, y: i32, k: u32, at: Attr) {
                 let lx = length(tri_duv_dx);
                 let ly = length(tri_duv_dy);
                 let major_len = max(lx, ly);
-                if (major_len > 1.05) {
+                let minor_len = min(lx, ly);
+                let ratio = major_len / max(minor_len, 1e-4);
+                // Only run multi-tap anisotropic filtering when truly oblique (ratio > 1.25) and finite;
+                // avoids 64-fetch isotropic blur on head-on surfaces and prevents Inf*0=NaN poisoning.
+                if (major_len > 1.05 && major_len < 1e5 && minor_len < 1e5 && ratio > 1.25) {
                     let major_vec = select(tri_duv_dy, tri_duv_dx, lx >= ly);
-                    taps = clamp(u32(ceil(major_len)), 1u, aniso_max);
-                    let span = min(major_len, f32(aniso_max));
+                    taps = clamp(u32(ceil(ratio)), 2u, aniso_max);
+                    let span = min(major_len, f32(taps));
                     step_uv = major_vec * (span / (major_len * f32(taps)));
                     start_uv = vec2<f32>(lu, lv) - step_uv * (0.5 * f32(taps - 1u));
                 }
@@ -1495,11 +1499,22 @@ fn vertex_tex(p: u32, n: u32) -> vec4<f32> {
 
 fn z_at(p: u32, d: f32) -> u32 {
     let z0 = data[p + 24u];
+    if (!(d == d)) {
+        return z0;
+    }
     let step = floor(d);
     if (step >= 0.0) {
-        return z0 + u32(min(step, f32(0xFFFFFFFFu - z0)));
+        let max_add = f32(0xFFFFFF00u - min(z0, 0xFFFFFF00u));
+        if (step >= max_add) {
+            return 0xFFFFFFFFu;
+        }
+        return z0 + u32(step);
     }
-    return z0 - u32(min(-step, f32(z0)));
+    let neg = -step;
+    if (neg >= f32(z0)) {
+        return 0u;
+    }
+    return z0 - u32(neg);
 }
 
 fn edge_in(w: f32, inclusive: u32) -> bool {
@@ -1617,11 +1632,12 @@ fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
                 sprite_u_hi = max(sprite_u_lo, i32(ceil(max(u0, max(u1, u2)))) - 1);
                 sprite_v_lo = i32(floor(min(v0, min(v1, v2))));
                 sprite_v_hi = max(sprite_v_lo, i32(ceil(max(v0, max(v1, v2)))) - 1);
-                sprite_uv_clamp = true;
+                // Only clamp non-repeating sprites so tiled scrolling backgrounds wrap seamlessly.
+                sprite_uv_clamp = (mode(s, 24u, 2u) != 0u) && (mode(s, 26u, 2u) != 0u);
                 crisp_aa_sprite = (SHARP == 3u);
-            } else if (((s.flags >> 16u) & 31u) > 1u && has(s, F_TME) && !has(s, F_FST) && !rect && !upscaled_source && !tri_hd_override) {
+            } else if (((s.flags >> 16u) & 31u) > 1u && has(s, F_TME) && !has(s, F_FST) && !rect && !upscaled_source) {
                 // Analytical texel-space Jacobian per output pixel for 3D Anisotropic Filtering.
-                let q_cur = select(t.z, 1.0, t.z == 0.0);
+                let q_cur = select(t.z, 1.0, abs(t.z) < 1e-6);
                 let inv_s = inv / f32(SCALE);
                 let dw0x = (y1 - y2) * inv_s;
                 let dw1x = (y2 - y0) * inv_s;
@@ -1637,8 +1653,9 @@ fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
                 let dq_dy = t0.z * dw0y + t1.z * dw1y + t2.z * dw2y;
                 let s_over_q = t.x / q_cur;
                 let t_over_q = t.y / q_cur;
-                let twf = f32(1u << s.tw);
-                let thf = f32(1u << s.th);
+                let hd_mul = select(1.0, f32(1u << ((s.decoded >> 28u) & 3u)), tri_hd_override);
+                let twf = f32(1u << s.tw) * hd_mul;
+                let thf = f32(1u << s.th) * hd_mul;
                 tri_duv_dx = vec2<f32>((ds_dx - s_over_q * dq_dx) / q_cur * twf, (dt_dx - t_over_q * dq_dx) / q_cur * thf);
                 tri_duv_dy = vec2<f32>((ds_dy - s_over_q * dq_dy) / q_cur * twf, (dt_dy - t_over_q * dq_dy) / q_cur * thf);
                 tri_aniso_on = true;

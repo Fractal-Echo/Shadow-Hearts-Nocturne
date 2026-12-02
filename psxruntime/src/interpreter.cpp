@@ -178,11 +178,12 @@ inline void step_instruction_inline(System &sys) {
     const std::uint32_t r_rs = c.r[rs];
     const std::uint32_t r_rt = c.r[rt];
 
-    // Helper: write a non-load result immediately (cancels any pending load to same reg).
+    // Helper: write a non-load result immediately (cancels any pending load to same reg and invalidates stale PGXP).
     auto write_reg = [&](std::uint32_t reg, std::uint32_t val) {
         if (reg != 0) {
             c.cancel_load_delay(reg);
             c.r[reg] = val;
+            pgxp::invalidate_reg(reg);
         }
     };
 
@@ -192,6 +193,7 @@ inline void step_instruction_inline(System &sys) {
             c.cancel_load_delay(reg);  // consecutive load to same reg supersedes earlier one
             c.next_load_reg = static_cast<std::uint8_t>(reg);
             c.next_load_val = val;
+            pgxp::invalidate_reg(reg);
         }
     };
 

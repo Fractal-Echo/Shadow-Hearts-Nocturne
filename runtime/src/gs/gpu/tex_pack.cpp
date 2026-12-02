@@ -687,16 +687,31 @@ void TexPackManager::reload_packs() {
             }
         }
 
-        // Also support loose PNGs placed directly in texture_packs/ or mods/textures/ at lowest folder priority
+        // Also support loose PNG/DDS files placed directly in texture_packs/ or mods/textures/ at lowest folder priority
         for (const auto &root : roots) {
             for (const auto &entry : std::filesystem::directory_iterator(root, ec)) {
-                if (!entry.is_regular_file(ec) || to_lower_ascii(entry.path().extension().string()) != ".png") continue;
+                if (!entry.is_regular_file(ec)) continue;
+                const std::string ext = to_lower_ascii(entry.path().extension().string());
+                if (ext != ".png" && ext != ".dds") continue;
                 TexPackKey key{};
                 bool has_clut = false;
                 if (!parse_tex_filename(entry.path().filename().string(), key, has_clut)) continue;
                 if (impl_->index.find(key) != impl_->index.end()) continue;
                 Impl::Entry e;
                 e.png_path = entry.path();
+                {
+                    const std::string stem = entry.path().stem().string();
+                    const std::size_t sep = stem.find_last_of("_-");
+                    if (sep != std::string::npos && sep + 3 < stem.size()) {
+                        unsigned int dw = 0, dh = 0;
+                        char extra = 0;
+                        if (std::sscanf(stem.c_str() + sep + 1, "%ux%u%c", &dw, &dh, &extra) == 2 &&
+                            dw >= 8 && dh >= 8 && dw <= 1024 && dh <= 1024 && is_pow2(dw) && is_pow2(dh)) {
+                            e.expected_orig_w = dw;
+                            e.expected_orig_h = dh;
+                        }
+                    }
+                }
                 std::uint64_t mns = 0;
                 Impl::stat_file(entry.path(), e.disk_size, e.disk_mtime_sec, mns);
                 impl_->index.emplace(key, std::move(e));

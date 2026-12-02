@@ -42,10 +42,10 @@ inline std::uint8_t extract_channel(std::uint32_t px, std::uint32_t mask) {
     std::uint32_t bits = 0;
     while (shift + bits < 32u && ((mask >> (shift + bits)) & 1u) != 0u) ++bits;
     if (bits == 0u) return 0u;
-    const std::uint32_t max_v = (bits >= 32u) ? 0xFFFFFFFFu : ((1u << bits) - 1u);
-    const std::uint32_t v = (px & mask) >> shift;
+    const std::uint64_t max_v = (bits >= 32u) ? 0xFFFFFFFFull : ((1ull << bits) - 1ull);
+    const std::uint64_t v = (px & mask) >> shift;
     if (bits == 8u) return static_cast<std::uint8_t>(v);
-    return static_cast<std::uint8_t>((v * 255u + (max_v >> 1)) / max_v);
+    return static_cast<std::uint8_t>((v * 255ull + (max_v >> 1)) / max_v);
 }
 
 // ---- BC1 / BC2 / BC3 / BC4 / BC5 ------------------------------------------------------------------------------------------
@@ -387,7 +387,7 @@ bool parse_dds_header(const std::uint8_t *data, std::size_t len, DdsInfo &out) {
 
     out.height = rd32(data + 12);
     out.width = rd32(data + 16);
-    if (out.width == 0u || out.height == 0u || out.width > 16384u || out.height > 16384u) return false;
+    if (out.width == 0u || out.height == 0u || out.width > 8192u || out.height > 8192u) return false;
 
     const std::uint8_t *pf = data + 76;
     if (rd32(pf + 0) != 32u) return false;

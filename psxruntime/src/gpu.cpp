@@ -153,6 +153,8 @@ void Gpu::set_scale(int new_scale) {
     scale = clamped;
     if (is_hw_renderer_active()) {
         hw_->set_scale(scale, vram.data());
+        // Do not allocate 32 MiB of unused CPU hires buffer while D3D11 HW owns rendering
+        return;
     }
     if (!same_scale) {
         hires.resize(static_cast<std::size_t>(kVramWidth * sw_s * kVramHeight * sw_s));
