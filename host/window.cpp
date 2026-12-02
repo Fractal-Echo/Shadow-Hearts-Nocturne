@@ -5703,6 +5703,28 @@ int run_window(const std::function<int()> &emulate) {
                          g_mod_engine.active_mod_count(), g_mod_engine.patch_count(), g_mod_engine.script_op_count(),
                          g_mod_engine.loaded_plugin_count(), g_mod_engine.conflicts().size());
         }
+        // Brief ~3s Boot Status Banner so players immediately see active HD packs, mods, and cheats before the intro FMV starts
+        {
+            std::string boot_banner = g_game_title.empty() ? "Shadow Hearts: Nocturne" : g_game_title;
+            if (!g_dc_badge.empty()) boot_banner += " (" + g_dc_badge + ")";
+#ifdef PS2_GPU
+            const auto tps = ps2::gs::gpu::tex_pack_stats();
+            if (g_hd_textures_on && tps.active_packs > 0) {
+                boot_banner += "  •  HD Tex (" + std::to_string(tps.active_packs) + ")";
+            }
+#endif
+            if (g_hd_fmv_on && fmvplayer::stats().indexed_videos > 0) {
+                boot_banner += "  •  HD FMV";
+            }
+            if (g_mod_engine.active_mod_count() > 0) {
+                boot_banner += "  •  Mods (" + std::to_string(g_mod_engine.active_mod_count()) + ")";
+            }
+            if (g_cheat_engine.active_cheat_count() > 0) {
+                boot_banner += "  •  Cheats (" + std::to_string(g_cheat_engine.active_cheat_count()) + ") [Trophies Paused]";
+            }
+            boot_banner += "  •  F1 Menu";
+            set_notice(boot_banner);
+        }
     }
     ps2::init_graphics();
 #ifdef PS2_GPU

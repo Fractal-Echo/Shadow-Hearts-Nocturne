@@ -395,6 +395,33 @@ int main() {
         check(ps2::gs::gpu::parse_tex_filename("0123456789abcdef_fedcba9876543210_64x64.dds", dk, has_clut) &&
                   dk.tex_hash == 0x0123456789abcdefull && dk.clut_hash == 0xfedcba9876543210ull && has_clut,
               "parse_tex_filename recognizes Nocturne .dds filenames");
+
+        // 9f. Trailing _WxH original-dimension guard prevents a 64x32 texture from matching a 32x16 draw as a 2x upscale
+        {
+            const auto dim_dir = tmp_root / "dim_guard_pack";
+            const auto pack_a = dim_dir / "PackA";
+            std::filesystem::create_directories(pack_a, ec);
+            const TexPackKey k{0x1122334455667788ull, 0x8877665544332211ull};
+            const auto img64x32 = make_pattern(64, 32, 9);
+            check(ps2::png::encode_rgba(pack_a / format_tex_filename(k, 64, 32), 64, 32, img64x32.data(), false),
+                  "write 64x32 dimension-guarded PNG");
+            TexPackManager mgr;
+            mgr.configure_pool(20, 0);
+            mgr.set_directories(dim_dir, tmp_root / "dumps");
+            mgr.set_overrides_enabled(true);
+            mgr.reload_packs();
+            check(mgr.resolve_or_enqueue(k, 32, 16, 1) == 0xFFFFFFFFu,
+                  "dimension guard rejects mismatched 32x16 query against _64x32.png");
+            mgr.wait_idle();
+            std::size_t uploaded_bad = mgr.drain_ready_uploads(1, [](const ReadyTexUpload &) {});
+            check(uploaded_bad == 0, "mismatched 32x16 query enqueues zero uploads");
+
+            mgr.resolve_or_enqueue(k, 64, 32, 2);
+            mgr.wait_idle();
+            std::size_t uploaded_good = mgr.drain_ready_uploads(2, [](const ReadyTexUpload &) {});
+            check(uploaded_good == 1 && mgr.resolve_or_enqueue(k, 64, 32, 3) != 0xFFFFFFFFu,
+                  "dimension guard accepts exact 64x32 query against _64x32.png");
+        }
     }
 
     std::filesystem::remove_all(tmp_root, ec);

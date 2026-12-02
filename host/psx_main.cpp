@@ -2326,6 +2326,17 @@ int main(int argc, char **argv) {
     };
     if (!startup_toast.empty()) {
         show_toast(startup_toast);
+    } else {
+        std::string boot_banner = "Koudelka";
+        if (cfg.experimental_beta != 0 && vex.pgxp) boot_banner += "  •  PGXP";
+        if (kdl_mod_engine.active_mod_count() > 0) {
+            boot_banner += "  •  Mods (" + std::to_string(kdl_mod_engine.active_mod_count()) + ")";
+        }
+        if (kdl_cheat_engine.active_cheat_count() > 0) {
+            boot_banner += "  •  Cheats (" + std::to_string(kdl_cheat_engine.active_cheat_count()) + ") [Trophies Paused]";
+        }
+        boot_banner += "  •  F1 Menu";
+        show_toast(boot_banner);
     }
 
     auto slot_path = [&](int slot) -> std::string {

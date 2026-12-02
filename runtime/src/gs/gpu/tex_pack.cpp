@@ -278,6 +278,8 @@ struct TexPackManager::Impl {
         std::filesystem::path png_path;
         std::uint32_t legacy_orig_w = 0;  // non-zero only for legacy textures_index.tsv entries
         std::uint32_t legacy_orig_h = 0;
+        std::uint32_t expected_orig_w = 0;
+        std::uint32_t expected_orig_h = 0;
         std::uint64_t legacy_mtime_ns = 0;
         std::uint64_t legacy_size = 0;
         bool is_legacy = false;
@@ -501,13 +503,29 @@ struct TexPackManager::Impl {
         for (const auto &p : pngs) {
             TexPackKey key{};
             bool has_clut = false;
-            if (!parse_tex_filename(p.filename().string(), key, has_clut)) continue;
+            const std::string fname = p.filename().string();
+            if (!parse_tex_filename(fname, key, has_clut)) continue;
             // Higher-priority packs are scanned first: only insert if not already provided.
             if (index.find(key) != index.end()) continue;
             Entry e;
             e.png_path = p;
             e.is_legacy = false;
             e.legacy_modified = true;
+            // Parse optional trailing "_<W>x<H>" original GS dimensions so a 256x64 texture can never
+            // falsely match a 128x32 draw as a 2x upscale when sharing a hash.
+            {
+                const std::string stem = p.stem().string();
+                const std::size_t sep = stem.find_last_of("_-");
+                if (sep != std::string::npos && sep + 3 < stem.size()) {
+                    unsigned int dw = 0, dh = 0;
+                    char extra = 0;
+                    if (std::sscanf(stem.c_str() + sep + 1, "%ux%u%c", &dw, &dh, &extra) == 2 &&
+                        dw >= 8 && dh >= 8 && dw <= 1024 && dh <= 1024 && is_pow2(dw) && is_pow2(dh)) {
+                        e.expected_orig_w = dw;
+                        e.expected_orig_h = dh;
+                    }
+                }
+            }
             std::uint64_t mns = 0;
             stat_file(p, e.disk_size, e.disk_mtime_sec, mns);
             index.emplace(key, std::move(e));
@@ -732,6 +750,10 @@ std::uint32_t TexPackManager::resolve_or_enqueue(TexPackKey key, std::uint32_t o
 
         Impl::Entry &e = it->second;
         if (e.is_legacy && (!e.legacy_modified || orig_w != e.legacy_orig_w || orig_h != e.legacy_orig_h)) return 0xFFFFFFFFu;
+        if (!e.is_legacy && e.expected_orig_w > 0 && e.expected_orig_h > 0 &&
+            (orig_w != e.expected_orig_w || orig_h != e.expected_orig_h)) {
+            return 0xFFFFFFFFu;
+        }
         if (e.state == Impl::State::Resident && e.cached_dec != 0xFFFFFFFFu) {
             impl_->pool.touch(matched_key, current_submit);
             return e.cached_dec;

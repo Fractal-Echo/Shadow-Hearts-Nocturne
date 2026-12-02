@@ -22,7 +22,7 @@
 
 <br>
 
-*Unified inside a single 1890s Gothic Direct2D Soul Chronicle Hub (`Shadow Hearts Nocturne.exe`), powered by native C++20 static recompilation (`psxrecomp` + customized `ps2-native-recomp`) with a Shared Engine + Per-Game `game.dll` architecture for fast Quick Updates, a clean-room *Covenant* Director's Cut Upgrader, *Koudelka* high-poly `.glb` 3D Model Swaps, Online & LAN Co-op (Beta), a 4-Layer Lua/C++ Mod Engine, an interactive Grimoire Archives Library, and a Collectible Card Album.*
+*Unified inside a single 1890s Gothic Direct2D Soul Chronicle Hub (`Shadow Hearts Nocturne.exe`), powered by native C++20 static recompilation (`psxrecomp` + customized `ps2-native-recomp`) with a Shared Engine + Per-Game `game.dll` architecture for fast Quick Updates, a clean-room *Covenant* Director's Cut Upgrader, *Koudelka* high-poly `.glb` 3D Model Swaps, Online & LAN Co-op (Beta), a 4-Layer Lua/C++ Mod Engine, an interactive Grimoire Archives Library, and the opt-in Soul Tarot Card Game (Beta).*
 
 [**✨ What's New**](#whats-new-in-nightly-vs-main) · [**🏁 Stable Release (`main`)**](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/tree/main) · [**⬇ Direct Download (`Nocturne-main-v1.0.0-Win.zip`)**](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/releases/download/v1.0.0/Nocturne-main-v1.0.0-Win.zip) · [**🚀 Quick Start**](#quick-start-5-minutes-to-play) · [**📖 All Tutorials**](#complete-step-by-step-tutorials) · [**💬 Reddit (`r/ShadowHeartsNocturne`)**](https://www.reddit.com/r/ShadowHeartsNocturne/) · [**🛠 FAQ**](#troubleshooting--faq)
 
@@ -54,7 +54,7 @@ Compared to the current [`main`](https://github.com/NfgOdin/Shadow-Hearts-Noctur
 - **Chord Hotkeys, Safer Quick-Saves & Custom Cover Art** — Customizable hotkey chords (including gamepad `L3` toggle / `R3` hold Turbo Fast-Forward), safer `Ctrl+Numpad 0–9` quick-save & `Shift+Numpad 0–9` quick-load states, and custom per-game cover art on the Launcher Home screen.
 - **Co-op Netcode & Desync Recovery Overhaul (Beta)** — Frame-matched `SyncHash` ring buffer for automatic `<1s` desync self-heal, 8-frame UDP input redundancy, semantic *Koudelka* `SyncHash` (eliminating false resyncs), Host-only memory card mirroring, locked 60 Hz spectator / capped 2× catch-up pacing, and cleaner battle-turn handoffs.
 - **Standalone *Koudelka* Durability Mod & Mod Engine Fixes** — New standalone Nocturne Durability Mod displaying the currently highlighted weapon's durability in Equip/Battle menus, plus heap-relocated controller scanning.
-- **Émigré Collection Polish & Stability Fixes** — Unified **Émigré Collection** branding across the Launcher & all 7 language packs, SH3-as-SH1 matcher fix, *Koudelka* `Start+Select` soft-reset & PGXP 2D bleed fixes, `sh2_build.py` `INSTALL_DIR` fix (#10), and clean headless/no-audio shutdown.
+- **Émigré Collection Polish & Stability Fixes** — Unified **Émigré Collection** branding across the Launcher & all 10 language packs, SH3-as-SH1 matcher fix, *Koudelka* `Start+Select` soft-reset & PGXP 2D bleed fixes, `sh2_build.py` `INSTALL_DIR` fix (#10), and clean headless/no-audio shutdown.
 
 ---
 
@@ -77,12 +77,10 @@ Compared to the current [`main`](https://github.com/NfgOdin/Shadow-Hearts-Noctur
 ---
 
 > [!NOTE]
-> **Artwork Disclosure — Gothic Crest Default, AI Placeholders & Call for Artists:**
-> The Launcher defaults to clean, procedural **Gothic Crest** emblems with **no bundled cover art** (players can drop in their own custom covers anytime via **Change Cover Art** on the Home Hub or `games\<slug>\cover.png`). The optional Collectible Card Album placeholder images (`assets/cards/`) currently use **AI-generated** placeholders; none of these images appear inside the actual games.
+> **Artwork Policy — 100% Procedural Vector Defaults & Call for Community Artists:**
+> The Launcher ships with **zero bundled AI artwork and zero copyrighted retail art** — game tiles default to clean, procedural Direct2D **Gothic Crest** emblems (players can drop in their own custom covers anytime via **Change Cover Art** on the Home Hub or `games\<slug>\cover.png`), language flags are procedural vectors, and the opt-in **Soul Tarot *(Beta)*** card game renders procedural gothic tarot faces by default (with custom card-art pack support).
 >
-> We used AI placeholders strictly so the Launcher ships with **zero copyrighted retail art or game assets**, while keeping this free, open-source passion project running with as little overhead and out-of-pocket cost as possible.
->
-> **Artists welcome!** We would genuinely love to replace every placeholder with real human-made artwork. If you're an artist who wants to contribute original cover art, card illustrations, or icons for the Launcher, please open a [GitHub Issue](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/issues) or Pull Request—we are more than happy to include your work and give you full credit in the Launcher and README.
+> **Artists welcome!** If you're a human artist who wants to contribute original cover art, Soul Tarot card illustrations, or icons for the Launcher, please open a [GitHub Issue](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/issues) or Pull Request—we are more than happy to include your work with full credit in the Launcher and README.
 
 ---
 
