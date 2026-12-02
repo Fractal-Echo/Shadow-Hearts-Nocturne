@@ -1153,7 +1153,7 @@ void LauncherApp::render_titlebar(ID2D1RenderTarget *rt, float w, const Palette 
     draw_text(rt, "SHADOW HEARTS: NOCTURNE", fmt_card_title_, D2D1::RectF(44.0f, 0.0f, 302.0f, kTitlebarH),
               pal.accent, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
     const std::string tb_sub = (page_ == Page::Trilogy)
-        ? std::string("•  Quadrilogy Collection  •  Native PC Ports")
+        ? nocturne::i18n::tr("launcher.titlebar_collection_sub", "•  Émigré Collection  •  Native PC Ports")
         : (std::string("•  ") + game_profile(active_game_).full_title + "  •  " + game_profile(active_game_).serials);
     draw_text(rt, tb_sub, fmt_small_, D2D1::RectF(308.0f, 1.0f, 700.0f, kTitlebarH),
               pal.text_dim, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);

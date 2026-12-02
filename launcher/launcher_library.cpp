@@ -143,15 +143,16 @@ void LauncherApp::render_library(ID2D1RenderTarget *rt, D2D1_RECT_F area, const 
     const float w = w_full - pad * 2.0f;
     float y = area.top + 16.0f;
 
-    draw_button(rt, "lib_back_quad", D2D1::RectF(x, y + 4.0f, x + 132.0f, y + 38.0f),
-                "< Quadrilogy", pal.card_hover, pal.border_hi, pal.accent, false, [this]() {
+    draw_button(rt, "lib_back_quad", D2D1::RectF(x, y + 4.0f, x + 174.0f, y + 38.0f),
+                nocturne::i18n::tr("launcher.back_collection", "< Émigré Collection"),
+                pal.card_hover, pal.border_hi, pal.accent, false, [this]() {
                     audio_.play(SoundCue::TabSwitch);
                     page_ = Page::Trilogy;
                 });
 
-    draw_text(rt, "LIBRARY", fmt_h1_, D2D1::RectF(x + 148.0f, y, x + w - 600.0f, y + 32.0f), pal.accent);
+    draw_text(rt, "LIBRARY", fmt_h1_, D2D1::RectF(x + 190.0f, y, x + w - 600.0f, y + 32.0f), pal.accent);
     draw_text(rt, "1898 Nemeton Collection  •  Select a category & open any leather-bound tome",
-              fmt_small_, D2D1::RectF(x + 148.0f, y + 34.0f, x + w - 600.0f, y + 52.0f), pal.text_dim);
+              fmt_small_, D2D1::RectF(x + 190.0f, y + 34.0f, x + w - 600.0f, y + 52.0f), pal.text_dim);
 
     // Top-right controls: Hide Unshelved toggle, Animations toggle, + Import Custom Book, Open library/
     draw_button(rt, "lib_hide_unshelved", D2D1::RectF(x + w - 594.0f, y + 6.0f, x + w - 458.0f, y + 40.0f),

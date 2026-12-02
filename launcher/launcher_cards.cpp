@@ -399,14 +399,15 @@ void LauncherApp::render_card_album(ID2D1RenderTarget *rt, D2D1_RECT_F area, con
     // Top Navigation Bar: Back (if Trilogy), Title, Mode Switcher (Binder / Deck Builder / Judgment Ring Duel), Essence
     float title_x = area.left + pad_x;
     if (card_album_from_trilogy_) {
-        const D2D1_RECT_F back_r{title_x, y + 2.0f, title_x + 132.0f, y + 32.0f};
-        draw_button(rt, "album_back", back_r, "< Quadrilogy",
+        const D2D1_RECT_F back_r{title_x, y + 2.0f, title_x + 174.0f, y + 32.0f};
+        draw_button(rt, "album_back", back_r,
+                    nocturne::i18n::tr("launcher.back_collection", "< Émigré Collection"),
                     col_rgba(24, 18, 34, 0.90f), pal.border, pal.accent, false, [this]() {
                         audio_.play(SoundCue::TabSwitch);
                         card_inspect_id_.clear();
                         return_to_trilogy();
                     });
-        title_x += 144.0f;
+        title_x += 186.0f;
     }
 
     draw_text(rt, "NOCTURNE CARD BINDER", fmt_h2_,

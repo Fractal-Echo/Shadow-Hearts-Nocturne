@@ -393,7 +393,7 @@ void LauncherApp::render_links(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pa
                   fmt_body_, D2D1::RectF(ab.left + 18.0f, ab.top + 33.0f, ab.right - 18.0f, ab.top + 53.0f),
                   pal.accent);
         draw_text(rt, nocturne::i18n::tr("launcher.links.about_desc",
-                                         "Native C++20 PC port collection of Koudelka & the Shadow Hearts Quadrilogy — built by fans to keep these classics alive, 100% free & open-source."),
+                                         "Native C++20 PC port collection of the Émigré Collection (Koudelka & Shadow Hearts 1–3) — built by fans to keep these classics alive, 100% free & open-source."),
                   fmt_small_, D2D1::RectF(ab.left + 18.0f, ab.top + 55.0f, ab.right - 18.0f, ab.bottom - 8.0f),
                   pal.text_dim);
     }
