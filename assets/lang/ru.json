@@ -785,6 +785,9 @@
     "launcher.credits.sovereign_badge": "♛ Суверен Эмигре — Вклад во всех 5 категориях заслуг!",
     "launcher.credits.tip_click_profile": "Нажмите на карточку, чтобы открыть профиль ↗",
     "launcher.tooltip.credits_stargazers": "Посмотрите всех Stargazers на GitHub и поставьте звезду репозиторию, чтобы получить значок ★ Stargazer!",
-    "launcher.tooltip.credits_community": "Присоединяйтесь к r/ShadowHeartsNocturne на Reddit — публикуйте гайды и помогайте игрокам ради значков Reddit!"
+    "launcher.tooltip.credits_community": "Присоединяйтесь к r/ShadowHeartsNocturne на Reddit — публикуйте гайды и помогайте игрокам ради значков Reddit!",
+    "launcher.settings.gameplay_60fps": "Геймплей 60 FPS",
+    "launcher.settings.gameplay_60fps_sub": "Разблокирует 60 FPS в мире и боях (активно в From the New World; безопасно для FMV)",
+    "launcher.settings.gameplay_60fps_tip": "[BETA] Разблокирует 60 FPS в From the New World (автоматически возвращает 30 FPS во время FMV). Для Covenant требуются отдельные хуки таймингов."
   }
 }

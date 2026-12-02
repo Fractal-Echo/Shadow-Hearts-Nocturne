@@ -45,6 +45,7 @@ struct Config {
     int aspect = 0;            // 0 = 4:3 (stock), 1 = 16:9, 2 = stretch, 3 = auto, 4 = 16:10, 5 = 21:9, 6 = 32:9
     bool aspect_explicit = false; // true when keys.ini explicitly set 'aspect'
     int fmv_keep_43 = 0;       // [BETA] 0 = off (match display aspect), 1 = pillarbox FMV cutscenes to 4:3
+    int gameplay_60fps = 0;    // [BETA] 0 = stock 30fps gameplay, 1 = 60fps gameplay (From the New World live; FMV-safe)
     int hud_anchor = 0;        // 0 = Off (stock), 1 = Ultrawide Only (21:9/32:9), 2 = All Widescreen (16:10+)
     int anisotropy = 16;       // 1 = Off, 4 = 4x, 8 = 8x, 16 = 16x (default 16x for crisp 3D textures)
     int force_bilinear_3d = 0; // [BETA] 1 = force bilinear filtering on point-sampled 3D triangles

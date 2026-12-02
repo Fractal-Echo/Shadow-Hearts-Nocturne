@@ -94,6 +94,7 @@ struct Settings {
     int aspect = 0;                 // 0 = 4:3 (stock), 1 = 16:9, 2 = stretch, 3 = auto, 4 = 16:10, 5 = 21:9, 6 = 32:9
     bool true_widescreen = false;   // Hor+ 3D camera projection (opt-in when using 16:9+)
     bool fmv_keep_43 = false;       // [BETA] Keep FMVs 4:3 while gameplay is widescreen
+    bool gameplay_60fps = false;    // [BETA] 60 FPS gameplay mode (From the New World live; FMV-safe)
     int hud_anchor = 0;             // 0 = Off (stock), 1 = Ultrawide Only, 2 = All Widescreen (16:10+)
     int anisotropy = 16;            // 1 = Off, 4, 8, 16 (default 16x for crisp 3D textures)
     bool force_bilinear_3d = false; // [BETA] Force bilinear filtering on point-sampled 3D character/world triangles

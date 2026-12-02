@@ -785,6 +785,9 @@
     "launcher.credits.sovereign_badge": "♛ 에미그레 소버린 — 5개 공로 카테고리 모두 기여!",
     "launcher.credits.tip_click_profile": "카드를 클릭하여 프로필 열기 ↗",
     "launcher.tooltip.credits_stargazers": "모든 GitHub 스타게이저를 보고 저장소에 스타를 눌러 ★ Stargazer 배지를 획득하세요!",
-    "launcher.tooltip.credits_community": "Reddit r/ShadowHeartsNocturne에 참여하여 가이드 작성과 도움으로 Reddit 배지를 획득하세요!"
+    "launcher.tooltip.credits_community": "Reddit r/ShadowHeartsNocturne에 참여하여 가이드 작성과 도움으로 Reddit 배지를 획득하세요!",
+    "launcher.settings.gameplay_60fps": "60 FPS 게임플레이",
+    "launcher.settings.gameplay_60fps_sub": "필드/전투 60 FPS 해제 (From the New World 실시간 지원 · FMV 안전 보호)",
+    "launcher.settings.gameplay_60fps_tip": "[BETA] From the New World에서 필드/전투 60 FPS를 활성화합니다(FMV 재생 시 자동으로 30 FPS 복귀). Covenant는 전용 타이밍 훅이 필요합니다."
   }
 }

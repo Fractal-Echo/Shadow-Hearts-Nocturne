@@ -24,12 +24,12 @@ constexpr Command kMainCmds[kMainEntries] = {
 };
 constexpr const char *kMainKeys[kMainEntries] = {"F1", "Ctrl+Num", "Shift+Num", "", "F4", "F12", "", "", "", "", ""};
 
-// Settings > Graphics Tab (Beta toggle, Display, Resolution, Widescreen, GPU Backend, HUD + Back = 21)
-constexpr int kGfxEntries = 21;
+// Settings > Graphics Tab (Beta toggle, Display, Resolution, Widescreen, 60 FPS, GPU Backend, HUD + Back = 22)
+constexpr int kGfxEntries = 22;
 constexpr Command kGfxCmds[kGfxEntries] = {
     Command::experimental_beta,
     Command::gfx_preset, Command::scale_pow2, Command::scale_custom_begin, Command::adaptive_scale, Command::present_mode,
-    Command::aspect, Command::true_widescreen, Command::fmv_keep_43, Command::hud_anchor, Command::fullscreen,
+    Command::aspect, Command::true_widescreen, Command::fmv_keep_43, Command::gameplay_60fps, Command::hud_anchor, Command::fullscreen,
     Command::gpu_adapter, Command::gpu_api, Command::gpu_submit, Command::gpu_binning,
     Command::perf_hud, Command::ring_hud, Command::strict_ring, Command::title_perf, Command::reset_graphics, Command::none
 };
@@ -73,6 +73,7 @@ bool is_beta_command(Command c) {
     switch (c) {
     case Command::open_mods:
     case Command::fmv_keep_43:
+    case Command::gameplay_60fps:
     case Command::force_bilinear_3d:
     case Command::ssaa_downsample:
     case Command::scanlines:
@@ -340,7 +341,7 @@ bool is_side_command(Command c) {
     case Command::experimental_beta:
     case Command::gfx_preset: case Command::scale_pow2: case Command::adaptive_scale: case Command::present_mode:
     case Command::look: case Command::sharp_2d: case Command::sharp_3d: case Command::anisotropy:
-    case Command::force_bilinear_3d: case Command::ssaa_downsample: case Command::fmv_keep_43:
+    case Command::force_bilinear_3d: case Command::ssaa_downsample: case Command::fmv_keep_43: case Command::gameplay_60fps:
     case Command::fsr_upscale: case Command::cas_sharpen: case Command::aa_mode: case Command::lod_bias:
     case Command::aspect: case Command::true_widescreen: case Command::hud_anchor: case Command::brightness:
     case Command::contrast: case Command::saturation: case Command::color_temp: case Command::gamma: case Command::scanlines:
@@ -501,6 +502,12 @@ SettingRowInfo describe_setting_row(SettingsTab tab, int i, const Values &v, boo
             r.kind = WidgetKind::toggle;
             r.toggle_on = v.fmv_keep_43;
             r.help = nocturne::i18n::tr("launcher.settings.fmv_keep_43_tip", "[BETA] Prevents widescreen stretching/cropping during pre-rendered PS2 FMV cutscenes.");
+            return r;
+        case Command::gameplay_60fps:
+            r.label = "[BETA] " + nocturne::i18n::tr("launcher.settings.gameplay_60fps", "60 FPS Gameplay");
+            r.kind = WidgetKind::toggle;
+            r.toggle_on = v.gameplay_60fps;
+            r.help = nocturne::i18n::tr("launcher.settings.gameplay_60fps_tip", "[BETA] Unlocks 60 FPS field/battle gameplay in From the New World (auto-reverts to 30 FPS during FMVs). Covenant requires per-game timing hooks.");
             return r;
         case Command::fsr_upscale:
             r.label = "AMD FSR 1.0 Spatial Upscaling";

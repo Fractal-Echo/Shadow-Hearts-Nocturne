@@ -785,6 +785,9 @@
     "launcher.credits.sovereign_badge": "♛ Soberano Émigré — Contribuiu em todas as 5 categorias de mérito!",
     "launcher.credits.tip_click_profile": "Clique para abrir o perfil ↗",
     "launcher.tooltip.credits_stargazers": "Veja todos os GitHub Stargazers e dê estrela ao repositório para ganhar a insígnia ★ Stargazer!",
-    "launcher.tooltip.credits_community": "Entre em r/ShadowHeartsNocturne no Reddit — publique guias e ajude jogadores para ganhar insígnias do Reddit!"
+    "launcher.tooltip.credits_community": "Entre em r/ShadowHeartsNocturne no Reddit — publique guias e ajude jogadores para ganhar insígnias do Reddit!",
+    "launcher.settings.gameplay_60fps": "Gameplay a 60 FPS",
+    "launcher.settings.gameplay_60fps_sub": "Desbloqueia 60 FPS na exploração e batalhas (ativo em From the New World; seguro em FMVs)",
+    "launcher.settings.gameplay_60fps_tip": "[BETA] Desbloqueia 60 FPS em From the New World (volta automaticamente para 30 FPS em FMVs). Covenant requer hooks próprios."
   }
 }

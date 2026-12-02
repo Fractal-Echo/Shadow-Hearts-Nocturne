@@ -785,6 +785,9 @@
     "launcher.credits.sovereign_badge": "♛ 密教君主 — 在全部 5 个荣誉类别中均有贡献！",
     "launcher.credits.tip_click_profile": "点击卡片打开个人主页 ↗",
     "launcher.tooltip.credits_stargazers": "查看所有 GitHub Stargazers 并为仓库点星，即可在个人卡片获得 ★ Stargazer 徽章！",
-    "launcher.tooltip.credits_community": "加入 Reddit 的 r/ShadowHeartsNocturne — 发布攻略并帮助玩家即可赢得分级 Reddit 徽章！"
+    "launcher.tooltip.credits_community": "加入 Reddit 的 r/ShadowHeartsNocturne — 发布攻略并帮助玩家即可赢得分级 Reddit 徽章！",
+    "launcher.settings.gameplay_60fps": "60 FPS 游玩模式",
+    "launcher.settings.gameplay_60fps_sub": "解锁探索与战斗 60 FPS（《新世界》实时生效；FMV 自动保护）",
+    "launcher.settings.gameplay_60fps_tip": "[BETA] 在《新世界》中解锁 60 FPS 探索与战斗（播放 FMV 时自动回退 30 FPS）。《圣约》需要独立的时序挂钩支持。"
   }
 }

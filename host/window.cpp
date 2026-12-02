@@ -223,6 +223,8 @@ std::uint64_t g_script_extra = 0;  // the pad script's clock goes on while the m
 int g_aspect_mode = 0;       // 0 = 4:3 (stock), 1 = 16:9, 2 = Stretch, 3 = Auto, 4 = 16:10, 5 = 21:9, 6 = 32:9
 bool g_true_widescreen = false; // Hor+ dynamic 3D camera projection & frustum expansion (opt-in)
 bool g_fmv_keep_43 = false;     // [BETA] Keep FMVs 4:3 while gameplay is widescreen (forced OFF when Beta OFF)
+std::atomic<bool> g_gameplay_60fps{false};  // [BETA] 60 FPS gameplay mode (From the New World live; FMV-safe)
+bool g_gameplay_60fps_was_on = false;       // Tracks whether SH3 frame divisor was modified so toggling OFF restores 2 (30 FPS)
 bool g_force_bilinear_3d = false; // [BETA] Force bilinear filtering on 3D triangles (forced OFF when Beta OFF)
 bool g_ssaa_downsample = false;   // [BETA] Lanczos-2 SSAA super-res downsample (forced OFF when Beta OFF)
 std::string g_dc_badge;           // Non-empty when Covenant Director's Cut upgrade is detected
@@ -850,6 +852,7 @@ void load_keys() {
     g_slot_picker_on_quickkey = config.slot_picker_on_quickkey != 0;
     g_true_widescreen = config.true_widescreen != 0;
     g_fmv_keep_43 = beta_on && (config.fmv_keep_43 != 0);
+    g_gameplay_60fps.store(beta_on && (config.gameplay_60fps != 0), std::memory_order_relaxed);
     g_force_bilinear_3d = beta_on && (config.force_bilinear_3d != 0);
     g_ssaa_downsample = beta_on && (config.ssaa_downsample != 0);
     g_autosave_on.store(config.autosave != 0, std::memory_order_relaxed);
@@ -1939,6 +1942,7 @@ void menu_paint(bool show_again) {
         v.aspect_mode = g_aspect_mode;
         v.true_widescreen = g_true_widescreen;
         v.fmv_keep_43 = g_fmv_keep_43;
+        v.gameplay_60fps = g_gameplay_60fps.load(std::memory_order_relaxed);
         v.hud_anchor_mode = g_hud_anchor_mode;
         v.anisotropy = g_anisotropy;
         v.force_bilinear_3d = g_force_bilinear_3d;
@@ -3261,6 +3265,7 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
         if (!next) g_turbo_toggled.store(false, std::memory_order_relaxed);
         g_film_grain = next ? std::clamp(g_keys.film_grain, 0, 100) : 0;
         g_fmv_keep_43 = next && (g_keys.fmv_keep_43 != 0);
+        g_gameplay_60fps.store(next && (g_keys.gameplay_60fps != 0), std::memory_order_relaxed);
         g_force_bilinear_3d = next && (g_keys.force_bilinear_3d != 0);
         g_ssaa_downsample = next && (g_keys.ssaa_downsample != 0);
         g_crt_mask = next ? std::clamp(g_keys.crt_mask, 0, 2) : 0;
@@ -3468,6 +3473,18 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
         save_setting("fmv_keep_43", g_fmv_keep_43 ? "on" : "off", "keep FMVs 4:3");
         set_notice(std::string("[BETA] Keep FMVs in 4:3: ") + (g_fmv_keep_43 ? "ON" : "OFF"));
         break;
+    case Command::gameplay_60fps: {
+        const bool next60 = !g_gameplay_60fps.load(std::memory_order_relaxed);
+        g_gameplay_60fps.store(next60, std::memory_order_relaxed);
+        g_keys.gameplay_60fps = next60 ? 1 : 0;
+        save_setting("gameplay_60fps", next60 ? "on" : "off", "60 FPS gameplay [BETA]");
+        if (nocturne::active_ps2_game() == nocturne::Ps2GameProfile::Sh3) {
+            set_notice(std::string("[BETA] 60 FPS Gameplay: ") + (next60 ? "ON (FMV-safe 30 FPS guard active)" : "OFF (Stock 30 FPS)"));
+        } else {
+            set_notice(std::string("[BETA] 60 FPS Gameplay: ") + (next60 ? "ON (Live in From the New World)" : "OFF"));
+        }
+        break;
+    }
     case Command::force_bilinear_3d:
         g_force_bilinear_3d = !g_force_bilinear_3d;
         g_keys.force_bilinear_3d = g_force_bilinear_3d ? 1 : 0;
@@ -3763,6 +3780,8 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
         g_aspect_mode = 0;
         g_true_widescreen = false;
         g_fmv_keep_43 = false;
+        g_gameplay_60fps.store(false, std::memory_order_relaxed);
+        g_keys.gameplay_60fps = 0;
         g_force_bilinear_3d = false;
         g_ssaa_downsample = false;
         g_hud_anchor_mode = 0;
@@ -3790,6 +3809,7 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
             std::string s = keymap::with_setting(t, "aspect", "4:3");
             s = keymap::with_setting(s, "true_widescreen", "off");
             s = keymap::with_setting(s, "fmv_keep_43", "off");
+            s = keymap::with_setting(s, "gameplay_60fps", "off");
             s = keymap::with_setting(s, "force_bilinear_3d", "off");
             s = keymap::with_setting(s, "ssaa_downsample", "off");
             s = keymap::with_setting(s, "hud_anchor", "off");
@@ -5171,8 +5191,34 @@ void set_turbo_skip_flag(bool skip) {
     ps2::set_video_params(vp);
 }
 
+void apply_gameplay_60fps_vblank() {
+    if (nocturne::active_ps2_game() != nocturne::Ps2GameProfile::Sh3) return;
+    constexpr std::uint32_t kSh3DivisorAddr = 0x003C842Cu;
+    constexpr std::uint32_t kSh3FmvFlagAddr = 0x003C85B4u;
+    constexpr std::uint32_t kSh3JohnnyFixAddr = 0x00B4A2D0u;
+    if (kSh3JohnnyFixAddr + 4u > ps2::kRamSize) return;
+    const bool want60 = g_experimental_beta.load(std::memory_order_relaxed) &&
+                        g_gameplay_60fps.load(std::memory_order_relaxed) &&
+                        !g_coop.active();
+    if (want60) {
+        const bool fmv_now = (ps2::g_ram[kSh3FmvFlagAddr] == 1u) || fmvplayer::stats().playing;
+        ps2::g_ram[kSh3DivisorAddr] = fmv_now ? 2u : 1u;
+        std::uint16_t lo16 = 0;
+        std::memcpy(&lo16, ps2::g_ram + kSh3JohnnyFixAddr, 2);
+        if (lo16 == 0xC5E6u) {
+            const std::uint32_t fix_val = 0xC1DF23A4u;
+            std::memcpy(ps2::g_ram + kSh3JohnnyFixAddr, &fix_val, 4);
+        }
+        g_gameplay_60fps_was_on = true;
+    } else if (g_gameplay_60fps_was_on) {
+        ps2::g_ram[kSh3DivisorAddr] = 2u;
+        g_gameplay_60fps_was_on = false;
+    }
+}
+
 void on_vblank() {
     g_emu_cpu_ms.store(ps2::hitch::thread_cpu_ms(), std::memory_order_relaxed);
+    apply_gameplay_60fps_vblank();
     poll_achievements_emulation();
     show_speed();
     poll();
@@ -5836,6 +5882,7 @@ int run_window(const std::function<int()> &emulate) {
     }
     ps2::g_options.on_vblank = [] {
         g_emu_cpu_ms.store(ps2::hitch::thread_cpu_ms(), std::memory_order_relaxed);
+        apply_gameplay_60fps_vblank();
         poll_achievements_emulation();
         set_turbo_skip_flag(should_skip_turbo_present(ps2::frames_run()));
         const auto t0 = WaitLog::Clock::now();

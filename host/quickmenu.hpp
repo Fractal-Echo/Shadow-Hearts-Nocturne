@@ -27,7 +27,7 @@ enum class Command {
     // Graphics Tab
     experimental_beta,
     gfx_preset, scale_pow2, scale_custom_begin, adaptive_scale, present_mode,
-    look, sharp_2d, sharp_3d, anisotropy, force_bilinear_3d, ssaa_downsample, fsr_upscale, cas_sharpen, aa_mode, lod_bias, aspect, true_widescreen, fmv_keep_43, hud_anchor, brightness, contrast, saturation, color_temp, gamma,
+    look, sharp_2d, sharp_3d, anisotropy, force_bilinear_3d, ssaa_downsample, fsr_upscale, cas_sharpen, aa_mode, lod_bias, aspect, true_widescreen, fmv_keep_43, gameplay_60fps, hud_anchor, brightness, contrast, saturation, color_temp, gamma,
     scanlines, crt_mask, film_grain, deinterlace, ssao, bloom, ssgi, filmic, vignette,
     toast_theme, gpu_adapter, gpu_api, gpu_submit, gpu_binning,
     hd_textures, hd_fmv, tex_dump, fmv_dump, reload_packs,
@@ -61,6 +61,7 @@ struct Values {
     int aspect_mode = 0;           // 0 = 4:3, 1 = 16:9, 2 = Stretch, 3 = Auto, 4 = 16:10, 5 = 21:9, 6 = 32:9
     bool true_widescreen = true;   // Hor+ 3D camera projection & frustum expansion for widescreen/ultrawide
     bool fmv_keep_43 = false;      // [BETA] Keep FMVs 4:3 while gameplay is widescreen
+    bool gameplay_60fps = false;   // [BETA] 60 FPS gameplay mode (From the New World live; FMV-safe)
     int hud_anchor_mode = 2;       // 0 = Off (Stretched), 1 = Ultrawide Only (21:9/32:9), 2 = All Widescreen (16:10+)
     int anisotropy = 16;           // 1 = Off, 4 = 4x, 8 = 8x, 16 = 16x
     bool force_bilinear_3d = false; // [BETA] Forced bilinear filtering on 3D triangles

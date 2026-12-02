@@ -562,6 +562,11 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
             config.fmv_keep_43 = (v == "on" || v == "yes" || v == "1" || v == "true") ? 1 : 0;
             continue;
         }
+        if (name == "gameplay60fps") {
+            const std::string v = squash(value);
+            config.gameplay_60fps = (v == "on" || v == "yes" || v == "1" || v == "true") ? 1 : 0;
+            continue;
+        }
         if (name == "forcebilinear3d") {
             const std::string v = squash(value);
             config.force_bilinear_3d = (v == "on" || v == "yes" || v == "1" || v == "true") ? 1 : 0;
