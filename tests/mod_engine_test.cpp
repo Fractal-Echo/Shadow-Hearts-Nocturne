@@ -498,19 +498,21 @@ void test_cheat_engine_ps2_and_ps1() {
 
     // Verify Lua 5.4 pcall cannot escape instruction-budget timeout
     {
-        mod_engine::LuaScript pcall_esc;
-        std::string err;
+        mod_engine::detail::LuaScript pcall_esc;
         const bool loaded = pcall_esc.load_source(
             "PcallEsc",
+            "pcall_esc.lua",
             "function on_boot()\n"
             "  for i = 1, 10000 do\n"
             "    pcall(function() while true do end end)\n"
             "  end\n"
-            "end\n",
-            &err);
+            "end\n");
         check(loaded, "Lua 5.4 pcall-escape timeout script loads");
         std::vector<std::uint8_t> dummy_ram(4096, 0);
-        pcall_esc.call_boot(dummy_ram.data(), dummy_ram.size());
+        mod_engine::detail::ScriptHostCtx hctx{};
+        hctx.ram = dummy_ram.data();
+        hctx.ram_size = dummy_ram.size();
+        pcall_esc.call_hook("on_boot", hctx);
         check(true, "Lua 5.4 timed_out_ hook re-arm terminates pcall infinite-loop escape cleanly");
     }
 
