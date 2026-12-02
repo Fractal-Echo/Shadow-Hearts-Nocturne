@@ -51,7 +51,7 @@ jobs:
             ps2thbasetest ps2sifcmdtest ps2savetest ps2discinputtest ps2iopboundstest `
             ps2vuregtest ps2queuestresstest ps2vucleanuptest ps2decodecachetest `
             ps2drawsetuptest ps2tilelisttest ps2trustedtest ps2pacetest ps2displaylinestest `
-            psxgtetest psxrecomptest psxdisctest psxgpusputest ps2launchertest ps2cooptest ps2widescreentest mod_engine_test ps2hotkeystest ps2i18ntest ps2gamedlltest
+            psxgtetest psxrecomptest psxdisctest psxgpusputest ps2launchertest ps2cooptest ps2widescreentest mod_engine_test ps2hotkeystest ps2i18ntest ps2gamedlltest ps2memcardtest
 
       - name: Run Windows CTest & Python regression suites
         shell: pwsh

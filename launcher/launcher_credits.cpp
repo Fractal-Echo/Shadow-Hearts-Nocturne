@@ -152,6 +152,48 @@ bool parse_credit_object(const std::string &s, std::size_t &i, CreditCategory ca
             }
             if (key == "count") out.count = neg ? -v : v;
             else out.tier = std::clamp(neg ? -v : v, 1, 5);
+        } else if (key == "evidence") {
+            if (i < s.size() && s[i] == '[') {
+                ++i;
+                while (i < s.size()) {
+                    skip_ws(s, i);
+                    if (i < s.size() && s[i] == ']') { ++i; break; }
+                    if (i < s.size() && s[i] == '{') {
+                        ++i;
+                        CreditEvidence ev{};
+                        while (i < s.size()) {
+                            skip_ws(s, i);
+                            if (i < s.size() && s[i] == '}') { ++i; break; }
+                            std::string ek;
+                            if (!parse_json_string(s, i, ek)) break;
+                            skip_ws(s, i);
+                            if (i >= s.size() || s[i] != ':') break;
+                            ++i;
+                            skip_ws(s, i);
+                            if (ek == "ref" || ek == "url" || ek == "quote") {
+                                std::string evs;
+                                if (!parse_json_string(s, i, evs)) break;
+                                if (ek == "ref") ev.ref = std::move(evs);
+                                else if (ek == "url") ev.url = std::move(evs);
+                                else if (ek == "quote") ev.quote = std::move(evs);
+                            } else {
+                                skip_json_value(s, i);
+                            }
+                            skip_ws(s, i);
+                            if (i < s.size() && s[i] == ',') ++i;
+                        }
+                        if (!ev.quote.empty() || !ev.ref.empty()) {
+                            out.evidence.push_back(std::move(ev));
+                        }
+                    } else {
+                        skip_json_value(s, i);
+                    }
+                    skip_ws(s, i);
+                    if (i < s.size() && s[i] == ',') ++i;
+                }
+            } else {
+                skip_json_value(s, i);
+            }
         } else {
             skip_json_value(s, i);
         }
@@ -462,7 +504,7 @@ std::vector<MergedCreditPerson> build_all_merged_people(const CreditsRoster &ros
                 p.total_contributions += std::max(1, e.count);
                 merit_masks[idx] |= merit_bit(cat);
             }
-            p.badges.push_back({cat, e.role, e.note, e.count, eff_tier});
+            p.badges.push_back({cat, e.role, e.note, e.count, eff_tier, e.evidence});
         }
     };
 
@@ -633,7 +675,15 @@ void LauncherApp::start_credits_avatar_fetch() {
     };
     std::vector<AvatarJob> jobs;
     std::unordered_map<std::string, bool> seen_files;
-    const auto all = build_merged_credit_people(credits_roster_, CreditCategory::All, CreditSort::AlphaAZ);
+    auto all = build_merged_credit_people(credits_roster_, CreditCategory::All, CreditSort::AlphaAZ);
+    // Always fetch pinned Creators' GitHub face avatars too
+    for (const char *creator_handle : {"NfgOdin", "NfgAnarchy"}) {
+        MergedCreditPerson cp{};
+        cp.name = creator_handle;
+        cp.github_handle = creator_handle;
+        cp.url = std::string("https://github.com/") + creator_handle;
+        all.push_back(std::move(cp));
+    }
     const std::filesystem::path av_dir = state_.paths.root_dir / "cache" / "avatars";
     for (const auto &p : all) {
         const std::string fname = credit_avatar_cache_filename(p);
@@ -972,6 +1022,7 @@ void LauncherApp::render_credits_view(ID2D1RenderTarget *rt, D2D1_RECT_F view, c
     cy += pill_h + 10.0f;
 
     // 2. PINNED TOP: HARDCODED UNMOVABLE CREATORS HONOR CARD (Locked above scroll viewport!)
+    credit_tile_hits_.clear();
     {
         const D2D1_RECT_F cr{x0, cy, x1, cy + 70.0f};
         const D2D1_ROUNDED_RECT crr = D2D1::RoundedRect(cr, 10.0f, 10.0f);
@@ -979,16 +1030,42 @@ void LauncherApp::render_credits_view(ID2D1RenderTarget *rt, D2D1_RECT_F view, c
         if (ID2D1SolidColorBrush *bd = solid_brush(rt, pal.border_hi)) {
             rt->DrawRoundedRectangle(crr, bd, 1.6f);
         }
-        draw_crest_medallion(D2D1::RectF(cr.left + 12.0f, cr.top + 11.0f, cr.left + 60.0f, cr.top + 59.0f),
-                             pal.accent, "★", true);
+        // Creator GitHub face avatars: NfgOdin & NfgAnarchy
+        MergedCreditPerson p_odin{};
+        p_odin.name = "NfgOdin";
+        p_odin.github_handle = "NfgOdin";
+        p_odin.url = "https://github.com/NfgOdin";
+        MergedCreditPerson p_anarchy{};
+        p_anarchy.name = "NfgAnarchy";
+        p_anarchy.github_handle = "NfgAnarchy";
+        p_anarchy.url = "https://github.com/NfgAnarchy";
+
+        const D2D1_POINT_2F c_odin{cr.left + 34.0f, cr.top + 35.0f};
+        const D2D1_POINT_2F c_anarchy{cr.left + 84.0f, cr.top + 35.0f};
+        draw_circular_avatar(c_odin, 22.0f, p_odin, pal.accent);
+        draw_circular_avatar(c_anarchy, 22.0f, p_anarchy, col_rgba(220, 128, 138));
+
+        const D2D1_RECT_F r_odin{c_odin.x - 23.0f, c_odin.y - 23.0f, c_odin.x + 23.0f, c_odin.y + 23.0f};
+        const D2D1_RECT_F r_anarchy{c_anarchy.x - 23.0f, c_anarchy.y - 23.0f, c_anarchy.x + 23.0f, c_anarchy.y + 23.0f};
+        push_hit({"cred_creator_odin", r_odin, [this]() {
+            audio_.play(SoundCue::TabSwitch);
+            ShellExecuteW(hwnd_, L"open", L"https://github.com/NfgOdin", nullptr, nullptr, SW_SHOWNORMAL);
+        }, nullptr, false});
+        register_tooltip(r_odin, "NfgOdin — Co-Creator & Lead Engineer (Click to open GitHub profile)");
+        push_hit({"cred_creator_anarchy", r_anarchy, [this]() {
+            audio_.play(SoundCue::TabSwitch);
+            ShellExecuteW(hwnd_, L"open", L"https://github.com/NfgAnarchy", nullptr, nullptr, SW_SHOWNORMAL);
+        }, nullptr, false});
+        register_tooltip(r_anarchy, "NfgAnarchy — Co-Creator & Lead Engineer (Click to open GitHub profile)");
+
         draw_text(rt, "The NfgBro's — NfgOdin & NfgAnarchy", fmt_card_title_,
-                  D2D1::RectF(cr.left + 72.0f, cr.top + 7.0f, cr.right - 14.0f, cr.top + 28.0f),
+                  D2D1::RectF(cr.left + 118.0f, cr.top + 7.0f, cr.right - 14.0f, cr.top + 28.0f),
                   col_rgba(255, 250, 236));
         draw_text(rt, nocturne::i18n::tr("launcher.credits.creators_role", "Creators & Lead Engineers  •  Shadow Hearts: Nocturne"),
-                  fmt_body_, D2D1::RectF(cr.left + 72.0f, cr.top + 28.0f, cr.right - 14.0f, cr.top + 45.0f), pal.accent);
+                  fmt_body_, D2D1::RectF(cr.left + 118.0f, cr.top + 28.0f, cr.right - 14.0f, cr.top + 45.0f), pal.accent);
         draw_text(rt, nocturne::i18n::tr("launcher.credits.creators_note",
                   "Native C++20 static recompilation, PS1/PS2 runtimes, Gothic Launcher, Director's Cut Upgrader, Co-op & Mod Engine."),
-                  fmt_small_, D2D1::RectF(cr.left + 72.0f, cr.top + 46.0f, cr.right - 14.0f, cr.bottom - 5.0f), pal.text_dim);
+                  fmt_small_, D2D1::RectF(cr.left + 118.0f, cr.top + 46.0f, cr.right - 14.0f, cr.bottom - 5.0f), pal.text_dim);
         cy += 78.0f;
     }
 
@@ -1019,11 +1096,13 @@ void LauncherApp::render_credits_view(ID2D1RenderTarget *rt, D2D1_RECT_F view, c
         }
         y += 25.0f;
 
-        const int cols = (w >= 760.0f) ? 4 : ((w >= 520.0f) ? 3 : 2);
+        // Compact face-only avatar tiles (names & full medals appear on hover; right-click opens Proof & Quotes)
         const float gap_x = 10.0f;
         const float gap_y = 10.0f;
-        const float tile_w = (w - gap_x * static_cast<float>(cols - 1)) / static_cast<float>(cols);
-        const float tile_h = 92.0f;
+        const float target_tile = 74.0f;
+        const int cols = std::max(4, static_cast<int>((w + gap_x) / (target_tile + gap_x)));
+        const float tile_w = std::min(88.0f, (w - gap_x * static_cast<float>(cols - 1)) / static_cast<float>(cols));
+        const float tile_h = 72.0f;
 
         for (std::size_t idx = 0; idx < people.size(); ++idx) {
             const auto &p = people[idx];
@@ -1041,44 +1120,50 @@ void LauncherApp::render_credits_view(ID2D1RenderTarget *rt, D2D1_RECT_F view, c
                 const D2D1_COLOR_F border_col = p.all_merit_categories
                     ? col_rgba(220, 174, 255)
                     : podium_border_color(p.rank, with_a(accent_col, 0.50f));
-                const float border_w = (p.rank > 0 || p.all_merit_categories) ? (hov ? 2.4f : 1.9f) : (hov ? 1.5f : 1.0f);
+                const float border_w = (p.rank > 0 || p.all_merit_categories) ? (hov ? 2.4f : 1.9f) : (hov ? 1.6f : 1.0f);
                 const D2D1_ROUNDED_RECT trr = D2D1::RoundedRect(tr, 10.0f, 10.0f);
 
-                const float bg_alpha = (p.rank == 1) ? (hov ? 0.28f : 0.16f)
-                                     : (p.rank > 0) ? (hov ? 0.22f : 0.12f)
-                                     : (hov ? 0.20f : 0.09f);
+                const float bg_alpha = (p.rank == 1) ? (hov ? 0.30f : 0.16f)
+                                     : (p.rank > 0) ? (hov ? 0.24f : 0.12f)
+                                     : (hov ? 0.22f : 0.09f);
                 fill_hgrad_rounded(rt, trr, with_a(border_col, bg_alpha), pal.card_bg);
                 if (ID2D1SolidColorBrush *bd = solid_brush(rt, hov ? pal.border_hi : border_col)) {
                     rt->DrawRoundedRectangle(trr, bd, border_w);
                 }
 
-                // Top-right metallic podium tag (#1 / #2 / #3) or Sovereign crown (♛)
+                // Centered Circular GitHub Avatar (face-only card — name shown on hover)
+                const D2D1_POINT_2F av_c{(tr.left + tr.right) * 0.5f, (tr.top + tr.bottom) * 0.5f};
+                draw_circular_avatar(av_c, 24.0f, p, border_col);
+
+                // Compact top-right metallic podium tag (#1 / #2 / #3)
                 if (p.rank >= 1 && p.rank <= 3) {
                     const char *rtxt = (p.rank == 1) ? "#1" : ((p.rank == 2) ? "#2" : "#3");
-                    const D2D1_RECT_F rp{tr.right - 34.0f, tr.top + 6.0f, tr.right - 7.0f, tr.top + 22.0f};
-                    if (ID2D1SolidColorBrush *pbg = solid_brush(rt, with_a(border_col, 0.24f))) {
-                        rt->FillRoundedRectangle(D2D1::RoundedRect(rp, 5.0f, 5.0f), pbg);
+                    const D2D1_RECT_F rp{tr.right - 26.0f, tr.top + 3.0f, tr.right - 3.0f, tr.top + 17.0f};
+                    if (ID2D1SolidColorBrush *pbg = solid_brush(rt, col_rgba(12, 10, 20, 0.86f))) {
+                        rt->FillRoundedRectangle(D2D1::RoundedRect(rp, 4.0f, 4.0f), pbg);
+                    }
+                    if (ID2D1SolidColorBrush *pbd = solid_brush(rt, with_a(border_col, 0.78f))) {
+                        rt->DrawRoundedRectangle(D2D1::RoundedRect(rp, 4.0f, 4.0f), pbd, 0.9f);
                     }
                     draw_text(rt, rtxt, fmt_pill_, rp, border_col,
                               DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
                 }
                 if (p.all_merit_categories) {
-                    const D2D1_RECT_F sp{tr.left + 7.0f, tr.top + 5.0f, tr.left + 26.0f, tr.top + 23.0f};
-                    draw_text(rt, "♛", fmt_body_, sp, col_rgba(250, 212, 92),
+                    const D2D1_RECT_F sp{tr.left + 3.0f, tr.top + 2.0f, tr.left + 20.0f, tr.top + 18.0f};
+                    draw_text(rt, "♛", fmt_small_, sp, col_rgba(250, 212, 92),
                               DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
                 }
 
-                // Centered Circular GitHub Avatar (or gothic monogram fallback)
-                const D2D1_POINT_2F av_c{(tr.left + tr.right) * 0.5f, tr.top + 34.0f};
-                draw_circular_avatar(av_c, 22.0f, p, border_col);
-
-                // Clean Name centered underneath
-                draw_text(rt, p.name, fmt_card_title_,
-                          D2D1::RectF(tr.left + 8.0f, tr.top + 62.0f, tr.right - 8.0f, tr.bottom - 6.0f),
-                          hov ? col_rgba(255, 252, 240) : col_rgba(244, 240, 230),
-                          DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-
-                // Click opens profile URL (clipped to scroll_view so scrolled-off tiles never steal header clicks)
+                // Click opens profile URL; Right-click opens Proof & Quotes modal (clipped to scroll_view)
+                const D2D1_RECT_F clipped_tr{
+                    std::max(tr.left, scroll_view.left),
+                    std::max(tr.top, scroll_view.top),
+                    std::min(tr.right, scroll_view.right),
+                    std::min(tr.bottom, scroll_view.bottom),
+                };
+                if (clipped_tr.right > clipped_tr.left && clipped_tr.bottom > clipped_tr.top) {
+                    credit_tile_hits_.push_back({clipped_tr, p});
+                }
                 if (has_url) {
                     const std::wstring wurl = utf8_to_wide(p.url);
                     push_hit({tid, tr, [this, wurl]() {
@@ -1326,10 +1411,10 @@ void LauncherApp::render_credit_hover_card(ID2D1RenderTarget *rt, float w, float
         draw_text(rt, "★ GitHub Stargazer", fmt_small_, D2D1::RectF(lx, y, rx, y + 17.0f), pal.accent);
         y += 18.0f;
     }
-    if (is_safe_http_url(p.url)) {
-        draw_text(rt, nocturne::i18n::tr("launcher.credits.tip_click_profile", "Click card to open profile ↗"),
-                  fmt_small_, D2D1::RectF(lx, box.bottom - 20.0f, rx, box.bottom - 4.0f), pal.text_dim);
-    }
+    const std::string foot_hint = is_safe_http_url(p.url)
+        ? nocturne::i18n::tr("launcher.credits.tip_click_rclick", "Left-Click: Open Profile ↗   •   Right-Click: Proof & Quotes")
+        : nocturne::i18n::tr("launcher.credits.tip_rclick_only", "Right-Click: Proof & Quotes");
+    draw_text(rt, foot_hint, fmt_small_, D2D1::RectF(lx, box.bottom - 20.0f, rx, box.bottom - 4.0f), pal.text_dim);
 }
 
 void LauncherApp::render_credits_rules_modal(ID2D1RenderTarget *rt, float w, float h, const Palette &pal) {
@@ -1467,6 +1552,198 @@ void LauncherApp::render_credits_rules_modal(ID2D1RenderTarget *rt, float w, flo
                     audio_.play(SoundCue::TabSwitch);
                     ShellExecuteW(hwnd_, L"open", L"https://github.com/NfgOdin/Shadow-Hearts-Nocturne/issues", nullptr, nullptr, SW_SHOWNORMAL);
                 });
+}
+
+void LauncherApp::render_credit_proof_modal(ID2D1RenderTarget *rt, float w, float h, const Palette &pal) {
+    if (!credit_proof_open_) return;
+
+    // Strict modal isolation: clear background hits, tooltips, hover card, and clip state
+    hits_.clear();
+    hover_tooltip_text_.clear();
+    hover_credit_active_ = false;
+    has_clip_rect_ = false;
+
+    const auto &p = credit_proof_person_;
+    const D2D1_RECT_F full{0.0f, 0.0f, w, h};
+    if (ID2D1SolidColorBrush *dim = solid_brush(rt, col_rgba(4, 3, 8, 0.78f))) {
+        rt->FillRectangle(full, dim);
+    }
+    push_hit({"cred_proof_backdrop", full, [this]() {
+        audio_.play(SoundCue::Click);
+        credit_proof_open_ = false;
+    }, nullptr, false});
+
+    const float mw = std::min(760.0f, w - 48.0f);
+    const float mh = std::min(580.0f, h - 48.0f);
+    const D2D1_RECT_F box{(w - mw) * 0.5f, (h - mh) * 0.5f, (w + mw) * 0.5f, (h + mh) * 0.5f};
+    const D2D1_ROUNDED_RECT rr = D2D1::RoundedRect(box, 12.0f, 12.0f);
+    const D2D1_COLOR_F accent = p.all_merit_categories
+        ? col_rgba(220, 174, 255)
+        : podium_border_color(p.rank, pal.border_hi);
+
+    fill_hgrad_rounded(rt, rr, col_rgba(20, 16, 30, 0.99f), col_rgba(11, 9, 18, 0.99f));
+    if (ID2D1SolidColorBrush *bd = solid_brush(rt, accent)) {
+        rt->DrawRoundedRectangle(rr, bd, 1.8f);
+    }
+    push_hit({"cred_proof_body", box, []() {}, nullptr, false});
+
+    const float x0 = box.left + 20.0f;
+    const float x1 = box.right - 20.0f;
+    float y = box.top + 16.0f;
+
+    // Header: Contributor Name + Medal Totals + Open Profile + Close (X)
+    const D2D1_RECT_F r_close{x1 - 30.0f, y, x1, y + 28.0f};
+    draw_button(rt, "cred_proof_close", r_close, "✕", pal.card_bg, pal.border, pal.text_dim, false, [this]() {
+        audio_.play(SoundCue::Click);
+        credit_proof_open_ = false;
+    });
+    register_tooltip(r_close, nocturne::i18n::tr("launcher.common.close", "Close"));
+
+    float title_right = r_close.left - 10.0f;
+    if (is_safe_http_url(p.url)) {
+        const D2D1_RECT_F r_prof{r_close.left - 142.0f, y, r_close.left - 8.0f, y + 28.0f};
+        title_right = r_prof.left - 10.0f;
+        const std::wstring wurl = utf8_to_wide(p.url);
+        draw_button(rt, "cred_proof_profile", r_prof,
+                    nocturne::i18n::tr("launcher.credits.proof_open_profile", "Open Profile ↗"),
+                    with_a(pal.accent, 0.20f), pal.border_hi, pal.accent, false, [this, wurl]() {
+                        audio_.play(SoundCue::TabSwitch);
+                        ShellExecuteW(hwnd_, L"open", wurl.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                    });
+        register_tooltip(r_prof, p.url);
+    }
+
+    // Small circular monogram/avatar crest on the left of the header
+    const D2D1_POINT_2F av_c{x0 + 20.0f, y + 20.0f};
+    if (ID2D1SolidColorBrush *abg = solid_brush(rt, with_a(accent, 0.22f))) {
+        rt->FillEllipse(D2D1::Ellipse(av_c, 20.0f, 20.0f), abg);
+    }
+    const std::string av_file = credit_avatar_cache_filename(p);
+    bool drew_av_bmp = false;
+    if (!av_file.empty()) {
+        const std::filesystem::path av_path = state_.paths.root_dir / "cache" / "avatars" / av_file;
+        std::error_code ec;
+        if (std::filesystem::exists(av_path, ec)) {
+            if (ID2D1Bitmap *av_bmp = load_bitmap_cached(rt, av_path, 96, 96)) {
+                const D2D1_SIZE_F bsz = av_bmp->GetSize();
+                if (bsz.width > 1.0f && bsz.height > 1.0f) {
+                    ID2D1BitmapBrush *bb = nullptr;
+                    if (SUCCEEDED(rt->CreateBitmapBrush(av_bmp, &bb)) && bb) {
+                        const float rad = 19.0f;
+                        const float diam = rad * 2.0f;
+                        const float sc = std::max(diam / bsz.width, diam / bsz.height);
+                        const float ox = av_c.x - (bsz.width * sc) * 0.5f;
+                        const float oy = av_c.y - (bsz.height * sc) * 0.5f;
+                        bb->SetTransform(D2D1::Matrix3x2F::Scale(sc, sc) * D2D1::Matrix3x2F::Translation(ox, oy));
+                        rt->FillEllipse(D2D1::Ellipse(av_c, rad, rad), bb);
+                        bb->Release();
+                        drew_av_bmp = true;
+                    }
+                }
+            }
+        }
+    }
+    if (!drew_av_bmp) {
+        std::string mono = p.name.empty() ? "?" : std::string(1, static_cast<char>(std::toupper(static_cast<unsigned char>(p.name[0]))));
+        draw_text(rt, mono, fmt_card_title_, D2D1::RectF(av_c.x - 18.0f, av_c.y - 18.0f, av_c.x + 18.0f, av_c.y + 18.0f),
+                  accent, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+    }
+    if (ID2D1SolidColorBrush *abd = solid_brush(rt, accent)) {
+        rt->DrawEllipse(D2D1::Ellipse(av_c, 20.0f, 20.0f), abd, 1.6f);
+    }
+
+    const std::string hdr_title = nocturne::i18n::tr_fmt("launcher.credits.proof_title", "{0} — Verified Proof & Quotes", {p.name});
+    draw_text(rt, hdr_title, fmt_card_title_, D2D1::RectF(x0 + 48.0f, y, title_right, y + 22.0f), col_rgba(255, 250, 238));
+    const std::string hdr_sub = nocturne::i18n::tr_fmt("launcher.credits.tip_totals",
+        "Total Medals: {0}  •  Contributions: {1}",
+        {std::to_string(p.total_medals()), std::to_string(p.total_contributions)});
+    draw_text(rt, hdr_sub, fmt_small_, D2D1::RectF(x0 + 48.0f, y + 22.0f, title_right, y + 40.0f), pal.accent);
+    y += 48.0f;
+
+    if (ID2D1SolidColorBrush *div = solid_brush(rt, with_a(pal.border, 0.65f))) {
+        rt->DrawLine(D2D1::Point2F(x0, y), D2D1::Point2F(x1, y), div, 1.0f);
+    }
+    y += 10.0f;
+
+    // Scrollable Proof & Quotes Body
+    const D2D1_RECT_F sview{x0, y, x1, box.bottom - 18.0f};
+    const float sview_h = std::max(40.0f, sview.bottom - sview.top);
+    rt->PushAxisAlignedClip(sview, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    has_clip_rect_ = true;
+    active_clip_rect_ = sview;
+
+    float cy = sview.top - credit_proof_scroll_;
+    const float start_cy = cy;
+    int ev_btn_uid = 0;
+
+    for (const auto &b : p.badges) {
+        const D2D1_COLOR_F bcol = credit_category_color(b.category);
+        const std::string m_hdr = std::string(credit_badge_glyph(b)) + "  " +
+                                  (b.role.empty() ? "Contributor" : b.role) +
+                                  (b.count > 0 ? ("  •  " + std::to_string(b.count) + " verified") : "");
+        const float note_h = b.note.empty() ? 0.0f : 34.0f;
+        float ev_total_h = 0.0f;
+        for (const auto &ev : b.evidence) {
+            const float lines = std::max(2.0f, std::ceil(static_cast<float>(ev.quote.size()) / 84.0f));
+            ev_total_h += 24.0f + std::min(4.0f, lines) * 16.0f + 10.0f;
+        }
+        const float card_h = 30.0f + note_h + ev_total_h + 12.0f;
+        const D2D1_RECT_F cr{x0, cy, x1, cy + card_h};
+        if (cr.bottom >= sview.top - 10.0f && cr.top <= sview.bottom + 10.0f) {
+            const D2D1_ROUNDED_RECT crr = D2D1::RoundedRect(cr, 8.0f, 8.0f);
+            fill_hgrad_rounded(rt, crr, with_a(bcol, 0.14f), col_rgba(14, 12, 22, 0.94f));
+            if (ID2D1SolidColorBrush *cbd = solid_brush(rt, with_a(bcol, 0.55f))) {
+                rt->DrawRoundedRectangle(crr, cbd, 1.2f);
+            }
+            float iy = cr.top + 8.0f;
+            draw_text(rt, m_hdr, fmt_body_, D2D1::RectF(cr.left + 12.0f, iy, cr.right - 12.0f, iy + 20.0f), bcol);
+            iy += 22.0f;
+            if (!b.note.empty()) {
+                draw_text(rt, b.note, fmt_small_, D2D1::RectF(cr.left + 12.0f, iy, cr.right - 12.0f, iy + 32.0f), pal.text);
+                iy += 34.0f;
+            }
+            for (const auto &ev : b.evidence) {
+                const float lines = std::max(2.0f, std::ceil(static_cast<float>(ev.quote.size()) / 84.0f));
+                const float qh = 24.0f + std::min(4.0f, lines) * 16.0f;
+                const D2D1_RECT_F qr{cr.left + 14.0f, iy, cr.right - 14.0f, iy + qh};
+                if (ID2D1SolidColorBrush *qbg = solid_brush(rt, col_rgba(8, 7, 14, 0.85f))) {
+                    rt->FillRoundedRectangle(D2D1::RoundedRect(qr, 6.0f, 6.0f), qbg);
+                }
+                if (ID2D1SolidColorBrush *qbar = solid_brush(rt, with_a(bcol, 0.85f))) {
+                    rt->FillRectangle(D2D1::RectF(qr.left, qr.top + 4.0f, qr.left + 3.0f, qr.bottom - 4.0f), qbar);
+                }
+                const std::string ref_txt = ev.ref.empty() ? "Reference" : ev.ref;
+                const D2D1_RECT_F ref_r{qr.right - 134.0f, qr.top + 4.0f, qr.right - 6.0f, qr.top + 22.0f};
+                const int bid = ev_btn_uid++;
+                if (is_safe_http_url(ev.url)) {
+                    const std::wstring wurl = utf8_to_wide(ev.url);
+                    draw_button(rt, "cred_ev_ref_" + std::to_string(bid), ref_r, ref_txt + " ↗",
+                                with_a(bcol, 0.18f), with_a(bcol, 0.65f), bcol, false, [this, wurl]() {
+                                    audio_.play(SoundCue::TabSwitch);
+                                    ShellExecuteW(hwnd_, L"open", wurl.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                                });
+                    register_tooltip(ref_r, ev.url);
+                } else {
+                    draw_text(rt, ref_txt, fmt_pill_, ref_r, pal.text_dim, DWRITE_TEXT_ALIGNMENT_TRAILING);
+                }
+                const std::string quoted = ev.quote.empty() ? "" : ("\"" + ev.quote + "\"");
+                draw_text(rt, quoted, fmt_small_, D2D1::RectF(qr.left + 10.0f, qr.top + 22.0f, qr.right - 10.0f, qr.bottom - 4.0f),
+                          col_rgba(232, 226, 212));
+                if (!quoted.empty()) {
+                    register_tooltip(D2D1::RectF(qr.left + 6.0f, qr.top + 22.0f, qr.right - 6.0f, qr.bottom), quoted);
+                }
+                iy += qh + 10.0f;
+            }
+        }
+        cy += card_h + 10.0f;
+    }
+
+    const float content_h = cy - start_cy;
+    credit_proof_max_scroll_ = std::max(0.0f, content_h - sview_h);
+    credit_proof_scroll_ = std::clamp(credit_proof_scroll_, 0.0f, credit_proof_max_scroll_);
+
+    rt->PopAxisAlignedClip();
+    has_clip_rect_ = false;
 }
 
 #endif  // _WIN32

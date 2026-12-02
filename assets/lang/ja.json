@@ -836,6 +836,10 @@
     "mc.alert.unusable_none": "メモリーカード読込不可 — ファイル保護のためスロット1を無効化しました",
     "mc.alert.ps1_corrupt_backup": "PS1メモリーカード読込不可 — backups/memcard_corrupt_*.mcr にバックアップしました",
     "launcher.saves.open_backups": "バックアップを開く",
-    "launcher.tooltip.open_backups": "このゲームの backups/ フォルダ（自動バックアップ・.zip・復旧メモリーカード）をエクスプローラーで開きます。"
+    "launcher.tooltip.open_backups": "このゲームの backups/ フォルダ（自動バックアップ・.zip・復旧メモリーカード）をエクスプローラーで開きます。",
+    "launcher.credits.tip_click_rclick": "左クリック：プロフィール ↗   •   右クリック：実績と引用",
+    "launcher.credits.tip_rclick_only": "右クリック：実績と引用",
+    "launcher.credits.proof_open_profile": "プロフィールを開く ↗",
+    "launcher.credits.proof_title": "{0} — 認定実績と引用"
   }
 }

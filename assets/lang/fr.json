@@ -836,6 +836,10 @@
     "mc.alert.unusable_none": "Carte mémoire illisible — Emplacement 1 désactivé pour protéger vos fichiers",
     "mc.alert.ps1_corrupt_backup": "Carte mémoire PS1 illisible — sauvegarde créée dans backups/memcard_corrupt_*.mcr",
     "launcher.saves.open_backups": "Ouvrir sauvegardes",
-    "launcher.tooltip.open_backups": "Ouvrir le dossier backups/ de ce jeu (sauvegardes auto, archives .zip et cartes récupérées) dans l'Explorateur."
+    "launcher.tooltip.open_backups": "Ouvrir le dossier backups/ de ce jeu (sauvegardes auto, archives .zip et cartes récupérées) dans l'Explorateur.",
+    "launcher.credits.tip_click_rclick": "Clic gauche : Profil ↗   •   Clic droit : Preuves et citations",
+    "launcher.credits.tip_rclick_only": "Clic droit : Preuves et citations",
+    "launcher.credits.proof_open_profile": "Ouvrir profil ↗",
+    "launcher.credits.proof_title": "{0} — Preuves et citations vérifiées"
   }
 }

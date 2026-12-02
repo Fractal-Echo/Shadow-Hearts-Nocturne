@@ -836,6 +836,10 @@
     "mc.alert.unusable_none": "Memory Card unlesbar — Slot 1 zum Schutz Ihrer Dateien deaktiviert",
     "mc.alert.ps1_corrupt_backup": "PS1 Memory Card unlesbar — Sicherung in backups/memcard_corrupt_*.mcr gespeichert",
     "launcher.saves.open_backups": "Backups öffnen",
-    "launcher.tooltip.open_backups": "Öffnet den backups/-Ordner dieses Spiels (Auto-Backups, .zip-Pakete und wiederhergestellte Memory Cards) im Explorer."
+    "launcher.tooltip.open_backups": "Öffnet den backups/-Ordner dieses Spiels (Auto-Backups, .zip-Pakete und wiederhergestellte Memory Cards) im Explorer.",
+    "launcher.credits.tip_click_rclick": "Linksklick: Profil ↗   •   Rechtsklick: Nachweise & Zitate",
+    "launcher.credits.tip_rclick_only": "Rechtsklick: Nachweise & Zitate",
+    "launcher.credits.proof_open_profile": "Profil öffnen ↗",
+    "launcher.credits.proof_title": "{0} — Verifizierte Nachweise & Zitate"
   }
 }

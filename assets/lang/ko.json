@@ -836,6 +836,10 @@
     "mc.alert.unusable_none": "메모리 카드 읽기 불가 — 파일 보호를 위해 슬롯 1 비활성화",
     "mc.alert.ps1_corrupt_backup": "PS1 메모리 카드 읽기 불가 — backups/memcard_corrupt_*.mcr에 백업됨",
     "launcher.saves.open_backups": "백업 폴더 열기",
-    "launcher.tooltip.open_backups": "이 게임의 backups/ 폴더(자동 백업, .zip 번들, 복구된 메모리 카드)를 탐색기에서 엽니다."
+    "launcher.tooltip.open_backups": "이 게임의 backups/ 폴더(자동 백업, .zip 번들, 복구된 메모리 카드)를 탐색기에서 엽니다.",
+    "launcher.credits.tip_click_rclick": "좌클릭: 프로필 ↗   •   우클릭: 증빙 및 인용",
+    "launcher.credits.tip_rclick_only": "우클릭: 증빙 및 인용",
+    "launcher.credits.proof_open_profile": "프로필 열기 ↗",
+    "launcher.credits.proof_title": "{0} — 검증된 증빙 및 인용"
   }
 }

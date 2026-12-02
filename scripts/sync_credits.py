@@ -61,6 +61,75 @@ _IMAGE_RE = re.compile(
     re.IGNORECASE,
 )
 _SUBSTANTIVE_MIN_CHARS = 150
+_CODE_FENCE_RE = re.compile(r"```.*?```", re.DOTALL)
+_MD_IMAGE_RE = re.compile(r"!\[[^\]]*\]\([^\)]+\)")
+_MD_LINK_RE = re.compile(r"\[([^\]]+)\]\([^\)]+\)")
+_HTML_TAG_RE = re.compile(r"<[^>]+>")
+_RAW_URL_RE = re.compile(r"https?://\S+")
+_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
+
+
+def _extract_quote(body: str, title: str = "", max_chars: int = 210) -> str:
+    """Extract a clean 1-2 sentence proof quote from a GitHub issue, comment, or PR."""
+    raw = body or ""
+    # If the issue uses our GitHub Bug Report Form, jump straight to the actual report body
+    m_form = re.search(r"###\s*(?:What happened\??|Describe the bug|Summary|Details|Feature description)\s*\r?\n", raw, re.IGNORECASE)
+    if m_form:
+        raw = raw[m_form.end():]
+    raw = _CODE_FENCE_RE.sub(" ", raw)
+    raw = _MD_IMAGE_RE.sub(" ", raw)
+    raw = _MD_LINK_RE.sub(r"\1", raw)
+    raw = _HTML_TAG_RE.sub(" ", raw)
+    raw = _RAW_URL_RE.sub(" ", raw)
+    lines: List[str] = []
+    for ln in raw.splitlines():
+        s = ln.strip().lstrip("#>-*• ").strip()
+        if not s:
+            continue
+        # Skip boilerplate template headings with no body
+        low = s.lower()
+        if low in ("describe the bug", "steps to reproduce", "expected behavior", "screenshots", "system info", "additional context"):
+            continue
+        lines.append(s)
+    cleaned = re.sub(r"\s+", " ", " ".join(lines)).strip().strip("\"'")
+    if not cleaned:
+        cleaned = re.sub(r"\s+", " ", (title or "").strip())
+    if not cleaned:
+        return ""
+    sentences = [s.strip() for s in _SENTENCE_SPLIT_RE.split(cleaned) if len(s.strip()) >= 8]
+    if sentences:
+        picked = sentences[0]
+        if len(sentences) >= 2 and len(picked) + 1 + len(sentences[1]) <= max_chars:
+            picked = picked + " " + sentences[1]
+        elif len(sentences) >= 2 and len(picked) < 95:
+            rem = max_chars - len(picked) - 4
+            if rem > 25:
+                picked = picked + " " + sentences[1][:rem].rstrip(" ,;:-") + "..."
+        if len(picked) > max_chars:
+            picked = picked[: max_chars - 3].rstrip(" ,;:-") + "..."
+        return picked
+    if len(cleaned) > max_chars:
+        return cleaned[: max_chars - 3].rstrip(" ,;:-") + "..."
+    return cleaned
+
+
+def _add_evidence(
+    bucket: Dict[Any, List[Dict[str, str]]],
+    key: Any,
+    ref: str,
+    url: str,
+    quote: str,
+    max_items: int = 4,
+) -> None:
+    items = bucket.setdefault(key, [])
+    if len(items) >= max_items:
+        return
+    q = (quote or "").strip()
+    if not q:
+        return
+    if any(it.get("ref") == ref and it.get("quote") == q for it in items):
+        return
+    items.append({"ref": ref, "url": (url or "").strip(), "quote": q})
 
 
 def _is_ignored_user(login: str) -> bool:
@@ -156,6 +225,7 @@ def compute_auto_entries(
     issue_has_vid: Dict[str, bool] = {}
     issue_latest: Dict[str, str] = {}
     issue_display: Dict[str, str] = {}
+    issue_evidence: Dict[str, List[Dict[str, str]]] = {}
     valid_issue_authors: Dict[int, str] = {}
 
     feat_counts: Dict[str, int] = {}
@@ -165,6 +235,7 @@ def compute_auto_entries(
     helper_counts: Dict[str, int] = {}
     helper_latest: Dict[str, str] = {}
     helper_display: Dict[str, str] = {}
+    comm_evidence: Dict[str, List[Dict[str, str]]] = {}
 
     for it in issues:
         if "pull_request" in it:
@@ -185,12 +256,17 @@ def compute_auto_entries(
         key = user.lower()
         created = (it.get("created_at") or today_iso)[:10]
         body = (it.get("body") or "").strip()
+        title = (it.get("title") or "").strip()
+        html_url = (it.get("html_url") or "").strip()
+        ref_lbl = f"Issue #{num}" if num > 0 else "GitHub Issue"
+        quote = _extract_quote(body, title)
 
         # Shipped / accepted feature requests (labeled enhancement/feature AND closed as completed)
         is_shipped_feature = bool(labels & FEATURE_ISSUE_LABELS) and (state == "closed" and reason == "completed")
         if is_shipped_feature:
             feat_display[key] = user
             feat_counts[key] = feat_counts.get(key, 0) + 1
+            _add_evidence(comm_evidence, key, ref_lbl, html_url, quote)
             if key not in feat_latest or created > feat_latest[key]:
                 feat_latest[key] = created
             if not (labels & VERIFIED_ISSUE_LABELS):
@@ -210,6 +286,7 @@ def compute_auto_entries(
             continue
         issue_display[key] = user
         issue_counts[key] = issue_counts.get(key, 0) + 1
+        _add_evidence(issue_evidence, key, ref_lbl, html_url, quote)
         if _VIDEO_RE.search(body):
             issue_has_vid[key] = True
         if _IMAGE_RE.search(body):
@@ -236,11 +313,15 @@ def compute_auto_entries(
             continue
         key = user.lower()
         created = (cm.get("created_at") or today_iso)[:10]
+        cm_url = (cm.get("html_url") or "").strip()
+        cm_ref = f"Comment on #{inum}" if inum > 0 else "Issue Comment"
+        cm_quote = _extract_quote(body)
         if valid_issue_authors[inum] == key:
             # Detailed follow-up testing/media on their own playtest thread
             issue_display[key] = user
             issue_counts[key] = issue_counts.get(key, 0) + 1
             issue_followup_counts[key] = issue_followup_counts.get(key, 0) + 1
+            _add_evidence(issue_evidence, key, cm_ref, cm_url, cm_quote)
             if has_vid:
                 issue_has_vid[key] = True
             if has_img:
@@ -251,12 +332,14 @@ def compute_auto_entries(
             # Helping diagnose, test, or reproduce on another player's issue thread!
             helper_display[key] = user
             helper_counts[key] = helper_counts.get(key, 0) + 1
+            _add_evidence(comm_evidence, key, cm_ref, cm_url, cm_quote)
             if key not in helper_latest or created > helper_latest[key]:
                 helper_latest[key] = created
             if has_img or has_vid:
                 issue_display[key] = user
                 issue_counts[key] = issue_counts.get(key, 0) + 1
                 issue_followup_counts[key] = issue_followup_counts.get(key, 0) + 1
+                _add_evidence(issue_evidence, key, cm_ref, cm_url, cm_quote)
                 if has_vid:
                     issue_has_vid[key] = True
                 if has_img:
@@ -304,6 +387,7 @@ def compute_auto_entries(
             "tier": ctier,
             "stargazer": key in stars_lower,
             "manual": False,
+            **({"evidence": comm_evidence[key]} if comm_evidence.get(key) else {}),
         })
 
     testers: List[Dict[str, Any]] = []
@@ -334,6 +418,7 @@ def compute_auto_entries(
             "tier": tier,
             "stargazer": key in stars_lower,
             "manual": False,
+            **({"evidence": issue_evidence[key]} if issue_evidence.get(key) else {}),
         })
 
     # 2. Classify merged PRs per author per section
@@ -341,6 +426,7 @@ def compute_auto_entries(
     pr_kinds: Dict[Tuple[str, str], str] = {}
     pr_dates: Dict[Tuple[str, str], str] = {}
     pr_display: Dict[str, str] = {}
+    pr_evidence: Dict[Tuple[str, str], List[Dict[str, str]]] = {}
     for pr in merged_prs:
         if not pr.get("merged_at"):
             continue
@@ -354,6 +440,13 @@ def compute_auto_entries(
         sk = (section, ukey)
         pr_counts[sk] = pr_counts.get(sk, 0) + 1
         pr_kinds[sk] = kind
+        _add_evidence(
+            pr_evidence,
+            sk,
+            f"PR #{num}" if num > 0 else "Merged PR",
+            (pr.get("html_url") or "").strip(),
+            _extract_quote((pr.get("body") or "").strip(), (pr.get("title") or "").strip()),
+        )
         mdate = (pr.get("merged_at") or today_iso)[:10]
         if sk not in pr_dates or mdate > pr_dates[sk]:
             pr_dates[sk] = mdate
@@ -378,6 +471,7 @@ def compute_auto_entries(
             "tier": tier,
             "stargazer": ukey in stars_lower,
             "manual": False,
+            **({"evidence": pr_evidence[(section, ukey)]} if pr_evidence.get((section, ukey)) else {}),
         })
     return by_section
 

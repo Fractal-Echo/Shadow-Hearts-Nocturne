@@ -836,6 +836,10 @@
     "mc.alert.unusable_none": "Memory Card illeggibile — Slot 1 disabilitato per proteggere i file",
     "mc.alert.ps1_corrupt_backup": "Memory Card PS1 illeggibile — backup salvato in backups/memcard_corrupt_*.mcr",
     "launcher.saves.open_backups": "Apri backup",
-    "launcher.tooltip.open_backups": "Apri la cartella backups/ di questo gioco (backup automatici, pacchetti .zip e memory card recuperate) in Esplora file."
+    "launcher.tooltip.open_backups": "Apri la cartella backups/ di questo gioco (backup automatici, pacchetti .zip e memory card recuperate) in Esplora file.",
+    "launcher.credits.tip_click_rclick": "Clic sx: Apri profilo ↗   •   Clic dx: Prove e citazioni",
+    "launcher.credits.tip_rclick_only": "Clic dx: Prove e citazioni",
+    "launcher.credits.proof_open_profile": "Apri profilo ↗",
+    "launcher.credits.proof_title": "{0} — Prove e citazioni verificate"
   }
 }

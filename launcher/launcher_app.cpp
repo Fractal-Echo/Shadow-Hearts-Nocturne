@@ -2025,6 +2025,7 @@ void LauncherApp::render_frame(ID2D1RenderTarget *rt, float w, float h) {
     render_quick_update_modal(rt, w, h, pal);
     render_bug_report_modal(rt, w, h, pal);
     render_credits_rules_modal(rt, w, h, pal);
+    render_credit_proof_modal(rt, w, h, pal);
     render_lang_popup(rt, w, h, pal);
     render_lightbox(rt, w, h, pal);
     render_card_inspector(rt, w, h, pal);
@@ -2390,6 +2391,11 @@ void LauncherApp::gamepad_back() {
     }
     if (launcher_settings_open_) {
         launcher_settings_open_ = false;
+        audio_.play(SoundCue::Click);
+        return;
+    }
+    if (credit_proof_open_) {
+        credit_proof_open_ = false;
         audio_.play(SoundCue::Click);
         return;
     }
@@ -3216,10 +3222,23 @@ LRESULT LauncherApp::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_RBUTTONDOWN: {
         if (!lightbox_image_.empty() || reader_open_ || launcher_settings_open_ || bug_modal_open_ ||
-            quick_upd_open_ || card_rules_open_ || credits_rules_open_ || !card_inspect_id_.empty()) {
+            quick_upd_open_ || card_rules_open_ || credits_rules_open_ || credit_proof_open_ || !card_inspect_id_.empty()) {
             return 0;
         }
         const D2D1_POINT_2F rpt = to_logical(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
+        if (page_ == Page::Links && links_subtab_ == 1) {
+            for (const auto &ch : credit_tile_hits_) {
+                if (pt_in(ch.rect, rpt.x, rpt.y)) {
+                    credit_proof_person_ = ch.person;
+                    credit_proof_scroll_ = 0.0f;
+                    credit_proof_open_ = true;
+                    hover_credit_active_ = false;
+                    audio_.play(SoundCue::Click);
+                    InvalidateRect(hwnd, nullptr, FALSE);
+                    return 0;
+                }
+            }
+        }
         if (pt_in(lang_flag_rect_, rpt.x, rpt.y)) {
             nocturne::i18n::reload();
             launcher_settings_open_ = false;
@@ -3273,6 +3292,13 @@ LRESULT LauncherApp::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (reader_open_) {
             reader_turn_page(delta > 0 ? -1 : 1);
             InvalidateRect(hwnd, nullptr, FALSE);
+            return 0;
+        }
+        if (credit_proof_open_) {
+            if (credit_proof_max_scroll_ > 1.0f) {
+                credit_proof_scroll_ = std::clamp(credit_proof_scroll_ - (delta > 0 ? 54.0f : -54.0f), 0.0f, credit_proof_max_scroll_);
+                InvalidateRect(hwnd, nullptr, FALSE);
+            }
             return 0;
         }
         if (!lightbox_image_.empty() || lang_popup_open_ || launcher_settings_open_ || bug_modal_open_ ||

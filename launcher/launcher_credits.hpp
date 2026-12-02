@@ -22,6 +22,12 @@ enum class CreditSort : int {
     Newest = 2,
 };
 
+struct CreditEvidence {
+    std::string ref;    // e.g. "Issue #20", "Comment on #9", "PR #14"
+    std::string url;    // Direct HTTPS link to the verified issue/comment/PR
+    std::string quote;  // 1-2 sentence quote showing proof for the medal
+};
+
 struct CreditEntry {
     std::string name;
     std::string role;
@@ -34,6 +40,7 @@ struct CreditEntry {
     bool stargazer = false;  // Bonus gold ★ flair if contributor also starred the repo
     bool manual = false;
     CreditCategory category = CreditCategory::SpecialThanks;
+    std::vector<CreditEvidence> evidence;
 };
 
 struct CommunityPoll {
@@ -78,6 +85,7 @@ struct MergedCreditBadge {
     std::string note;
     int count = 0;
     int tier = 1;
+    std::vector<CreditEvidence> evidence;
 };
 
 struct MergedCreditPerson {

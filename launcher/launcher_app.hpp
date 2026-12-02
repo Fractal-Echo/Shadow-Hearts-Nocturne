@@ -549,11 +549,21 @@ private:
     std::thread credits_avatar_thread_;
     bool hover_credit_active_ = false;
     MergedCreditPerson hover_credit_person_;
+    struct CreditTileHit {
+        D2D1_RECT_F rect{};
+        MergedCreditPerson person;
+    };
+    std::vector<CreditTileHit> credit_tile_hits_;
+    bool credit_proof_open_ = false;
+    MergedCreditPerson credit_proof_person_;
+    float credit_proof_scroll_ = 0.0f;
+    float credit_proof_max_scroll_ = 0.0f;
     void ensure_credits_loaded(bool force_github_refresh);
     void start_credits_avatar_fetch();
     void render_credits_view(ID2D1RenderTarget *rt, D2D1_RECT_F view, const Palette &pal);
     void render_credit_hover_card(ID2D1RenderTarget *rt, float w, float h, const Palette &pal);
     void render_credits_rules_modal(ID2D1RenderTarget *rt, float w, float h, const Palette &pal);
+    void render_credit_proof_modal(ID2D1RenderTarget *rt, float w, float h, const Palette &pal);
 };
 
 }  // namespace launcher

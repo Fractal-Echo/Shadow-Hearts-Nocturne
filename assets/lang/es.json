@@ -836,6 +836,10 @@
     "mc.alert.unusable_none": "Tarjeta ilegible — Ranura 1 desactivada para proteger tus archivos",
     "mc.alert.ps1_corrupt_backup": "Tarjeta de memoria PS1 ilegible — respaldo guardado en backups/memcard_corrupt_*.mcr",
     "launcher.saves.open_backups": "Abrir respaldos",
-    "launcher.tooltip.open_backups": "Abre la carpeta backups/ de este juego (respaldos automáticos, paquetes .zip y tarjetas recuperadas) en el Explorador."
+    "launcher.tooltip.open_backups": "Abre la carpeta backups/ de este juego (respaldos automáticos, paquetes .zip y tarjetas recuperadas) en el Explorador.",
+    "launcher.credits.tip_click_rclick": "Clic izq.: Abrir perfil ↗   •   Clic der.: Pruebas y citas",
+    "launcher.credits.tip_rclick_only": "Clic der.: Pruebas y citas",
+    "launcher.credits.proof_open_profile": "Abrir perfil ↗",
+    "launcher.credits.proof_title": "{0} — Pruebas y citas verificadas"
   }
 }
