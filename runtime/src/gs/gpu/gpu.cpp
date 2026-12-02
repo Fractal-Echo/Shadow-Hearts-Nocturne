@@ -2132,7 +2132,8 @@ void plan_decodes(std::uint32_t prims) {
         }
     }
     if (!g_decode) return;
-    const bool big = prims > kDecodePrims, cache = g_dec_on && !hw::enabled();
+    const bool hw_active = g_live || (g_bench.capturing && hw::enabled());
+    const bool big = prims > kDecodePrims, cache = g_dec_on && !hw_active;
     if (!big && !(cache && g_dec_small)) return;  // a small batch decodes nothing, but may read what is kept
     ++g_dec_batch;
     static const int kKey[] = {12, 13, 14, 15, 16, 17, 20, 22};
@@ -2379,7 +2380,7 @@ void finish_tiles(bool all) {
 }
 
 // The tile helper may build the lists (tiles.hpp); see flush_batch.
-bool tiles_to_helper() { return tiles::threaded() && !g_live && !g_bench.capturing && !g_profile_out && !hw::enabled(); }
+bool tiles_to_helper() { return tiles::threaded() && !g_live && !g_bench.capturing && !g_profile_out; }
 
 bool gpu_binning_pref() {
     const int ov = g_gpu_bin_override.load(std::memory_order_acquire);
@@ -2395,7 +2396,7 @@ bool gpu_binning_pref() {
 }
 
 bool gpu_binning_active() {
-    if (g_live || g_bench.capturing || g_profile_out || hw::enabled() || !g_pipelines[kRasterGpu]) return false;
+    if (g_live || g_bench.capturing || g_profile_out || !g_pipelines[kRasterGpu]) return false;
     return gpu_binning_pref();
 }
 
