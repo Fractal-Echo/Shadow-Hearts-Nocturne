@@ -708,6 +708,7 @@
     "launcher.mods.tab_textures": "Textures",
     "launcher.mods.tab_textures_tip": "Manage HD Texture Packs (.png and .dds) in texture_packs/.",
     "launcher.mods.tab_videos": "Videos",
-    "launcher.mods.tab_videos_tip": "Manage HD Cutscene Video Packs in video_packs/."
+    "launcher.mods.tab_videos_tip": "Manage HD Cutscene Video Packs in video_packs/.",
+    "launcher.tools.tab_mods_tip": "[BETA] Manage HD Texture Packs (.png/.dds), HD Video Packs, Gameplay Mods, and PS2/PS1 Cheats."
   }
 }

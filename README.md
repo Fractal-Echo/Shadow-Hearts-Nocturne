@@ -42,7 +42,12 @@
 
 Compared to the current [`main`](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/tree/main) release, **Nightly Edition** adds:
 
-- **Experimental / Beta Safe-Mode Gate (`OFF` by default)** — Opt-in **Experimental / Beta Features** toggle in Launcher & `F1` Settings keeps un-greenlit graphics (PGXP, Native scRGB HDR, Real-Time FMV Enhancer, heavy Post-FX), HD Packs, Turbo/Ring Auto-Pause, Co-op, and Gameplay Mods safely hidden and forced `OFF` until opted into.
+- **1-Click Launcher Bug Reporter & Official Reddit Community (`r/ShadowHeartsNocturne`)** — Click the top-bar **Bug** icon in `Shadow Hearts Nocturne.exe` to collect hardware, disc serials, settings, and privacy-scrubbed logs (`<USER>` redacted; zero ROMs or saves) into a portable `bug_reports/*.md` file and pre-filled GitHub Issue, or click **Reddit** to join [r/ShadowHeartsNocturne](https://www.reddit.com/r/ShadowHeartsNocturne/).
+- **Native `.DDS` HD Texture Support & Built-In PCSX2 Pack Converter *(Beta)*** — Zero-dependency C++20 `.DDS` decoder (RGBA8/BGRA8/RGB24/L8/LA8 + BC1/DXT1, BC2/DXT3, BC3/DXT5, BC4, BC5, and full 8-mode BC7) plus native multi-threaded `engine/nocturne_texconv.exe` & Launcher **Import / Convert PCSX2 Pack (.dds / .png)** workflow (#25).
+- **Drop-In PS2 `.pnach` & PS1 GameShark `.txt` Cheat Engine *(Beta)*** — Drop `.pnach` (PS2) or GameShark `.txt`/`.cht` (PS1 *Koudelka*) cheat files into `games\<slug>\cheats\`, toggle named `[Sections]` in the Launcher, and play safely with automatic Achievement pause & Co-op disable (#26).
+- **8-Tab Nocturne Mod Studio (`Launch Mod Studio.cmd` / `mod-studio` branch)** — Expanded with **Cheats Studio (`.pnach` / PS1 `.txt`)** and **PCSX2 `.DDS` Converter** tabs plus modular helpers under `tools/mod_studio/`.
+- **Shadow Hearts 1 Ultrawide, Deinterlacing & Covenant DC Upgrader Fixes** — Fixed SH1 2D field-room aspect/character alignment & battle UI scaling at 21:9/32:9 (#22), fixed inverted `g_odd_field` deinterlace jitter & blurry 1× field blend (#20), and added dynamic `FIELD.BIN` Tailor patching + PAL guard + idempotency in `sh2_dc_upgrade.py` (#23).
+- **Experimental / Beta Safe-Mode Gate (`OFF` by default)** — Opt-in **Experimental / Beta Features** toggle in Launcher & `F1` Settings keeps un-greenlit graphics (PGXP, Native scRGB HDR, Real-Time FMV Enhancer, heavy Post-FX), HD Packs, Cheats, Turbo/Ring Auto-Pause, Co-op, and Gameplay Mods safely hidden and forced `OFF` until opted into.
 - **PAL Region Support & Optional `xdelta3` Patcher** — Recognizes PAL serials across the Quadrilogy with automatic 50 Hz PAL timing (`--ntsc` override), dynamic `MWo3`/`.CPX` overlay support for SH2/SH3, and optional `--patch` / `--patch1` / `--patch2` `xdelta3` fan-translation patching during build.
 - **100% 7-Language UI Localization (`EN` / `ES` / `IT` / `FR` / `DE` / `PT-BR` / `JA`)** — Shared UTF-8 localization engine across the Soul Chronicle Hub, Launcher pages, F1 Settings, tooltips, and PS1/PS2 achievement unlock toasts, with a live flag language switcher in the Launcher.
 - **Chord Hotkeys, Safer Quick-Saves & Custom Cover Art** — Customizable hotkey chords (including gamepad `L3` toggle / `R3` hold Turbo Fast-Forward), safer `Ctrl+Numpad 0–9` quick-save & `Shift+Numpad 0–9` quick-load states, and custom per-game cover art on the Launcher Home screen.
@@ -226,7 +231,7 @@ Play through *Koudelka* (up to 3 players) or *Shadow Hearts I / II / III* (up to
   - `NemetonLantern` (*Nocturne Item Glow Mod* v1.2.2) — 3D pickup glow highlights (`*` hotkey toggle)
   - `NocturneDurabilityMod` (*Nocturne Durability Mod* v1.0.2) — Live menu-selected & equipped weapon durability HUD + low-durability warnings (`8` hotkey toggle)
   - *(Additional experimental/legacy mods in `assets/mods/` — including `DirectorsCutWarpQA`, `NemetonTracker`, `ChronicleUnleashed`, `CrimsonFlow`, `EclipseChallenge`, `PartyVitalsHUD`, and `NocturneQoL` — remain in the repo for manual install/import if desired.)*
-- **Nocturne Mod Studio & SDK (`Nocturne Mod Studio.cmd`):** 6-tab standalone desktop workbench (`Rules & Presets`, `Lua IDE & Settings`, `Memory Patches (.pnach)`, `Assets & Layers`, `RAM Map & C++ SDK`, `Conflicts & Dev Tools`) with `--mod-dev` auto hot-reload, `F9` manual reload, `F10` Live Modder Inspector, and 1-click `.nocturne-mod` export.
+- **Nocturne Mod Studio & SDK (`Launch Mod Studio.cmd` — dedicated [`mod-studio`](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/tree/mod-studio) branch):** 8-tab standalone desktop workbench (`Rules & Presets`, `Lua IDE & Settings`, `Memory Patches (.pnach)`, `Assets & Layers`, `RAM Map & C++ SDK`, `Conflicts & Dev Tools`, `Cheats Studio`, `PCSX2 .DDS Converter`) with `--mod-dev` auto hot-reload, `F9` manual reload, `F10` Live Modder Inspector, and 1-click `.nocturne-mod` export. See [`tools/mod_studio/README.md`](tools/mod_studio/README.md).
 
 ### 🎯 Judgment Ring Dojo, `F1` Quick Menu, Save States & 310 Trophies
 <!-- Screenshot slot: Judgment Ring Dojo / F1 Quick Menu / Trophy Gallery -->
@@ -425,7 +430,7 @@ Shadow Hearts: Nocturne includes a **4-Layer Gameplay Mod Engine** across PS2 an
 2. Enable, reorder, or customize per-mod settings right in the Launcher—or toggle & adjust settings live in-game via **`F1 → Gameplay Mods`** (PS2) / **`F1 → MODS`** (Koudelka).
 
 **Creating Mods (Modders & Developers):**
-- Read the [**Modder's Handbook (`docs/MODDING_GUIDE.md`)**](docs/MODDING_GUIDE.md) and launch **`Nocturne Mod Studio.cmd`** for the 6-tab visual + Lua 5.4 + `.pnach` + C++ SDK workbench with `--mod-dev` auto hot-reload, `F9` reload, `F10` Live Modder Inspector, and `.nocturne-mod` packaging.
+- Read the [**Modder's Handbook (`docs/MODDING_GUIDE.md`)**](docs/MODDING_GUIDE.md) and [`tools/mod_studio/README.md`](tools/mod_studio/README.md), then launch **`Launch Mod Studio.cmd`** for the 8-tab visual + Lua 5.4 + `.pnach`/PS1 Cheats + PCSX2 `.DDS` Converter + C++ SDK workbench with `--mod-dev` auto hot-reload, `F9` reload, `F10` Live Modder Inspector, and `.nocturne-mod` packaging.
 
 </details>
 
@@ -625,15 +630,18 @@ Supported base retail disc dumps (**NTSC-U** and **PAL**):
 ShadowHeartsNocturne\
 ├── Shadow Hearts Nocturne.exe      # Unified 4-Game Gothic Launcher, Archives & Card Album
 ├── Shadow Hearts Nocturne Setup.cmd# Interactive Setup, Updater, DC Upgrader & Repair CLI
-├── Nocturne Mod Studio.cmd         # 6-Tab Visual / Lua 5.4 / .pnach / C++ Mod Workbench
+├── Launch Mod Studio.cmd           # 8-Tab Visual / Lua 5.4 / Cheats / .DDS / C++ Mod Workbench
 ├── launcher.ini                    # Global launcher preferences, UI language & Co-op defaults
 ├── install_config.json             # Update channel, compile threads & installed commit stamp
+├── bug_reports\                    # Portable privacy-scrubbed diagnostic .md bug reports
+├── logs\                           # Setup Wizard & Director's Cut Upgrader logs
 ├── SDL2.dll, dxcompiler.dll, ...   # Shared runtime DLLs (zero duplicates per game)
 ├── assets\lang\                    # Dynamic UTF-8 JSON UI language packs (en, es, it, fr, de, pt-BR, ja)
 ├── library\                        # Your Grimoire Archives PDFs & CBZs (Manga/Guides/Novels)
 ├── engine\
 │   ├── nocturne_ps2.exe            # Shared PS2 engine (runs SH1, SH2, SH3)
-│   └── nocturne_psx.exe            # Shared PS1 engine (runs Koudelka)
+│   ├── nocturne_psx.exe            # Shared PS1 engine (runs Koudelka)
+│   └── nocturne_texconv.exe        # Native multi-threaded PCSX2 .dds/.png texture pack converter
 └── games\
     ├── shared\mods\                # Cross-game bundled & community mods (CrimsonFlow, QoL, etc.)
     ├── koudelka\
@@ -641,6 +649,7 @@ ShadowHeartsNocturne\
     │   ├── disc_files\             # Deduplicated 4-disc virtual library
     │   ├── memcard.mcr             # 128 KB PS1 Memory Card (atomic saves)
     │   ├── keys.ini                # Per-game video, audio & control settings
+    │   ├── cheats\                 # Drop-in PS1 GameShark .txt/.cht cheat files (Beta)
     │   ├── states\                 # PSXSTAT3 save states (slot_0..9.state)
     │   ├── coop_saves\             # Isolated Co-op campaigns & mirrored memcards
     │   ├── achievements.json       # Koudelka 50-trophy progress

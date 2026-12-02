@@ -708,6 +708,7 @@
     "launcher.mods.tab_textures": "テクスチャ",
     "launcher.mods.tab_textures_tip": "texture_packs/ 内のHDテクスチャパック（.png・.dds）を管理します。",
     "launcher.mods.tab_videos": "動画",
-    "launcher.mods.tab_videos_tip": "video_packs/ 内のHDムービーパックを管理します。"
+    "launcher.mods.tab_videos_tip": "video_packs/ 内のHDムービーパックを管理します。",
+    "launcher.tools.tab_mods_tip": "[BETA] HDテクスチャ(.png/.dds)・HD動画パック・MOD・PS2/PS1チートを管理します。"
   }
 }

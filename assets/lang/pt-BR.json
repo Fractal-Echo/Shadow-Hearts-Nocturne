@@ -708,6 +708,7 @@
     "launcher.mods.tab_textures": "Texturas",
     "launcher.mods.tab_textures_tip": "Gerencie pacotes de texturas HD (.png e .dds) em texture_packs/.",
     "launcher.mods.tab_videos": "Vídeos",
-    "launcher.mods.tab_videos_tip": "Gerencie pacotes de cutscenes HD em video_packs/."
+    "launcher.mods.tab_videos_tip": "Gerencie pacotes de cutscenes HD em video_packs/.",
+    "launcher.tools.tab_mods_tip": "[BETA] Gerencie pacotes de texturas HD (.png/.dds), vídeos HD, mods e trapaças de PS2/PS1."
   }
 }

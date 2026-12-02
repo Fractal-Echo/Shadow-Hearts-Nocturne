@@ -708,6 +708,7 @@
     "launcher.mods.tab_textures": "Texturen",
     "launcher.mods.tab_textures_tip": "HD-Texturpakete (.png und .dds) in texture_packs/ verwalten.",
     "launcher.mods.tab_videos": "Videos",
-    "launcher.mods.tab_videos_tip": "HD-Zwischensequenz-Pakete in video_packs/ verwalten."
+    "launcher.mods.tab_videos_tip": "HD-Zwischensequenz-Pakete in video_packs/ verwalten.",
+    "launcher.tools.tab_mods_tip": "[BETA] HD-Texturpakete (.png/.dds), HD-Videopakete, Gameplay-Mods und PS2/PS1-Cheats verwalten."
   }
 }

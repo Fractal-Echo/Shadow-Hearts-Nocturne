@@ -2653,9 +2653,12 @@ int main(int argc, char **argv) {
                 if (!now_beta) {
                     turbo_toggle = false;
                     gpu.model_swap_koudelka = nullptr;
+                    kdl_cheat_engine.load(game_dir, /*is_ps1=*/true, "", false);
                 } else {
                     kdl_mod_engine.load_from_game_dir(game_dir, cfg.active_mods, true);
                     refresh_kdl_model_swap(true);
+                    kdl_cheat_boot_done = false;
+                    kdl_cheat_engine.load(game_dir, /*is_ps1=*/true, cfg.active_cheats, !coop_session.active());
                 }
                 show_toast(now_beta
                     ? nocturne::i18n::tr("qm.beta.toast_on", "Experimental / Beta Features: ON (Use at your own risk)")

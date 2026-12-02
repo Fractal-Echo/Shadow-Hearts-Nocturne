@@ -168,13 +168,24 @@ void LauncherApp::render_tools(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pa
     draw_text(rt, nocturne::i18n::tr("launcher.tools.subtitle", "Check GitHub updates (Stable or Nightly), manage HD packs, verify discs, or back up saves."),
               fmt_small_, D2D1::RectF(x, y + 32, x + w, y + 50), pal.text_dim);
 
-    // Subtab switcher (System Health | HD Packs & Mods | Updates) + Refresh button
-    draw_button(rt, "tool_tab_health", D2D1::RectF(x + w - 498, y + 2, x + w - 376, y + 32),
+    // Subtab switcher (System Health | [BETA] HD Packs & Mods | Updates) + Refresh button
+    const bool beta_on = global_cfg_.experimental_beta;
+    if (!beta_on && tools_subtab_ == 1) tools_subtab_ = 0;
+
+    const D2D1_RECT_F th_r = beta_on
+        ? D2D1::RectF(x + w - 498, y + 2, x + w - 376, y + 32)
+        : D2D1::RectF(x + w - 358, y + 2, x + w - 236, y + 32);
+    draw_button(rt, "tool_tab_health", th_r,
                 nocturne::i18n::tr("launcher.tools.tab_health", "System Health"), tools_subtab_ == 0 ? with_a(pal.accent_crimson, 0.60f) : pal.card_bg,
                 tools_subtab_ == 0 ? pal.border_hi : pal.border, pal.text, false, [this]() { tools_subtab_ = 0; });
-    draw_button(rt, "tool_tab_mods", D2D1::RectF(x + w - 368, y + 2, x + w - 236, y + 32),
-                nocturne::i18n::tr("launcher.tools.tab_mods", "HD Packs & Mods"), tools_subtab_ == 1 ? with_a(pal.accent_crimson, 0.60f) : pal.card_bg,
-                tools_subtab_ == 1 ? pal.border_hi : pal.border, pal.text, false, [this]() { tools_subtab_ = 1; });
+    if (beta_on) {
+        const D2D1_RECT_F tm_r{x + w - 368, y + 2, x + w - 236, y + 32};
+        draw_button(rt, "tool_tab_mods", tm_r,
+                    "[BETA] " + nocturne::i18n::tr("launcher.tools.tab_mods", "HD Packs & Mods"), tools_subtab_ == 1 ? with_a(pal.accent_crimson, 0.60f) : pal.card_bg,
+                    tools_subtab_ == 1 ? pal.border_hi : pal.border, pal.text, false, [this]() { tools_subtab_ = 1; });
+        register_tooltip(tm_r, nocturne::i18n::tr("launcher.tools.tab_mods_tip",
+            "[BETA] Manage HD Texture Packs (.png/.dds), HD Video Packs, Gameplay Mods, and PS2/PS1 Cheats."));
+    }
     draw_button(rt, "tool_tab_updates", D2D1::RectF(x + w - 228, y + 2, x + w - 108, y + 32),
                 nocturne::i18n::tr("launcher.tools.tab_updates", "Updates"), tools_subtab_ == 2 ? with_a(pal.accent_crimson, 0.60f) : pal.card_bg,
                 tools_subtab_ == 2 ? pal.border_hi : pal.border, pal.text, false, [this]() {

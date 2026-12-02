@@ -708,6 +708,7 @@
     "launcher.mods.tab_textures": "Texturas",
     "launcher.mods.tab_textures_tip": "Gestiona packs de texturas HD (.png y .dds) en texture_packs/.",
     "launcher.mods.tab_videos": "Vídeos",
-    "launcher.mods.tab_videos_tip": "Gestiona packs de cinemáticas HD en video_packs/."
+    "launcher.mods.tab_videos_tip": "Gestiona packs de cinemáticas HD en video_packs/.",
+    "launcher.tools.tab_mods_tip": "[BETA] Gestiona packs de texturas HD (.png/.dds), packs de vídeo HD, mods y trucos de PS2/PS1."
   }
 }

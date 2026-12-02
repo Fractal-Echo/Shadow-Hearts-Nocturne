@@ -3198,6 +3198,12 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
         g_tex_dump_on = next && (g_keys.tex_dump != 0);
         g_fmv_dump_on = next && (g_keys.fmv_dump != 0);
         g_turbo_ring_pause.store(next && (g_keys.turbo_ring_pause != 0), std::memory_order_relaxed);
+        {
+            std::lock_guard<std::mutex> mlk(g_mod_mutex);
+            g_cheat_engine_boot_done = false;
+            const std::filesystem::path gdir = ps2::os::path(ps2::g_options.game_dir);
+            g_cheat_engine.load(gdir, /*is_ps1=*/false, g_keys.active_cheats, next && !g_coop.active());
+        }
         set_notice(next
             ? nocturne::i18n::tr("qm.beta.toast_on", "Experimental / Beta Features: ON (Use at your own risk)")
             : nocturne::i18n::tr("qm.beta.toast_off", "Experimental / Beta Features: OFF (Safe Greenlit Mode)"));
