@@ -716,7 +716,7 @@ struct GpuHwBackend::Impl {
     bool hdr_display_supported = false;
     float hdr_display_max_nits = 800.0f;
     int last_hdr_mode_req = 0;
-    int hdr_probe_counter = 0;
+    HMONITOR last_hdr_monitor = nullptr;
     ComPtr<ID3D11VertexShader> vs_pres;
     ComPtr<ID3D11PixelShader> ps_pres;
     ComPtr<ID3D11PixelShader> ps_ui;
@@ -1606,7 +1606,7 @@ bool create_swapchain_for_mode(ID3D11Device *device, ID3D11DeviceContext *ctx, H
         sd.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
         sd.SampleDesc.Count = 1;
         sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-        sd.BufferCount = 2;
+        sd.BufferCount = 3;
         sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
         sd.Scaling = DXGI_SCALING_STRETCH;
         sd.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
@@ -1646,7 +1646,7 @@ bool create_swapchain_for_mode(ID3D11Device *device, ID3D11DeviceContext *ctx, H
         sd.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
         sd.SampleDesc.Count = 1;
         sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-        sd.BufferCount = 2;
+        sd.BufferCount = 3;
         sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
         sd.Scaling = DXGI_SCALING_STRETCH;
         sd.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
@@ -1747,7 +1747,7 @@ bool GpuHwBackend::init_swapchain(void *hwnd_ptr, int win_w, int win_h) {
     if (FAILED(impl_->device->CreateBlendState(&ubd, &impl_->blend_ui_alpha))) return false;
 
     impl_->last_hdr_mode_req = 0;
-    impl_->hdr_probe_counter = 0;
+    impl_->last_hdr_monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
     return true;
 #endif
 }
@@ -1926,18 +1926,23 @@ void sync_swapchain_hdr_mode(ID3D11Device *device, ID3D11DeviceContext *ctx, HWN
                              ComPtr<IDXGISwapChain1> &io_sc, ComPtr<ID3D11RenderTargetView> &io_rtv,
                              int &io_w, int &io_h, bool &io_tearing, UINT &io_flags,
                              bool &io_hdr_active, bool &io_hdr_supported, float &io_max_nits,
-                             int &io_last_req, int &io_probe_counter) {
+                             int &io_last_req, HMONITOR &io_last_monitor) {
     if (!device || !ctx || !hwnd) return;
     const int req = std::clamp(p.hdr_mode, 0, 2);
     const bool mode_changed = (req != io_last_req);
 
-    // Re-probe monitor HDR capability when mode changes or periodically in Auto mode (monitor drag / Windows HDR toggle)
+    // Re-probe monitor HDR capability only when mode changes or the window moves to a different monitor
+    // (avoids periodic DXGI adapter/output enumeration hitches on the render thread).
     bool need_probe = mode_changed;
-    if (req == 1 && (++io_probe_counter >= 120)) {
-        io_probe_counter = 0;
-        need_probe = true;
+    if (req == 1) {
+        HMONITOR cur_mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        if (cur_mon != io_last_monitor) {
+            io_last_monitor = cur_mon;
+            need_probe = true;
+        }
     }
     if (need_probe) {
+        io_last_monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
         ComPtr<IDXGIDevice> dxgi_dev;
         ComPtr<IDXGIAdapter> adapter;
         ComPtr<IDXGIFactory2> factory;
@@ -1978,7 +1983,7 @@ bool GpuHwBackend::present_direct(const std::uint16_t *vram_1x, const PresentPar
                             impl_->swapchain, impl_->bb_rtv, impl_->sc_w, impl_->sc_h,
                             impl_->allow_tearing, impl_->swap_flags, impl_->hdr_active,
                             impl_->hdr_display_supported, impl_->hdr_display_max_nits,
-                            impl_->last_hdr_mode_req, impl_->hdr_probe_counter);
+                            impl_->last_hdr_mode_req, impl_->last_hdr_monitor);
     if (!swapchain_active()) return false;
     if (impl_->vram_dirty && vram_1x) impl_->sync_vram_texture(vram_1x);
     impl_->flush_batch();
@@ -2020,7 +2025,7 @@ bool GpuHwBackend::present_sw_direct(const std::uint32_t *rgba, int w, int h, co
                             impl_->swapchain, impl_->bb_rtv, impl_->sc_w, impl_->sc_h,
                             impl_->allow_tearing, impl_->swap_flags, impl_->hdr_active,
                             impl_->hdr_display_supported, impl_->hdr_display_max_nits,
-                            impl_->last_hdr_mode_req, impl_->hdr_probe_counter);
+                            impl_->last_hdr_mode_req, impl_->last_hdr_monitor);
     if (!swapchain_active()) return false;
     ID3D11ShaderResourceView *srv = nullptr;
     if (rgba && w > 0 && h > 0) {

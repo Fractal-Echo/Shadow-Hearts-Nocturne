@@ -3117,15 +3117,44 @@ int main(int argc, char **argv) {
                     keys_text = keymap::with_setting(keys_text, "scanlines", std::to_string(cfg.scanlines));
                     persist_keys();
                     show_toast(cfg.scanlines ? "CRT Scanlines: ON (25%)" : "CRT Scanlines: OFF");
+                } else if (!menu_open && !photo_mode && sym == SDLK_F5) {
+                    if (save_koudelka_slot(states_dir, cfg.save_slot, sys, gpu, mdec, spu)) {
+                        invalidate_slot_preview();
+                        show_toast("Quick Saved to Slot " + std::to_string(cfg.save_slot));
+                    } else {
+                        show_toast("Save State Failed");
+                    }
+                } else if (!menu_open && !photo_mode && sym == SDLK_F8) {
+                    if (psx::load_state_file(slot_path(cfg.save_slot), sys, gpu, mdec, spu)) {
+                        sound_pipe.flush();
+                        if (coop_session.active() && coop_session.has_authority()) {
+                            coop_session.broadcast_checkpoint(true);
+                        }
+                        show_toast("Loaded State from Slot " + std::to_string(cfg.save_slot));
+                    } else {
+                        show_toast("Slot " + std::to_string(cfg.save_slot) + " is Empty");
+                    }
                 } else if (sym == SDLK_F6) {
                     if (coop_session.active()) {
                         coop_session.pass_authority_next(coop::AuthorityReason::ManualF6);
                         show_toast("Co-op: " + coop_session.status_summary());
+                    } else if (!menu_open && !photo_mode) {
+                        cfg.save_slot = (cfg.save_slot + 9) % 10;
+                        keys_text = keymap::with_setting(keys_text, "save_slot", std::to_string(cfg.save_slot));
+                        persist_keys();
+                        invalidate_slot_preview();
+                        show_toast("Save Slot: " + std::to_string(cfg.save_slot));
                     }
                 } else if (sym == SDLK_F7) {
                     if (coop_session.active()) {
                         coop_session.cycle_emote_ping();
                         if (const auto *b = coop_session.active_banner()) show_toast(b->title);
+                    } else if (!menu_open && !photo_mode) {
+                        cfg.save_slot = (cfg.save_slot + 1) % 10;
+                        keys_text = keymap::with_setting(keys_text, "save_slot", std::to_string(cfg.save_slot));
+                        persist_keys();
+                        invalidate_slot_preview();
+                        show_toast("Save Slot: " + std::to_string(cfg.save_slot));
                     }
                 } else if (!menu_open && !photo_mode &&
                            ((ev.key.keysym.scancode >= SDL_SCANCODE_KP_1 && ev.key.keysym.scancode <= SDL_SCANCODE_KP_9) ||
