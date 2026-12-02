@@ -4,6 +4,7 @@
 // for Shadow Hearts Nocturne.exe (zero PS2 emulator runtime dependency).
 
 #include "achievements_catalog.hpp"
+#include "cheat_engine.hpp"
 #include "mod_engine.hpp"
 
 #include <array>
@@ -175,6 +176,7 @@ struct Settings {
     std::string texture_packs;      // comma-separated pack order ("PackA,PackB,!DisabledPack")
     std::string video_packs;        // comma-separated video pack order ("VideoPackA,!DisabledPack")
     std::string active_mods;        // comma-separated gameplay mod order ("ModA,ModB,!DisabledMod")
+    std::string active_cheats;      // pipe-separated active cheat IDs ("file.pnach::Cheat Name|...")
 
     // Launcher preferences (stored cleanly in keys.ini)
     bool experimental_beta = false;
@@ -334,6 +336,7 @@ struct LauncherPaths {
     std::filesystem::path texture_packs_dir; // Dedicated: games/<slug>/texture_packs
     std::filesystem::path video_packs_dir;   // Dedicated: games/<slug>/video_packs
     std::filesystem::path mods_dir;          // Dedicated: games/<slug>/mods (real gameplay mods)
+    std::filesystem::path cheats_dir;        // Dedicated: games/<slug>/cheats (.pnach / .txt / .cht)
     std::filesystem::path mods_textures_dir; // Legacy fallback: games/<slug>/mods/textures
     std::filesystem::path mods_fmv_dir;      // Legacy fallback: games/<slug>/mods/fmv
     std::filesystem::path dumps_textures_dir;
@@ -421,6 +424,7 @@ struct LauncherState {
     std::vector<TexturePackInfo> texture_packs;
     std::vector<VideoPackInfo> video_packs;
     std::vector<ModInfo> mods;
+    std::vector<cheat_engine::CheatEntry> cheats;
     std::vector<LibraryItem> library;
     PlaytimeStats playtime;
     FmvModSummary fmv_mods;
@@ -464,6 +468,9 @@ void load_screenshots(LauncherState &state);
 void load_texture_packs(LauncherState &state);
 void load_video_packs(LauncherState &state);
 void load_mods(LauncherState &state);
+void load_cheats(LauncherState &state);
+bool toggle_cheat(LauncherState &state, std::size_t index);
+bool import_cheat_file(const LauncherPaths &paths, const std::filesystem::path &src_path, std::string *out_msg = nullptr);
 void load_playtime(LauncherState &state);
 void load_dc_upgrade_status(const std::filesystem::path &game_dir, bool &upgraded, std::string &edition);
 void evaluate_health(LauncherState &state);

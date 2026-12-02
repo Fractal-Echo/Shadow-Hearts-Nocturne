@@ -7,6 +7,7 @@
 #include "fmv_player.hpp"
 #include "hires_sleep.hpp"
 #include "i18n.hpp"
+#include "cheat_engine.hpp"
 #include "mod_engine.hpp"
 #include "mod_overlays.hpp"
 #include "ring_detect.hpp"
@@ -253,6 +254,8 @@ std::atomic<int> g_coop_quickload_sync_frames{0};
 std::mutex g_mod_mutex;
 mod_engine::Engine g_mod_engine;
 bool g_mod_engine_boot_done = false;
+cheat_engine::Engine g_cheat_engine;
+bool g_cheat_engine_boot_done = false;
 bool g_mod_dev_inspector_open = false;
 std::atomic<bool> g_mods_active{false};
 std::atomic<std::uint32_t> g_mod_keys_mask{0};
@@ -2053,8 +2056,10 @@ void menu_paint(bool show_again) {
         {
             std::lock_guard<std::mutex> mlk(g_mod_mutex);
             v.active_mod_count = static_cast<int>(g_mod_engine.active_mod_count());
-            v.ach_paused = g_mod_engine.achievements_paused();
-            v.ach_paused_by = g_mod_engine.achievements_paused_by();
+            v.ach_paused = g_mod_engine.achievements_paused() || g_cheat_engine.achievements_paused();
+            v.ach_paused_by = g_cheat_engine.achievements_paused()
+                ? ("Cheats: " + g_cheat_engine.active_summary())
+                : g_mod_engine.achievements_paused_by();
             if (g_menu.on_mods_page()) {
                 v.mod_rows.clear();
                 v.mod_rows.reserve(g_installed_mods.size());
@@ -2482,7 +2487,13 @@ void poll_achievements_emulation() {
                 if (g_mod_toast_pending.size() < 8) g_mod_toast_pending.push_back(std::move(t));
             }
         }
-        ach_paused = g_mod_engine.achievements_paused();
+        if (g_cheat_engine.active_cheat_count() > 0) {
+            g_cheat_engine.set_coop_paused(g_coop.active());
+            const bool boot_pass = !g_cheat_engine_boot_done;
+            g_cheat_engine_boot_done = true;
+            g_cheat_engine.apply(ps2::g_ram, ps2::kRamSize, boot_pass);
+        }
+        ach_paused = g_mod_engine.achievements_paused() || g_cheat_engine.achievements_paused();
     }
     if (!ach_paused) {
         static std::uint32_t s_ach_poll_div = 0;
@@ -5659,6 +5670,13 @@ int run_window(const std::function<int()> &emulate) {
         g_installed_mods = mod_engine::Engine::scan_installed_mods(gdir, mods_spec);
         if (g_experimental_beta.load(std::memory_order_relaxed) || dev_on) {
             g_mod_engine.load_from_game_dir(gdir, mods_spec, true);
+        }
+        g_cheat_engine_boot_done = false;
+        g_cheat_engine.load(gdir, /*is_ps1=*/false, g_keys.active_cheats,
+                            g_experimental_beta.load(std::memory_order_relaxed) && !g_coop.active());
+        if (g_cheat_engine.active_cheat_count() > 0) {
+            std::fprintf(stderr, "[cheats] loaded %zu active cheat(s) (%s) — achievements paused\n",
+                         g_cheat_engine.active_cheat_count(), g_cheat_engine.active_summary().c_str());
         }
 #ifdef PS2_GPU
         ps2::gs::gpu::set_mod_tex_dirs(g_mod_engine.texture_override_dirs());

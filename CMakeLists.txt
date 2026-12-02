@@ -192,6 +192,7 @@ else()
         runtime/src/ipu/idct.cpp
         runtime/src/ipu/ipu.cpp
         runtime/src/png_codec.cpp
+        runtime/src/dds_codec.cpp
         runtime/src/gs/gs.cpp
         runtime/src/gs/gif.cpp
         runtime/src/gs/queue.cpp
@@ -803,7 +804,8 @@ if(PSX_GENERATED AND NOT EMSCRIPTEN)
                 host/ui_draw.cpp
                 host/debug_hud.cpp
                 runtime/src/os.cpp
-                runtime/src/png_codec.cpp)
+                runtime/src/png_codec.cpp
+        runtime/src/dds_codec.cpp)
             target_include_directories(psxrun PRIVATE host runtime/include runtime/src)
             target_compile_definitions(psxrun PRIVATE PSX_HAS_GENERATED=1)
             target_compile_options(psxrun PRIVATE -Wall -Wextra)
@@ -968,7 +970,8 @@ if(NOT EMSCRIPTEN)
             host/ui_draw.cpp
             host/debug_hud.cpp
             runtime/src/os.cpp
-            runtime/src/png_codec.cpp)
+            runtime/src/png_codec.cpp
+        runtime/src/dds_codec.cpp)
         target_include_directories(nocturne_psx PRIVATE host runtime/include runtime/src)
         target_compile_definitions(nocturne_psx PRIVATE PSX_DYNAMIC_GAME_DLL=1)
         target_compile_options(nocturne_psx PRIVATE -Wall -Wextra)
@@ -1041,6 +1044,17 @@ if(NOT EMSCRIPTEN)
     endforeach()
 endif()
 
+# Native multi-threaded PCSX2 (.dds/.png) -> Nocturne HD Texture Pack Converter
+if(NOT EMSCRIPTEN)
+    add_executable(nocturne_texconv
+        tools/nocturne_texconv.cpp
+        runtime/src/dds_codec.cpp
+        runtime/src/png_codec.cpp
+        runtime/src/os.cpp)
+    target_include_directories(nocturne_texconv PRIVATE runtime/include runtime/src)
+    target_compile_options(nocturne_texconv PRIVATE -Wall -Wextra)
+endif()
+
 # Wave E: Disc-free Turn-Authority Co-op unit & loopback UDP integration test: ninja ps2cooptest
 if(NOT EMSCRIPTEN AND NOCTURNE_HAS_TESTS)
     add_executable(ps2cooptest EXCLUDE_FROM_ALL
@@ -1065,3 +1079,4 @@ if(NOT EMSCRIPTEN AND NOCTURNE_HAS_TESTS)
         target_link_libraries(ps2widescreentest PRIVATE synchronization)
     endif()
 endif()
+

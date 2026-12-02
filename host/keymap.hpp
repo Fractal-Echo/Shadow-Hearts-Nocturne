@@ -110,6 +110,7 @@ struct Config {
     std::string texture_packs;       // comma-separated pack priority list ("PackA,PackB,!DisabledPack")
     std::string video_packs;         // comma-separated HD video pack priority list ("VidPackA,!Disabled")
     std::string active_mods;         // comma-separated gameplay mod priority list ("ModA,ModB,!DisabledMod")
+    std::string active_cheats;       // pipe-separated active cheat IDs ("file.pnach::Cheat Name|...")
     int mod_dev_mode = 0;            // 0 = off (default), 1 = developer hot-reload + F9 reload + F10 Modder Inspector
     int allow_native_plugins = 0;    // 0 = off (default), 1 = opt-in Layer 4 native .dll mod plugins
     int experimental_beta = 0;       // 0 = Greenlit stable only (default), 1 = unlock Experimental / Beta features

@@ -58,7 +58,7 @@ jobs:
             -DCMAKE_CXX_COMPILER=clang++ `
             -DPS2_WGPU_DIR="$PWD/third_party/wgpu-native" `
             -DCMAKE_PREFIX_PATH="$PWD/third_party/sdl2"
-          ninja -C build/engine sh2launcher nocturne_ps2 nocturne_psx eerecomp psxrecomp vurecomp chdunpack
+          ninja -C build/engine sh2launcher nocturne_ps2 nocturne_psx nocturne_texconv eerecomp psxrecomp vurecomp chdunpack
 
       - name: Package Portable Quiver-Compatible ZIP & Publish Release
         shell: pwsh
@@ -78,6 +78,7 @@ jobs:
           Copy-Item "build/engine/sh2launcher.exe" "$stage/Shadow Hearts Nocturne.exe"
           Copy-Item "build/engine/nocturne_ps2.exe" "$stage/engine/nocturne_ps2.exe"
           Copy-Item "build/engine/nocturne_psx.exe" "$stage/engine/nocturne_psx.exe"
+          Copy-Item "build/engine/nocturne_texconv.exe" "$stage/engine/nocturne_texconv.exe"
           Copy-Item "Shadow Hearts Nocturne Setup.cmd" "$stage/"
           Copy-Item "Install Shadow Hearts Nocturne.cmd" "$stage/"
           if (Test-Path "Launch Mod Studio.cmd") { Copy-Item "Launch Mod Studio.cmd" "$stage/" }
@@ -124,9 +125,11 @@ jobs:
           $modStudioZip = "Nocturne-Mod-Studio-Beta-$tag.zip"
           $msStage = Join-Path $env:RUNNER_TEMP "nocturne_mod_studio_stage"
           if (Test-Path $msStage) { Remove-Item $msStage -Recurse -Force }
-          New-Item -ItemType Directory -Force -Path "$msStage/scripts", "$msStage/docs" | Out-Null
+          New-Item -ItemType Directory -Force -Path "$msStage/scripts", "$msStage/tools/mod_studio", "$msStage/docs" | Out-Null
           if (Test-Path "Launch Mod Studio.cmd") { Copy-Item "Launch Mod Studio.cmd" "$msStage/" }
           if (Test-Path "scripts/nocturne_mod_studio.py") { Copy-Item "scripts/nocturne_mod_studio.py" "$msStage/scripts/" }
+          if (Test-Path "scripts/pcsx2_pack_convert.py") { Copy-Item "scripts/pcsx2_pack_convert.py" "$msStage/scripts/" }
+          if (Test-Path "tools/mod_studio") { Copy-Item "tools/mod_studio/*" "$msStage/tools/mod_studio/" -Force }
           if (Test-Path "docs/MODDING_GUIDE.md") { Copy-Item "docs/MODDING_GUIDE.md" "$msStage/docs/" }
           if (Test-Path "LICENSE") { Copy-Item "LICENSE" "$msStage/" }
           Compress-Archive -Path "$msStage/*" -DestinationPath $modStudioZip -Force

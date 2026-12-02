@@ -381,25 +381,44 @@ void LauncherApp::render_tools(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pa
             b->Release();
         }
 
-        // Top 4-way subtab selector inside left card
-        const float ptw = (left_w - 42.0f) / 4.0f;
-        const std::string t0_lbl = "Textures (" + std::to_string(state_.texture_packs.size()) + ")";
-        const std::string t1_lbl = "Videos (" + std::to_string(state_.video_packs.size()) + ")";
-        const std::string t2_lbl = "Mods (" + std::to_string(state_.mods.size()) + ")";
-        const std::string t3_lbl = "Catalog";
-        draw_button(rt, "pkm_tab_0", D2D1::RectF(pc.left + 12, pc.top + 10, pc.left + 12 + ptw, pc.top + 38),
+        // Top 5-way subtab selector inside left card: Textures | Videos | Mods | Cheats | Catalog
+        const float ptw = (left_w - 48.0f) / 5.0f;
+        const std::string t0_lbl = nocturne::i18n::tr("launcher.mods.tab_textures", "Textures") + " (" + std::to_string(state_.texture_packs.size()) + ")";
+        const std::string t1_lbl = nocturne::i18n::tr("launcher.mods.tab_videos", "Videos") + " (" + std::to_string(state_.video_packs.size()) + ")";
+        const std::string t2_lbl = nocturne::i18n::tr("launcher.mods.tab_mods", "Mods") + " (" + std::to_string(state_.mods.size()) + ")";
+        const std::string t4_lbl = nocturne::i18n::tr("launcher.mods.tab_cheats", "Cheats") + " (" + std::to_string(state_.cheats.size()) + ")";
+        const std::string t3_lbl = nocturne::i18n::tr("launcher.mods.tab_catalog", "Catalog");
+
+        const D2D1_RECT_F tr0{pc.left + 12, pc.top + 10, pc.left + 12 + ptw, pc.top + 38};
+        draw_button(rt, "pkm_tab_0", tr0,
                     t0_lbl, packs_view_mode_ == 0 ? with_a(pal.accent_crimson, 0.70f) : pal.card_hover,
                     packs_view_mode_ == 0 ? pal.border_hi : pal.border, pal.text, false,
                     [this]() { packs_view_mode_ = 0; config_mod_index_ = -1; tools_mods_scroll_ = 0.0f; });
-        draw_button(rt, "pkm_tab_1", D2D1::RectF(pc.left + 18 + ptw, pc.top + 10, pc.left + 18 + ptw * 2.0f, pc.top + 38),
+        register_tooltip(tr0, nocturne::i18n::tr("launcher.mods.tab_textures_tip", "Manage HD Texture Packs (.png and .dds) in texture_packs/."));
+
+        const D2D1_RECT_F tr1{pc.left + 18 + ptw, pc.top + 10, pc.left + 18 + ptw * 2.0f, pc.top + 38};
+        draw_button(rt, "pkm_tab_1", tr1,
                     t1_lbl, packs_view_mode_ == 1 ? with_a(pal.accent_crimson, 0.70f) : pal.card_hover,
                     packs_view_mode_ == 1 ? pal.border_hi : pal.border, pal.text, false,
                     [this]() { packs_view_mode_ = 1; config_mod_index_ = -1; tools_mods_scroll_ = 0.0f; });
-        draw_button(rt, "pkm_tab_2", D2D1::RectF(pc.left + 24 + ptw * 2.0f, pc.top + 10, pc.left + 24 + ptw * 3.0f, pc.top + 38),
+        register_tooltip(tr1, nocturne::i18n::tr("launcher.mods.tab_videos_tip", "Manage HD Cutscene Video Packs in video_packs/."));
+
+        const D2D1_RECT_F tr2{pc.left + 24 + ptw * 2.0f, pc.top + 10, pc.left + 24 + ptw * 3.0f, pc.top + 38};
+        draw_button(rt, "pkm_tab_2", tr2,
                     t2_lbl, packs_view_mode_ == 2 ? with_a(pal.accent_crimson, 0.70f) : pal.card_hover,
                     packs_view_mode_ == 2 ? pal.border_hi : pal.border, pal.text, false,
                     [this]() { packs_view_mode_ = 2; config_mod_index_ = -1; tools_mods_scroll_ = 0.0f; });
-        draw_button(rt, "pkm_tab_3", D2D1::RectF(pc.left + 30 + ptw * 3.0f, pc.top + 10, pc.right - 12, pc.top + 38),
+        register_tooltip(tr2, nocturne::i18n::tr("launcher.mods.tab_mods_tip", "Manage 4-layer Gameplay Mods in mods/."));
+
+        const D2D1_RECT_F tr4{pc.left + 30 + ptw * 3.0f, pc.top + 10, pc.left + 30 + ptw * 4.0f, pc.top + 38};
+        draw_button(rt, "pkm_tab_4", tr4,
+                    t4_lbl, packs_view_mode_ == 4 ? with_a(pal.accent_crimson, 0.70f) : pal.card_hover,
+                    packs_view_mode_ == 4 ? pal.border_hi : pal.border, pal.text, false,
+                    [this]() { packs_view_mode_ = 4; config_mod_index_ = -1; tools_mods_scroll_ = 0.0f; load_cheats(state_); });
+        register_tooltip(tr4, nocturne::i18n::tr("launcher.mods.tab_cheats_tip", "Toggle PS2 .pnach or PS1 GameShark .txt cheats in cheats/ (pauses achievements & Co-op)."));
+
+        const D2D1_RECT_F tr3{pc.left + 36 + ptw * 4.0f, pc.top + 10, pc.right - 12, pc.top + 38};
+        draw_button(rt, "pkm_tab_3", tr3,
                     t3_lbl, packs_view_mode_ == 3 ? with_a(pal.accent_crimson, 0.70f) : pal.card_hover,
                     packs_view_mode_ == 3 ? pal.border_hi : pal.border, pal.accent, false,
                     [this]() {
@@ -408,6 +427,7 @@ void LauncherApp::render_tools(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pa
                         tools_mods_scroll_ = 0.0f;
                         start_mod_catalog_fetch();
                     });
+        register_tooltip(tr3, nocturne::i18n::tr("launcher.mods.tab_catalog_tip", "Browse & install community mods from the online Nocturne catalog."));
 
         // Drain any completed catalog install toast & refresh installed mods
         {
@@ -524,6 +544,114 @@ void LauncherApp::render_tools(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pa
             if (cat_snap.mods.empty() && !cat_snap.loading) {
                 draw_text(rt, "No catalog mods found. Click Refresh to check GitHub.", fmt_small_,
                           D2D1::RectF(list_view.left + 16, list_view.top + 18, list_view.right - 16, list_view.top + 48), pal.text_dim);
+            }
+            has_clip_rect_ = false;
+            rt->PopAxisAlignedClip();
+        } else if (packs_view_mode_ == 4) {
+            // Built-in Drop-in Cheats Manager (PS2 .pnach & PS1 GameShark .txt/.cht)
+            const float btn_w = (left_w - 34.0f) * 0.5f;
+            const D2D1_RECT_F b_imp{pc.left + 12.0f, pc.top + 46.0f, pc.left + 12.0f + btn_w, pc.top + 74.0f};
+            draw_button(rt, "cheat_import_btn", b_imp,
+                        nocturne::i18n::tr("launcher.cheats.btn_import", "Import Cheat (.pnach / .txt)"),
+                        with_a(pal.accent_crimson, 0.65f), pal.border_hi, pal.text, false, [this]() {
+                            IFileOpenDialog *dlg = nullptr;
+                            if (SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg))) && dlg) {
+                                COMDLG_FILTERSPEC filters[2] = {
+                                    {L"Cheat Files (*.pnach;*.txt;*.cht)", L"*.pnach;*.txt;*.cht"},
+                                    {L"All Files (*.*)", L"*.*"}
+                                };
+                                dlg->SetFileTypes(2, filters);
+                                dlg->SetTitle(L"Import PS2 .pnach or PS1 GameShark .txt Cheat");
+                                if (SUCCEEDED(dlg->Show(hwnd_))) {
+                                    IShellItem *item = nullptr;
+                                    if (SUCCEEDED(dlg->GetResult(&item)) && item) {
+                                        PWSTR wpath = nullptr;
+                                        if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &wpath)) && wpath) {
+                                            std::string msg;
+                                            if (import_cheat_file(state_.paths, std::filesystem::path(wpath), &msg)) {
+                                                load_cheats(state_);
+                                            }
+                                            show_toast(msg);
+                                            CoTaskMemFree(wpath);
+                                        }
+                                        item->Release();
+                                    }
+                                }
+                                dlg->Release();
+                            }
+                        });
+            register_tooltip(b_imp, nocturne::i18n::tr("launcher.cheats.btn_import_tip",
+                "Copies a PS2 .pnach or PS1 GameShark .txt/.cht cheat file into games/<game>/cheats/."));
+
+            const D2D1_RECT_F b_dir{pc.left + 22.0f + btn_w, pc.top + 46.0f, pc.right - 12.0f, pc.top + 74.0f};
+            draw_button(rt, "cheat_open_dir", b_dir,
+                        nocturne::i18n::tr("launcher.cheats.btn_open_dir", "Open cheats/ Folder"),
+                        pal.card_hover, pal.border, pal.text_dim, false, [this]() {
+                            std::error_code ec;
+                            std::filesystem::create_directories(state_.paths.cheats_dir, ec);
+                            open_in_explorer(state_.paths.cheats_dir);
+                        });
+            register_tooltip(b_dir, nocturne::i18n::tr("launcher.cheats.btn_open_dir_tip",
+                "Opens this game's cheats/ folder in File Explorer."));
+
+            draw_text(rt, nocturne::i18n::tr("launcher.cheats.notice",
+                      "Active cheats automatically pause Achievements and are disabled during Co-op."),
+                      fmt_small_, D2D1::RectF(pc.left + 14.0f, pc.top + 78.0f, pc.right - 14.0f, pc.top + 96.0f), pal.warn);
+
+            const D2D1_RECT_F list_view{pc.left + 8.0f, pc.top + 100.0f, pc.right - 16.0f, pc.bottom - 10.0f};
+            const float list_h = std::max(1.0f, list_view.bottom - list_view.top);
+            const float row_pitch = 56.0f;
+            const float total_h = static_cast<float>(state_.cheats.size()) * row_pitch;
+            tools_mods_max_scroll_ = std::max(0.0f, total_h - list_h);
+            tools_mods_scroll_ = std::clamp(tools_mods_scroll_, 0.0f, tools_mods_max_scroll_);
+
+            rt->PushAxisAlignedClip(list_view, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+            has_clip_rect_ = true;
+            active_clip_rect_ = list_view;
+
+            if (state_.cheats.empty()) {
+                draw_text(rt, nocturne::i18n::tr("launcher.cheats.empty",
+                          "No cheat files found yet. Click 'Import Cheat' or drop .pnach (PS2) / .txt (PS1) files into cheats/."),
+                          fmt_small_, D2D1::RectF(list_view.left + 10.0f, list_view.top + 12.0f, list_view.right - 10.0f, list_view.top + 60.0f), pal.text_dim);
+            } else {
+                float py = list_view.top - tools_mods_scroll_;
+                for (std::size_t ci = 0; ci < state_.cheats.size(); ++ci) {
+                    const auto &ce = state_.cheats[ci];
+                    const D2D1_RECT_F rr{list_view.left + 4.0f, py, list_view.right - 4.0f, py + row_pitch - 6.0f};
+                    if (rr.bottom >= list_view.top && rr.top <= list_view.bottom) {
+                        if (ID2D1SolidColorBrush *rb = solid_brush(rt, ce.enabled ? with_a(pal.accent_crimson, 0.22f) : pal.card_hover)) {
+                            rt->FillRoundedRectangle(D2D1::RoundedRect(rr, 7.0f, 7.0f), rb);
+                        }
+                        if (ID2D1SolidColorBrush *bd = solid_brush(rt, ce.enabled ? pal.accent : pal.border)) {
+                            rt->DrawRoundedRectangle(D2D1::RoundedRect(rr, 7.0f, 7.0f), bd, 1.0f);
+                        }
+                        std::string title = ce.name;
+                        if (ce.has_code_patch) title += " [CODE]";
+                        draw_text(rt, title, fmt_body_, D2D1::RectF(rr.left + 10.0f, rr.top + 5.0f, rr.right - 88.0f, rr.top + 25.0f),
+                                  ce.has_code_patch ? pal.warn : pal.text);
+                        const std::string sub = ce.file_name + " • " + std::to_string(ce.ops.size()) + " op(s)" +
+                                                (ce.description.empty() ? "" : (" • " + ce.description));
+                        draw_text(rt, sub, fmt_small_, D2D1::RectF(rr.left + 10.0f, rr.top + 26.0f, rr.right - 88.0f, rr.bottom - 4.0f), pal.text_dim);
+
+                        const D2D1_RECT_F tb{rr.right - 78.0f, rr.top + 10.0f, rr.right - 10.0f, rr.bottom - 10.0f};
+                        draw_button(rt, "cheat_tog_" + std::to_string(ci), tb,
+                                    ce.enabled ? nocturne::i18n::tr("launcher.common.on", "ON") : nocturne::i18n::tr("launcher.common.off", "OFF"),
+                                    ce.enabled ? with_a(pal.accent_crimson, 0.80f) : pal.card_bg,
+                                    ce.enabled ? pal.accent : pal.border, pal.text, false, [this, ci]() {
+                                        if (toggle_cheat(state_, ci)) {
+                                            persist_settings(state_.cheats[ci].enabled
+                                                ? nocturne::i18n::tr("launcher.cheats.enabled_toast", "Cheat enabled (Achievements paused while active)")
+                                                : nocturne::i18n::tr("launcher.cheats.disabled_toast", "Cheat disabled"));
+                                        }
+                                    });
+                        register_tooltip(tb, ce.has_code_patch
+                            ? nocturne::i18n::tr("launcher.cheats.code_warn_tip",
+                                "Contains executable .text code patches. RAM/data cheats work live; overlay patches use ee-live; main-ELF code patches may need a build-time --pnach.")
+                            : nocturne::i18n::tr("launcher.cheats.toggle_tip",
+                                "Toggle this cheat ON or OFF (pauses achievements and auto-disables in Co-op)."));
+                    }
+                    py += row_pitch;
+                }
             }
             has_clip_rect_ = false;
             rt->PopAxisAlignedClip();
@@ -984,6 +1112,52 @@ void LauncherApp::render_tools(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pa
                         ShellExecuteW(hwnd_, L"open", L"cmd.exe", params.c_str(), sr.c_str(), SW_SHOWNORMAL);
                         show_toast("Launched AI Texture Upscaler console");
                     });
+        my += 36.0f;
+
+        const D2D1_RECT_F pcsx2_btn{mc.left + 16, my, mc.left + 16 + mw, my + 30};
+        draw_button(rt, "mod_convert_pcsx2_dds", pcsx2_btn,
+                    nocturne::i18n::tr("launcher.mods.btn_convert_pcsx2", "Import / Convert PCSX2 Pack (.dds / .png)"),
+                    with_a(pal.accent_crimson, 0.42f), pal.border_hi, pal.accent, false, [this]() {
+                        IFileOpenDialog *dlg = nullptr;
+                        if (SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg))) && dlg) {
+                            DWORD opts = 0;
+                            if (SUCCEEDED(dlg->GetOptions(&opts))) dlg->SetOptions(opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
+                            dlg->SetTitle(L"Select PCSX2 Texture Pack Folder (.dds / .png)");
+                            if (SUCCEEDED(dlg->Show(hwnd_))) {
+                                IShellItem *item = nullptr;
+                                if (SUCCEEDED(dlg->GetResult(&item)) && item) {
+                                    PWSTR wpath = nullptr;
+                                    if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &wpath)) && wpath) {
+                                        std::error_code ec;
+                                        const std::filesystem::path sr = state_.paths.scripts_root.empty() ? state_.paths.root_dir : state_.paths.scripts_root;
+                                        const std::filesystem::path portable_py = sr / "tools" / "portable" / "python" / "python.exe";
+                                        const std::wstring py_exe = std::filesystem::is_regular_file(portable_py, ec)
+                                            ? (L"\"" + portable_py.wstring() + L"\"")
+                                            : std::wstring(L"python");
+                                        const std::filesystem::path conv_script = sr / "scripts" / "pcsx2_pack_convert.py";
+                                        const std::wstring slug_w = utf8_to_wide(game_profile(active_game_).slug);
+                                        const std::wstring params =
+                                            L"/k \"" + py_exe + L" -X utf8 \"" + conv_script.wstring() +
+                                            L"\" --install-dir \"" + state_.paths.root_dir.wstring() +
+                                            L"\" --game " + slug_w +
+                                            L" --input \"" + std::wstring(wpath) + L"\"\"";
+                                        if (!state_.settings.hd_textures) {
+                                            state_.settings.hd_textures = true;
+                                            persist_settings(nocturne::i18n::tr("launcher.mods.pcsx2_started", "Started PCSX2 .dds/.png pack conversion -> texture_packs/"));
+                                        } else {
+                                            show_toast(nocturne::i18n::tr("launcher.mods.pcsx2_started", "Started PCSX2 .dds/.png pack conversion -> texture_packs/"));
+                                        }
+                                        ShellExecuteW(hwnd_, L"open", L"cmd.exe", params.c_str(), sr.c_str(), SW_SHOWNORMAL);
+                                        CoTaskMemFree(wpath);
+                                    }
+                                    item->Release();
+                                }
+                            }
+                            dlg->Release();
+                        }
+                    });
+        register_tooltip(pcsx2_btn, nocturne::i18n::tr("launcher.mods.btn_convert_pcsx2_tip",
+            "Converts a PCSX2 .dds or .png HD texture pack into Nocturne's hash format (supports RGBA8, BC1/DXT1, BC2/DXT3, BC3/DXT5, BC7) and installs it into texture_packs/."));
         my += 36.0f;
 
         // --- FMV Cutscenes Section ---

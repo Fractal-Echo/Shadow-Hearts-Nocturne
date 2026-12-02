@@ -955,7 +955,7 @@ def build_and_stage_shared_engine(
     """Configure & incrementally build the shared engine (build/engine) and stage EXEs into install_dir."""
     repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     engine_build = os.path.join(repo_root, "build", "engine")
-    want = list(targets or ["sh2launcher", "nocturne_ps2", "nocturne_psx"])
+    want = list(targets or ["sh2launcher", "nocturne_ps2", "nocturne_psx", "nocturne_texconv"])
 
     run_env = dict(env or os.environ)
     portable = os.path.join(repo_root, "tools", "portable")
@@ -1005,6 +1005,7 @@ def build_and_stage_shared_engine(
         "sh2launcher": (os.path.join(engine_build, "sh2launcher.exe"), os.path.join(install_dir, "Shadow Hearts Nocturne.exe")),
         "nocturne_ps2": (os.path.join(engine_build, "nocturne_ps2.exe"), os.path.join(eng_dir, "nocturne_ps2.exe")),
         "nocturne_psx": (os.path.join(engine_build, "nocturne_psx.exe"), os.path.join(eng_dir, "nocturne_psx.exe")),
+        "nocturne_texconv": (os.path.join(engine_build, "nocturne_texconv.exe"), os.path.join(eng_dir, "nocturne_texconv.exe")),
     }
     for tgt in want:
         pair = staging_map.get(tgt)

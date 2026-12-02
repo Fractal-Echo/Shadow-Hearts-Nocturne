@@ -14,6 +14,7 @@
 #include "hotkeys.hpp"
 #include "i18n.hpp"
 #include "keymap.hpp"
+#include "cheat_engine.hpp"
 #include "mod_engine.hpp"
 #include "mod_overlays.hpp"
 #include "psx_achievements.hpp"
@@ -1758,6 +1759,8 @@ int main(int argc, char **argv) {
     // Wave C+: Load enabled Gameplay Mods (Layer 1-4 + optional --mod-dev hot-reload & F10 Inspector) for Koudelka
     mod_engine::Engine kdl_mod_engine;
     bool kdl_mod_boot_done = false;
+    cheat_engine::Engine kdl_cheat_engine;
+    bool kdl_cheat_boot_done = false;
     bool kdl_mod_inspector_open = false;
     std::vector<mod_engine::InstalledMod> kdl_installed_mods;
     psx::model_swap::GlbModel kdl_swap_model;
@@ -1791,6 +1794,13 @@ int main(int argc, char **argv) {
         if (cfg.experimental_beta != 0 || dev_on) {
             kdl_mod_engine.load_from_game_dir(game_dir, mods_spec, true);
             refresh_kdl_model_swap();
+        }
+        kdl_cheat_boot_done = false;
+        kdl_cheat_engine.load(game_dir, /*is_ps1=*/true, cfg.active_cheats,
+                              (cfg.experimental_beta != 0) && !coop_session.active());
+        if (kdl_cheat_engine.active_cheat_count() > 0) {
+            std::fprintf(stderr, "[koudelka][cheats] loaded %zu active cheat(s) (%s) — trophies paused\n",
+                         kdl_cheat_engine.active_cheat_count(), kdl_cheat_engine.active_summary().c_str());
         }
         if (dev_on) {
             std::fprintf(stderr, "[koudelka][mods] DEV MODE ACTIVE (auto hot-reload ON | F9 reload | F10 inspector)\n");
@@ -3532,6 +3542,12 @@ int main(int argc, char **argv) {
                     }
                     kdl_mod_engine.set_coop_gameplay_paused(coop_session.active() && coop_session.mod_mismatch());
                     kdl_mod_engine.on_frame(sys.mem.ram, psx::kRamSize);
+                    if (kdl_cheat_engine.active_cheat_count() > 0) {
+                        kdl_cheat_engine.set_coop_paused(coop_session.active());
+                        const bool cboot = !kdl_cheat_boot_done;
+                        kdl_cheat_boot_done = true;
+                        kdl_cheat_engine.apply(sys.mem.ram, psx::kRamSize, cboot);
+                    }
                     if (gpu.model_swap_koudelka && gpu.model_swap_koudelka->valid()) {
                         // Feed live Koudelka GTE 1898 room ambient + directional light into .glb renderer
                         const auto &gte = sys.gte;
@@ -3625,7 +3641,7 @@ int main(int argc, char **argv) {
             }
             const double now_poll = steady_seconds();
             sound_pipe.frame(now_poll);
-            if ((sys.frame_count % 15u) == 0u) {
+            if ((sys.frame_count % 15u) == 0u && !kdl_mod_engine.achievements_paused() && !kdl_cheat_engine.achievements_paused()) {
                 kdl_trophies.poll_ram(sys.mem.ram, sys.cdrom.active_disc(), now_poll);
                 const auto recent_trophies = kdl_trophies.take_recent_unlocks();
                 for (const auto &u : recent_trophies) {

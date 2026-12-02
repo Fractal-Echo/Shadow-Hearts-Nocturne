@@ -382,6 +382,7 @@ LauncherPaths resolve_paths(const std::filesystem::path &root_dir, GameId game) 
     p.texture_packs_dir = p.game_dir / "texture_packs";
     p.video_packs_dir = p.game_dir / "video_packs";
     p.mods_dir = p.game_dir / "mods";
+    p.cheats_dir = p.game_dir / "cheats";
     p.library_dir = p.root_dir / "library";
     p.mods_textures_dir = p.game_dir / "mods" / "textures";
     p.mods_fmv_dir = p.game_dir / "mods" / "fmv";
@@ -860,6 +861,7 @@ Settings load_settings(const std::filesystem::path &keys_ini_path) {
         else if (k == "texture_packs") s.texture_packs = v;
         else if (k == "video_packs") s.video_packs = v;
         else if (k == "active_mods") s.active_mods = v;
+        else if (k == "active_cheats") s.active_cheats = v;
         else if (k == "launcher_hide_on_play") s.launcher_hide_on_play = parse_bool(v, true);
         else if (k == "launcher_chimes") s.launcher_chimes = parse_bool(v, true);
         else if (k == "launcher_hero_screenshot") s.launcher_hero_screenshot = parse_bool(v, true);
@@ -995,6 +997,7 @@ bool save_settings(const std::filesystem::path &keys_ini_path, const Settings &s
     set("texture_packs", s.texture_packs);
     set("video_packs", s.video_packs);
     set("active_mods", s.active_mods);
+    set("active_cheats", s.active_cheats);
     set("launcher_hide_on_play", s.launcher_hide_on_play ? "on" : "off");
     set("launcher_chimes", s.launcher_chimes ? "on" : "off");
     set("launcher_hero_screenshot", s.launcher_hero_screenshot ? "on" : "off");
@@ -1520,7 +1523,8 @@ void load_texture_packs(LauncherState &state) {
         std::uint64_t sz = 0;
         for (const auto &it : std::filesystem::recursive_directory_iterator(dir, std::filesystem::directory_options::skip_permission_denied, sec)) {
             if (!it.is_regular_file(sec)) continue;
-            if (to_lower(it.path().extension().string()) == ".png") {
+            const std::string ext = to_lower(it.path().extension().string());
+            if (ext == ".png" || ext == ".dds") {
                 ++cnt;
                 sz += it.file_size(sec);
             }
@@ -1582,6 +1586,41 @@ void load_texture_packs(LauncherState &state) {
 
     load_video_packs(state);
     load_mods(state);
+    load_cheats(state);
+}
+
+void load_cheats(LauncherState &state) {
+    const bool is_ps1 = (state.game_id == GameId::Koudelka);
+    state.cheats = cheat_engine::discover_cheats(state.paths.game_dir, is_ps1, state.settings.active_cheats);
+}
+
+bool toggle_cheat(LauncherState &state, std::size_t index) {
+    if (index >= state.cheats.size()) return false;
+    state.cheats[index].enabled = !state.cheats[index].enabled;
+    state.settings.active_cheats = cheat_engine::serialize_active_cheats_spec(state.cheats);
+    return true;
+}
+
+bool import_cheat_file(const LauncherPaths &paths, const std::filesystem::path &src_path, std::string *out_msg) {
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(src_path, ec)) {
+        if (out_msg) *out_msg = "Cheat file not found.";
+        return false;
+    }
+    const std::string ext = to_lower(src_path.extension().string());
+    if (ext != ".pnach" && ext != ".txt" && ext != ".cht") {
+        if (out_msg) *out_msg = "Unsupported cheat format (use .pnach for PS2 or .txt/.cht for PS1).";
+        return false;
+    }
+    std::filesystem::create_directories(paths.cheats_dir, ec);
+    const std::filesystem::path dst = paths.cheats_dir / src_path.filename();
+    std::filesystem::copy_file(src_path, dst, std::filesystem::copy_options::overwrite_existing, ec);
+    if (ec) {
+        if (out_msg) *out_msg = "Could not copy cheat file to cheats/ folder.";
+        return false;
+    }
+    if (out_msg) *out_msg = "Imported cheat file: " + src_path.filename().string();
+    return true;
 }
 
 void load_video_packs(LauncherState &state) {

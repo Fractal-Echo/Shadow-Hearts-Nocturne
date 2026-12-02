@@ -1,5 +1,6 @@
 #include "tex_pack.hpp"
 
+#include "ps2/dds_codec.hpp"
 #include "ps2/os.hpp"
 #include "ps2/png_codec.hpp"
 
@@ -89,9 +90,10 @@ std::uint64_t hash_clut_rgba(const std::uint32_t *rgba, std::size_t count) {
 }
 
 bool parse_tex_filename(const std::string &filename, TexPackKey &out_key, bool &has_clut) {
-    // Strip directory and verify .png extension
+    // Strip directory and verify supported texture extension (.png or .dds)
     std::filesystem::path p(filename);
-    if (to_lower_ascii(p.extension().string()) != ".png") return false;
+    const std::string ext = to_lower_ascii(p.extension().string());
+    if (ext != ".png" && ext != ".dds") return false;
     const std::string stem = p.stem().string();
     std::size_t off = 0;
     // Accept both standard "<16hex>[_<16hex>][_<w>x<h>].png" and
@@ -401,7 +403,11 @@ struct TexPackManager::Impl {
             res.generation = job.generation;
 
             std::uint32_t pw = 0, ph = 0;
-            if (ps2::png::decode_rgba(job.path, pw, ph, words, /*ps2_alpha=*/true)) {
+            const bool is_dds = (to_lower_ascii(job.path.extension().string()) == ".dds");
+            const bool decoded = is_dds
+                ? ps2::dds::decode_rgba(job.path, pw, ph, words, /*ps2_alpha=*/true)
+                : ps2::png::decode_rgba(job.path, pw, ph, words, /*ps2_alpha=*/true);
+            if (decoded) {
                 std::uint32_t shift = 0;
                 bool dim_ok = false;
                 if (pw == job.orig_w && ph == job.orig_h) {
@@ -488,7 +494,8 @@ struct TexPackManager::Impl {
         std::vector<std::filesystem::path> pngs;
         for (const auto &it : std::filesystem::recursive_directory_iterator(pack_root, std::filesystem::directory_options::skip_permission_denied, ec)) {
             if (!it.is_regular_file(ec)) continue;
-            if (to_lower_ascii(it.path().extension().string()) == ".png") pngs.push_back(it.path());
+            const std::string ext = to_lower_ascii(it.path().extension().string());
+            if (ext == ".png" || ext == ".dds") pngs.push_back(it.path());
         }
         std::sort(pngs.begin(), pngs.end());
         for (const auto &p : pngs) {

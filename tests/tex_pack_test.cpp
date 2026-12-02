@@ -1,6 +1,7 @@
 #include "fmv_player.hpp"
 #include "gs/gpu/tex_pack.hpp"
 #include "ipu/ipu.hpp"
+#include "ps2/dds_codec.hpp"
 #include "ps2/png_codec.hpp"
 #include "stretch.hpp"
 
@@ -289,6 +290,111 @@ int main() {
         const auto final_st = pipe.stats();
         check(final_st.pushed == (12u + 800u) * 256u && final_st.played > 0u && final_st.played <= 400u * 512u,
               "SoundPipe lock-free seqlock stats match pushed/played frames monotonically without tearing");
+    }
+
+    // 9. Native .DDS codec (RGBA8 DX10, DXT1/BC1, DXT5/BC3, BC7 Mode 6 DX10) + TexPackManager .dds loading
+    {
+        auto wr32 = [](std::vector<std::uint8_t> &b, std::size_t off, std::uint32_t v) {
+            std::memcpy(b.data() + off, &v, 4);
+        };
+        auto make_hdr = [&](std::uint32_t w, std::uint32_t h, std::uint32_t pf_flags, std::uint32_t fourcc, std::uint32_t dxgi = 0) {
+            const bool dx10 = (fourcc == 0x30315844u);
+            std::vector<std::uint8_t> b(dx10 ? 148u : 128u, 0);
+            wr32(b, 0, 0x20534444u);   // "DDS "
+            wr32(b, 4, 124u);          // dwSize
+            wr32(b, 8, 0x1007u);       // DDSD_CAPS|HEIGHT|WIDTH|PIXELFORMAT
+            wr32(b, 12, h);
+            wr32(b, 16, w);
+            wr32(b, 76, 32u);          // ddspf.dwSize
+            wr32(b, 80, pf_flags);
+            wr32(b, 84, fourcc);
+            if (dx10) {
+                wr32(b, 128, dxgi);
+                wr32(b, 132, 3u);      // D3D10_RESOURCE_DIMENSION_TEXTURE2D
+                wr32(b, 140, 1u);      // arraySize
+            }
+            return b;
+        };
+
+        // 9a. DX10 RGBA8 4x4 with PS2 alpha scaling
+        {
+            auto dds = make_hdr(4, 4, 0x4u, 0x30315844u, 28u);
+            for (int i = 0; i < 16; ++i) {
+                dds.push_back(200); dds.push_back(100); dds.push_back(50); dds.push_back(255);
+            }
+            std::uint32_t w = 0, h = 0;
+            std::vector<std::uint32_t> px;
+            check(ps2::dds::decode_rgba_bytes(dds.data(), dds.size(), w, h, px, true) &&
+                      w == 4 && h == 4 && px.size() == 16 &&
+                      px[0] == (200u | (100u << 8) | (50u << 16) | (128u << 24)),
+                  "DDS DX10 RGBA8 decodes with exact PS2 0..128 alpha");
+        }
+
+        // 9b. DXT1 / BC1 4x4 solid red (RGB565 0xF800)
+        {
+            auto dds = make_hdr(4, 4, 0x4u, 0x31545844u); // "DXT1"
+            const std::uint8_t blk[8] = {0x00, 0xF8, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+            dds.insert(dds.end(), blk, blk + 8);
+            std::uint32_t w = 0, h = 0;
+            std::vector<std::uint32_t> px;
+            check(ps2::dds::decode_rgba_bytes(dds.data(), dds.size(), w, h, px, false) &&
+                      w == 4 && h == 4 && px[0] == 0xFF0000FFu && px[15] == 0xFF0000FFu,
+                  "DDS DXT1/BC1 decodes solid RGB565 red block accurately");
+        }
+
+        // 9c. DXT5 / BC3 4x4 solid green with alpha=128
+        {
+            auto dds = make_hdr(4, 4, 0x4u, 0x35545844u); // "DXT5"
+            const std::uint8_t blk[16] = {
+                0x80, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // alpha=128 everywhere
+                0xE0, 0x07, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // RGB565 green
+            };
+            dds.insert(dds.end(), blk, blk + 16);
+            std::uint32_t w = 0, h = 0;
+            std::vector<std::uint32_t> px;
+            check(ps2::dds::decode_rgba_bytes(dds.data(), dds.size(), w, h, px, false) &&
+                      w == 4 && h == 4 && px[0] == 0x8000FF00u,
+                  "DDS DXT5/BC3 decodes interpolated alpha + RGB565 color");
+        }
+
+        // 9d. DX10 BC7 Mode 6 4x4 solid blue (R=0,G=0,B=255,A=255)
+        {
+            auto dds = make_hdr(4, 4, 0x4u, 0x30315844u, 98u); // DXGI_FORMAT_BC7_UNORM
+            // Mode 6: bits 0..5 = 0, bit 6 = 1 -> 0x40. Endpoints: 7 bits each R0,R1,G0,G1,B0,B1,A0,A1 + 2 pbits = 58 bits.
+            // Set B0=127,B1=127,A0=127,A1=127, p0=1,p1=1, indices all 0.
+            std::uint64_t lo = 1ull << 6;
+            int bp = 7;
+            auto put = [&](std::uint32_t v, int n, std::uint64_t &lo_ref, std::uint64_t &hi_ref) {
+                for (int i = 0; i < n; ++i) {
+                    const std::uint64_t bit = (v >> i) & 1ull;
+                    if (bp < 64) lo_ref |= (bit << bp);
+                    else hi_ref |= (bit << (bp - 64));
+                    ++bp;
+                }
+            };
+            std::uint64_t hi = 0;
+            put(0, 7, lo, hi); put(0, 7, lo, hi);     // R0, R1
+            put(0, 7, lo, hi); put(0, 7, lo, hi);     // G0, G1
+            put(127, 7, lo, hi); put(127, 7, lo, hi); // B0, B1
+            put(127, 7, lo, hi); put(127, 7, lo, hi); // A0, A1
+            put(1, 1, lo, hi); put(1, 1, lo, hi);     // p0, p1
+            std::uint8_t blk[16] = {};
+            std::memcpy(blk, &lo, 8);
+            std::memcpy(blk + 8, &hi, 8);
+            dds.insert(dds.end(), blk, blk + 16);
+            std::uint32_t w = 0, h = 0;
+            std::vector<std::uint32_t> px;
+            check(ps2::dds::decode_rgba_bytes(dds.data(), dds.size(), w, h, px, false) &&
+                      w == 4 && h == 4 && px[0] == 0xFFFF0101u && px[15] == 0xFFFF0101u,
+                  "DDS DX10 BC7 Mode 6 decodes RGBA + endpoint P-bit accurately");
+        }
+
+        // 9e. parse_tex_filename accepts .dds and TexPackManager indexes & loads .dds overrides
+        ps2::gs::gpu::TexPackKey dk{};
+        bool has_clut = false;
+        check(ps2::gs::gpu::parse_tex_filename("0123456789abcdef_fedcba9876543210_64x64.dds", dk, has_clut) &&
+                  dk.tex_hash == 0x0123456789abcdefull && dk.clut_hash == 0xfedcba9876543210ull && has_clut,
+              "parse_tex_filename recognizes Nocturne .dds filenames");
     }
 
     std::filesystem::remove_all(tmp_root, ec);
