@@ -773,6 +773,18 @@
     "launcher.links.active_poll_badge": "開催中のコミュニティ投票",
     "launcher.links.vote_now": "投票する ↗",
     "launcher.tooltip.tb_credits": "クレジット＆功労者 — コミュニティバッジ、バグハンター、Mod制作者、Reddit協力者＆獲得方法をチェック！",
-    "qm.main.bug_snapshot": "バグスナップショット保存"
+    "qm.main.bug_snapshot": "バグスナップショット保存",
+    "launcher.credits.sec_legends": "♛ マルチカテゴリ・レジェンド  •  オールラウンダー (2カテゴリ以上)",
+    "launcher.credits.stargazers_title": "GitHub スター獲得者 ↗",
+    "launcher.credits.stargazers_sub": "GitHubでShadow Hearts: Nocturneにスターを付けた皆さん — クリックしてスターを追加！",
+    "launcher.credits.community_title": "Shadow Hearts コミュニティ ↗",
+    "launcher.credits.community_sub": "r/ShadowHeartsNocturne とシャドウハーツ＆クーデルカを愛するファンの皆さん！",
+    "launcher.credits.tip_name": "名前: {0}",
+    "launcher.credits.tip_medals": "メダル:",
+    "launcher.credits.tip_totals": "合計メダル: {0}  •  貢献数: {1}",
+    "launcher.credits.sovereign_badge": "♛ エミグレ・ソブリン — 全5つの実績カテゴリで貢献！",
+    "launcher.credits.tip_click_profile": "カードをクリックしてプロフィールを開く ↗",
+    "launcher.tooltip.credits_stargazers": "GitHub Stargazers一覧を表示し、リポジトリにスターを付けて ★ Stargazer バッジを獲得しよう！",
+    "launcher.tooltip.credits_community": "Redditのr/ShadowHeartsNocturneに参加 — ガイド投稿やサポートでRedditバッジを獲得しよう！"
   }
 }

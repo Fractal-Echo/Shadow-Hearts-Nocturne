@@ -82,18 +82,41 @@ struct MergedCreditBadge {
 struct MergedCreditPerson {
     std::string name;
     std::string url;
+    std::string github_handle;  // Extracted from https://github.com/<handle> if personal profile
     std::string newest_added;
     bool is_supporter = false;
     bool stargazer = false;
+    bool all_merit_categories = false;  // True when earned badges in all 5 merit categories (Émigré Sovereign)
     int highest_tier = 1;
+    int merit_category_count = 0;       // Distinct non-supporter categories earned (0..5)
+    int total_contributions = 0;        // Sum of verified counts (min 1 per earned badge)
+    int rank = 0;                       // 1 = Gold, 2 = Silver, 3 = Copper, 0 = unranked
     std::vector<MergedCreditBadge> badges;
+
+    int total_medals() const noexcept {
+        return static_cast<int>(badges.size()) + (stargazer ? 1 : 0) + (all_merit_categories ? 1 : 0);
+    }
 };
 
-// Build a deduplicated per-person list combining all badges across sections, filtered and sorted.
-// Featured order pins Supporters first, then highest tier / badge count, then A-Z.
+// Extract GitHub username from a personal profile URL (returns empty for repo/non-GitHub URLs).
+std::string extract_github_handle(const std::string &url);
+
+// True for the two pinned collective bottom cards ("GitHub Stargazers" & "Shadow Hearts Community").
+bool is_collective_credit_entry(const std::string &name);
+
+// Build a deduplicated per-person list combining all badges across sections (excluding pinned collective cards).
 std::vector<MergedCreditPerson> build_merged_credit_people(const CreditsRoster &roster,
                                                            CreditCategory filter,
                                                            CreditSort sort_mode);
+
+// Build ranked people for a specific category (assigns rank 1..3 for merit categories; Supporters stay unranked).
+std::vector<MergedCreditPerson> build_category_credit_people(const CreditsRoster &roster,
+                                                             CreditCategory category,
+                                                             CreditSort sort_mode);
+
+// Build Multi-Category Legends (people with badges in 2+ merit categories, ranked 1..3 Gold/Silver/Copper).
+std::vector<MergedCreditPerson> build_multicategory_legends(const CreditsRoster &roster,
+                                                            CreditSort sort_mode);
 
 // Sort a copy of a section's entries according to the active CreditSort mode.
 std::vector<CreditEntry> sort_credit_entries(const std::vector<CreditEntry> &entries, CreditSort mode);

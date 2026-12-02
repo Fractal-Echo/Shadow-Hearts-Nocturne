@@ -2013,17 +2013,26 @@ void test_credits_roster_parse_and_sort() {
     check(!launcher::parse_credits_json("not valid json{{{", bad),
           "parse_credits_json safely rejects malformed JSON");
 
-    // Verify merged per-person grid deduplication, multi-badge stacking, Featured (Supporters first) & AlphaAZ sort
+    // Verify merged per-person grid deduplication, multi-badge podium ranking, Legends, unranked Supporters & GitHub handle extraction
     const auto featured = launcher::build_merged_credit_people(r, launcher::CreditCategory::All, launcher::CreditSort::Featured);
     check(featured.size() == 5, "build_merged_credit_people merges AliceQA (Tester + Modder) into 1 tile");
-    check(featured[0].is_supporter && featured[1].is_supporter,
-          "Featured sort pins Supporters first right below Creators");
+    check(featured[0].name == "AliceQA" && featured[0].rank == 1 && featured[0].total_medals() == 3,
+          "Featured merit sort ranks AliceQA #1 Gold with 3 total medals (Tester + Modder + Stargazer)");
+    const auto legends = launcher::build_multicategory_legends(r, launcher::CreditSort::Featured);
+    check(legends.size() == 1 && legends[0].name == "AliceQA" && legends[0].rank == 1,
+          "build_multicategory_legends spotlights multi-category contributors with #1 Gold podium");
+    const auto sup_only = launcher::build_category_credit_people(r, launcher::CreditCategory::Supporters, launcher::CreditSort::Featured);
+    check(sup_only.size() == 2 && sup_only[0].rank == 0 && sup_only[1].rank == 0,
+          "Supporters category stays strictly unranked (no money leaderboard)");
+    check(launcher::extract_github_handle("https://github.com/NfgOdin") == "NfgOdin" &&
+          launcher::extract_github_handle("https://github.com/NfgOdin/Shadow-Hearts-Nocturne/stargazers").empty(),
+          "extract_github_handle extracts personal GitHub profiles and skips repo URLs");
     const auto az_people = launcher::build_merged_credit_people(r, launcher::CreditCategory::All, launcher::CreditSort::AlphaAZ);
     check(az_people.size() == 5 && az_people[0].name == "AliceQA" && az_people[0].badges.size() == 2 && az_people[0].stargazer,
           "AlphaAZ sort puts AliceQA first with both Tester & Modder badges + Stargazer flair combined on 1 tile");
     const auto mod_only = launcher::build_merged_credit_people(r, launcher::CreditCategory::Modders, launcher::CreditSort::Featured);
-    check(mod_only.size() == 1 && mod_only[0].name == "AliceQA",
-          "Category filter returns only people holding a badge in that category");
+    check(mod_only.size() == 1 && mod_only[0].name == "AliceQA" && mod_only[0].rank == 1,
+          "Category filter returns only people holding a badge in that category with #1 Gold podium");
 }
 
 }  // namespace

@@ -524,10 +524,18 @@ private:
     float credits_max_scroll_ = 0.0f;
     bool credits_rules_open_ = false;
     std::atomic<bool> credits_fetching_{false};
+    std::atomic<bool> credits_avatars_fetching_{false};
+    std::atomic<bool> credits_avatars_stop_{false};
+    bool credits_avatars_started_ = false;
     std::mutex credits_mtx_;
     std::thread credits_fetch_thread_;
+    std::thread credits_avatar_thread_;
+    bool hover_credit_active_ = false;
+    MergedCreditPerson hover_credit_person_;
     void ensure_credits_loaded(bool force_github_refresh);
+    void start_credits_avatar_fetch();
     void render_credits_view(ID2D1RenderTarget *rt, D2D1_RECT_F view, const Palette &pal);
+    void render_credit_hover_card(ID2D1RenderTarget *rt, float w, float h, const Palette &pal);
     void render_credits_rules_modal(ID2D1RenderTarget *rt, float w, float h, const Palette &pal);
 };
 

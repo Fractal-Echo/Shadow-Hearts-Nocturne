@@ -773,6 +773,18 @@
     "launcher.links.active_poll_badge": "진행 중인 커뮤니티 투표",
     "launcher.links.vote_now": "투표하기 ↗",
     "launcher.tooltip.tb_credits": "크레딧 및 감사한 분들 — 커뮤니티 배지, 버그 헌터, 모드 제작자, Reddit 도우미 및 획득 방법을 확인하세요!",
-    "qm.main.bug_snapshot": "버그 스냅샷 캡처"
+    "qm.main.bug_snapshot": "버그 스냅샷 캡처",
+    "launcher.credits.sec_legends": "♛ 멀티 카테고리 레전드  •  올라운더 (2개 이상 카테고리)",
+    "launcher.credits.stargazers_title": "GitHub 스타게이저 ↗",
+    "launcher.credits.stargazers_sub": "GitHub에서 Shadow Hearts: Nocturne에 스타를 눌러주신 모든 분들 — 클릭해서 스타를 추가하세요!",
+    "launcher.credits.community_title": "Shadow Hearts 커뮤니티 ↗",
+    "launcher.credits.community_sub": "r/ShadowHeartsNocturne 및 섀도우 하츠와 쿠델카를 지키는 열정적인 팬 여러분!",
+    "launcher.credits.tip_name": "이름: {0}",
+    "launcher.credits.tip_medals": "메달:",
+    "launcher.credits.tip_totals": "총 메달: {0}  •  기여 수: {1}",
+    "launcher.credits.sovereign_badge": "♛ 에미그레 소버린 — 5개 공로 카테고리 모두 기여!",
+    "launcher.credits.tip_click_profile": "카드를 클릭하여 프로필 열기 ↗",
+    "launcher.tooltip.credits_stargazers": "모든 GitHub 스타게이저를 보고 저장소에 스타를 눌러 ★ Stargazer 배지를 획득하세요!",
+    "launcher.tooltip.credits_community": "Reddit r/ShadowHeartsNocturne에 참여하여 가이드 작성과 도움으로 Reddit 배지를 획득하세요!"
   }
 }

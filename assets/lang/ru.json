@@ -773,6 +773,18 @@
     "launcher.links.active_poll_badge": "АКТИВНЫЙ ОПРОС СООБЩЕСТВА",
     "launcher.links.vote_now": "Голосовать ↗",
     "launcher.tooltip.tb_credits": "Титры и Благодарности — Значки сообщества, Охотники за багами, Авторы модов, Помощники Reddit и как получить свой!",
-    "qm.main.bug_snapshot": "Снимок для баг-репорта"
+    "qm.main.bug_snapshot": "Снимок для баг-репорта",
+    "launcher.credits.sec_legends": "♛ ЛЕГЕНДЫ МУЛЬТИКАТЕГОРИЙ  •  УНИВЕРСАЛЫ (2+ КАТЕГОРИИ)",
+    "launcher.credits.stargazers_title": "Звёзды GitHub ↗",
+    "launcher.credits.stargazers_sub": "Все, кто поставил звезду Shadow Hearts: Nocturne на GitHub — нажмите, чтобы добавить свою!",
+    "launcher.credits.community_title": "Сообщество Shadow Hearts ↗",
+    "launcher.credits.community_sub": "r/ShadowHeartsNocturne и преданные фанаты, хранящие наследие Shadow Hearts и Koudelka!",
+    "launcher.credits.tip_name": "Имя: {0}",
+    "launcher.credits.tip_medals": "Медали:",
+    "launcher.credits.tip_totals": "Всего медалей: {0}  •  Вкладов: {1}",
+    "launcher.credits.sovereign_badge": "♛ Суверен Эмигре — Вклад во всех 5 категориях заслуг!",
+    "launcher.credits.tip_click_profile": "Нажмите на карточку, чтобы открыть профиль ↗",
+    "launcher.tooltip.credits_stargazers": "Посмотрите всех Stargazers на GitHub и поставьте звезду репозиторию, чтобы получить значок ★ Stargazer!",
+    "launcher.tooltip.credits_community": "Присоединяйтесь к r/ShadowHeartsNocturne на Reddit — публикуйте гайды и помогайте игрокам ради значков Reddit!"
   }
 }

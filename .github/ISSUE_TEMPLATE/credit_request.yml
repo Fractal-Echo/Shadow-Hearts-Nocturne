@@ -26,6 +26,14 @@ body:
       placeholder: "e.g., YourGitHubHandle or u/YourRedditHandle"
     validations:
       required: true
+  - type: input
+    id: reddit_handle
+    attributes:
+      label: "Optional: Reddit u/ Handle (to link Reddit & GitHub badges)"
+      description: "If you help on r/ShadowHeartsNocturne (1+ Reddit Voice · 5+ Reddit Regular · 15+ Reddit Pillar), list your u/ handle here so your badges merge into Multi-Category Legends!"
+      placeholder: "u/YourRedditHandle"
+    validations:
+      required: false
   - type: dropdown
     id: section
     attributes:

@@ -773,6 +773,18 @@
     "launcher.links.active_poll_badge": "ENQUETE ATIVA DA COMUNIDADE",
     "launcher.links.vote_now": "Votar Agora ↗",
     "launcher.tooltip.tb_credits": "Créditos e Menções — Veja insígnias da comunidade, Bug Hunters, Modders, Ajudantes do Reddit e como ganhar a sua!",
-    "qm.main.bug_snapshot": "Capturar Snapshot de Bug"
+    "qm.main.bug_snapshot": "Capturar Snapshot de Bug",
+    "launcher.credits.sec_legends": "♛ LENDAS MULTICATEGORIA  •  VERSÁTEIS (2+ CATEGORIAS)",
+    "launcher.credits.stargazers_title": "GitHub Stargazers ↗",
+    "launcher.credits.stargazers_sub": "Todos que deram estrela ao Shadow Hearts: Nocturne no GitHub — clique para dar a sua!",
+    "launcher.credits.community_title": "Comunidade Shadow Hearts ↗",
+    "launcher.credits.community_sub": "r/ShadowHeartsNocturne e fãs dedicados mantendo Shadow Hearts e Koudelka vivos!",
+    "launcher.credits.tip_name": "Nome: {0}",
+    "launcher.credits.tip_medals": "Medalhas:",
+    "launcher.credits.tip_totals": "Total de medalhas: {0}  •  Contribuições: {1}",
+    "launcher.credits.sovereign_badge": "♛ Soberano Émigré — Contribuiu em todas as 5 categorias de mérito!",
+    "launcher.credits.tip_click_profile": "Clique para abrir o perfil ↗",
+    "launcher.tooltip.credits_stargazers": "Veja todos os GitHub Stargazers e dê estrela ao repositório para ganhar a insígnia ★ Stargazer!",
+    "launcher.tooltip.credits_community": "Entre em r/ShadowHeartsNocturne no Reddit — publique guias e ajude jogadores para ganhar insígnias do Reddit!"
   }
 }

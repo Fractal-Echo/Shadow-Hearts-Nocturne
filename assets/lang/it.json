@@ -773,6 +773,18 @@
     "launcher.links.active_poll_badge": "SONDAGGIO ATTIVO DELLA COMMUNITY",
     "launcher.links.vote_now": "Vota Ora ↗",
     "launcher.tooltip.tb_credits": "Crediti e Menzioni — Visualizza badge della community, Bug Hunter, Modder, Aiutanti Reddit e come ottenere il tuo!",
-    "qm.main.bug_snapshot": "Cattura Istantanea Bug"
+    "qm.main.bug_snapshot": "Cattura Istantanea Bug",
+    "launcher.credits.sec_legends": "♛ LEGGENDE MULTICATEGORIA  •  VERSATILI (2+ CATEGORIE)",
+    "launcher.credits.stargazers_title": "GitHub Stargazers ↗",
+    "launcher.credits.stargazers_sub": "Tutti coloro che hanno messo una stella su GitHub — clicca per aggiungere la tua!",
+    "launcher.credits.community_title": "Community di Shadow Hearts ↗",
+    "launcher.credits.community_sub": "r/ShadowHeartsNocturne e fan appassionati che mantengono vivi Shadow Hearts e Koudelka!",
+    "launcher.credits.tip_name": "Nome: {0}",
+    "launcher.credits.tip_medals": "Medaglie:",
+    "launcher.credits.tip_totals": "Medaglie totali: {0}  •  Contributi: {1}",
+    "launcher.credits.sovereign_badge": "♛ Sovrano Émigré — Ha contribuito in tutte e 5 le categorie di merito!",
+    "launcher.credits.tip_click_profile": "Clicca per aprire il profilo ↗",
+    "launcher.tooltip.credits_stargazers": "Visualizza tutti i GitHub Stargazers e metti una stella al repo per ottenere il badge ★ Stargazer!",
+    "launcher.tooltip.credits_community": "Unisciti a r/ShadowHeartsNocturne su Reddit — pubblica guide e aiuta i giocatori per ottenere badge Reddit!"
   }
 }

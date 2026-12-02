@@ -773,6 +773,18 @@
     "launcher.links.active_poll_badge": "进行中的社区投票",
     "launcher.links.vote_now": "立即投票 ↗",
     "launcher.tooltip.tb_credits": "制作名单与特别鸣谢 — 查看社区徽章、漏洞猎人、Mod 作者、Reddit 帮手以及如何赢取你的专属徽章！",
-    "qm.main.bug_snapshot": "捕获错误快照"
+    "qm.main.bug_snapshot": "捕获错误快照",
+    "launcher.credits.sec_legends": "♛ 全能多类别传奇  •  多领域贡献者 (2+ 类别)",
+    "launcher.credits.stargazers_title": "GitHub 点星支持者 ↗",
+    "launcher.credits.stargazers_sub": "所有在 GitHub 为 Shadow Hearts: Nocturne 点亮星标的玩家 — 点击为项目点星！",
+    "launcher.credits.community_title": "影之心玩家社区 ↗",
+    "launcher.credits.community_sub": "r/ShadowHeartsNocturne 与所有让《影之心》和《修道院》焕发新生的热爱者！",
+    "launcher.credits.tip_name": "名称：{0}",
+    "launcher.credits.tip_medals": "勋章：",
+    "launcher.credits.tip_totals": "总勋章数：{0}  •  贡献次数：{1}",
+    "launcher.credits.sovereign_badge": "♛ 密教君主 — 在全部 5 个荣誉类别中均有贡献！",
+    "launcher.credits.tip_click_profile": "点击卡片打开个人主页 ↗",
+    "launcher.tooltip.credits_stargazers": "查看所有 GitHub Stargazers 并为仓库点星，即可在个人卡片获得 ★ Stargazer 徽章！",
+    "launcher.tooltip.credits_community": "加入 Reddit 的 r/ShadowHeartsNocturne — 发布攻略并帮助玩家即可赢得分级 Reddit 徽章！"
   }
 }

@@ -773,6 +773,18 @@
     "launcher.links.active_poll_badge": "AKTIVE COMMUNITY-UMFRAGE",
     "launcher.links.vote_now": "Abstimmen ↗",
     "launcher.tooltip.tb_credits": "Credits & Ehrungen — Community-Abzeichen, Bug-Hunter, Modder, Reddit-Helfer & wie du dein eigenes verdienst!",
-    "qm.main.bug_snapshot": "Bug-Snapshot erstellen"
+    "qm.main.bug_snapshot": "Bug-Snapshot erstellen",
+    "launcher.credits.sec_legends": "♛ MULTI-KATEGORIE-LEGENDEN  •  ALLROUNDER (2+ KATEGORIEN)",
+    "launcher.credits.stargazers_title": "GitHub Stargazers ↗",
+    "launcher.credits.stargazers_sub": "Alle, die Shadow Hearts: Nocturne auf GitHub mit einem Stern markiert haben — klicke für deinen Stern!",
+    "launcher.credits.community_title": "Shadow Hearts Community ↗",
+    "launcher.credits.community_sub": "r/ShadowHeartsNocturne und treue Fans, die Shadow Hearts & Koudelka am Leben halten!",
+    "launcher.credits.tip_name": "Name: {0}",
+    "launcher.credits.tip_medals": "Medaillen:",
+    "launcher.credits.tip_totals": "Medaillen gesamt: {0}  •  Beiträge: {1}",
+    "launcher.credits.sovereign_badge": "♛ Émigré-Souverän — Beiträge in allen 5 Verdienstkategorien!",
+    "launcher.credits.tip_click_profile": "Klicken, um Profil zu öffnen ↗",
+    "launcher.tooltip.credits_stargazers": "Alle GitHub Stargazers ansehen und das Repo mit einem Stern markieren für das ★ Stargazer-Abzeichen!",
+    "launcher.tooltip.credits_community": "Tritt r/ShadowHeartsNocturne auf Reddit bei — poste Guides und hilf Spielern für Reddit-Abzeichen!"
   }
 }

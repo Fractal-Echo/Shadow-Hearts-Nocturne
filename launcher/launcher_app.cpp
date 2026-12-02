@@ -279,6 +279,10 @@ LauncherApp::~LauncherApp() {
     if (credits_fetch_thread_.joinable()) {
         credits_fetch_thread_.join();
     }
+    credits_avatars_stop_.store(true, std::memory_order_release);
+    if (credits_avatar_thread_.joinable()) {
+        credits_avatar_thread_.join();
+    }
     release_device_resources();
     const DWRITE_TRIMMING no_trim{DWRITE_TRIMMING_GRANULARITY_NONE, 0, 0};
     for (auto &kv : trim_signs_) {
@@ -1800,8 +1804,12 @@ void LauncherApp::register_tooltip(D2D1_RECT_F rect, const std::string &text) {
 }
 
 void LauncherApp::render_hover_tooltip(ID2D1RenderTarget *rt, float w, float h, const Palette &pal) {
-    if (hover_tooltip_text_.empty() || !dwrite_factory_ || !fmt_small_) return;
     if (!lightbox_image_.empty() || !card_inspect_id_.empty() || card_rules_open_ || reader_open_) return;
+    if (hover_credit_active_) {
+        render_credit_hover_card(rt, w, h, pal);
+        return;
+    }
+    if (hover_tooltip_text_.empty() || !dwrite_factory_ || !fmt_small_) return;
 
     const std::wstring ws = utf8_to_wide(hover_tooltip_text_);
     if (ws.empty()) return;
@@ -1951,6 +1959,7 @@ void LauncherApp::render_lightbox(ID2D1RenderTarget *rt, float w, float h, const
 void LauncherApp::render_frame(ID2D1RenderTarget *rt, float w, float h) {
     hits_.clear();
     hover_tooltip_text_.clear();
+    hover_credit_active_ = false;
     has_clip_rect_ = false;
     const Palette pal = current_palette();
     rt->BeginDraw();
