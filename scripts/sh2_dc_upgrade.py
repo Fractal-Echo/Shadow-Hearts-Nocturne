@@ -925,6 +925,16 @@ def apply_dc_upgrade_to_virtual_discs(
     if base_serial == "SLPS_732.14":
         print(f"  [Note] Base Covenant install is already Director's Cut ({base_serial}) — checking assets & audio...")
 
+    # Auto-backup existing memcard.ps2 before touching any files so mid-playthrough saves are always safe
+    mc_path = os.path.join(game_dir, "memcard.ps2")
+    if os.path.isfile(mc_path):
+        backups_dir = os.path.join(game_dir, "backups")
+        os.makedirs(backups_dir, exist_ok=True)
+        stamp = time.strftime("%Y%m%d_%H%M%S")
+        mc_bak = os.path.join(backups_dir, f"memcard_pre_dc_{stamp}.ps2")
+        shutil.copy2(mc_path, mc_bak)
+        print(f"  [Safe] Backed up existing memcard.ps2 -> backups/{os.path.basename(mc_bak)}")
+
     ensure_us_baseline_backups(d1_dir)
     if has_d2:
         ensure_us_baseline_backups(d2_dir)

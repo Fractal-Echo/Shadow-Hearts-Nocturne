@@ -1898,6 +1898,72 @@ void test_bug_reporter_collector_and_redaction() {
     std::filesystem::remove_all(tmp_root, ec);
 }
 
+void test_emulator_memcard_importer() {
+    std::error_code ec;
+    const std::filesystem::path tmp_root = std::filesystem::temp_directory_path(ec) / "nocturne_mc_import_test";
+    std::filesystem::remove_all(tmp_root, ec);
+    std::filesystem::create_directories(tmp_root / "ext", ec);
+
+    // 1. PS1 Koudelka .mcr validation + import + auto-backup
+    const auto kdl_paths = launcher::resolve_paths(tmp_root, launcher::GameId::Koudelka);
+    std::filesystem::create_directories(kdl_paths.game_dir, ec);
+    {
+        std::vector<char> orig_mcr(131072, 0);
+        orig_mcr[0] = 'M'; orig_mcr[1] = 'C'; orig_mcr[2] = '1';
+        std::ofstream(kdl_paths.memcard_path, std::ios::binary).write(orig_mcr.data(), static_cast<std::streamsize>(orig_mcr.size()));
+    }
+    const auto bad_mcr = tmp_root / "ext" / "bad.mcr";
+    std::ofstream(bad_mcr, std::ios::binary) << "NOT_A_CARD";
+    std::string msg;
+    check(!launcher::import_emulator_memcard(kdl_paths, launcher::GameId::Koudelka, bad_mcr, nullptr, &msg),
+          "import_emulator_memcard rejects wrong-size PS1 .mcr");
+
+    const auto good_mcr = tmp_root / "ext" / "duckstation.mcr";
+    {
+        std::vector<char> imp_mcr(131072, 0);
+        imp_mcr[0] = 'M'; imp_mcr[1] = 'C'; imp_mcr[2] = '9';
+        std::ofstream(good_mcr, std::ios::binary).write(imp_mcr.data(), static_cast<std::streamsize>(imp_mcr.size()));
+    }
+    std::filesystem::path kdl_bak;
+    check(launcher::import_emulator_memcard(kdl_paths, launcher::GameId::Koudelka, good_mcr, &kdl_bak, &msg),
+          "import_emulator_memcard imports valid 128 KB PS1 .mcr");
+    check(!kdl_bak.empty() && std::filesystem::is_regular_file(kdl_bak, ec),
+          "import_emulator_memcard automatically backs up previous memcard.mcr before replacing");
+
+    // 2. PS2 Covenant .ps2 validation + import + auto-backup
+    const auto sh2_paths = launcher::resolve_paths(tmp_root, launcher::GameId::Covenant);
+    std::filesystem::create_directories(sh2_paths.game_dir, ec);
+    static constexpr char kPs2Magic[] = "Sony PS2 Memory Card Format ";
+    {
+        std::vector<char> orig_ps2(8650752, 0);
+        std::memcpy(orig_ps2.data(), kPs2Magic, 28);
+        orig_ps2[64] = 'A';
+        std::ofstream(sh2_paths.memcard_path, std::ios::binary).write(orig_ps2.data(), static_cast<std::streamsize>(orig_ps2.size()));
+    }
+    const auto bad_ps2 = tmp_root / "ext" / "bad_hdr.ps2";
+    {
+        std::vector<char> bad(8650752, 0);
+        std::ofstream(bad_ps2, std::ios::binary).write(bad.data(), static_cast<std::streamsize>(bad.size()));
+    }
+    check(!launcher::import_emulator_memcard(sh2_paths, launcher::GameId::Covenant, bad_ps2, nullptr, &msg),
+          "import_emulator_memcard rejects 8 MB PS2 file missing Sony PS2 Memory Card magic");
+
+    const auto good_ps2 = tmp_root / "ext" / "pcsx2_disc2.ps2";
+    {
+        std::vector<char> imp_ps2(8650752, 0);
+        std::memcpy(imp_ps2.data(), kPs2Magic, 28);
+        imp_ps2[64] = 'Z';
+        std::ofstream(good_ps2, std::ios::binary).write(imp_ps2.data(), static_cast<std::streamsize>(imp_ps2.size()));
+    }
+    std::filesystem::path sh2_bak;
+    check(launcher::import_emulator_memcard(sh2_paths, launcher::GameId::Covenant, good_ps2, &sh2_bak, &msg),
+          "import_emulator_memcard imports valid 8 MB PCSX2 .ps2 card");
+    check(!sh2_bak.empty() && std::filesystem::is_regular_file(sh2_bak, ec),
+          "import_emulator_memcard automatically backs up previous memcard.ps2 before replacing");
+
+    std::filesystem::remove_all(tmp_root, ec);
+}
+
 }  // namespace
 
 int main(int argc, char **argv) {
@@ -1916,6 +1982,7 @@ int main(int argc, char **argv) {
     test_card_binder_and_judgment_ring_duel();
     test_turbo_ring_pause();
     test_bug_reporter_collector_and_redaction();
+    test_emulator_memcard_importer();
     test_headless_d2d_renders(dump_dir);
 
     if (SUCCEEDED(hr)) CoUninitialize();

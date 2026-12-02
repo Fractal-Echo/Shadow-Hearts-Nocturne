@@ -2482,6 +2482,91 @@ bool backup_memcard(const LauncherPaths &paths, std::filesystem::path *out_backu
     return true;
 }
 
+bool import_emulator_memcard(const LauncherPaths &paths, GameId game, const std::filesystem::path &src_path,
+                             std::filesystem::path *out_backup_path, std::string *out_msg) {
+    std::error_code ec;
+    if (src_path.empty() || !std::filesystem::is_regular_file(src_path, ec)) {
+        if (out_msg) *out_msg = "Selected save is not a standard memory card file (folder cards are not supported yet).";
+        return false;
+    }
+
+    const bool is_ps1 = (game == GameId::Koudelka);
+    const std::uintmax_t expected_size = is_ps1 ? 131072ull : 8650752ull;
+    const std::uintmax_t actual_size = std::filesystem::file_size(src_path, ec);
+    if (ec || actual_size != expected_size) {
+        if (out_msg) {
+            *out_msg = is_ps1
+                ? "Invalid PS1 memory card: expected an exact 128 KB (131,072 byte) raw .mcr/.mcd file."
+                : "Invalid PS2 memory card: expected an exact 8 MB (8,650,752 byte) PCSX2 .ps2 file.";
+        }
+        return false;
+    }
+
+    std::ifstream in(src_path, std::ios::binary);
+    if (!in) {
+        if (out_msg) *out_msg = "Could not open selected memory card file.";
+        return false;
+    }
+    char hdr[32]{};
+    in.read(hdr, is_ps1 ? 2 : 28);
+    if (!in) {
+        if (out_msg) *out_msg = "Could not read memory card header.";
+        return false;
+    }
+    if (is_ps1) {
+        if (hdr[0] != 'M' || hdr[1] != 'C') {
+            if (out_msg) *out_msg = "Unrecognized PS1 memory card header (expected 'MC' magic).";
+            return false;
+        }
+    } else {
+        static constexpr char kPs2Magic[] = "Sony PS2 Memory Card Format ";
+        if (std::memcmp(hdr, kPs2Magic, 28) != 0) {
+            if (out_msg) *out_msg = "Unrecognized PS2 memory card header (expected Sony PS2 Memory Card Format).";
+            return false;
+        }
+    }
+    in.close();
+
+    if (std::filesystem::exists(paths.memcard_path, ec) &&
+        std::filesystem::equivalent(src_path, paths.memcard_path, ec)) {
+        if (out_msg) *out_msg = "Selected file is already this game's active memory card.";
+        return true;
+    }
+
+    std::filesystem::path bak_path;
+    if (std::filesystem::is_regular_file(paths.memcard_path, ec)) {
+        std::string bak_err;
+        if (!backup_memcard(paths, &bak_path, &bak_err)) {
+            if (out_msg) *out_msg = "Import aborted — could not back up existing memory card: " + bak_err;
+            return false;
+        }
+        if (out_backup_path) *out_backup_path = bak_path;
+    }
+
+    std::filesystem::create_directories(paths.memcard_path.parent_path(), ec);
+    const std::filesystem::path tmp = paths.memcard_path.wstring() + L".import.tmp";
+    std::filesystem::copy_file(src_path, tmp, std::filesystem::copy_options::overwrite_existing, ec);
+    if (ec) {
+        if (out_msg) *out_msg = "Failed to copy memory card: " + ec.message();
+        return false;
+    }
+    std::filesystem::rename(tmp, paths.memcard_path, ec);
+    if (ec) {
+        std::error_code rm_ec;
+        std::filesystem::remove(tmp, rm_ec);
+        if (out_msg) *out_msg = "Failed to activate imported memory card: " + ec.message();
+        return false;
+    }
+
+    if (out_msg) {
+        *out_msg = "Imported " + src_path.filename().string() + " -> " + paths.memcard_path.filename().string();
+        if (!bak_path.empty()) {
+            *out_msg += " (previous card backed up to backups/" + bak_path.filename().string() + ")";
+        }
+    }
+    return true;
+}
+
 bool export_save_bundle(const LauncherPaths &paths, std::filesystem::path *out_bundle_path, std::string *out_msg) {
     std::error_code ec;
     struct Entry {

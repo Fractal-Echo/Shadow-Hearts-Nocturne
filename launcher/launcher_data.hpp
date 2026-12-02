@@ -501,6 +501,8 @@ std::string format_bytes(std::uint64_t bytes);
 // Maintenance & Save Bundle Export / Import actions
 bool delete_save_slot(const LauncherPaths &paths, int slot);
 bool backup_memcard(const LauncherPaths &paths, std::filesystem::path *out_backup_path = nullptr, std::string *out_msg = nullptr);
+bool import_emulator_memcard(const LauncherPaths &paths, GameId game, const std::filesystem::path &src_path,
+                             std::filesystem::path *out_backup_path = nullptr, std::string *out_msg = nullptr);
 bool export_save_bundle(const LauncherPaths &paths, std::filesystem::path *out_bundle_path = nullptr, std::string *out_msg = nullptr);
 bool import_save_bundle(const LauncherPaths &paths, const std::filesystem::path &bundle_path, std::string *out_msg = nullptr);
 int clear_live_caches(const LauncherPaths &paths);

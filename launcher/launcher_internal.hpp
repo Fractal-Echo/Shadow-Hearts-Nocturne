@@ -133,6 +133,44 @@ inline void draw_flag_icon(ID2D1RenderTarget *rt, D2D1_RECT_F r, const std::stri
             rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(r.left + w * 0.5f, r.top + h * 0.5f), h * 0.28f, h * 0.28f), b);
             b->Release();
         }
+    } else if (code == "ru") {
+        // Russian Federation: white / blue / red horizontal tricolor
+        fill_r(D2D1::RectF(r.left, r.top, r.right, r.top + h / 3.0f), col_rgba(248, 248, 248));
+        fill_r(D2D1::RectF(r.left, r.top + h / 3.0f, r.right, r.top + h * 2.0f / 3.0f), col_rgba(0, 57, 166));
+        fill_r(D2D1::RectF(r.left, r.top + h * 2.0f / 3.0f, r.right, r.bottom), col_rgba(213, 43, 30));
+    } else if (code == "ko") {
+        // South Korea: white field, red/blue Taegeuk center + 4 dark corner trigram bars
+        fill_r(r, col_rgba(248, 248, 248));
+        const float cx = r.left + w * 0.5f, cy = r.top + h * 0.5f, rad = h * 0.26f;
+        ID2D1SolidColorBrush *br_r = nullptr, *br_b = nullptr;
+        if (SUCCEEDED(rt->CreateSolidColorBrush(col_rgba(205, 46, 58), &br_r)) && br_r) {
+            rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), rad, rad), br_r);
+            br_r->Release();
+        }
+        if (SUCCEEDED(rt->CreateSolidColorBrush(col_rgba(0, 71, 160), &br_b)) && br_b) {
+            rt->PushAxisAlignedClip(D2D1::RectF(r.left, cy, r.right, r.bottom), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+            rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), rad, rad), br_b);
+            rt->PopAxisAlignedClip();
+            br_b->Release();
+        }
+        const D2D1_COLOR_F ink = col_rgba(24, 24, 28);
+        fill_r(D2D1::RectF(r.left + w * 0.12f, r.top + h * 0.16f, r.left + w * 0.26f, r.top + h * 0.28f), ink);
+        fill_r(D2D1::RectF(r.right - w * 0.26f, r.top + h * 0.16f, r.right - w * 0.12f, r.top + h * 0.28f), ink);
+        fill_r(D2D1::RectF(r.left + w * 0.12f, r.bottom - h * 0.28f, r.left + w * 0.26f, r.bottom - h * 0.16f), ink);
+        fill_r(D2D1::RectF(r.right - w * 0.26f, r.bottom - h * 0.28f, r.right - w * 0.12f, r.bottom - h * 0.16f), ink);
+    } else if (code == "zh-CN" || code == "zh-cn" || code == "zh") {
+        // Simplified Chinese: crimson field + gold canton star accent
+        fill_r(r, col_rgba(222, 41, 16));
+        const D2D1_COLOR_F gold = col_rgba(255, 222, 0);
+        ID2D1SolidColorBrush *bg = nullptr;
+        if (SUCCEEDED(rt->CreateSolidColorBrush(gold, &bg)) && bg) {
+            rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(r.left + w * 0.24f, r.top + h * 0.34f), h * 0.16f, h * 0.16f), bg);
+            rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(r.left + w * 0.42f, r.top + h * 0.20f), h * 0.055f, h * 0.055f), bg);
+            rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(r.left + w * 0.48f, r.top + h * 0.32f), h * 0.055f, h * 0.055f), bg);
+            rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(r.left + w * 0.46f, r.top + h * 0.46f), h * 0.055f, h * 0.055f), bg);
+            rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(r.left + w * 0.38f, r.top + h * 0.56f), h * 0.055f, h * 0.055f), bg);
+            bg->Release();
+        }
     } else {
         // Default: US/English stripes + blue canton
         fill_r(r, col_rgba(245, 245, 248));
