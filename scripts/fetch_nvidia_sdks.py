@@ -6,6 +6,8 @@ Downloads and extracts:
   1. NVIDIA Streamline SDK v2.14.16 (headers + signed x64 interposer/DLSS/Reflex DLLs)
   2. NVIDIA NRD (RayTracingDenoiser) v4.18.0 (headers + HLSL denoising shaders)
   3. NVIDIA RTXDI v3.2.0 (headers + ReSTIR direct-illumination HLSL shaders)
+  4. NVIDIA RTXMU v1.4 (DXR BLAS suballocation & compaction utility for 4 GB VRAM GPUs)
+  5. NVIDIA RTX Remix Runtime remix-1.6.1 x64 (Remix C API + full path-tracing runtime)
 """
 
 from __future__ import annotations
@@ -48,6 +50,20 @@ SDKS = [
         "version": "v3.2.0",
         "url": "https://github.com/NVIDIAGameWorks/RTXDI/archive/refs/tags/v3.2.0.zip",
         "strip_top_dir": True,
+    },
+    {
+        "id": "rtxmu",
+        "name": "NVIDIA RTXMU (DXR BLAS Compaction & Memory Utility)",
+        "version": "v1.4",
+        "url": "https://github.com/NVIDIAGameWorks/RTXMU/archive/refs/tags/v1.4.zip",
+        "strip_top_dir": True,
+    },
+    {
+        "id": "rtx_remix",
+        "name": "NVIDIA RTX Remix Runtime (x64 Release)",
+        "version": "remix-1.6.1",
+        "url": "https://github.com/NVIDIAGameWorks/rtx-remix/releases/download/remix-1.6.1/rtx-remix-for-x64-games-release-remix-1.6.1.zip",
+        "strip_top_dir": False,
     },
 ]
 
