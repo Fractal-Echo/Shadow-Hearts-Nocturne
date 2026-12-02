@@ -301,6 +301,7 @@ void CoopSession::setup_callbacks() {
 
     cb.on_authority_grant = [this](std::uint8_t new_owner, std::uint8_t party_slot,
                                    AuthorityReason reason, std::uint16_t epoch) {
+        if (new_owner >= kMaxPlayers || party_slot >= 4u) return;
         if (epoch < authority_epoch_) return;
         pending_grant_active_ = false;
         authority_epoch_ = epoch;
@@ -1260,7 +1261,6 @@ std::string CoopSession::format_peer_telemetry_snapshot(double tx_kbs, double rx
 }
 
 void CoopSession::write_live_telemetry_if_due(bool force) {
-    // coop-tuning branch: always stream Guest -> Host live telemetry every 1s (no F10 toggle needed)
     const std::uint64_t now = steady_now_ms();
     const std::uint64_t dt_ms = (last_telemetry_ms_ != 0 && now > last_telemetry_ms_) ? (now - last_telemetry_ms_) : 1000u;
     if (!force && last_telemetry_ms_ != 0 && dt_ms < 1000) return;
@@ -1280,6 +1280,7 @@ void CoopSession::write_live_telemetry_if_due(bool force) {
     if (!is_host() && connected_peers() > 1) {
         transport_.send_peer_telemetry(format_peer_telemetry_snapshot(tx_kbs, rx_kbs, retx_pct, direct_cnt));
     }
+    if (!debug_telemetry_) return;
     std::error_code ec;
     const auto path = std::filesystem::temp_directory_path(ec) / "nocturne_coop_live.txt";
     if (ec) return;
@@ -1790,6 +1791,31 @@ void parse_coop_cli_args(int argc, char **argv, GameKind game, LaunchConfig &out
         } else if (a == "--coop-auto-turn") {
             const std::string v = next();
             out.settings.auto_battle_turn = (v != "0" && v != "false" && v != "off");
+        } else if (a == "--coop-relay-combos") {
+            const std::string v = next();
+            out.settings.relay_combos = (v != "0" && v != "false" && v != "off");
+        } else if (a == "--coop-pass-stick") {
+            const std::string v = next();
+            out.settings.pass_the_stick = (v != "0" && v != "false" && v != "off");
+        } else if (a == "--coop-hud") {
+            const std::string v = next();
+            out.settings.show_hud = (v != "0" && v != "false" && v != "off");
+        } else if (a == "--coop-pings") {
+            const std::string v = next();
+            out.settings.allow_pings = (v != "0" && v != "false" && v != "off");
+        } else if (a == "--coop-chat") {
+            const std::string v = next();
+            out.settings.show_chat = (v != "0" && v != "false" && v != "off");
+        } else if (a == "--coop-trophies") {
+            const std::string v = next();
+            out.settings.share_trophies = (v != "0" && v != "false" && v != "off");
+        } else if (a == "--coop-mirror-mc") {
+            const std::string v = next();
+            out.settings.mirror_memcard = (v != "0" && v != "false" && v != "off");
+        } else if (a == "--coop-public") {
+            out.settings.is_public = true;
+        } else if (a == "--coop-note") {
+            out.settings.room_note = next();
         }
     }
 }
@@ -1839,6 +1865,33 @@ std::string build_coop_cli_args(const LaunchConfig &cfg) {
     out += slots;
     if (!cfg.settings.auto_battle_turn) {
         out += " --coop-auto-turn 0";
+    }
+    if (!cfg.settings.relay_combos) {
+        out += " --coop-relay-combos 0";
+    }
+    if (!cfg.settings.pass_the_stick) {
+        out += " --coop-pass-stick 0";
+    }
+    if (!cfg.settings.show_hud) {
+        out += " --coop-hud 0";
+    }
+    if (!cfg.settings.allow_pings) {
+        out += " --coop-pings 0";
+    }
+    if (!cfg.settings.show_chat) {
+        out += " --coop-chat 0";
+    }
+    if (!cfg.settings.share_trophies) {
+        out += " --coop-trophies 0";
+    }
+    if (!cfg.settings.mirror_memcard) {
+        out += " --coop-mirror-mc 0";
+    }
+    if (cfg.settings.is_public) {
+        out += " --coop-public";
+    }
+    if (!cfg.settings.room_note.empty()) {
+        out += " --coop-note " + quote_arg(cfg.settings.room_note);
     }
     return out;
 }

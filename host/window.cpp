@@ -1485,7 +1485,7 @@ void poll_port(int port) {
             }
         }
 
-        const card_game::NpcChallenger *npc = card_game::find_npc_for_map(sg, stage_code);
+        const card_game::NpcChallenger *npc = g_coop.active() ? nullptr : card_game::find_npc_for_map(sg, stage_code);
         if (npc && stage_code != s_last_npc_hint_stage) {
             s_last_npc_hint_stage = stage_code;
             std::lock_guard<std::mutex> lk(g_mod_mutex);
@@ -2258,8 +2258,10 @@ void open_menu(const char *why) {
     g_key_note.clear();
     g_menu.open();
     g_menu.set_key_rows(keymap::kChangeableCount);
-    g_menu_hold.store(true, std::memory_order_release);
-    if (g_pipe) g_pipe->set_paused(true);
+    if (!g_coop.active()) {
+        g_menu_hold.store(true, std::memory_order_release);
+        if (g_pipe) g_pipe->set_paused(true);
+    }
     g_menu_opened_ticks = SDL_GetTicks();
     SDL_SetRelativeMouseMode(SDL_FALSE);  // the pointer can click the entries
     SDL_ShowCursor(SDL_ENABLE);
@@ -5118,18 +5120,9 @@ void show_speed() {
         }
         // Wave F: Optional live SH2 / SH3 Judgment Ring Streak & Strict Ring Challenge telemetry pill
         if (g_ring_hud || g_strict_ring) {
-            auto rd32 = [](std::uint32_t addr) -> std::uint32_t {
-                std::uint32_t v = 0;
-                if (addr + 4u <= ps2::kRamSize) std::memcpy(&v, ps2::g_ram + addr, 4);
-                return v;
-            };
-            std::uint32_t att = 0, hit = 0, perf = 0, miss = 0;
-            if (nocturne::active_ps2_game() == nocturne::Ps2GameProfile::Sh3) {
-                att = rd32(0x00338274u); hit = rd32(0x00338278u); perf = rd32(0x0033827Cu); miss = rd32(0x00338284u);
-            } else if (nocturne::active_ps2_game() == nocturne::Ps2GameProfile::Sh2) {
-                att = rd32(0x002634F8u); hit = rd32(0x002634FCu); perf = rd32(0x00263504u); miss = rd32(0x00263508u);
-            }
-            if (att <= 1000000u && hit <= att && perf <= att && miss <= att) {
+            const auto rs = nocturne::ring::read_ps2_ring_stats(ps2::g_ram, ps2::kRamSize, nocturne::active_ps2_game());
+            if (rs.valid) {
+                const std::uint32_t att = rs.attempts, hit = rs.hits, perf = rs.perfects, miss = rs.misses;
                 const double pct = att > 0 ? (100.0 * static_cast<double>(hit) / static_cast<double>(att)) : 100.0;
                 char rbuf[96];
                 if (g_strict_ring) {

@@ -3795,13 +3795,13 @@ int main(int argc, char **argv) {
                         }
                     }
 
-                    // In-Game Square-to-Challenge NPC Duelist (safe field rooms only, never in battle!)
+                    // In-Game Square-to-Challenge NPC Duelist (safe field rooms only, never in battle or Co-op!)
                     {
                         static std::uint32_t s_last_npc_hint_room = 0u;
                         static bool s_prev_square = false;
-                        const bool in_btl = (sys.mem.ram[0x000B4D5Cu] != 0u);  // non-zero battle turn/state
+                        const bool in_btl = (sys.mem.ram[0x000B4D5Cu] != 0u) || (csnap.room_id == 0u);
                         const bool sq_now = ((~sys.hw.pads[0].buttons) & psx::kPadSquare) != 0;
-                        const auto *room_npc = (!in_btl && kdl_room_stay_ticks >= 4)
+                        const auto *room_npc = (!coop_session.active() && !in_btl && kdl_room_stay_ticks >= 4)
                             ? card_game::find_npc_for_room(cards::SeriesGame::Koudelka, csnap.room_id)
                             : nullptr;
                         if (room_npc && csnap.room_id != s_last_npc_hint_room) {
