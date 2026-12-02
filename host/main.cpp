@@ -908,6 +908,8 @@ int main(int argc, char **argv) {
     };
     // Early CLI scan for --print-abi, --game <sh1|sh2|sh3>, and --game-dll <path>.
     std::string explicit_game_dll;
+    std::string early_game_dir_arg;
+    bool explicit_game_flag = false;
     for (int i = 1; i < argc; ++i) {
         const std::string_view av(argv[i]);
         if (av == "--print-abi") {
@@ -917,9 +919,20 @@ int main(int argc, char **argv) {
             return 0;
         }
         if (av == "--game" && i + 1 < argc) {
+            explicit_game_flag = true;
             nocturne::set_active_ps2_game_from_id(argv[++i]);
+        } else if (av == "--game-dir" && i + 1 < argc) {
+            early_game_dir_arg = argv[++i];
         } else if (av == "--game-dll" && i + 1 < argc) {
             explicit_game_dll = argv[++i];
+        }
+    }
+    if (!explicit_game_flag && !early_game_dir_arg.empty()) {
+        std::filesystem::path gd = std::filesystem::path(early_game_dir_arg).lexically_normal();
+        if (!gd.has_filename() && gd.has_parent_path()) gd = gd.parent_path();
+        const std::string inferred_slug = gd.filename().string();
+        if (!inferred_slug.empty()) {
+            nocturne::set_active_ps2_game_from_id(inferred_slug);
         }
     }
 
@@ -939,6 +952,7 @@ int main(int argc, char **argv) {
             const std::filesystem::path cwd = std::filesystem::current_path(ec);
             const std::string slug = nocturne::active_ps2_game_slug();
             const std::filesystem::path candidates[] = {
+                early_game_dir_arg.empty() ? std::filesystem::path() : std::filesystem::path(early_game_dir_arg),
                 base / "games" / slug,
                 base.parent_path() / "games" / slug,
                 base,
