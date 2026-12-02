@@ -94,12 +94,19 @@ def main() -> int:
         "testers": [{"name": "AliceQA", "role": "Lead Tester", "note": "Custom manual credit", "manual": True}],
         "modders": [],
         "translators": [],
-        "community_helpers": [{"name": "u/RedditGuide", "role": "Nemeton Elder", "tier": 3, "manual": True}],
+        "community_helpers": [{
+            "name": "u/RedditGuide",
+            "role": "Nemeton Elder",
+            "tier": 3,
+            "avatar_url": "https://styles.redditmedia.com/t5_abc/styles/profileIcon_1.png",
+            "manual": True,
+        }],
         "special_thanks": [{"name": "GitHub Stargazers", "role": "Community Stars", "manual": True}],
     }
     merged = sync_credits.merge_credits_roster(existing, auto, "2026-12-02", total_stars=420)
     assert len(merged["supporters"]) == 1 and merged["supporters"][0]["name"] == "KindPatron"
     assert len(merged["community_helpers"]) == 3 and merged["community_helpers"][0]["role"] == "Nemeton Elder"
+    assert merged["community_helpers"][0].get("avatar_url") == "https://styles.redditmedia.com/t5_abc/styles/profileIcon_1.png"
     assert any(e["name"] == "IdeaPerson" and e["role"] == "Idea Architect" for e in merged["community_helpers"])
     assert any(e["name"] == "VisionaryUser" and e["role"] == "Feature Visionary" for e in merged["community_helpers"])
     sg_card = [e for e in merged["special_thanks"] if e["name"] == "GitHub Stargazers"][0]

@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <fstream>
 #include <sstream>
 #include <unordered_map>
@@ -124,14 +125,16 @@ bool parse_credit_object(const std::string &s, std::size_t &i, CreditCategory ca
         if (i >= s.size() || s[i] != ':') return false;
         ++i;
         skip_ws(s, i);
-        if (key == "name" || key == "role" || key == "note" || key == "url" || key == "added") {
+        if (key == "name" || key == "role" || key == "note" || key == "url" || key == "avatar_url" || key == "added") {
             std::string val;
             if (!parse_json_string(s, i, val)) return false;
             if (key == "name") out.name = std::move(val);
             else if (key == "role") out.role = std::move(val);
             else if (key == "note") out.note = std::move(val);
             else if (key == "url") out.url = std::move(val);
-            else if (key == "added") out.added = std::move(val);
+            else if (key == "avatar_url") {
+                if (val.rfind("https://", 0) == 0) out.avatar_url = std::move(val);
+            } else if (key == "added") out.added = std::move(val);
         } else if (key == "manual") {
             if (s.compare(i, 4, "true") == 0) { out.manual = true; i += 4; }
             else if (s.compare(i, 5, "false") == 0) { out.manual = false; i += 5; }
@@ -336,6 +339,49 @@ std::string extract_github_handle(const std::string &url) {
     return rest;
 }
 
+std::string credit_avatar_download_url(const MergedCreditPerson &person) {
+    if (person.avatar_url.rfind("https://", 0) == 0) {
+        return person.avatar_url;
+    }
+    if (!person.github_handle.empty()) {
+        return "https://github.com/" + person.github_handle + ".png?size=96";
+    }
+    return {};
+}
+
+std::string credit_avatar_cache_filename(const MergedCreditPerson &person) {
+    if (person.avatar_url.rfind("https://", 0) == 0) {
+        std::string safe_name;
+        safe_name.reserve(std::min<std::size_t>(person.name.size(), 32));
+        for (char c : person.name) {
+            const unsigned char uc = static_cast<unsigned char>(c);
+            if (std::isalnum(uc) || c == '-' || c == '_') {
+                safe_name.push_back(static_cast<char>(std::tolower(uc)));
+                if (safe_name.size() >= 32) break;
+            }
+        }
+        if (safe_name.empty()) safe_name = "user";
+        // FNV-1a 32-bit hash of avatar_url so updating the URL automatically refreshes the cache.
+        std::uint32_t h = 2166136261u;
+        for (unsigned char c : person.avatar_url) {
+            h ^= c;
+            h *= 16777619u;
+        }
+        static constexpr char kHex[] = "0123456789abcdef";
+        char hex[9];
+        for (int i = 7; i >= 0; --i) {
+            hex[i] = kHex[h & 0xFu];
+            h >>= 4;
+        }
+        hex[8] = '\0';
+        return "custom_" + safe_name + "_" + std::string(hex) + ".img";
+    }
+    if (!person.github_handle.empty()) {
+        return to_lower_ascii(person.github_handle) + ".png";
+    }
+    return {};
+}
+
 bool is_collective_credit_entry(const std::string &name) {
     const std::string low = to_lower_ascii(name);
     return low == "github stargazers" ||
@@ -385,6 +431,7 @@ std::vector<MergedCreditPerson> build_all_merged_people(const CreditsRoster &ros
                 p.name = e.name;
                 p.url = e.url;
                 p.github_handle = extract_github_handle(e.url);
+                p.avatar_url = e.avatar_url;
                 p.newest_added = e.added;
                 people.push_back(std::move(p));
                 merit_masks.push_back(0);
@@ -395,6 +442,9 @@ std::vector<MergedCreditPerson> build_all_merged_people(const CreditsRoster &ros
             if (p.url.empty() && !e.url.empty()) {
                 p.url = e.url;
                 p.github_handle = extract_github_handle(e.url);
+            }
+            if (p.avatar_url.empty() && !e.avatar_url.empty()) {
+                p.avatar_url = e.avatar_url;
             }
             if (e.added > p.newest_added) p.newest_added = e.added;
             if (cat == CreditCategory::Supporters) p.is_supporter = true;
@@ -575,23 +625,32 @@ bool fetch_github_credits(const std::string &channel, CreditsRoster &out_roster)
 
 void LauncherApp::start_credits_avatar_fetch() {
     if (credits_avatars_fetching_.load(std::memory_order_acquire)) return;
-    std::vector<std::string> handles;
+    struct AvatarJob {
+        std::string filename;
+        std::string url;
+    };
+    std::vector<AvatarJob> jobs;
+    std::unordered_map<std::string, bool> seen_files;
     const auto all = build_merged_credit_people(credits_roster_, CreditCategory::All, CreditSort::AlphaAZ);
     const std::filesystem::path av_dir = state_.paths.root_dir / "cache" / "avatars";
     for (const auto &p : all) {
-        if (p.github_handle.empty()) continue;
+        const std::string fname = credit_avatar_cache_filename(p);
+        const std::string dl_url = credit_avatar_download_url(p);
+        if (fname.empty() || dl_url.empty()) continue;
+        if (seen_files[fname]) continue;
+        seen_files[fname] = true;
         std::error_code ec;
-        const std::filesystem::path dst = av_dir / (to_lower_ascii(p.github_handle) + ".png");
+        const std::filesystem::path dst = av_dir / fname;
         if (!std::filesystem::exists(dst, ec) || std::filesystem::file_size(dst, ec) < 64) {
-            handles.push_back(p.github_handle);
+            jobs.push_back({fname, dl_url});
         }
     }
-    if (handles.empty()) return;
+    if (jobs.empty()) return;
 
     credits_avatars_fetching_.store(true, std::memory_order_release);
     if (credits_avatar_thread_.joinable()) credits_avatar_thread_.join();
     HWND notify_hwnd = hwnd_;
-    credits_avatar_thread_ = std::thread([this, handles = std::move(handles), av_dir, notify_hwnd]() {
+    credits_avatar_thread_ = std::thread([this, jobs = std::move(jobs), av_dir, notify_hwnd]() {
         using FnUrlDownloadToFileW = HRESULT(WINAPI *)(void *, LPCWSTR, LPCWSTR, DWORD, void *);
         HMODULE mod = LoadLibraryW(L"urlmon.dll");
         if (!mod) {
@@ -607,11 +666,11 @@ void LauncherApp::start_credits_avatar_fetch() {
         std::error_code ec;
         std::filesystem::create_directories(av_dir, ec);
         bool any_ok = false;
-        for (const auto &h : handles) {
+        for (const auto &job : jobs) {
             if (credits_avatars_stop_.load(std::memory_order_acquire)) break;
-            const std::filesystem::path dst = av_dir / (to_lower_ascii(h) + ".png");
-            const std::filesystem::path tmp = av_dir / (to_lower_ascii(h) + ".png.tmp");
-            const std::wstring wurl = L"https://github.com/" + utf8_to_wide(h) + L".png?size=96";
+            const std::filesystem::path dst = av_dir / job.filename;
+            const std::filesystem::path tmp = av_dir / (job.filename + ".tmp");
+            const std::wstring wurl = utf8_to_wide(job.url);
             const HRESULT hr = fn(nullptr, wurl.c_str(), tmp.wstring().c_str(), 0, nullptr);
             if (SUCCEEDED(hr) && std::filesystem::exists(tmp, ec) && std::filesystem::file_size(tmp, ec) >= 64) {
                 std::filesystem::rename(tmp, dst, ec);
@@ -742,12 +801,12 @@ void LauncherApp::render_credits_view(ID2D1RenderTarget *rt, D2D1_RECT_F view, c
                   DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
     };
 
-    // Helper: draw circular GitHub avatar (or styled gothic monogram fallback)
+    // Helper: draw circular avatar (custom avatar_url, GitHub avatar, or styled gothic monogram fallback)
     auto draw_circular_avatar = [&](D2D1_POINT_2F center, float radius, const MergedCreditPerson &p, D2D1_COLOR_F ring_col) {
         bool drew_bmp = false;
-        if (!p.github_handle.empty()) {
-            const std::filesystem::path av_path =
-                state_.paths.root_dir / "cache" / "avatars" / (to_lower_ascii(p.github_handle) + ".png");
+        const std::string av_fname = credit_avatar_cache_filename(p);
+        if (!av_fname.empty()) {
+            const std::filesystem::path av_path = state_.paths.root_dir / "cache" / "avatars" / av_fname;
             std::error_code ec;
             if (std::filesystem::exists(av_path, ec)) {
                 if (ID2D1Bitmap *bmp = load_bitmap_cached(rt, av_path, 96, 96)) {

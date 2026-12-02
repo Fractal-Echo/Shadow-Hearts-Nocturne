@@ -2033,6 +2033,60 @@ void test_credits_roster_parse_and_sort() {
     const auto mod_only = launcher::build_merged_credit_people(r, launcher::CreditCategory::Modders, launcher::CreditSort::Featured);
     check(mod_only.size() == 1 && mod_only[0].name == "AliceQA" && mod_only[0].rank == 1,
           "Category filter returns only people holding a badge in that category with #1 Gold podium");
+
+    // Verify optional custom avatar_url parsing (HTTPS-only), cache key hashing, and GitHub fallback
+    const std::string custom_av_json = R"({
+      "version": 1,
+      "community_helpers": [
+        {
+          "name": "u/FirstVoice",
+          "role": "Community Helper",
+          "url": "https://www.reddit.com/user/FirstVoice",
+          "avatar_url": "https://styles.redditmedia.com/t5_abc/styles/profileIcon_1.png",
+          "manual": true
+        },
+        {
+          "name": "u/UnsafeAvatar",
+          "role": "Community Helper",
+          "url": "https://www.reddit.com/user/UnsafeAvatar",
+          "avatar_url": "http://insecure.example/pic.png",
+          "manual": true
+        },
+        {
+          "name": "GhUser",
+          "role": "Field Helper",
+          "url": "https://github.com/GhUser",
+          "manual": false
+        }
+      ]
+    })";
+    launcher::CreditsRoster av_r;
+    check(launcher::parse_credits_json(custom_av_json, av_r) && av_r.community_helpers.size() == 3,
+          "parse_credits_json parses custom avatar_url entries cleanly");
+    const auto av_people = launcher::build_merged_credit_people(av_r, launcher::CreditCategory::All, launcher::CreditSort::AlphaAZ);
+    check(av_people.size() == 3, "custom avatar test builds 3 merged people");
+    const launcher::MergedCreditPerson *gh_p = nullptr;
+    const launcher::MergedCreditPerson *red_p = nullptr;
+    const launcher::MergedCreditPerson *unsafe_p = nullptr;
+    for (const auto &p : av_people) {
+        if (p.name == "GhUser") gh_p = &p;
+        else if (p.name == "u/FirstVoice") red_p = &p;
+        else if (p.name == "u/UnsafeAvatar") unsafe_p = &p;
+    }
+    check(red_p && launcher::credit_avatar_download_url(*red_p) == "https://styles.redditmedia.com/t5_abc/styles/profileIcon_1.png" &&
+          launcher::credit_avatar_cache_filename(*red_p).rfind("custom_ufirstvoice_", 0) == 0,
+          "HTTPS avatar_url resolves custom download URL and hashed portable cache filename");
+    if (red_p) {
+        launcher::MergedCreditPerson red_updated = *red_p;
+        red_updated.avatar_url = "https://styles.redditmedia.com/t5_abc/styles/profileIcon_2.png";
+        check(launcher::credit_avatar_cache_filename(*red_p) != launcher::credit_avatar_cache_filename(red_updated),
+              "Updating avatar_url produces a distinct cache filename to auto-refresh cached avatars");
+    }
+    check(unsafe_p && unsafe_p->avatar_url.empty() && launcher::credit_avatar_download_url(*unsafe_p).empty(),
+          "Non-HTTPS avatar_url is rejected and falls back to gothic monogram");
+    check(gh_p && launcher::credit_avatar_download_url(*gh_p) == "https://github.com/GhUser.png?size=96" &&
+          launcher::credit_avatar_cache_filename(*gh_p) == "ghuser.png",
+          "GitHub profile without custom avatar_url retains exact legacy GitHub avatar URL and cache filename");
 }
 
 }  // namespace

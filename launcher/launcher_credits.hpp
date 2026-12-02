@@ -27,6 +27,7 @@ struct CreditEntry {
     std::string role;
     std::string note;
     std::string url;
+    std::string avatar_url;  // Optional explicit HTTPS avatar image URL (e.g. Reddit CDN)
     std::string added;  // YYYY-MM-DD (used for Newest sort)
     int count = 0;      // Optional verified issue/PR count
     int tier = 1;       // 1..4 (3+ renders double-ring seal)
@@ -83,6 +84,7 @@ struct MergedCreditPerson {
     std::string name;
     std::string url;
     std::string github_handle;  // Extracted from https://github.com/<handle> if personal profile
+    std::string avatar_url;     // Optional explicit HTTPS avatar image URL (overrides GitHub avatar)
     std::string newest_added;
     bool is_supporter = false;
     bool stargazer = false;
@@ -100,6 +102,10 @@ struct MergedCreditPerson {
 
 // Extract GitHub username from a personal profile URL (returns empty for repo/non-GitHub URLs).
 std::string extract_github_handle(const std::string &url);
+
+// Resolve the remote HTTPS avatar URL (explicit avatar_url or GitHub avatar) and portable cache filename.
+std::string credit_avatar_download_url(const MergedCreditPerson &person);
+std::string credit_avatar_cache_filename(const MergedCreditPerson &person);
 
 // True for the two pinned collective bottom cards ("GitHub Stargazers" & "Shadow Hearts Community").
 bool is_collective_credit_entry(const std::string &name);
