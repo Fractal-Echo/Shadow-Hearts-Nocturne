@@ -71,10 +71,10 @@ constexpr Command kCtlCmds[kCtlEntries] = {
 };
 
 // PS1 (Koudelka) Settings Tabs — strictly PS1-specific + shared controls (zero PS2 settings)
-constexpr int kPs1GfxEntries = 16;
+constexpr int kPs1GfxEntries = 17;
 constexpr Command kPs1GfxCmds[kPs1GfxEntries] = {
     Command::experimental_beta,
-    Command::ps1_renderer, Command::ps1_scale, Command::ps1_pgxp, Command::ps1_filter_3d,
+    Command::ps1_renderer, Command::ps1_scale, Command::ps1_pgxp, Command::ps1_filter_3d, Command::anisotropy,
     Command::aspect, Command::fullscreen, Command::ps1_vsync, Command::sharp_2d,
     Command::fmv_upscale, Command::ps1_hdr_mode, Command::ps1_hdr_peak, Command::ps1_hdr_paper,
     Command::perf_hud, Command::reset_graphics, Command::none
@@ -106,7 +106,6 @@ bool is_beta_command(Command c) {
     case Command::fmv_keep_43:
     case Command::fmv_upscale:
     case Command::gameplay_60fps:
-    case Command::force_bilinear_3d:
     case Command::ssaa_downsample:
     case Command::scanlines:
     case Command::crt_mask:
@@ -545,10 +544,10 @@ SettingRowInfo describe_setting_row(SettingsTab tab, int i, const Values &v, boo
             r.help = nocturne::i18n::tr("launcher.settings.anisotropy_tip", "Sharpens 3D textures at oblique angles (16x recommended for crisp models & floors).");
             return r;
         case Command::force_bilinear_3d:
-            r.label = "[BETA] " + nocturne::i18n::tr("launcher.settings.force_bilinear_3d", "Forced Bilinear 3D Filtering");
+            r.label = nocturne::i18n::tr("launcher.settings.force_bilinear_3d", "Forced Bilinear 3D Filtering");
             r.kind = WidgetKind::toggle;
             r.toggle_on = v.force_bilinear_3d;
-            r.help = nocturne::i18n::tr("launcher.settings.force_bilinear_3d_tip", "[BETA] Forces bilinear filtering on 3D triangles (like PCSX2 Forced Bilinear) while keeping 2D menus & fonts crisp.");
+            r.help = nocturne::i18n::tr("launcher.settings.force_bilinear_3d_tip", "Forces bilinear filtering on 3D triangles (like PCSX2 Forced Bilinear) while keeping 2D menus & fonts crisp.");
             return r;
         case Command::ssaa_downsample:
             r.label = "[BETA] " + nocturne::i18n::tr("launcher.settings.ssaa_downsample", "Lanczos-2 SSAA Downsampling");

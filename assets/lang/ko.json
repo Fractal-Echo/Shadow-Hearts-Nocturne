@@ -632,7 +632,7 @@
     "launcher.settings.fmv_keep_43_tip": "[BETA] 사전 렌더링된 PS2 FMV 컷신 재생 시 와이드스크린 늘어남/잘림을 방지합니다.",
     "launcher.settings.force_bilinear_3d": "강제 바이리니어 3D 필터링",
     "launcher.settings.force_bilinear_3d_sub": "픽셀이 도드라진 포인트 샘플링 PS2 캐릭터 및 배경 텍스처를 부드럽게 처리",
-    "launcher.settings.force_bilinear_3d_tip": "[BETA] 2D 메뉴와 글꼴은 선명하게 유지하면서 3D 삼각형에 바이리니어 필터링을 강제 적용합니다(PCSX2 강제 바이리니어와 동일).",
+    "launcher.settings.force_bilinear_3d_tip": "2D 메뉴와 글꼴은 선명하게 유지하면서 3D 삼각형에 바이리니어 필터링을 강제 적용합니다(PCSX2 강제 바이리니어와 동일).",
     "launcher.settings.ssaa_downsample": "Lanczos-2 SSAA 다운샘플링",
     "launcher.settings.ssaa_downsample_sub": "16-탭 안티링잉 초고해상도 다운샘플 (4x-8x 배율에 이상적)",
     "launcher.settings.ssaa_downsample_tip": "[BETA] 선명한 4x4 Lanczos-2 복원 커널을 사용해 고스팅 없는 진정한 슈퍼샘플 안티앨리어싱을 구현합니다.",
@@ -849,6 +849,9 @@
     "launcher.settings.volume_boost": "볼륨 부스트 허용 (최대 200%)",
     "launcher.settings.volume_boost_sub": "소프트 리미터와 함께 마스터 볼륨 105%-200% 잠금 해제",
     "launcher.settings.volume_boost_tip": "소프트 니 리미터로 클리핑을 방지하면서 마스터 볼륨을 최대 200%까지 높여 조용한 게임 소리를 증폭합니다.",
-    "qm.audio.mute": "오디오 음소거"
+    "qm.audio.mute": "오디오 음소거",
+    "launcher.settings.original_hw": "원본 콘솔 설정",
+    "launcher.settings.original_hw_tip": "원본 콘솔 그대로의 화면으로 설정합니다 (1x 해상도, Nearest 텍스처, AF 1x, PS1 디더링 ON, 4:3, 베타 OFF).",
+    "launcher.settings.original_hw_toast": "원본 콘솔 프리셋을 적용했습니다 (1x, Nearest, AF 1x, 4:3, 베타 OFF)."
   }
 }

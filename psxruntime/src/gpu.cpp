@@ -77,6 +77,13 @@ void Gpu::set_filter_3d(int mode) noexcept {
     }
 }
 
+void Gpu::set_anisotropy(int aniso) noexcept {
+    anisotropy = (aniso >= 16) ? 16 : (aniso >= 8 ? 8 : (aniso >= 4 ? 4 : 1));
+    if (hw_) {
+        hw_->set_anisotropy(anisotropy);
+    }
+}
+
 void Gpu::set_disable_dithering(bool disable) noexcept {
     disable_dithering = disable;
     if (hw_) {
@@ -455,6 +462,7 @@ void Gpu::draw_triangle(const Vertex &v0, const Vertex &v1, const Vertex &v2,
             return hv;
         };
         hw_->set_filter_mode((filter_3d > 0) ? filter_3d : (sharp_3d ? 2 : 0));
+        hw_->set_anisotropy(anisotropy);
         const HwVertex hv0 = make_hv(v0);
         const HwVertex hv1 = make_hv(v1);
         const HwVertex hv2 = make_hv(v2);

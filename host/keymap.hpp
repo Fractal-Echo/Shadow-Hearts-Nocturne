@@ -49,9 +49,9 @@ struct Config {
     int gameplay_60fps = 0;    // [BETA] 0 = stock 30fps gameplay, 1 = 60fps gameplay (From the New World live; FMV-safe)
     int hud_anchor = 0;        // 0 = Off (stock), 1 = Ultrawide Only (21:9/32:9), 2 = All Widescreen (16:10+)
     int anisotropy = 16;       // 1 = Off, 4 = 4x, 8 = 8x, 16 = 16x (default 16x for crisp 3D textures)
-    int force_bilinear_3d = 0; // [BETA] 1 = force bilinear filtering on point-sampled 3D triangles
+    int force_bilinear_3d = 1; // 1 = force bilinear filtering on point-sampled 3D triangles (default ON)
     int ssaa_downsample = 0;   // [BETA] 1 = 4x4 Lanczos-2 anti-ringing super-res downsample filter
-    int dedither = 0;          // 0 = Authentic PS1 4x4 Bayer Dither (stock), 1 = 24-Bit Smooth De-Dither
+    int dedither = 1;          // 1 = 24-Bit Smooth De-Dither (default ON), 0 = Authentic PS1 4x4 Bayer Dither
     int visual_preset = 0;     // 0 = Custom/Raw, 1 = Gothic Noir, 2 = Crisp Classic, 3 = Vibrant HD
     int cas_sharpen = 0;       // Wave G: AMD CAS Contrast-Adaptive Sharpening (0..100%; 1 treated as 50% for Koudelka legacy)
     int fsr_upscale = 0;       // Wave G: 0 = Off, 1 = FSR 1.0 Quality (EASU+RCAS), 2 = FSR 1.0 Ultra

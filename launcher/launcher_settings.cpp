@@ -17,13 +17,53 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
     const std::string title_str = is_ps1
         ? nocturne::i18n::tr("launcher.settings.title_ps1", "Koudelka — PS1 Game & Engine Settings")
         : nocturne::i18n::tr("launcher.settings.title_ps2", "PS2 Game & Engine Settings");
-    draw_text(rt, title_str, fmt_h1_, D2D1::RectF(x, y0, x + w - 420.0f, y0 + 30), pal.accent);
+    const float bbw = 248.0f;
+    const float rbw = 132.0f;
+    const float ohw = 148.0f;
+    draw_text(rt, title_str, fmt_h1_, D2D1::RectF(x, y0, x + w - bbw - rbw - ohw - 28.0f, y0 + 30), pal.accent);
 
-    // Reset to Defaults button (clears all per-game settings AND resets Experimental/Beta OFF)
+    // 1-Click Original Hardware button (authentic stock PS1/PS2 console look for purists)
     {
-        const float rbw = 140.0f;
-        const float bbw = 258.0f;
-        const D2D1_RECT_F rbr{x + w - bbw - rbw - 10.0f, y0 + 1.0f, x + w - bbw - 10.0f, y0 + 30.0f};
+        const D2D1_RECT_F ohr{x + w - bbw - rbw - ohw - 16.0f, y0 + 1.0f, x + w - bbw - rbw - 16.0f, y0 + 30.0f};
+        draw_button(rt, "set_original_hw", ohr,
+                    nocturne::i18n::tr("launcher.settings.original_hw", "Original Hardware"),
+                    pal.card_bg, pal.border, pal.text_dim, false, [this]() {
+                        audio_.play(SoundCue::Click);
+                        Settings stock{};
+                        stock.scale = 1;
+                        stock.aspect = 0; // 0 = 4:3 (stock)
+                        stock.true_widescreen = false;
+                        stock.anisotropy = 1;
+                        stock.force_bilinear_3d = false;
+                        stock.filter_3d = 0;
+                        stock.dedither = false;
+                        stock.visual_preset = 0;
+                        stock.experimental_beta = false;
+                        // Preserve user pack/mod/cheat order lists and Launcher UI preferences
+                        stock.texture_packs = state_.settings.texture_packs;
+                        stock.video_packs = state_.settings.video_packs;
+                        stock.active_mods = state_.settings.active_mods;
+                        stock.active_cheats = state_.settings.active_cheats;
+                        stock.launcher_fullscreen = state_.settings.launcher_fullscreen;
+                        stock.launcher_hide_on_play = state_.settings.launcher_hide_on_play;
+                        stock.launcher_hero_screenshot = state_.settings.launcher_hero_screenshot;
+                        stock.launcher_chimes = state_.settings.launcher_chimes;
+                        stock.chime_volume = state_.settings.chime_volume;
+                        stock.cover_mode = state_.settings.cover_mode;
+                        state_.settings = stock;
+                        global_cfg_.experimental_beta = false;
+                        save_global_config(state_.paths.root_dir, global_cfg_);
+                        persist_settings();
+                        show_toast(nocturne::i18n::tr("launcher.settings.original_hw_toast",
+                                                      "Applied authentic Original Hardware preset (1x, Nearest, 1x AF, 4:3, Beta OFF)."));
+                    });
+        register_tooltip(ohr, nocturne::i18n::tr("launcher.settings.original_hw_tip",
+                                                 "Snap this game to authentic stock console visuals (1x resolution, Nearest textures, 1x AF, PS1 dither ON, 4:3 aspect, Beta OFF)."));
+    }
+
+    // Reset to Defaults button (restores clean Hybrid PC-Port defaults AND resets Experimental/Beta OFF)
+    {
+        const D2D1_RECT_F rbr{x + w - bbw - rbw - 8.0f, y0 + 1.0f, x + w - bbw - 8.0f, y0 + 30.0f};
         draw_button(rt, "set_reset_defaults", rbr,
                     nocturne::i18n::tr("launcher.settings.reset_defaults", "Reset Defaults"),
                     pal.card_bg, pal.border, pal.text_dim, false, [this]() {
@@ -54,7 +94,7 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
 
     // Master Experimental / Beta Gate toggle pill right in the Settings header
     {
-        const float bw = 258.0f;
+        const float bw = bbw;
         const D2D1_RECT_F br{x + w - bw, y0 + 1.0f, x + w, y0 + 30.0f};
         const std::string blbl = beta_on
             ? nocturne::i18n::tr("launcher.beta.pill_on", "[BETA] Experimental: ON (Own Risk)")
@@ -310,7 +350,7 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                         state_.settings.perf_hud, pal, [this](bool v) { state_.settings.perf_hud = v; persist_settings(); });
 
         // Right column: strictly PS1 or strictly PS2 GPU panel
-        panel(rx, by, cw, is_ps1 ? (beta_on ? 396.0f : 340.0f) : (beta_on ? 830.0f : 526.0f),
+        panel(rx, by, cw, is_ps1 ? (beta_on ? 452.0f : 396.0f) : (beta_on ? 830.0f : 574.0f),
               is_ps1
                   ? nocturne::i18n::tr("launcher.settings.kdl_hdr", "KOUDELKA PS1 GPU REMASTER")
                   : nocturne::i18n::tr("launcher.settings.ps2_hdr", "PS2 GS & PRESENTATION TUNING"));
@@ -344,6 +384,20 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                                    state_.settings.filter_3d = std::clamp(idx, 0, 2); persist_settings();
                                });
             cy += 56.0f;
+            {
+                const int af_idx = state_.settings.anisotropy >= 16 ? 3 : (state_.settings.anisotropy >= 8 ? 2 : (state_.settings.anisotropy >= 4 ? 1 : 0));
+                draw_segmented_row(rt, "set_kdl_anisotropy", rx + 6, cy, cw - 12,
+                                   nocturne::i18n::tr("launcher.settings.anisotropy", "Anisotropic Texture Filtering"),
+                                   {"1x", "4x", "8x", "16x"}, af_idx, pal, [this](int idx) {
+                                       static constexpr int kAf[4] = {1, 4, 8, 16};
+                                       state_.settings.anisotropy = kAf[std::clamp(idx, 0, 3)];
+                                       persist_settings();
+                                   });
+                register_tooltip(D2D1::RectF(rx + 6, cy, rx + cw - 6, cy + 50.0f),
+                                 nocturne::i18n::tr("launcher.settings.anisotropy_tip",
+                                                    "Sharpens 3D textures at oblique angles (16x recommended for crisp models & floors)."));
+            }
+            cy += 56.0f;
             draw_segmented_row(rt, "set_kdl_preset", rx + 6, cy, cw - 12,
                                nocturne::i18n::tr("launcher.settings.kdl_preset", "Koudelka Visual Preset"),
                                {"Raw PS1", "Noir", "Crisp", "Vibrant", "Candle"}, std::clamp(state_.settings.visual_preset, 0, 4), pal, [this](int idx) {
@@ -375,6 +429,14 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                                                     "Sharpens 3D textures at oblique angles (16x recommended for crisp models & floors)."));
             }
             cy += 56.0f;
+            draw_toggle_row(rt, "set_force_bilinear_3d", rx + 6, cy, cw - 12,
+                            nocturne::i18n::tr("launcher.settings.force_bilinear_3d", "Forced Bilinear 3D Filtering"),
+                            nocturne::i18n::tr("launcher.settings.force_bilinear_3d_sub", "Smooths pixelated point-sampled PS2 character & world textures"),
+                            state_.settings.force_bilinear_3d, pal, [this](bool v) { state_.settings.force_bilinear_3d = v; persist_settings(); });
+            register_tooltip(D2D1::RectF(rx + 6, cy, rx + cw - 6, cy + 44.0f),
+                             nocturne::i18n::tr("launcher.settings.force_bilinear_3d_tip",
+                                                "Forces bilinear filtering on 3D triangles (like PCSX2 Forced Bilinear) while keeping 2D menus & fonts crisp."));
+            cy += 48.0f;
             if (beta_on) {
                 draw_toggle_row(rt, "set_fmv_keep_43", rx + 6, cy, cw - 12,
                                 "[BETA] " + nocturne::i18n::tr("launcher.settings.fmv_keep_43", "Keep FMVs in 4:3 Aspect"),
@@ -412,14 +474,6 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                 register_tooltip(D2D1::RectF(rx + 6, cy, rx + cw - 6, cy + 44.0f),
                                  nocturne::i18n::tr("launcher.settings.gameplay_60fps_tip",
                                                     "[BETA] Unlocks 60 FPS field/battle gameplay in From the New World (auto-reverts to 30 FPS during FMVs). Covenant requires per-game timing hooks."));
-                cy += 48.0f;
-                draw_toggle_row(rt, "set_force_bilinear_3d", rx + 6, cy, cw - 12,
-                                "[BETA] " + nocturne::i18n::tr("launcher.settings.force_bilinear_3d", "Forced Bilinear 3D Filtering"),
-                                nocturne::i18n::tr("launcher.settings.force_bilinear_3d_sub", "Smooths pixelated point-sampled PS2 character & world textures"),
-                                state_.settings.force_bilinear_3d, pal, [this](bool v) { state_.settings.force_bilinear_3d = v; persist_settings(); });
-                register_tooltip(D2D1::RectF(rx + 6, cy, rx + cw - 6, cy + 44.0f),
-                                 nocturne::i18n::tr("launcher.settings.force_bilinear_3d_tip",
-                                                    "[BETA] Forces bilinear filtering on 3D triangles (like PCSX2 Forced Bilinear) while keeping 2D menus & fonts crisp."));
                 cy += 48.0f;
                 draw_toggle_row(rt, "set_ssaa_downsample", rx + 6, cy, cw - 12,
                                 "[BETA] " + nocturne::i18n::tr("launcher.settings.ssaa_downsample", "Lanczos-2 SSAA Downsampling"),

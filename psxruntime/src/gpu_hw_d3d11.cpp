@@ -33,7 +33,7 @@ cbuffer Constants : register(b0) {
     int u_filter_mode;        // 0=Nearest, 1=Bilinear, 2=Sharp-3D
     int u_scale;
     int u_disable_dithering;  // 1=24-Bit Smooth De-Dither, 0=Authentic PS1 4x4 Bayer Dither
-    int u_pad1;
+    int u_anisotropy;         // 1=Off, 4, 8, 16 (analytical 3D anisotropic filtering)
 };
 
 Texture2D<uint> VramTex : register(t0);
@@ -112,6 +112,55 @@ float3 unpack_rgb555(uint p) {
     return float3(r8, g8, b8) / 255.0f;
 }
 
+float3 sample_psx_bilinear(float2 uv2, float2 fw, uint tp_x, uint tp_y, uint depth,
+                           uint cl_x, uint cl_y, uint tw,
+                           int min_u, int min_v, int max_u, int max_v,
+                           bool semi_trans, bool tex_semi_bit, uint center, int filter_mode) {
+    float u_f = uv2.x;
+    float v_f = uv2.y;
+    if (filter_mode == 2) {
+        // Derivative-aware Sharp-3D bilinear: keeps close-up texels crisp while relaxing to
+        // smooth bilinear on small/moving 3D character texels so skin textures never crawl.
+        float2 gain = clamp(1.0f / fw, 1.0f, 2.25f);
+        float2 fl = floor(uv2);
+        float2 fr = frac(uv2);
+        float2 s = clamp((fr - 0.5f) * gain + 0.5f, 0.0f, 1.0f);
+        s = s * s * (3.0f - 2.0f * s);
+        u_f = fl.x + s.x;
+        v_f = fl.y + s.y;
+    }
+    int u0 = int(floor(u_f));
+    int v0 = int(floor(v_f));
+    float fx = frac(u_f);
+    float fy = frac(v_f);
+
+    int cu0 = clamp(u0,     min_u, max_u);
+    int cu1 = clamp(u0 + 1, min_u, max_u);
+    int cv0 = clamp(v0,     min_v, max_v);
+    int cv1 = clamp(v0 + 1, min_v, max_v);
+
+    uint t00 = sample_vram_texel(cu0, cv0, tp_x, tp_y, depth, cl_x, cl_y, tw);
+    uint t10 = sample_vram_texel(cu1, cv0, tp_x, tp_y, depth, cl_x, cl_y, tw);
+    uint t01 = sample_vram_texel(cu0, cv1, tp_x, tp_y, depth, cl_x, cl_y, tw);
+    uint t11 = sample_vram_texel(cu1, cv1, tp_x, tp_y, depth, cl_x, cl_y, tw);
+
+    // Never blend across transparent cutouts OR across opaque/semi-transparent texel boundaries
+    bool ok00 = (t00 != 0u) && (!semi_trans || (((t00 & 0x8000u) != 0u) == tex_semi_bit));
+    bool ok10 = (t10 != 0u) && (!semi_trans || (((t10 & 0x8000u) != 0u) == tex_semi_bit));
+    bool ok01 = (t01 != 0u) && (!semi_trans || (((t01 & 0x8000u) != 0u) == tex_semi_bit));
+    bool ok11 = (t11 != 0u) && (!semi_trans || (((t11 & 0x8000u) != 0u) == tex_semi_bit));
+
+    float w00 = ok00 ? ((1.0f - fx) * (1.0f - fy)) : 0.0f;
+    float w10 = ok10 ? (fx * (1.0f - fy)) : 0.0f;
+    float w01 = ok01 ? ((1.0f - fx) * fy) : 0.0f;
+    float w11 = ok11 ? (fx * fy) : 0.0f;
+    float wsum = w00 + w10 + w01 + w11;
+    return (wsum > 0.001f)
+        ? ((unpack_rgb555(t00) * w00 + unpack_rgb555(t10) * w10 +
+            unpack_rgb555(t01) * w01 + unpack_rgb555(t11) * w11) / wsum)
+        : unpack_rgb555(center);
+}
+
 float4 ps_main(PSIn i) : SV_Target {
     uint flags = i.dw_fl.z;
 
@@ -148,35 +197,9 @@ float4 ps_main(PSIn i) : SV_Target {
         int max_v  = int((uvb >> 24u) & 0xFFu);
 
         if (is_3d_poly && u_filter_mode > 0) {
-            float u_f = i.uv.x;
-            float v_f = i.uv.y;
-            if (u_filter_mode == 2) {
-                // Derivative-aware Sharp-3D bilinear: keeps close-up texels crisp while relaxing to
-                // smooth bilinear on small/moving 3D character texels so skin textures never crawl.
-                float2 uv2 = float2(u_f, v_f);
-                float2 fw = max(fwidth(uv2), float2(1e-4f, 1e-4f));
-                float2 gain = clamp(1.0f / fw, 1.0f, 2.25f);
-                float2 fl = floor(uv2);
-                float2 fr = frac(uv2);
-                float2 s = clamp((fr - 0.5f) * gain + 0.5f, 0.0f, 1.0f);
-                s = s * s * (3.0f - 2.0f * s);
-                u_f = fl.x + s.x;
-                v_f = fl.y + s.y;
-            }
-            int u0 = int(floor(u_f));
-            int v0 = int(floor(v_f));
-            float fx = frac(u_f);
-            float fy = frac(v_f);
-
-            int cu0 = clamp(u0,     min_u, max_u);
-            int cu1 = clamp(u0 + 1, min_u, max_u);
-            int cv0 = clamp(v0,     min_v, max_v);
-            int cv1 = clamp(v0 + 1, min_v, max_v);
-
-            uint t00 = sample_vram_texel(cu0, cv0, tp_x, tp_y, depth, cl_x, cl_y, tw);
-            uint t10 = sample_vram_texel(cu1, cv0, tp_x, tp_y, depth, cl_x, cl_y, tw);
-            uint t01 = sample_vram_texel(cu0, cv1, tp_x, tp_y, depth, cl_x, cl_y, tw);
-            uint t11 = sample_vram_texel(cu1, cv1, tp_x, tp_y, depth, cl_x, cl_y, tw);
+            float2 duv_dx = ddx(i.uv);
+            float2 duv_dy = ddy(i.uv);
+            float2 fw = max(abs(duv_dx) + abs(duv_dy), float2(1e-4f, 1e-4f));
 
             int ctu = clamp(int(floor(i.uv.x + 0.5f)), min_u, max_u);
             int ctv = clamp(int(floor(i.uv.y + 0.5f)), min_v, max_v);
@@ -184,21 +207,40 @@ float4 ps_main(PSIn i) : SV_Target {
             if (center == 0u) discard;
             tex_semi_bit = (center & 0x8000u) != 0u;
 
-            // Never blend across transparent cutouts OR across opaque/semi-transparent texel boundaries
-            bool ok00 = (t00 != 0u) && (!semi_trans || (((t00 & 0x8000u) != 0u) == tex_semi_bit));
-            bool ok10 = (t10 != 0u) && (!semi_trans || (((t10 & 0x8000u) != 0u) == tex_semi_bit));
-            bool ok01 = (t01 != 0u) && (!semi_trans || (((t01 & 0x8000u) != 0u) == tex_semi_bit));
-            bool ok11 = (t11 != 0u) && (!semi_trans || (((t11 & 0x8000u) != 0u) == tex_semi_bit));
-
-            float w00 = ok00 ? ((1.0f - fx) * (1.0f - fy)) : 0.0f;
-            float w10 = ok10 ? (fx * (1.0f - fy)) : 0.0f;
-            float w01 = ok01 ? ((1.0f - fx) * fy) : 0.0f;
-            float w11 = ok11 ? (fx * fy) : 0.0f;
-            float wsum = w00 + w10 + w01 + w11;
-            float3 tcol = (wsum > 0.001f)
-                ? ((unpack_rgb555(t00) * w00 + unpack_rgb555(t10) * w10 +
-                    unpack_rgb555(t01) * w01 + unpack_rgb555(t11) * w11) / wsum)
-                : unpack_rgb555(center);
+            float3 tcol;
+            if (u_anisotropy > 1) {
+                float lx = length(duv_dx);
+                float ly = length(duv_dy);
+                float2 major_axis = (lx >= ly) ? duv_dx : duv_dy;
+                float major_len = max(lx, ly);
+                float minor_len = min(lx, ly);
+                float ratio = major_len / max(minor_len, 1e-4f);
+                int max_taps = clamp(u_anisotropy, 1, 16);
+                int taps = (major_len > 0.75f && ratio > 1.25f)
+                    ? clamp(int(ceil(min(ratio, float(max_taps)))), 1, max_taps)
+                    : 1;
+                if (taps <= 1) {
+                    tcol = sample_psx_bilinear(i.uv, fw, tp_x, tp_y, depth, cl_x, cl_y, tw,
+                                               min_u, min_v, max_u, max_v,
+                                               semi_trans, tex_semi_bit, center, u_filter_mode);
+                } else {
+                    float span = min(major_len, 8.0f);
+                    float2 dir = major_axis / max(major_len, 1e-4f);
+                    float3 accum = float3(0.0f, 0.0f, 0.0f);
+                    [loop] for (int k = 0; k < taps; ++k) {
+                        float t = ((float(k) + 0.5f) / float(taps)) - 0.5f;
+                        float2 suv = i.uv + dir * (t * span);
+                        accum += sample_psx_bilinear(suv, fw, tp_x, tp_y, depth, cl_x, cl_y, tw,
+                                                     min_u, min_v, max_u, max_v,
+                                                     semi_trans, tex_semi_bit, center, u_filter_mode);
+                    }
+                    tcol = accum / float(taps);
+                }
+            } else {
+                tcol = sample_psx_bilinear(i.uv, fw, tp_x, tp_y, depth, cl_x, cl_y, tw,
+                                           min_u, min_v, max_u, max_v,
+                                           semi_trans, tex_semi_bit, center, u_filter_mode);
+            }
 
             if (force_additive) {
                 float lum = dot(tcol, float3(0.299f, 0.587f, 0.114f));
@@ -254,10 +296,10 @@ float4 ps_main(PSIn i) : SV_Target {
 )HLSL";
 
 struct CbData {
-    int filter_mode = 0;
+    int filter_mode = 2;
     int scale = 2;
     int disable_dithering = 1;
-    int pad1 = 0;
+    int anisotropy = 16;
 };
 
 constexpr const char *kPresentHlsl = R"HLSL(
@@ -600,7 +642,8 @@ bool compile_or_load_dxbc(const char *src, const char *tag, const char *entry, c
 
 struct GpuHwBackend::Impl {
     int scale = 2;
-    int filter_mode = 0;
+    int filter_mode = 2;
+    int anisotropy = 16;
     bool disable_dithering = true;
     bool available = false;
     bool init_attempted = false;
@@ -920,7 +963,7 @@ struct GpuHwBackend::Impl {
         vbo_write_offset += count;
 
         if (cbo_dirty) {
-            CbData cb{filter_mode, scale, disable_dithering ? 1 : 0, 0};
+            CbData cb{filter_mode, scale, disable_dithering ? 1 : 0, anisotropy};
             ctx->UpdateSubresource(cbo.Get(), 0, nullptr, &cb, 0, 0);
             cbo_dirty = false;
         }
@@ -1040,6 +1083,17 @@ void GpuHwBackend::set_filter_mode(int mode) noexcept {
         impl_->cbo_dirty = true;
 #endif
         impl_->filter_mode = mode;
+    }
+}
+
+void GpuHwBackend::set_anisotropy(int aniso) noexcept {
+    const int clamped = (aniso >= 16) ? 16 : (aniso >= 8 ? 8 : (aniso >= 4 ? 4 : 1));
+    if (impl_->anisotropy != clamped) {
+#ifdef _WIN32
+        impl_->flush_batch();
+        impl_->cbo_dirty = true;
+#endif
+        impl_->anisotropy = clamped;
     }
 }
 

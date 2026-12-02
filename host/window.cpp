@@ -226,7 +226,7 @@ bool g_fmv_keep_43 = false;     // [BETA] Keep FMVs 4:3 while gameplay is widesc
 int g_fmv_upscale = 0;          // [BETA] 0 = Off, 1 = Standard, 2 = Strong (real-time GPU IPU FMV enhancer)
 std::atomic<bool> g_gameplay_60fps{false};  // [BETA] 60 FPS gameplay mode (From the New World live; FMV-safe)
 bool g_gameplay_60fps_was_on = false;       // Tracks whether SH3 frame divisor was modified so toggling OFF restores 2 (30 FPS)
-bool g_force_bilinear_3d = false; // [BETA] Force bilinear filtering on 3D triangles (forced OFF when Beta OFF)
+bool g_force_bilinear_3d = true;  // Force bilinear filtering on 3D triangles (default ON)
 bool g_ssaa_downsample = false;   // [BETA] Lanczos-2 SSAA super-res downsample (forced OFF when Beta OFF)
 std::string g_dc_badge;           // Non-empty when Covenant Director's Cut upgrade is detected
 int g_hud_anchor_mode = 0;   // 0 = Off (stock), 1 = Ultrawide Only (21:9/32:9), 2 = All Widescreen (16:10+)
@@ -390,7 +390,7 @@ void apply_video_params(bool skip_present = false) {
     vp.filmic = beta_on && g_filmic;
     vp.vignette = static_cast<float>(g_vignette) / 100.0f;
     vp.anisotropic_filtering = g_anisotropy;
-    vp.force_bilinear_3d = beta_on && g_force_bilinear_3d;
+    vp.force_bilinear_3d = g_force_bilinear_3d;
     vp.ssaa_downsample = beta_on && g_ssaa_downsample;
     vp.fsr_upscale = g_fsr_upscale;
     vp.cas_sharpen = static_cast<float>(g_cas_sharpen) / 100.0f;
@@ -871,7 +871,7 @@ void load_keys() {
     g_fmv_keep_43 = beta_on && (config.fmv_keep_43 != 0);
     g_fmv_upscale = beta_on ? std::clamp(config.fmv_upscale, 0, 2) : 0;
     g_gameplay_60fps.store(beta_on && (config.gameplay_60fps != 0), std::memory_order_relaxed);
-    g_force_bilinear_3d = beta_on && (config.force_bilinear_3d != 0);
+    g_force_bilinear_3d = (config.force_bilinear_3d != 0);
     g_ssaa_downsample = beta_on && (config.ssaa_downsample != 0);
     g_autosave_on.store(config.autosave != 0, std::memory_order_relaxed);
     g_ssao = beta_on ? std::clamp(config.ssao, 0, 100) : 0;
@@ -3398,7 +3398,6 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
         g_fmv_keep_43 = next && (g_keys.fmv_keep_43 != 0);
         g_fmv_upscale = next ? std::clamp(g_keys.fmv_upscale, 0, 2) : 0;
         g_gameplay_60fps.store(next && (g_keys.gameplay_60fps != 0), std::memory_order_relaxed);
-        g_force_bilinear_3d = next && (g_keys.force_bilinear_3d != 0);
         g_ssaa_downsample = next && (g_keys.ssaa_downsample != 0);
         g_crt_mask = next ? std::clamp(g_keys.crt_mask, 0, 2) : 0;
         g_scanlines = next ? std::clamp(g_keys.scanlines, 0, 100) : 0;
@@ -3644,7 +3643,7 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
         g_keys.force_bilinear_3d = g_force_bilinear_3d ? 1 : 0;
         apply_video_params();
         save_setting("force_bilinear_3d", g_force_bilinear_3d ? "on" : "off", "forced bilinear 3D");
-        set_notice(std::string("[BETA] Forced Bilinear 3D Filtering: ") + (g_force_bilinear_3d ? "ON" : "OFF"));
+        set_notice(std::string("Forced Bilinear 3D Filtering: ") + (g_force_bilinear_3d ? "ON" : "OFF"));
         break;
     case Command::ssaa_downsample:
         g_ssaa_downsample = !g_ssaa_downsample;
@@ -3957,8 +3956,8 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
         fmvplayer::set_enabled(false);
         g_gameplay_60fps.store(false, std::memory_order_relaxed);
         g_keys.gameplay_60fps = 0;
-        g_force_bilinear_3d = false;
-        g_keys.force_bilinear_3d = 0;
+        g_force_bilinear_3d = true;
+        g_keys.force_bilinear_3d = 1;
         g_ssaa_downsample = false;
         g_keys.ssaa_downsample = 0;
         g_hud_anchor_mode = 0;
@@ -4007,7 +4006,7 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
             s = keymap::with_setting(s, "hd_fmv", "off");
             s = keymap::with_setting(s, "gameplay_60fps", "off");
             s = keymap::with_setting(s, "turbo_ring_pause", "off");
-            s = keymap::with_setting(s, "force_bilinear_3d", "off");
+            s = keymap::with_setting(s, "force_bilinear_3d", "on");
             s = keymap::with_setting(s, "ssaa_downsample", "off");
             s = keymap::with_setting(s, "hud_anchor", "off");
             s = keymap::with_setting(s, "anisotropy", "16");

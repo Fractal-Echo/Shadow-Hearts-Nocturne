@@ -25,8 +25,9 @@ public:
     std::vector<std::uint16_t> vram;     // 1024 x 512 16-bit RGB5551 VRAM
     std::vector<std::uint32_t> hires;    // (1024*scale) x (512*scale) RGBA8888 software canvas
     int scale = 2;                       // internal resolution multiplier (1..4 software, 1..8 D3D11 hardware)
-    bool sharp_3d = false;               // legacy toggle (maps to filter_3d = 2)
-    int filter_3d = 0;                   // 0 = Nearest, 1 = Bilinear, 2 = Sharp-3D
+    bool sharp_3d = true;                // legacy toggle (maps to filter_3d = 2)
+    int filter_3d = 2;                   // 0 = Nearest, 1 = Bilinear, 2 = Sharp-3D (default)
+    int anisotropy = 16;                 // 1 = Off, 4, 8, 16 (D3D11 3D anisotropic filtering)
     bool pgxp_enabled = true;            // PGXP GTE->GPU subpixel precision + perspective-correct UVs
     bool hw_renderer = true;             // Direct3D 11 hardware rasterizer (falls back to software if false/unavailable)
     // Wave D: Visual Suite Parity & Photo Mode
@@ -87,6 +88,7 @@ public:
     void set_pgxp_enabled(bool en) noexcept;
     void set_hw_renderer(bool en);
     void set_filter_3d(int mode) noexcept;
+    void set_anisotropy(int aniso) noexcept;
     void set_disable_dithering(bool disable) noexcept;
     bool is_hw_renderer_active() const noexcept;
 

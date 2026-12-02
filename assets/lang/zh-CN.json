@@ -632,7 +632,7 @@
     "launcher.settings.fmv_keep_43_tip": "[BETA] 防止预渲染 PS2 FMV 过场动画在宽屏下被拉伸或裁剪。",
     "launcher.settings.force_bilinear_3d": "强制 3D 双线性过滤",
     "launcher.settings.force_bilinear_3d_sub": "平滑像素化的点采样 PS2 角色与场景贴图",
-    "launcher.settings.force_bilinear_3d_tip": "[BETA] 对 3D 三角形强制启用双线性过滤（类似 PCSX2 强制双线性），同时保持 2D 菜单与字体锐利清晰。",
+    "launcher.settings.force_bilinear_3d_tip": "对 3D 三角形强制启用双线性过滤（类似 PCSX2 强制双线性），同时保持 2D 菜单与字体锐利清晰。",
     "launcher.settings.ssaa_downsample": "Lanczos-2 SSAA 超采样降噪",
     "launcher.settings.ssaa_downsample_sub": "16 抽头防振铃超分下采样（4x-8x 分辨率下效果极佳）",
     "launcher.settings.ssaa_downsample_tip": "[BETA] 采用锐利的 4x4 Lanczos-2 重建核实现零鬼影的真超采样抗锯齿。",
@@ -849,6 +849,9 @@
     "launcher.settings.volume_boost": "允许音量增益（最高 200%）",
     "launcher.settings.volume_boost_sub": "解锁 105%-200% 主音量并启用柔和限幅器",
     "launcher.settings.volume_boost_tip": "启用柔和限幅器并将主音量解锁至最高 200%，在避免削波爆音的前提下放大偏轻的游戏音频。",
-    "qm.audio.mute": "静音"
+    "qm.audio.mute": "静音",
+    "launcher.settings.original_hw": "原版主机画质",
+    "launcher.settings.original_hw_tip": "切换为原版主机真实画质（1x 分辨率、Nearest 纹理、1x 各向异性过滤、开启 PS1 抖动、4:3、关闭测试功能）。",
+    "launcher.settings.original_hw_toast": "已应用原版主机画质预设（1x、Nearest、1x AF、4:3、测试功能关闭）。"
   }
 }

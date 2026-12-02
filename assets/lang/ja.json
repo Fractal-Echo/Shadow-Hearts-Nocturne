@@ -632,7 +632,7 @@
     "launcher.settings.fmv_keep_43_tip": "[BETA] PS2プリレンダFMV再生時のワイド引き伸ばしやトリミングを防ぎます。",
     "launcher.settings.force_bilinear_3d": "3Dバイリニア強制適用",
     "launcher.settings.force_bilinear_3d_sub": "PS2のドット感のある3Dキャラクター・背景テクスチャを滑らかにします",
-    "launcher.settings.force_bilinear_3d_tip": "[BETA] 2Dメニューや文字を鮮明に保ったまま、3Dポリゴンにバイリニアフィルタを強制適用します。",
+    "launcher.settings.force_bilinear_3d_tip": "2Dメニューや文字を鮮明に保ったまま、3Dポリゴンにバイリニアフィルタを強制適用します。",
     "launcher.settings.ssaa_downsample": "Lanczos-2 SSAAダウンサンプリング",
     "launcher.settings.ssaa_downsample_sub": "16タップ高品質ダウンサンプル（4x〜8x解像度に最適）",
     "launcher.settings.ssaa_downsample_tip": "[BETA] 残像ゼロの4x4 Lanczos-2カーネルで高精細なスーパーサンプリングAAを実現します。",
@@ -849,6 +849,9 @@
     "launcher.settings.volume_boost": "音量ブーストを許可（最大200%）",
     "launcher.settings.volume_boost_sub": "ソフトリミッター付きでマスター音量を105%〜200%まで解放",
     "launcher.settings.volume_boost_tip": "ソフトニーリミッター付きでマスター音量を最大200%まで解放し、音割れを抑えて静かなゲーム音量を増幅します。",
-    "qm.audio.mute": "ミュート"
+    "qm.audio.mute": "ミュート",
+    "launcher.settings.original_hw": "オリジナル実機設定",
+    "launcher.settings.original_hw_tip": "実機本来の映像設定に戻します（1x解像度、Nearestテクスチャ、AF 1x、PS1ディザON、4:3、ベータOFF）。",
+    "launcher.settings.original_hw_toast": "オリジナル実機プリセットを適用しました（1x、Nearest、AF 1x、4:3、ベータOFF）。"
   }
 }

@@ -97,9 +97,9 @@ struct Settings {
     bool gameplay_60fps = false;    // [BETA] 60 FPS gameplay mode (From the New World live; FMV-safe)
     int hud_anchor = 0;             // 0 = Off (stock), 1 = Ultrawide Only, 2 = All Widescreen (16:10+)
     int anisotropy = 16;            // 1 = Off, 4, 8, 16 (default 16x for crisp 3D textures)
-    bool force_bilinear_3d = false; // [BETA] Force bilinear filtering on point-sampled 3D character/world triangles
+    bool force_bilinear_3d = true;  // Force bilinear filtering on point-sampled 3D character/world triangles (default ON)
     bool ssaa_downsample = false;   // [BETA] 4x4 Lanczos-2 anti-ringing super-res downsample filter
-    bool dedither = false;          // Koudelka 24-bit Smooth De-Dithering (off = authentic PS1 dither)
+    bool dedither = true;           // Koudelka 24-bit Smooth De-Dithering (default ON; off = authentic PS1 dither)
     int visual_preset = 0;          // Koudelka preset: 0=Raw PS1, 1=Gothic Noir, 2=Crisp Classic, 3=Vibrant HD
     int cas_sharpen = 0;            // Wave G: AMD CAS Contrast-Adaptive Sharpening (0..100%)
     int fsr_upscale = 0;            // Wave G: 0=Off, 1=FSR 1.0 Quality, 2=FSR 1.0 Ultra
@@ -117,7 +117,7 @@ struct Settings {
     int renderer = 1;               // 1 = D3D11 Hardware GPU (auto CPU fallback), 0 = Software CPU
     bool pgxp = false;              // PGXP subpixel vertex precision (opt-in enhancement)
     bool kdl_pad_modern = false;    // [BETA] Koudelka modernized gamepad layout (Circle=Action, Cross=Cancel)
-    int filter_3d = 0;              // 0 = Nearest (stock), 1 = Bilinear, 2 = Sharp-3D
+    int filter_3d = 2;              // 0 = Nearest (stock), 1 = Bilinear, 2 = Sharp-3D (default)
     // Wave G: Expert Engine & GPU Controls (persisted in keys.ini & exported to PS2_* env vars)
     int vram_budget = 0;            // 0 = Auto, 512, 1024, 2048, 4096 MB
     bool vram_guard = true;         // PS2_VRAM_GUARD

@@ -69,7 +69,7 @@ struct Values {
     bool gameplay_60fps = false;   // [BETA] 60 FPS gameplay mode (From the New World live; FMV-safe)
     int hud_anchor_mode = 2;       // 0 = Off (Stretched), 1 = Ultrawide Only (21:9/32:9), 2 = All Widescreen (16:10+)
     int anisotropy = 16;           // 1 = Off, 4 = 4x, 8 = 8x, 16 = 16x
-    bool force_bilinear_3d = false; // [BETA] Forced bilinear filtering on 3D triangles
+    bool force_bilinear_3d = true;  // Forced bilinear filtering on 3D triangles (default ON)
     bool ssaa_downsample = false;   // [BETA] Lanczos-2 SSAA super-res downsample
     int fsr_upscale = 0;           // 0 = Off, 1 = Quality, 2 = Ultra
     int cas_sharpen = 0;           // 0..100
@@ -191,7 +191,7 @@ struct Values {
     bool ps1_pgxp = false;
     int ps1_filter_3d = 2;
     bool ps1_vsync = true;
-    bool ps1_dedither = false;
+    bool ps1_dedither = true;
     int ps1_visual_preset = 0;
     int ps1_hdr_mode = 0;
     bool ps1_hdr_active = false;

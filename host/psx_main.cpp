@@ -509,7 +509,7 @@ struct PsxVideoExtras {
     int hdr_peak_nits = 800;    // 400..1600 peak luminance in nits
     int hdr_paper_white = 200;  // 80..400 paper-white / UI brightness in nits
     int fmv_upscale = 0;        // 0=Off, 1=Standard, 2=Strong (real-time FMV deblock+upscale)
-    int filter_3d = 0;    // 0=Nearest (stock), 1=Bilinear, 2=Sharp-3D
+    int filter_3d = 2;    // 0=Nearest (stock), 1=Bilinear, 2=Sharp-3D (default)
     int aspect_mode = 1;  // 0=Auto, 1=4:3 (stock), 2=16:10, 3=16:9, 4=21:9, 5=32:9, 6=Stretch
     int scale = 1;        // 1..8 (1 = Native 1x stock)
     int bloom = 0;        // 0..100% Gothic Candlelight HDR Bloom
@@ -557,7 +557,7 @@ inline void parse_psx_video_extras(const std::string &text, const keymap::Config
     vex.bloom = 0;
     vex.fxaa = false;
     vex.vignette = 0;
-    vex.filter_3d = (base_cfg.sharp_3d != 0) ? 2 : 0;
+    vex.filter_3d = 2; // Sharp-3D default (overridden by explicit filter_3d in keys.ini)
     vex.scale = std::clamp(base_cfg.scale > 0 ? base_cfg.scale : 1, 1, 8);
     if (base_cfg.aspect == 1) vex.aspect_mode = 3;       // 16:9
     else if (base_cfg.aspect == 2) vex.aspect_mode = 6;  // stretch
@@ -1762,6 +1762,7 @@ int main(int argc, char **argv) {
     gpu.hw_renderer = vex.hw_renderer;
     gpu.set_pgxp_enabled((cli_pgxp == 1) ? true : (cfg.experimental_beta != 0 && vex.pgxp));
     gpu.set_filter_3d(vex.filter_3d);
+    gpu.set_anisotropy(cfg.anisotropy);
     gpu.set_scale(init_scale);
     spu.bgm_gain = std::clamp(cfg.bgm_volume, 0, 100) / 100.0f;
     spu.sfx_gain = std::clamp(cfg.sfx_volume, 0, 100) / 100.0f;
@@ -2435,6 +2436,7 @@ int main(int argc, char **argv) {
         gpu.set_hw_renderer(vex.hw_renderer);
         gpu.set_pgxp_enabled((cli_pgxp == 1) ? true : (beta_on && vex.pgxp));
         gpu.set_filter_3d(vex.filter_3d);
+    gpu.set_anisotropy(cfg.anisotropy);
         gpu.set_disable_dithering(cfg.dedither != 0);
         gpu.visual_preset = std::clamp(cfg.visual_preset, 0, 4);
         gpu.cas_sharpening = (cfg.cas_sharpen != 0);
@@ -2544,6 +2546,7 @@ int main(int argc, char **argv) {
             } else if (row == 3) {
                 vex.filter_3d = (gpu.filter_3d + 3 + dir) % 3;
                 gpu.set_filter_3d(vex.filter_3d);
+    gpu.set_anisotropy(cfg.anisotropy);
                 cfg.sharp_3d = (vex.filter_3d == 2) ? 1 : 0;
                 keys_text = keymap::with_setting(keys_text, "filter_3d", kPsxFilter3dKeys[vex.filter_3d]);
                 keys_text = keymap::with_setting(keys_text, "sharp_3d", (vex.filter_3d == 2) ? "1" : "0");
@@ -3084,6 +3087,7 @@ int main(int argc, char **argv) {
         v.ps1_scale = gpu.scale;
         v.ps1_pgxp = gpu.pgxp_enabled;
         v.ps1_filter_3d = std::clamp(gpu.filter_3d, 0, 2);
+        v.anisotropy = gpu.anisotropy;
         v.aspect_mode = std::clamp(vex.aspect_mode, 0, 6);
         v.fullscreen = (cfg.fullscreen != 0);
         v.ps1_vsync = gpu.vsync;
@@ -3344,10 +3348,19 @@ int main(int argc, char **argv) {
         }
         case C::ps1_filter_3d: {
             vex.filter_3d = (vex.filter_3d + (dir < 0 ? 2 : 1)) % 3;
-            gpu.filter_3d = vex.filter_3d;
-            gpu.sharp_3d = (vex.filter_3d == 2);
+            gpu.set_filter_3d(vex.filter_3d);
             static const char *const kF3dKeys[3] = {"nearest", "bilinear", "sharp"};
             keys_text = keymap::with_setting(keys_text, "filter_3d", kF3dKeys[vex.filter_3d]);
+            persist_keys();
+            break;
+        }
+        case C::anisotropy: {
+            static constexpr int kAf[4] = {1, 4, 8, 16};
+            int idx = (gpu.anisotropy >= 16) ? 3 : (gpu.anisotropy >= 8 ? 2 : (gpu.anisotropy >= 4 ? 1 : 0));
+            idx = (idx + (dir < 0 ? 3 : 1)) % 4;
+            cfg.anisotropy = kAf[idx];
+            gpu.set_anisotropy(cfg.anisotropy);
+            keys_text = keymap::with_setting(keys_text, "anisotropy", std::to_string(cfg.anisotropy));
             persist_keys();
             break;
         }
@@ -3414,15 +3427,23 @@ int main(int argc, char **argv) {
         case C::reset_graphics:
             cfg.experimental_beta = 0;
             cfg.brightness = 0; cfg.contrast = 100; cfg.scanlines = 0;
+            cfg.anisotropy = 16; cfg.dedither = 1;
+            vex.filter_3d = 2;
             vex.pgxp = false; vex.hdr_mode = 0; vex.fmv_upscale = 0; vex.bloom = 0; vex.vignette = 0;
             vex.kdl_pad_modern = false;
             gpu.set_pgxp_enabled(false);
+            gpu.set_filter_3d(2);
+            gpu.set_anisotropy(16);
+            gpu.set_disable_dithering(true);
             gpu.fmv_upscale = 0;
             gpu.hdr_mode = 0; gpu.hdr_peak_nits = 800; gpu.hdr_paper_white = 200;
             gpu.bloom = 0.0f; gpu.vignette = 0.0f;
-            gpu.visual_preset = 0; gpu.disable_dithering = false;
+            gpu.visual_preset = 0;
             gpu.fsr_upscale = false; gpu.cas_sharpening = false; gpu.fxaa = false;
             keys_text = keymap::with_setting(keys_text, "experimental_beta", "off");
+            keys_text = keymap::with_setting(keys_text, "filter_3d", "sharp");
+            keys_text = keymap::with_setting(keys_text, "anisotropy", "16");
+            keys_text = keymap::with_setting(keys_text, "dedither", "on");
             keys_text = keymap::with_setting(keys_text, "pgxp", "off");
             keys_text = keymap::with_setting(keys_text, "fmv_upscale", "off");
             keys_text = keymap::with_setting(keys_text, "hdr_mode", "off");
@@ -3438,8 +3459,9 @@ int main(int argc, char **argv) {
             persist_keys();
             break;
         case C::ps1_dedither:
-            gpu.disable_dithering = !gpu.disable_dithering;
-            keys_text = keymap::with_setting(keys_text, "dedither", gpu.disable_dithering ? "1" : "0");
+            cfg.dedither = gpu.disable_dithering ? 0 : 1;
+            gpu.set_disable_dithering(cfg.dedither != 0);
+            keys_text = keymap::with_setting(keys_text, "dedither", cfg.dedither ? "on" : "off");
             persist_keys();
             break;
         case C::fsr_upscale:

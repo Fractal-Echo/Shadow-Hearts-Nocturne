@@ -632,7 +632,7 @@
     "launcher.settings.fmv_keep_43_tip": "[BETA] Verhindert Breitbild-Streckung oder Zuschnitt bei vorgerenderten PS2-FMVs.",
     "launcher.settings.force_bilinear_3d": "Erzwungenes Bilinear-3D",
     "launcher.settings.force_bilinear_3d_sub": "Glättet pixelige PS2-Charakter- & Welt-Texturen",
-    "launcher.settings.force_bilinear_3d_tip": "[BETA] Erzwingt bilineare Filterung auf 3D-Dreiecken und hält 2D-Menüs & Schriften scharf.",
+    "launcher.settings.force_bilinear_3d_tip": "Erzwingt bilineare Filterung auf 3D-Dreiecken und hält 2D-Menüs & Schriften scharf.",
     "launcher.settings.ssaa_downsample": "Lanczos-2 SSAA-Downsampling",
     "launcher.settings.ssaa_downsample_sub": "16-Tap-Super-Res-Filter ohne Ringing (ideal bei 4x-8x)",
     "launcher.settings.ssaa_downsample_tip": "[BETA] Nutzt einen 4x4-Lanczos-2-Filter für echtes Supersampling-AA ohne Ghosting.",
@@ -849,6 +849,9 @@
     "launcher.settings.volume_boost": "Lautstärke-Boost erlauben (bis 200%)",
     "launcher.settings.volume_boost_sub": "Schaltet 105%-200% Gesamtlautstärke mit Soft-Knee-Limiter frei",
     "launcher.settings.volume_boost_tip": "Schaltet die Gesamtlautstärke bis 200% mit einem Soft-Knee-Limiter frei, um leise Spiele ohne Übersteuerung anzuheben.",
-    "qm.audio.mute": "Ton stummschalten"
+    "qm.audio.mute": "Ton stummschalten",
+    "launcher.settings.original_hw": "Original-Hardware",
+    "launcher.settings.original_hw_tip": "Stellt authentische Original-Konsolengrafik ein (1x Auflösung, Nearest-Texturen, 1x AF, PS1-Dithering EIN, 4:3, Beta AUS).",
+    "launcher.settings.original_hw_toast": "Authentisches Original-Hardware-Preset angewendet (1x, Nearest, 1x AF, 4:3, Beta AUS)."
   }
 }

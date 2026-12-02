@@ -632,7 +632,7 @@
     "launcher.settings.fmv_keep_43_tip": "[BETA] Empêche l'étirement ou le recadrage écran large pendant les cinématiques FMV PS2.",
     "launcher.settings.force_bilinear_3d": "Filtrage Bilinéaire 3D Forcé",
     "launcher.settings.force_bilinear_3d_sub": "Lisse les textures 3D pixelisées des personnages et décors PS2",
-    "launcher.settings.force_bilinear_3d_tip": "[BETA] Force le filtrage bilinéaire sur les triangles 3D tout en gardant les menus 2D nets.",
+    "launcher.settings.force_bilinear_3d_tip": "Force le filtrage bilinéaire sur les triangles 3D tout en gardant les menus 2D nets.",
     "launcher.settings.ssaa_downsample": "Sous-échantillonnage SSAA Lanczos-2",
     "launcher.settings.ssaa_downsample_sub": "Filtre super-résolution 16 points anti-halo (idéal en 4x-8x)",
     "launcher.settings.ssaa_downsample_tip": "[BETA] Utilise un noyau Lanczos-2 4x4 pour un véritable antialiasing supersamplé sans traînée.",
@@ -849,6 +849,9 @@
     "launcher.settings.volume_boost": "Autoriser le boost du volume (jusqu'à 200%)",
     "launcher.settings.volume_boost_sub": "Débloque 105%-200% du volume principal avec limiteur doux",
     "launcher.settings.volume_boost_tip": "Débloque le volume principal jusqu'à 200% avec un limiteur doux pour amplifier les jeux silencieux sans écrêtage.",
-    "qm.audio.mute": "Couper le son"
+    "qm.audio.mute": "Couper le son",
+    "launcher.settings.original_hw": "Matériel d'origine",
+    "launcher.settings.original_hw_tip": "Applique le rendu authentique de la console d'origine (résolution 1x, textures Nearest, AF 1x, tramage PS1 activé, 4:3, Bêta désactivé).",
+    "launcher.settings.original_hw_toast": "Préréglage Matériel d'origine appliqué (1x, Nearest, AF 1x, 4:3, Bêta désactivé)."
   }
 }

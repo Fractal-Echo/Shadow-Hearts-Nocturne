@@ -632,7 +632,7 @@
     "launcher.settings.fmv_keep_43_tip": "[BETA] Evita el estiramiento o recorte panorámico en las cinemáticas FMV de PS2.",
     "launcher.settings.force_bilinear_3d": "Bilineal 3D forzado",
     "launcher.settings.force_bilinear_3d_sub": "Suaviza texturas pixeladas de personajes y escenarios PS2",
-    "launcher.settings.force_bilinear_3d_tip": "[BETA] Fuerza filtrado bilineal en triángulos 3D manteniendo los menús y fuentes 2D nítidos.",
+    "launcher.settings.force_bilinear_3d_tip": "Fuerza filtrado bilineal en triángulos 3D manteniendo los menús y fuentes 2D nítidos.",
     "launcher.settings.ssaa_downsample": "Supermuestreo SSAA Lanczos-2",
     "launcher.settings.ssaa_downsample_sub": "Filtro Lanczos-2 de 16 muestras sin halos (ideal a escala 4x-8x)",
     "launcher.settings.ssaa_downsample_tip": "[BETA] Aplica un kernel Lanczos-2 4x4 para antialiasing por supermuestreo real sin ghosting.",
@@ -849,6 +849,9 @@
     "launcher.settings.volume_boost": "Permitir refuerzo de volumen (hasta 200%)",
     "launcher.settings.volume_boost_sub": "Desbloquea 105%-200% en Volumen principal con limitador suave",
     "launcher.settings.volume_boost_tip": "Desbloquea el volumen principal hasta 200% con un limitador suave para amplificar juegos silenciosos sin distorsión.",
-    "qm.audio.mute": "Silenciar audio"
+    "qm.audio.mute": "Silenciar audio",
+    "launcher.settings.original_hw": "Hardware original",
+    "launcher.settings.original_hw_tip": "Restaura el aspecto auténtico de consola original (resolución 1x, texturas Nearest, AF 1x, tramado PS1 activado, 4:3, Beta desactivado).",
+    "launcher.settings.original_hw_toast": "Preajuste Hardware original aplicado (1x, Nearest, AF 1x, 4:3, Beta desactivado)."
   }
 }
