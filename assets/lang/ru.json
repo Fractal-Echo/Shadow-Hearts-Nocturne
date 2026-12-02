@@ -828,6 +828,11 @@
     "qm.keys.quicksave_kb": "Клавиша быстрого сохранения (необяз.)",
     "qm.keys.quickload_kb": "Клавиша быстрой загрузки (необяз.)",
     "qm.keys.unbound": "Не назначено",
-    "qm.keys.press_chord": "Нажмите клавишу или сочетание... (Backspace/Del — сброс, Esc — отмена)"
+    "qm.keys.press_chord": "Нажмите клавишу или сочетание... (Backspace/Del — сброс, Esc — отмена)",
+    "mc.alert.locked_busy": "Карта памяти занята другим окном — Слот 1 отключён на этот запуск",
+    "mc.alert.restored_backup": "Карта памяти повреждена — восстановлена из .backups/ (копия сохранена)",
+    "mc.alert.damaged_kept": "Предупреждение ECC карты памяти — резервная копия сохранена в *.damaged-*.ps2",
+    "mc.alert.fallback_fresh": "Карта памяти нечитаема — оригинал сохранён; используется memcard.fresh.ps2",
+    "mc.alert.unusable_none": "Карта памяти нечитаема — Слот 1 отключён для защиты файлов"
   }
 }

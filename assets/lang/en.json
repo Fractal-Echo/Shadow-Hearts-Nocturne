@@ -828,6 +828,11 @@
     "qm.keys.quicksave_kb": "Quick Save Hotkey (Optional)",
     "qm.keys.quickload_kb": "Quick Load Hotkey (Optional)",
     "qm.keys.unbound": "Unbound",
-    "qm.keys.press_chord": "Press key or chord... (Backspace/Del clears, Esc cancels)"
+    "qm.keys.press_chord": "Press key or chord... (Backspace/Del clears, Esc cancels)",
+    "mc.alert.locked_busy": "Memory Card in use by another window — Slot 1 disabled this run",
+    "mc.alert.restored_backup": "Damaged Memory Card detected — auto-restored from .backups/ (old copy saved)",
+    "mc.alert.damaged_kept": "Memory Card ECC warning — backup copy saved as *.damaged-*.ps2",
+    "mc.alert.fallback_fresh": "Memory Card unreadable — original kept safe; using memcard.fresh.ps2",
+    "mc.alert.unusable_none": "Memory Card unreadable — Slot 1 disabled to protect your files"
   }
 }

@@ -828,6 +828,11 @@
     "qm.keys.quicksave_kb": "Schnellspeichern-Hotkey (Optional)",
     "qm.keys.quickload_kb": "Schnellladen-Hotkey (Optional)",
     "qm.keys.unbound": "Nicht belegt",
-    "qm.keys.press_chord": "Taste oder Kombination drücken... (Rück/Entf löscht, Esc bricht ab)"
+    "qm.keys.press_chord": "Taste oder Kombination drücken... (Rück/Entf löscht, Esc bricht ab)",
+    "mc.alert.locked_busy": "Memory Card von anderem Fenster belegt — Slot 1 für diese Sitzung deaktiviert",
+    "mc.alert.restored_backup": "Beschädigte Memory Card — aus .backups/ wiederhergestellt (alte Kopie gesichert)",
+    "mc.alert.damaged_kept": "Memory-Card-ECC-Warnung — Sicherungskopie als *.damaged-*.ps2 gespeichert",
+    "mc.alert.fallback_fresh": "Memory Card unlesbar — Original geschützt; memcard.fresh.ps2 wird verwendet",
+    "mc.alert.unusable_none": "Memory Card unlesbar — Slot 1 zum Schutz Ihrer Dateien deaktiviert"
   }
 }

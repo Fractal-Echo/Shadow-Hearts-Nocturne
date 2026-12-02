@@ -828,6 +828,11 @@
     "qm.keys.quicksave_kb": "快速存档快捷键（可选）",
     "qm.keys.quickload_kb": "快速读档快捷键（可选）",
     "qm.keys.unbound": "未绑定",
-    "qm.keys.press_chord": "请按按键或组合键…（Backspace/Del 清除，Esc 取消）"
+    "qm.keys.press_chord": "请按按键或组合键…（Backspace/Del 清除，Esc 取消）",
+    "mc.alert.locked_busy": "记忆卡正被另一窗口占用 — 本次运行已禁用插槽 1",
+    "mc.alert.restored_backup": "检测到记忆卡损坏 — 已从 .backups/ 自动恢复（已保留旧副本）",
+    "mc.alert.damaged_kept": "记忆卡 ECC 警告 — 已将备份副本保存为 *.damaged-*.ps2",
+    "mc.alert.fallback_fresh": "记忆卡无法读取 — 原文件已妥善保留，当前使用 memcard.fresh.ps2",
+    "mc.alert.unusable_none": "记忆卡无法读取 — 为保护文件已禁用插槽 1"
   }
 }

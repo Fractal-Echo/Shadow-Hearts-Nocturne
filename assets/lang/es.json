@@ -828,6 +828,11 @@
     "qm.keys.quicksave_kb": "Atajo de Guardado Rápido (Opcional)",
     "qm.keys.quickload_kb": "Atajo de Carga Rápida (Opcional)",
     "qm.keys.unbound": "Sin asignar",
-    "qm.keys.press_chord": "Pulsa tecla o combinación... (Retroceso/Supr borra, Esc cancela)"
+    "qm.keys.press_chord": "Pulsa tecla o combinación... (Retroceso/Supr borra, Esc cancela)",
+    "mc.alert.locked_busy": "Tarjeta de memoria en uso en otra ventana — Ranura 1 desactivada esta sesión",
+    "mc.alert.restored_backup": "Tarjeta dañada detectada — restaurada desde .backups/ (copia anterior guardada)",
+    "mc.alert.damaged_kept": "Aviso ECC de tarjeta — copia de respaldo guardada como *.damaged-*.ps2",
+    "mc.alert.fallback_fresh": "Tarjeta ilegible — original protegida; usando memcard.fresh.ps2",
+    "mc.alert.unusable_none": "Tarjeta ilegible — Ranura 1 desactivada para proteger tus archivos"
   }
 }

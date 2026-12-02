@@ -80,6 +80,8 @@ struct Card {
     std::atomic<bool> in_flight{false};
     std::atomic<std::uint32_t> quiet{0};  // frames since the last change; the file is written after 50
     std::uint64_t reads = 0, writes = 0, erases = 0, reported = 0;  // pages read, pages written, blocks erased (one line at the end of the run)
+    ps2::MemcardAlertKind pending_alert = ps2::MemcardAlertKind::none;
+    std::string pending_alert_detail;
 };
 
 std::uint32_t g_send3[16];
@@ -526,6 +528,8 @@ void load_card() {
         if (busy) {
             std::fprintf(stderr, "[mc] warning: another copy of the game is running with the memory card %s.\n", named.c_str());
             std::fprintf(stderr, "[mc]          Two runs would write their saves over each other's, so this run has no card in slot 1.\n");
+            c.pending_alert = ps2::MemcardAlertKind::locked_busy;
+            c.pending_alert_detail = named;
             return;
         }
         std::fprintf(stderr, "[mc] note: cannot make the lock file %s.lock (%s); the card is used without it.\n", named.c_str(), why.c_str());
@@ -540,6 +544,8 @@ void load_card() {
         if (restore_backup(named, got == CardFile::empty, restored)) {
             data.swap(restored);
             got = CardFile::good;
+            c.pending_alert = ps2::MemcardAlertKind::restored_backup;
+            c.pending_alert_detail = named;
         } else if (got == CardFile::damaged && data.size() == kCardBytes) {
             const std::string aside = beside(named, ("damaged-" + now_text()).c_str());
             if (os::replace_file(aside, data.data(), data.size(), &why))
@@ -547,6 +553,8 @@ void load_card() {
             else
                 std::fprintf(stderr, "[mc]          There is no good backup, so it is used as it is (no copy of it could be made: %s).\n", why.c_str());
             got = CardFile::good;
+            c.pending_alert = ps2::MemcardAlertKind::damaged_kept;
+            c.pending_alert_detail = aside;
         } else if (got == CardFile::empty) {
             got = CardFile::missing;
         }
@@ -559,8 +567,12 @@ void load_card() {
         got = read_card_file(fresh, data, why);
         if (got == CardFile::unusable || got == CardFile::damaged) {
             std::fprintf(stderr, "[mc] warning: %s cannot be used either: %s. No card is in slot 1; nothing is written.\n", fresh.c_str(), why.c_str());
+            c.pending_alert = ps2::MemcardAlertKind::unusable_none;
+            c.pending_alert_detail = named;
             return;
         }
+        c.pending_alert = ps2::MemcardAlertKind::fallback_fresh;
+        c.pending_alert_detail = fresh;
     } else if (exists(fresh)) {
         std::fprintf(stderr, "[mc] note: there is also %s, a card made on a run when %s could not be used; its saves are not on this card.\n", fresh.c_str(),
                      named.c_str());
@@ -1109,5 +1121,19 @@ bool memory_card_image(std::vector<std::uint8_t> &out, bool wait) { return iop::
 
 // The crash path of the host (host/main.cpp declares it; see save_card_after_crash above for what it does and returns).
 int save_memory_card_after_crash(const char **where) { return iop::sio2::save_card_after_crash(where); }
+
+bool take_memory_card_alert(MemcardAlertKind &kind_out, std::string &detail_out) {
+    std::lock_guard<std::mutex> hold(iop::sio2::g_card.lock);
+    if (iop::sio2::g_card.pending_alert == MemcardAlertKind::none) {
+        kind_out = MemcardAlertKind::none;
+        detail_out.clear();
+        return false;
+    }
+    kind_out = iop::sio2::g_card.pending_alert;
+    detail_out = std::move(iop::sio2::g_card.pending_alert_detail);
+    iop::sio2::g_card.pending_alert = MemcardAlertKind::none;
+    iop::sio2::g_card.pending_alert_detail.clear();
+    return true;
+}
 
 }

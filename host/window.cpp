@@ -4448,6 +4448,43 @@ void show_notice() {
         g_note_text.clear();
         if (!g_menu.is_open()) menu_paint(false);
     }
+    ps2::MemcardAlertKind mc_alert = ps2::MemcardAlertKind::none;
+    std::string mc_detail;
+    if (ps2::take_memory_card_alert(mc_alert, mc_detail)) {
+        std::string msg;
+        switch (mc_alert) {
+        case ps2::MemcardAlertKind::locked_busy:
+            msg = nocturne::i18n::tr("mc.alert.locked_busy",
+                "Memory Card in use by another window — Slot 1 disabled this run");
+            break;
+        case ps2::MemcardAlertKind::restored_backup:
+            msg = nocturne::i18n::tr("mc.alert.restored_backup",
+                "Damaged Memory Card detected — auto-restored from .backups/ (old copy saved)");
+            break;
+        case ps2::MemcardAlertKind::damaged_kept:
+            msg = nocturne::i18n::tr("mc.alert.damaged_kept",
+                "Memory Card ECC warning — backup copy saved as *.damaged-*.ps2");
+            break;
+        case ps2::MemcardAlertKind::fallback_fresh:
+            msg = nocturne::i18n::tr("mc.alert.fallback_fresh",
+                "Memory Card unreadable — original kept safe; using memcard.fresh.ps2");
+            break;
+        case ps2::MemcardAlertKind::unusable_none:
+            msg = nocturne::i18n::tr("mc.alert.unusable_none",
+                "Memory Card unreadable — Slot 1 disabled to protect your files");
+            break;
+        default:
+            break;
+        }
+        if (!msg.empty()) {
+            g_notice_text = msg;
+            g_notice_until = SDL_GetTicks() + 7000u;
+            g_note_text = msg;
+            g_note_until = SDL_GetTicks() + 7000u;
+            if (!g_menu.is_open()) menu_paint(false);
+            refresh_title();
+        }
+    }
 }
 
 // PS2_HITCH_LOG=<ms>: SDL_PollEvent also pumps the system's messages and looks for controllers; say when it, or the handling of

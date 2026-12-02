@@ -828,6 +828,11 @@
     "qm.keys.quicksave_kb": "Atalho de Salvamento Rápido (Opcional)",
     "qm.keys.quickload_kb": "Atalho de Carregamento Rápido (Opcional)",
     "qm.keys.unbound": "Não definido",
-    "qm.keys.press_chord": "Pressione tecla ou atalho... (Backspace/Del limpa, Esc cancela)"
+    "qm.keys.press_chord": "Pressione tecla ou atalho... (Backspace/Del limpa, Esc cancela)",
+    "mc.alert.locked_busy": "Memory Card em uso por outra janela — Slot 1 desativado nesta sessão",
+    "mc.alert.restored_backup": "Memory Card danificado — restaurado de .backups/ (cópia antiga mantida)",
+    "mc.alert.damaged_kept": "Aviso ECC do Memory Card — cópia salva como *.damaged-*.ps2",
+    "mc.alert.fallback_fresh": "Memory Card ilegível — original protegido; usando memcard.fresh.ps2",
+    "mc.alert.unusable_none": "Memory Card ilegível — Slot 1 desativado para proteger seus arquivos"
   }
 }

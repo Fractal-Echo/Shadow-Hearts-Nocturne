@@ -189,6 +189,19 @@ bool memory_card_image(std::vector<std::uint8_t> &out, bool wait);
 // 2 when the card was busy, 3 when the copy could not be written. It prints nothing.
 int save_memory_card_after_crash(const char **where);
 
+// One-shot startup recovery alert from the PS2 memory card loader (runtime/src/iop/sio2.cpp).
+// Populated only when load_card() hits a lock conflict, auto-restores a backup, copies aside a
+// damaged card, or falls back to memcard.fresh.ps2. Clears the pending alert on read.
+enum class MemcardAlertKind : int {
+    none = 0,
+    locked_busy = 1,
+    restored_backup = 2,
+    damaged_kept = 3,
+    fallback_fresh = 4,
+    unusable_none = 5,
+};
+bool take_memory_card_alert(MemcardAlertKind &kind_out, std::string &detail_out);
+
 // --- Keys of a window run (docs/play-keys.md): F5 quick save, F8 quick load, F9 problem report ---
 enum class QuickKey { save, load, report };
 // Asks for it; any thread may call this. The emulation does the work at the next frame boundary.

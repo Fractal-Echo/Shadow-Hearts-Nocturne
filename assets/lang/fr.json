@@ -828,6 +828,11 @@
     "qm.keys.quicksave_kb": "Raccourci Sauvegarde Rapide (Optionnel)",
     "qm.keys.quickload_kb": "Raccourci Chargement Rapide (Optionnel)",
     "qm.keys.unbound": "Non assigné",
-    "qm.keys.press_chord": "Appuyez sur une touche ou combinaison... (Retour/Suppr efface, Échap annule)"
+    "qm.keys.press_chord": "Appuyez sur une touche ou combinaison... (Retour/Suppr efface, Échap annule)",
+    "mc.alert.locked_busy": "Carte mémoire utilisée par une autre fenêtre — Emplacement 1 désactivé",
+    "mc.alert.restored_backup": "Carte mémoire endommagée — restaurée depuis .backups/ (ancienne copie conservée)",
+    "mc.alert.damaged_kept": "Avertissement ECC carte mémoire — copie enregistrée en *.damaged-*.ps2",
+    "mc.alert.fallback_fresh": "Carte mémoire illisible — original préservé ; memcard.fresh.ps2 utilisé",
+    "mc.alert.unusable_none": "Carte mémoire illisible — Emplacement 1 désactivé pour protéger vos fichiers"
   }
 }

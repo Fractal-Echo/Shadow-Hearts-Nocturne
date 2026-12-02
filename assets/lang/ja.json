@@ -828,6 +828,11 @@
     "qm.keys.quicksave_kb": "クイックセーブ ホットキー (任意)",
     "qm.keys.quickload_kb": "クイックロード ホットキー (任意)",
     "qm.keys.unbound": "未設定",
-    "qm.keys.press_chord": "キーまたは同時押しを入力... (Backspace/Del で解除、Esc でキャンセル)"
+    "qm.keys.press_chord": "キーまたは同時押しを入力... (Backspace/Del で解除、Esc でキャンセル)",
+    "mc.alert.locked_busy": "メモリーカードは別ウィンドウで使用中です — 今回はスロット1を無効化しました",
+    "mc.alert.restored_backup": "破損したメモリーカードを検出 — .backups/ から自動復元しました（旧データ保存済）",
+    "mc.alert.damaged_kept": "メモリーカードECC警告 — バックアップを *.damaged-*.ps2 に保存しました",
+    "mc.alert.fallback_fresh": "メモリーカード読込不可 — 元データを保護し memcard.fresh.ps2 を使用します",
+    "mc.alert.unusable_none": "メモリーカード読込不可 — ファイル保護のためスロット1を無効化しました"
   }
 }
