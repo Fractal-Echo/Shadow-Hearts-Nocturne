@@ -726,6 +726,8 @@ if(PS2_GENERATED)
                 launcher/launcher_chronicle.cpp
                 launcher/launcher_settings.cpp
                 launcher/launcher_pages.cpp
+                launcher/memcard_suite.cpp
+                launcher/launcher_memcard_ui.cpp
                 launcher/launcher_setup_wizard.cpp
                 launcher/launcher_bugreport.cpp
                 launcher/launcher_credits.cpp
@@ -828,6 +830,8 @@ if(PSX_GENERATED AND NOT EMSCRIPTEN)
                     launcher/launcher_chronicle.cpp
                     launcher/launcher_settings.cpp
                     launcher/launcher_pages.cpp
+                launcher/memcard_suite.cpp
+                launcher/launcher_memcard_ui.cpp
                 launcher/launcher_setup_wizard.cpp
                 launcher/launcher_bugreport.cpp
                     launcher/launcher_credits.cpp
@@ -888,6 +892,8 @@ if(NOT EMSCRIPTEN)
             launcher/launcher_chronicle.cpp
             launcher/launcher_settings.cpp
             launcher/launcher_pages.cpp
+            launcher/memcard_suite.cpp
+            launcher/launcher_memcard_ui.cpp
             launcher/launcher_setup_wizard.cpp
             launcher/launcher_bugreport.cpp
             launcher/launcher_credits.cpp
@@ -1039,6 +1045,12 @@ if(NOT EMSCRIPTEN)
         if(WIN32 AND TARGET ps2launchertest)
             add_test(NAME ps2launchertest COMMAND ps2launchertest WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
         endif()
+        add_executable(ps2memcardtest EXCLUDE_FROM_ALL
+            tests/memcard_suite_test.cpp
+            launcher/memcard_suite.cpp)
+        target_include_directories(ps2memcardtest PRIVATE launcher)
+        target_compile_options(ps2memcardtest PRIVATE -Wall -Wextra)
+        add_test(NAME ps2memcardtest COMMAND ps2memcardtest)
     endif()
 
     # Enable ThinLTO on core runtime & engine targets only (keeps ps2_game_dll / psx_game_dll fast & low-RAM to link)

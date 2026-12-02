@@ -270,6 +270,9 @@ LauncherApp::~LauncherApp() {
     if (bug_thread_.joinable()) {
         bug_thread_.join();
     }
+    if (mc_thread_.joinable()) {
+        mc_thread_.join();
+    }
     if (catalog_thread_.joinable()) {
         catalog_thread_.join();
     }
@@ -3012,7 +3015,7 @@ LRESULT LauncherApp::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             poll_gamepad();
             poll_coop_lobby();
             const bool busy_anim = (page_ == Page::SetupWizard && (setup_building_ || setup_scanning_)) ||
-                                   updates_page_active_ || quick_upd_open_ || bug_modal_open_ ||
+                                   updates_page_active_ || quick_upd_open_ || bug_modal_open_ || mc_busy_ ||
                                    page_ == Page::RingDojo || page_ == Page::Coop;
             if (!foreground && !busy_anim) {
                 return 0;  // Pause 60 Hz background repaints when unfocused to save GPU/CPU

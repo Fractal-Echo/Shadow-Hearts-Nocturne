@@ -12,48 +12,44 @@ void LauncherApp::render_saves_media(ID2D1RenderTarget *rt, D2D1_RECT_F area, co
     const float y0 = area.top + 14.0f;
 
     draw_text(rt, nocturne::i18n::tr("launcher.saves.dedicated_title", "Saves"),
-              fmt_h1_, D2D1::RectF(x, y0, x + 200, y0 + 30), pal.accent);
+              fmt_h1_, D2D1::RectF(x, y0, x + 150, y0 + 30), pal.accent);
 
+    // Sub-tabs: Save States | Memory Card Suite
+    const D2D1_RECT_F tab_st{x + 154.0f, y0 + 1.0f, x + 344.0f, y0 + 31.0f};
+    const D2D1_RECT_F tab_mc{x + 352.0f, y0 + 1.0f, x + 572.0f, y0 + 31.0f};
     const std::string slot_badge = nocturne::i18n::tr_fmt("launcher.saves.tab_states", "Save States ({0}/10)",
                                                           {std::to_string(state_.occupied_slots)});
-    draw_text(rt, slot_badge, fmt_body_, D2D1::RectF(x + 208, y0 + 6, x + 420, y0 + 30), pal.text_dim);
+    draw_button(rt, "sm_tab_states", tab_st, slot_badge,
+                saves_subtab_ == 0 ? with_a(pal.accent_crimson, 0.72f) : pal.card_bg,
+                saves_subtab_ == 0 ? pal.border_hi : pal.border,
+                saves_subtab_ == 0 ? col_rgba(255, 250, 236) : pal.text_dim, false, [this]() {
+                    audio_.play(SoundCue::TabSwitch);
+                    saves_subtab_ = 0;
+                    media_scroll_ = 0.0f;
+                    armed_delete_slot_ = -1;
+                    mc_armed_delete_idx_ = -1;
+                });
+    register_tooltip(tab_st, nocturne::i18n::tr("launcher.tooltip.saves_tab_states",
+        "Manage Nocturne Quick-Save States (Slots 0-9 and Rolling Autosave)."));
 
-    // Top-right dedicated Save Actions: Import Emulator Save, Backup MemCard, Export .zip Bundle, Open Folder
+    draw_button(rt, "sm_tab_memcard", tab_mc,
+                nocturne::i18n::tr("launcher.saves.tab_memcard", "Memory Card Suite"),
+                saves_subtab_ == 1 ? with_a(pal.accent_crimson, 0.72f) : pal.card_bg,
+                saves_subtab_ == 1 ? pal.border_hi : pal.border,
+                saves_subtab_ == 1 ? col_rgba(255, 250, 236) : pal.text_dim, false, [this]() {
+                    audio_.play(SoundCue::TabSwitch);
+                    saves_subtab_ = 1;
+                    media_scroll_ = 0.0f;
+                    mc_cache_dirty_ = true;
+                    mc_armed_delete_idx_ = -1;
+                });
+    register_tooltip(tab_mc, nocturne::i18n::tr("launcher.tooltip.saves_tab_memcard",
+        "Inspect, import, export & convert PS1 (.mcr/.mcd/.srm/.gme/.mcs) and PS2 (.ps2/.psu/PCSX2 Folder) memory cards."));
+
+    // Top-right quick actions (always handy on both sub-tabs)
     const D2D1_RECT_F r_open{x + w - 126, y0, x + w, y0 + 32};
     const D2D1_RECT_F r_exp{r_open.left - 150, y0, r_open.left - 8, y0 + 32};
     const D2D1_RECT_F r_bak{r_exp.left - 158, y0, r_exp.left - 8, y0 + 32};
-    const D2D1_RECT_F r_imp{r_bak.left - 172, y0, r_bak.left - 8, y0 + 32};
-
-    const bool is_ps1_game = (active_game_ == GameId::Koudelka);
-    draw_button(rt, "sm_import_mc", r_imp,
-                is_ps1_game
-                    ? nocturne::i18n::tr("launcher.saves.import_mcr", "Import .mcr Save")
-                    : nocturne::i18n::tr("launcher.saves.import_ps2", "Import .ps2 Save"),
-                with_a(pal.accent, 0.22f), pal.border_hi, pal.text, false, [this, is_ps1_game]() {
-                    wchar_t file_buf[MAX_PATH] = L"";
-                    OPENFILENAMEW ofn{};
-                    ofn.lStructSize = sizeof(ofn);
-                    ofn.hwndOwner = hwnd_;
-                    ofn.lpstrFilter = is_ps1_game
-                        ? L"PS1 Memory Card (*.mcr;*.mcd;*.srm)\0*.mcr;*.mcd;*.srm\0All Files (*.*)\0*.*\0"
-                        : L"PCSX2 8MB Memory Card (*.ps2)\0*.ps2\0All Files (*.*)\0*.*\0";
-                    ofn.lpstrFile = file_buf;
-                    ofn.nMaxFile = MAX_PATH;
-                    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
-                    if (GetOpenFileNameW(&ofn) && file_buf[0] != L'\0') {
-                        std::string msg;
-                        if (import_emulator_memcard(state_.paths, active_game_, std::filesystem::path(file_buf), nullptr, &msg)) {
-                            load_save_slots(state_);
-                        }
-                        show_toast(msg);
-                    }
-                });
-    register_tooltip(r_imp,
-        is_ps1_game
-            ? nocturne::i18n::tr("launcher.tooltip.import_mcr",
-                "Import a raw 128 KB DuckStation/PS1 Memory Card (.mcr/.mcd/.srm). Automatically backs up your current memcard.mcr first.")
-            : nocturne::i18n::tr("launcher.tooltip.import_ps2",
-                "Import a standard 8 MB PCSX2 Memory Card (.ps2). Automatically backs up your current memcard.ps2 first (folder cards & .psu not supported yet)."));
 
     draw_button(rt, "sm_backup_mc", r_bak,
                 nocturne::i18n::tr("launcher.saves.backup_mc", "Backup Memory Card"),
@@ -78,12 +74,16 @@ void LauncherApp::render_saves_media(ID2D1RenderTarget *rt, D2D1_RECT_F area, co
     draw_button(rt, "sm_open", r_open,
                 nocturne::i18n::tr("launcher.saves.open_folder", "Open Folder"),
                 pal.card_bg, pal.border, pal.text_dim, false, [this]() {
-                    open_in_explorer(state_.paths.states_dir);
+                    open_in_explorer(saves_subtab_ == 1 ? state_.paths.game_dir : state_.paths.states_dir);
                 });
     register_tooltip(r_open, nocturne::i18n::tr("launcher.tooltip.open_saves",
-        "Open this game's states/ folder in Windows Explorer."));
+        "Open this game's saves/memory-card folder in Windows Explorer."));
 
     const D2D1_RECT_F view{x, y0 + 46.0f, x + w, area.bottom - 18.0f};
+    if (saves_subtab_ == 1) {
+        render_memcard_manager(rt, view, pal);
+        return;
+    }
     const float view_h = view.bottom - view.top;
     rt->PushAxisAlignedClip(view, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
     has_clip_rect_ = true;
