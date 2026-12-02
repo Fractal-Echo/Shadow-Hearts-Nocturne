@@ -37,6 +37,15 @@ jobs:
         shell: pwsh
         run: powershell -ExecutionPolicy Bypass -File scripts/portable.ps1 -SkipBusyBox
 
+      - name: Fail-fast CI target & localization parity checks
+        shell: pwsh
+        run: |
+          $PY = "$($PWD.Path.Replace('\', '/'))/tools/portable/python/python.exe"
+          & $PY scripts/check_ci_parity.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $PY scripts/check_lang.py --strict
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Configure & build Windows disc-free targets
         shell: pwsh
         run: |
