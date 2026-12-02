@@ -489,7 +489,12 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
             else config.toast_theme = 0;
             continue;
         }
-        if (name == "mastervolume") { config.master_volume = std::clamp(std::atoi(value.c_str()), 0, 100); continue; }
+        if (name == "mastervolume") { config.master_volume = std::clamp(std::atoi(value.c_str()), 0, 200); continue; }
+        if (name == "volumeboost") {
+            const std::string v = squash(value);
+            config.volume_boost = (v == "on" || v == "yes" || v == "1" || v == "true") ? 1 : 0;
+            continue;
+        }
         if (name == "mute") {
             const std::string v = squash(value);
             config.mute = (v == "on" || v == "yes" || v == "1" || v == "true") ? 1 : 0;
@@ -560,6 +565,13 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
         if (name == "fmvkeep43") {
             const std::string v = squash(value);
             config.fmv_keep_43 = (v == "on" || v == "yes" || v == "1" || v == "true") ? 1 : 0;
+            continue;
+        }
+        if (name == "fmvupscale") {
+            const std::string v = squash(value);
+            if (v == "standard" || v == "1" || v == "on" || v == "true") config.fmv_upscale = 1;
+            else if (v == "strong" || v == "2" || v == "high") config.fmv_upscale = 2;
+            else config.fmv_upscale = 0;
             continue;
         }
         if (name == "gameplay60fps") {
@@ -733,6 +745,9 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
             continue;
         }
         config.inputs[it->second] = inputs;
+    }
+    if (!config.volume_boost) {
+        config.master_volume = std::clamp(config.master_volume, 0, 100);
     }
 }
 

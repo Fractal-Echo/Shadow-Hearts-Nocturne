@@ -844,6 +844,11 @@
     "launcher.credits.cat_features": "Arquitetos de Recursos",
     "launcher.credits.sec_features": "💡 ARQUITETOS DE RECURSOS E IDEIAS",
     "launcher.credits.rule_features_t": "Arquitetos de Recursos e Ideias (Pedidos Implementados)",
-    "launcher.credits.rule_features_d": "Rastreado automaticamente para pedidos de recursos/add-ons implementados. 1+ = Arquiteto de Ideias · 3+ = Visionário · 5+ = Grande Visionário."
+    "launcher.credits.rule_features_d": "Rastreado automaticamente para pedidos de recursos/add-ons implementados. 1+ = Arquiteto de Ideias · 3+ = Visionário · 5+ = Grande Visionário.",
+    "launcher.settings.master_volume_tip": "Escala geral de volume para música, vozes, efeitos sonoros e sinos da interface.",
+    "launcher.settings.volume_boost": "Permitir aumento de volume (até 200%)",
+    "launcher.settings.volume_boost_sub": "Libera 105%-200% no Volume principal com limitador suave",
+    "launcher.settings.volume_boost_tip": "Libera o volume principal até 200% com limitador suave para amplificar jogos baixos sem distorção.",
+    "qm.audio.mute": "Silenciar áudio"
   }
 }

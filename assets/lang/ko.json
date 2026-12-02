@@ -844,6 +844,11 @@
     "launcher.credits.cat_features": "기능·아이디어 제안자",
     "launcher.credits.sec_features": "💡 기능 및 아이디어 제안자",
     "launcher.credits.rule_features_t": "기능 및 아이디어 제안자 (구현된 요청)",
-    "launcher.credits.rule_features_d": "채택 및 구현된 기능/애드온 요청을 자동 추적합니다. 1+ = 아이디어 설계자 · 3+ = 비저너리 · 5+ = 그랜드 비저너리."
+    "launcher.credits.rule_features_d": "채택 및 구현된 기능/애드온 요청을 자동 추적합니다. 1+ = 아이디어 설계자 · 3+ = 비저너리 · 5+ = 그랜드 비저너리.",
+    "launcher.settings.master_volume_tip": "음악, 음성, 효과음 및 UI 알림음의 전체 출력 볼륨을 조절합니다.",
+    "launcher.settings.volume_boost": "볼륨 부스트 허용 (최대 200%)",
+    "launcher.settings.volume_boost_sub": "소프트 리미터와 함께 마스터 볼륨 105%-200% 잠금 해제",
+    "launcher.settings.volume_boost_tip": "소프트 니 리미터로 클리핑을 방지하면서 마스터 볼륨을 최대 200%까지 높여 조용한 게임 소리를 증폭합니다.",
+    "qm.audio.mute": "오디오 음소거"
   }
 }

@@ -664,7 +664,7 @@ inline int psx_visible_tab_count(bool beta_on) noexcept {
 int psx_tab_row_count(int tab, int trophy_total = kPsxTrophiesRowCount, int mod_total = 0, bool beta_on = false) noexcept {
     switch (tab) {
     case 0: return beta_on ? kPsxVideoRowCount : (kPsxVideoRowCount - 5);  // Hide PGXP, HDR x3, FMV Enhancer when Beta OFF
-    case 1: return 5;                                   // Audio
+    case 1: return 6;                                   // Audio (+Volume Boost)
     case 2: return 7;                                   // Save States + Photo Mode + Screenshot + Flush + Bug Snapshot
     case 3: return kPsxControlsRowCount;                // Controls (scrollable)
     case 4: return std::max(1, trophy_total);           // Trophies (scrollable)
@@ -916,16 +916,18 @@ void draw_quick_menu_overlay(ui_draw::Surface &surf, int tab, int cursor, int sc
             }
         }
     } else if (tab == 1) {
-        labels[0] = "Master Volume";
-        labels[1] = "Mute Audio";
-        labels[2] = "BGM / FMV (XA) Volume";
-        labels[3] = "SFX / SPU Voice Volume";
-        labels[4] = "Audio Time-Stretch";
-        std::snprintf(buf, sizeof buf, "%d%%", cfg.master_volume); vals[0] = buf;
-        vals[1] = cfg.mute ? "Muted" : "Off";
-        std::snprintf(buf, sizeof buf, "%d%%", cfg.bgm_volume); vals[2] = buf;
-        std::snprintf(buf, sizeof buf, "%d%%", cfg.sfx_volume); vals[3] = buf;
-        vals[4] = cfg.audio_stretch != 0 ? "On" : "Off";
+        labels[0] = nocturne::i18n::tr("launcher.settings.master_vol", "Master Volume");
+        labels[1] = nocturne::i18n::tr("launcher.settings.volume_boost", "Allow Volume Boost (up to 200%)");
+        labels[2] = nocturne::i18n::tr("qm.audio.mute", "Mute Audio");
+        labels[3] = "BGM / FMV (XA) Volume";
+        labels[4] = "SFX / SPU Voice Volume";
+        labels[5] = "Audio Time-Stretch";
+        std::snprintf(buf, sizeof buf, "%d%%%s", cfg.master_volume, cfg.master_volume > 100 ? " [BOOST]" : ""); vals[0] = buf;
+        vals[1] = cfg.volume_boost ? nocturne::i18n::tr("qm.common.on", "On") : nocturne::i18n::tr("qm.common.off", "Off");
+        vals[2] = cfg.mute ? "Muted" : "Off";
+        std::snprintf(buf, sizeof buf, "%d%%", cfg.bgm_volume); vals[3] = buf;
+        std::snprintf(buf, sizeof buf, "%d%%", cfg.sfx_volume); vals[4] = buf;
+        vals[5] = cfg.audio_stretch != 0 ? "On" : "Off";
     } else if (tab == 2) {
         labels[0] = "Active Save Slot";
         labels[1] = "Save State to Active Slot (Ctrl+Num 0-9)";
@@ -2160,7 +2162,7 @@ int main(int argc, char **argv) {
     ps2sound::PipeConfig pcfg;
     pcfg.stretch = (cfg.audio_stretch != 0);
     ps2sound::SoundPipe sound_pipe(pcfg);
-    sound_pipe.set_volume(std::clamp(cfg.master_volume, 0, 100) / 100.0f);
+    sound_pipe.set_volume(std::clamp(cfg.master_volume, 0, cfg.volume_boost ? 200 : 100) / 100.0f);
     sound_pipe.set_muted(cfg.mute != 0);
 
     bool suppress_catchup_audio = false;
@@ -2437,7 +2439,7 @@ int main(int argc, char **argv) {
         }
         SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, cfg.sharp_2d <= 0 ? "linear" : "nearest");
         tex_filter_dirty = true;
-        sound_pipe.set_volume(std::clamp(cfg.master_volume, 0, 100) / 100.0f);
+        sound_pipe.set_volume(std::clamp(cfg.master_volume, 0, cfg.volume_boost ? 200 : 100) / 100.0f);
         sound_pipe.set_muted(cfg.mute != 0);
         sound_pipe.set_stretch_enabled(cfg.audio_stretch != 0);
         spu.bgm_gain = std::clamp(cfg.bgm_volume, 0, 100) / 100.0f;
@@ -2658,27 +2660,37 @@ int main(int argc, char **argv) {
         } else if (tab == 1) {  // AUDIO
             if (row == 0) {
                 cfg.mute = 0;
-                cfg.master_volume = std::clamp(cfg.master_volume + dir * 5, 0, 100);
+                cfg.master_volume = std::clamp(cfg.master_volume + dir * 5, 0, cfg.volume_boost ? 200 : 100);
                 sound_pipe.set_muted(false);
                 sound_pipe.set_volume(cfg.master_volume / 100.0f);
                 keys_text = keymap::with_setting(keys_text, "master_volume", std::to_string(cfg.master_volume));
                 persist_keys();
             } else if (row == 1) {
+                cfg.volume_boost = cfg.volume_boost ? 0 : 1;
+                if (!cfg.volume_boost && cfg.master_volume > 100) {
+                    cfg.master_volume = 100;
+                    sound_pipe.set_volume(1.0f);
+                    keys_text = keymap::with_setting(keys_text, "master_volume", "100");
+                }
+                keys_text = keymap::with_setting(keys_text, "volume_boost", cfg.volume_boost ? "on" : "off");
+                persist_keys();
+                show_toast(cfg.volume_boost ? "Volume Boost (up to 200%): ON" : "Volume Boost (up to 200%): OFF");
+            } else if (row == 2) {
                 cfg.mute = !cfg.mute;
                 sound_pipe.set_muted(cfg.mute != 0);
                 keys_text = keymap::with_setting(keys_text, "mute", cfg.mute ? "1" : "0");
                 persist_keys();
-            } else if (row == 2) {
+            } else if (row == 3) {
                 cfg.bgm_volume = std::clamp(cfg.bgm_volume + dir * 5, 0, 100);
                 spu.bgm_gain = cfg.bgm_volume / 100.0f;
                 keys_text = keymap::with_setting(keys_text, "bgm_volume", std::to_string(cfg.bgm_volume));
                 persist_keys();
-            } else if (row == 3) {
+            } else if (row == 4) {
                 cfg.sfx_volume = std::clamp(cfg.sfx_volume + dir * 5, 0, 100);
                 spu.sfx_gain = cfg.sfx_volume / 100.0f;
                 keys_text = keymap::with_setting(keys_text, "sfx_volume", std::to_string(cfg.sfx_volume));
                 persist_keys();
-            } else if (row == 4) {
+            } else if (row == 5) {
                 cfg.audio_stretch = (cfg.audio_stretch == 0) ? 1 : 0;
                 sound_pipe.set_stretch_enabled(cfg.audio_stretch != 0);
                 keys_text = keymap::with_setting(keys_text, "audio_stretch", cfg.audio_stretch ? "1" : "0");

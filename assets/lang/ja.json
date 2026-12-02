@@ -844,6 +844,11 @@
     "launcher.credits.cat_features": "機能・アイデア提案者",
     "launcher.credits.sec_features": "💡 機能・アイデア提案者",
     "launcher.credits.rule_features_t": "機能・アイデア提案者（実装済みリクエスト）",
-    "launcher.credits.rule_features_d": "採用・実装された機能/アドオン提案を自動記録。1件+＝アイデア設計者・3件+＝ビジョナリー・5件+＝グランドビジョナリー。"
+    "launcher.credits.rule_features_d": "採用・実装された機能/アドオン提案を自動記録。1件+＝アイデア設計者・3件+＝ビジョナリー・5件+＝グランドビジョナリー。",
+    "launcher.settings.master_volume_tip": "BGM、ボイス、効果音、UIチャイムの全体音量を調整します。",
+    "launcher.settings.volume_boost": "音量ブーストを許可（最大200%）",
+    "launcher.settings.volume_boost_sub": "ソフトリミッター付きでマスター音量を105%〜200%まで解放",
+    "launcher.settings.volume_boost_tip": "ソフトニーリミッター付きでマスター音量を最大200%まで解放し、音割れを抑えて静かなゲーム音量を増幅します。",
+    "qm.audio.mute": "ミュート"
   }
 }

@@ -27,13 +27,13 @@ enum class Command {
     // Graphics Tab
     experimental_beta,
     gfx_preset, scale_pow2, scale_custom_begin, adaptive_scale, present_mode,
-    look, sharp_2d, sharp_3d, anisotropy, force_bilinear_3d, ssaa_downsample, fsr_upscale, cas_sharpen, aa_mode, lod_bias, aspect, true_widescreen, fmv_keep_43, gameplay_60fps, hud_anchor, brightness, contrast, saturation, color_temp, gamma,
+    look, sharp_2d, sharp_3d, anisotropy, force_bilinear_3d, ssaa_downsample, fsr_upscale, cas_sharpen, aa_mode, lod_bias, aspect, true_widescreen, fmv_keep_43, fmv_upscale, gameplay_60fps, hud_anchor, brightness, contrast, saturation, color_temp, gamma,
     scanlines, crt_mask, film_grain, deinterlace, ssao, bloom, ssgi, filmic, vignette,
     toast_theme, gpu_adapter, gpu_api, gpu_submit, gpu_binning,
     hd_textures, hd_fmv, tex_dump, fmv_dump, reload_packs,
     fullscreen, perf_hud, ring_hud, strict_ring, title_perf, reset_graphics,
     // Audio Tab
-    master_volume, mute, audio_device, audio_stretch, chime_volume, bgm_volume, sfx_volume,
+    master_volume, volume_boost, mute, audio_device, audio_stretch, chime_volume, bgm_volume, sfx_volume,
     // Controls Tab & Keys Page
     fast_disc, switch_disc, slot_picker_toggle, autosave, turbo_speed, turbo_ring_pause, keys, change_keys, key_edit, key_defaults,
     // Wave E: Live Co-op Controls
@@ -61,6 +61,7 @@ struct Values {
     int aspect_mode = 0;           // 0 = 4:3, 1 = 16:9, 2 = Stretch, 3 = Auto, 4 = 16:10, 5 = 21:9, 6 = 32:9
     bool true_widescreen = true;   // Hor+ 3D camera projection & frustum expansion for widescreen/ultrawide
     bool fmv_keep_43 = false;      // [BETA] Keep FMVs 4:3 while gameplay is widescreen
+    int fmv_upscale = 0;           // [BETA] 0=Off, 1=Standard, 2=Strong (Real-Time GPU FMV Enhancer)
     bool gameplay_60fps = false;   // [BETA] 60 FPS gameplay mode (From the New World live; FMV-safe)
     int hud_anchor_mode = 2;       // 0 = Off (Stretched), 1 = Ultrawide Only (21:9/32:9), 2 = All Widescreen (16:10+)
     int anisotropy = 16;           // 1 = Off, 4 = 4x, 8 = 8x, 16 = 16x
@@ -123,6 +124,7 @@ struct Values {
 
     // Audio
     int master_volume = 100;
+    bool volume_boost = false;     // Allow Master Volume up to 200% (with soft-limiter)
     bool muted = false;
     std::string audio_device;      // "System Default" or device name
     bool audio_stretch = true;

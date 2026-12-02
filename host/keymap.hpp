@@ -45,6 +45,7 @@ struct Config {
     int aspect = 0;            // 0 = 4:3 (stock), 1 = 16:9, 2 = stretch, 3 = auto, 4 = 16:10, 5 = 21:9, 6 = 32:9
     bool aspect_explicit = false; // true when keys.ini explicitly set 'aspect'
     int fmv_keep_43 = 0;       // [BETA] 0 = off (match display aspect), 1 = pillarbox FMV cutscenes to 4:3
+    int fmv_upscale = 0;       // [BETA] 0 = off, 1 = standard, 2 = strong (real-time GPU FMV enhancer)
     int gameplay_60fps = 0;    // [BETA] 0 = stock 30fps gameplay, 1 = 60fps gameplay (From the New World live; FMV-safe)
     int hud_anchor = 0;        // 0 = Off (stock), 1 = Ultrawide Only (21:9/32:9), 2 = All Widescreen (16:10+)
     int anisotropy = 16;       // 1 = Off, 4 = 4x, 8 = 8x, 16 = 16x (default 16x for crisp 3D textures)
@@ -82,7 +83,8 @@ struct Config {
     int fps_speed_sync = 1;    // Always enabled (native 60/50 Hz FMV lock)
     int toast_theme = 0;       // 0 = tier_tinted, 1 = soul_graveyard, 2 = judgment_ring, 3 = occult_grimoire
     // Live Audio controls
-    int master_volume = 100;   // 0 .. 100
+    int master_volume = 100;   // 0 .. 100 (or 0 .. 200 when volume_boost = 1)
+    int volume_boost = 0;      // 0 = max 100%, 1 = allow boost up to 200% (with soft-limiter)
     int mute = 0;              // 0 = off, 1 = on
     std::string audio_device;  // "" = system default, else SDL audio device name
     int audio_stretch = -1;    // -1 unset, 0 off, 1 on

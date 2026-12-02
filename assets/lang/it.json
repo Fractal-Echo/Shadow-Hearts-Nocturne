@@ -844,6 +844,11 @@
     "launcher.credits.cat_features": "Architetti di Funzioni",
     "launcher.credits.sec_features": "💡 ARCHITETTI DI FUNZIONI E IDEE",
     "launcher.credits.rule_features_t": "Architetti di Funzioni e Idee (Richieste Implementate)",
-    "launcher.credits.rule_features_d": "Tracciato automaticamente per richieste di funzioni/add-on implementate. 1+ = Architetto di Idee · 3+ = Visionario · 5+ = Gran Visionario."
+    "launcher.credits.rule_features_d": "Tracciato automaticamente per richieste di funzioni/add-on implementate. 1+ = Architetto di Idee · 3+ = Visionario · 5+ = Gran Visionario.",
+    "launcher.settings.master_volume_tip": "Regolazione del volume generale per musica, voci, effetti sonori e suoni UI.",
+    "launcher.settings.volume_boost": "Consenti boost volume (fino al 200%)",
+    "launcher.settings.volume_boost_sub": "Sblocca 105%-200% sul Volume principale con limiter morbido",
+    "launcher.settings.volume_boost_tip": "Sblocca il volume principale fino al 200% con un limiter morbido per amplificare giochi silenziosi senza distorsioni.",
+    "qm.audio.mute": "Disattiva audio"
   }
 }

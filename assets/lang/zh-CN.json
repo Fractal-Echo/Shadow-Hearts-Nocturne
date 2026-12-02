@@ -844,6 +844,11 @@
     "launcher.credits.cat_features": "功能与创意提案者",
     "launcher.credits.sec_features": "💡 功能与创意提案者",
     "launcher.credits.rule_features_t": "功能与创意提案者（已实装建议）",
-    "launcher.credits.rule_features_d": "自动记录已采纳并实装的功能/扩展建议。1+ = 创意建筑师 · 3+ = 功能远见者 · 5+ = 宏图远见者。"
+    "launcher.credits.rule_features_d": "自动记录已采纳并实装的功能/扩展建议。1+ = 创意建筑师 · 3+ = 功能远见者 · 5+ = 宏图远见者。",
+    "launcher.settings.master_volume_tip": "音乐、语音、音效与界面提示音的全局输出音量。",
+    "launcher.settings.volume_boost": "允许音量增益（最高 200%）",
+    "launcher.settings.volume_boost_sub": "解锁 105%-200% 主音量并启用柔和限幅器",
+    "launcher.settings.volume_boost_tip": "启用柔和限幅器并将主音量解锁至最高 200%，在避免削波爆音的前提下放大偏轻的游戏音频。",
+    "qm.audio.mute": "静音"
   }
 }

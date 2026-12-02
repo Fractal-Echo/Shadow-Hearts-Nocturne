@@ -6222,15 +6222,21 @@ bool present(const DisplaySource &src) {
          std::fabs(vp.color_temp) <= 0.001f && vp.scanlines <= 0.001f && vp.ssao <= 0.001f &&
          vp.bloom <= 0.001f && vp.ssgi <= 0.001f && vp.vignette <= 0.001f &&
          vp.film_grain <= 0.001f && !vp.filmic && vp.crt_mask == 0) ? 1u : 0u;
+    const std::uint32_t fmv_enh = (ps2::fmv_active() && vp.fmv_upscale > 0)
+        ? static_cast<std::uint32_t>(std::clamp(vp.fmv_upscale, 0, 2))
+        : 0u;
+    const std::uint32_t eff_fsr = std::max(static_cast<std::uint32_t>(std::clamp(vp.fsr_upscale, 0, 2)), fmv_enh);
+    const float eff_cas = std::max(std::clamp(vp.cas_sharpen, 0.0f, 1.0f),
+                                   fmv_enh == 2u ? 0.60f : (fmv_enh == 1u ? 0.35f : 0.0f));
     const std::uint32_t blit[36] = {
         out_w, out_h, current, previous, blend ? 1u : 0u,
         static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh),
-        ps2::video_options() | (vp.ssaa_downsample ? 8u : 0u),
+        ps2::video_options() | (vp.ssaa_downsample ? 8u : 0u) | (fmv_enh << 4u),
         f2u(vp.brightness), f2u(vp.contrast), f2u(vp.saturation), f2u(vp.gamma), f2u(vp.scanlines),
         f2u(vp.ssao), f2u(vp.bloom), f2u(vp.ssgi), f2u(vp.vignette), vp.filmic ? 1u : 0u,
         g_depth_w, g_depth_h, g_depth_valid ? 1u : 0u, use_hw_tex ? 1u : 0u, use_depth_tex ? 1u : 0u,
         vp.photo_mode ? 1u : 0u, f2u(vp.photo_pan_x), f2u(vp.photo_pan_y), f2u(vp.photo_zoom), f2u(roll_rad),
-        static_cast<std::uint32_t>(std::clamp(vp.fsr_upscale, 0, 2)), f2u(std::clamp(vp.cas_sharpen, 0.0f, 1.0f)),
+        eff_fsr, f2u(eff_cas),
         static_cast<std::uint32_t>(std::clamp(vp.aa_mode, 0, 2)), f2u(std::clamp(vp.color_temp, -1.0f, 1.0f)),
         f2u(std::clamp(vp.film_grain, 0.0f, 1.0f)), static_cast<std::uint32_t>(std::clamp(vp.crt_mask, 0, 2)),
         static_cast<std::uint32_t>(g_field & 0xFFFFu), post_bypass
@@ -6795,15 +6801,21 @@ bool present_again() {
          std::fabs(vp.color_temp) <= 0.001f && vp.scanlines <= 0.001f && vp.ssao <= 0.001f &&
          vp.bloom <= 0.001f && vp.ssgi <= 0.001f && vp.vignette <= 0.001f &&
          vp.film_grain <= 0.001f && !vp.filmic && vp.crt_mask == 0) ? 1u : 0u;
+    const std::uint32_t fmv_enh = (ps2::fmv_active() && vp.fmv_upscale > 0)
+        ? static_cast<std::uint32_t>(std::clamp(vp.fmv_upscale, 0, 2))
+        : 0u;
+    const std::uint32_t eff_fsr = std::max(static_cast<std::uint32_t>(std::clamp(vp.fsr_upscale, 0, 2)), fmv_enh);
+    const float eff_cas = std::max(std::clamp(vp.cas_sharpen, 0.0f, 1.0f),
+                                   fmv_enh == 2u ? 0.60f : (fmv_enh == 1u ? 0.35f : 0.0f));
     const std::uint32_t tail[post::kBlitWords - 5] = {
         static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh),
-        ps2::video_options() | (vp.ssaa_downsample ? 8u : 0u),
+        ps2::video_options() | (vp.ssaa_downsample ? 8u : 0u) | (fmv_enh << 4u),
         f2u(vp.brightness), f2u(vp.contrast), f2u(vp.saturation), f2u(vp.gamma), f2u(vp.scanlines),
         f2u(vp.ssao), f2u(vp.bloom), f2u(vp.ssgi), f2u(vp.vignette), vp.filmic ? 1u : 0u,
         g_depth_w, g_depth_h, g_depth_valid ? 1u : 0u,
         g_blit_hw.last_used_hw_tex ? 1u : 0u, g_blit_hw.last_used_depth_tex ? 1u : 0u,
         vp.photo_mode ? 1u : 0u, f2u(vp.photo_pan_x), f2u(vp.photo_pan_y), f2u(vp.photo_zoom), f2u(roll_rad),
-        static_cast<std::uint32_t>(std::clamp(vp.fsr_upscale, 0, 2)), f2u(std::clamp(vp.cas_sharpen, 0.0f, 1.0f)),
+        eff_fsr, f2u(eff_cas),
         static_cast<std::uint32_t>(std::clamp(vp.aa_mode, 0, 2)), f2u(std::clamp(vp.color_temp, -1.0f, 1.0f)),
         f2u(std::clamp(vp.film_grain, 0.0f, 1.0f)), static_cast<std::uint32_t>(std::clamp(vp.crt_mask, 0, 2)),
         static_cast<std::uint32_t>(g_field & 0xFFFFu), post_bypass

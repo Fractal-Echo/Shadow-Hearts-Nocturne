@@ -617,17 +617,60 @@ fn lanczos2_scene(uv: vec2<f32>) -> vec3<f32> {
     return clamp(res, cmin, cmax);
 }
 
+// Real-Time PS2 IPU FMV Enhancer (MPEG-2 edge-preserving deblock + native-texel CAS)
+// Runs at native 640x448 IPU texel pitch even when GS internal scale is 4x-8x so it
+// smooths macroblock banding/mosquito noise and restores crisp film edges without ringing.
+fn fmv_enhance(uv: vec2<f32>, mode: u32) -> vec3<f32> {
+    let step = max(vec2<f32>(1.0) / vec2<f32>(f32(max(blit.width, 1u)), f32(max(blit.height, 1u))),
+                   vec2<f32>(1.0 / 640.0, 1.0 / 448.0));
+    let c  = scene(uv);
+    let n  = scene(clamp(uv + vec2<f32>( 0.0, -step.y), vec2<f32>(0.0), vec2<f32>(1.0)));
+    let s  = scene(clamp(uv + vec2<f32>( 0.0,  step.y), vec2<f32>(0.0), vec2<f32>(1.0)));
+    let e  = scene(clamp(uv + vec2<f32>( step.x,  0.0), vec2<f32>(0.0), vec2<f32>(1.0)));
+    let w  = scene(clamp(uv + vec2<f32>(-step.x,  0.0), vec2<f32>(0.0), vec2<f32>(1.0)));
+    let ne = scene(clamp(uv + vec2<f32>( step.x, -step.y), vec2<f32>(0.0), vec2<f32>(1.0)));
+    let nw = scene(clamp(uv + vec2<f32>(-step.x, -step.y), vec2<f32>(0.0), vec2<f32>(1.0)));
+    let se = scene(clamp(uv + vec2<f32>( step.x,  step.y), vec2<f32>(0.0), vec2<f32>(1.0)));
+    let sw = scene(clamp(uv + vec2<f32>(-step.x,  step.y), vec2<f32>(0.0), vec2<f32>(1.0)));
+
+    // 1. Edge-preserving bilateral deblock: smooth low-contrast MPEG-2 block noise & banding
+    let sigma = select(0.055, 0.085, mode == 2u);
+    let inv_sig = 1.0 / (sigma * sigma);
+    let wn = exp(-dot(n - c, n - c) * inv_sig);
+    let ws = exp(-dot(s - c, s - c) * inv_sig);
+    let we = exp(-dot(e - c, e - c) * inv_sig);
+    let ww = exp(-dot(w - c, w - c) * inv_sig);
+    let wne = 0.5 * exp(-dot(ne - c, ne - c) * inv_sig);
+    let wnw = 0.5 * exp(-dot(nw - c, nw - c) * inv_sig);
+    let wse = 0.5 * exp(-dot(se - c, se - c) * inv_sig);
+    let wsw = 0.5 * exp(-dot(sw - c, sw - c) * inv_sig);
+    let wsum = 1.0 + wn + ws + we + ww + wne + wnw + wse + wsw;
+    let deblocked = (c + n * wn + s * ws + e * we + w * ww + ne * wne + nw * wnw + se * wse + sw * wsw) / wsum;
+
+    // 2. Contrast-adaptive edge sharpening at native IPU pitch (clamped to local min/max to prevent halos)
+    let mn = min(c, min(min(n, s), min(e, w)));
+    let mx = max(c, max(max(n, s), max(e, w)));
+    let amp = clamp(min(mn, vec3<f32>(1.0) - mx) / max(mx, vec3<f32>(0.001)), vec3<f32>(0.0), vec3<f32>(1.0));
+    let w_sharp = sqrt(amp) * select(-0.14, -0.20, mode == 2u);
+    let sharp = (deblocked + (n + s + e + w) * w_sharp) / max(vec3<f32>(1.0) + 4.0 * w_sharp, vec3<f32>(0.1));
+    return clamp(sharp, mn * 0.96, min(vec3<f32>(1.0), mx * 1.04));
+}
+
 @fragment
 fn fs(in: VertexOut) -> @location(0) vec4<f32> {
     let uv = photo_transform_uv(in.uv);
     if (blit.photo_active != 0u && (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0)) {
         return vec4<f32>(0.0, 0.0, 0.0, 1.0);
     }
+    let fmv_enh = (blit.options >> 4u) & 3u;
     let is_downsampling = (blit.width > blit.out_width + blit.out_width / 16u ||
                            blit.height > blit.out_height + blit.out_height / 16u);
     var used_sharp = false;
     var c: vec3<f32>;
-    if ((blit.options & 8u) != 0u) {
+    if (fmv_enh != 0u) {
+        c = fmv_enhance(uv, fmv_enh);
+        used_sharp = true;
+    } else if ((blit.options & 8u) != 0u) {
         c = lanczos2_scene(uv);
     } else if (is_downsampling) {
         c = reduced_scene(uv);

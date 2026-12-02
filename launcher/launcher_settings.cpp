@@ -310,7 +310,7 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                         state_.settings.perf_hud, pal, [this](bool v) { state_.settings.perf_hud = v; persist_settings(); });
 
         // Right column: strictly PS1 or strictly PS2 GPU panel
-        panel(rx, by, cw, is_ps1 ? (beta_on ? 396.0f : 340.0f) : (beta_on ? 772.0f : 526.0f),
+        panel(rx, by, cw, is_ps1 ? (beta_on ? 396.0f : 340.0f) : (beta_on ? 830.0f : 526.0f),
               is_ps1
                   ? nocturne::i18n::tr("launcher.settings.kdl_hdr", "KOUDELKA PS1 GPU REMASTER")
                   : nocturne::i18n::tr("launcher.settings.ps2_hdr", "PS2 GS & PRESENTATION TUNING"));
@@ -392,6 +392,19 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                                  nocturne::i18n::tr("launcher.settings.hd_fmv_tip",
                                                     "[BETA] Replaces native PS2 cutscenes with upscaled .mp4 files in video_packs/. Turn OFF to play original disc FMVs."));
                 cy += 48.0f;
+                draw_segmented_row(rt, "set_ps2_fmv_up", rx + 6, cy, cw - 12,
+                                   "[BETA] " + nocturne::i18n::tr("launcher.settings.fmv_upscale", "Real-Time FMV Enhancer"),
+                                   {nocturne::i18n::tr("launcher.common.off", "Off"),
+                                    nocturne::i18n::tr("launcher.settings.fmv_standard", "Standard"),
+                                    nocturne::i18n::tr("launcher.settings.fmv_strong", "Strong")},
+                                   std::clamp(state_.settings.fmv_upscale, 0, 2), pal, [this](int idx) {
+                                       state_.settings.fmv_upscale = std::clamp(idx, 0, 2);
+                                       persist_settings("FMV Enhancer updated");
+                                   });
+                register_tooltip(D2D1::RectF(rx + 6, cy, rx + cw - 6, cy + 50.0f),
+                                 nocturne::i18n::tr("launcher.settings.fmv_upscale_tip",
+                                                    "Real-time GPU video enhancer for built-in FMVs: 8x8 macroblock deblocking + edge-directed upscale + adaptive detail sharpening (Off by default)."));
+                cy += 56.0f;
                 draw_toggle_row(rt, "set_gameplay_60fps", rx + 6, cy, cw - 12,
                                 "[BETA] " + nocturne::i18n::tr("launcher.settings.gameplay_60fps", "60 FPS Gameplay"),
                                 nocturne::i18n::tr("launcher.settings.gameplay_60fps_sub", "Unlocks 60 FPS field/battle gameplay (live in From the New World; FMV-safe)"),
@@ -686,14 +699,38 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                         state_.settings.power_save, pal, [this](bool v) { state_.settings.power_save = v; persist_settings(); });
 
         // Right column: PS1 SPU1/XA Audio vs PS2 SPU2 Audio
-        panel(rx, top_y, cw, is_ps1 ? 150.0f : 240.0f,
+        panel(rx, top_y, cw, is_ps1 ? 198.0f : 292.0f,
               is_ps1
                   ? nocturne::i18n::tr("launcher.settings.ps1_audio_hdr", "KOUDELKA PS1 AUDIO (SPU1 / XA)")
                   : nocturne::i18n::tr("launcher.settings.audio_hdr", "PS2 AUDIO (SPU2 MIXER)"));
         cy = top_y + 34.0f;
-        draw_slider_row(rt, "set_mvol", rx + 6, cy, cw - 12, nocturne::i18n::tr("launcher.settings.master_vol", "Master Volume"),
-                        std::to_string(state_.settings.master_volume) + "%", static_cast<float>(state_.settings.master_volume) / 100.0f, pal,
-                        [this](float t) { state_.settings.master_volume = std::clamp(static_cast<int>(t * 20.0f + 0.5f) * 5, 0, 100); persist_settings(); });
+        {
+            const int max_vol = state_.settings.volume_boost ? 200 : 100;
+            const int steps = state_.settings.volume_boost ? 40 : 20;
+            const std::string vol_lbl = std::to_string(state_.settings.master_volume) + "%" +
+                                        (state_.settings.master_volume > 100 ? " [BOOST]" : "");
+            draw_slider_row(rt, "set_mvol", rx + 6, cy, cw - 12, nocturne::i18n::tr("launcher.settings.master_vol", "Master Volume"),
+                            vol_lbl, std::clamp(static_cast<float>(state_.settings.master_volume) / static_cast<float>(max_vol), 0.0f, 1.0f), pal,
+                            [this, max_vol, steps](float t) {
+                                state_.settings.master_volume = std::clamp(static_cast<int>(t * static_cast<float>(steps) + 0.5f) * 5, 0, max_vol);
+                                persist_settings();
+                            });
+            register_tooltip(D2D1::RectF(rx + 6, cy, rx + cw - 6, cy + 44.0f),
+                             nocturne::i18n::tr("launcher.settings.master_volume_tip",
+                                                "Overall output volume scaling for music, voices, SFX, and UI chimes."));
+            cy += 48.0f;
+            draw_toggle_row(rt, "set_vol_boost", rx + 6, cy, cw - 12,
+                            nocturne::i18n::tr("launcher.settings.volume_boost", "Allow Volume Boost (up to 200%)"),
+                            nocturne::i18n::tr("launcher.settings.volume_boost_sub", "Unlock 105%–200% Master Volume with soft-knee limiter"),
+                            state_.settings.volume_boost, pal, [this](bool v) {
+                                state_.settings.volume_boost = v;
+                                if (!v && state_.settings.master_volume > 100) state_.settings.master_volume = 100;
+                                persist_settings();
+                            });
+            register_tooltip(D2D1::RectF(rx + 6, cy, rx + cw - 6, cy + 44.0f),
+                             nocturne::i18n::tr("launcher.settings.volume_boost_tip",
+                                                "Unlocks Master Volume up to 200% with a soft-knee limiter to boost quiet games without harsh clipping."));
+        }
         if (!is_ps1) {
             cy += 48.0f;
             draw_slider_row(rt, "set_bgm", rx + 6, cy, cw - 12, nocturne::i18n::tr("launcher.settings.bgm_vol", "Music & Voices (SPU2 Core 0)"),

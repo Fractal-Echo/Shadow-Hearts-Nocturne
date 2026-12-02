@@ -844,6 +844,11 @@
     "launcher.credits.cat_features": "Feature & Idea Architects",
     "launcher.credits.sec_features": "💡 FEATURE & IDEA ARCHITECTS",
     "launcher.credits.rule_features_t": "Feature & Idea Architects (Shipped Requests)",
-    "launcher.credits.rule_features_d": "Auto-tracked on accepted & shipped feature/add-on requests. 1+ = Idea Architect · 3+ = Feature Visionary · 5+ = Grand Visionary (double-ring)."
+    "launcher.credits.rule_features_d": "Auto-tracked on accepted & shipped feature/add-on requests. 1+ = Idea Architect · 3+ = Feature Visionary · 5+ = Grand Visionary (double-ring).",
+    "launcher.settings.master_volume_tip": "Overall output volume scaling for music, voices, SFX, and UI chimes.",
+    "launcher.settings.volume_boost": "Allow Volume Boost (up to 200%)",
+    "launcher.settings.volume_boost_sub": "Unlock 105%-200% Master Volume with soft-knee limiter",
+    "launcher.settings.volume_boost_tip": "Unlocks Master Volume up to 200% with a soft-knee limiter to boost quiet games without harsh clipping.",
+    "qm.audio.mute": "Mute Audio"
   }
 }

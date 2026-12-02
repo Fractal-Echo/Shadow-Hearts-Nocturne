@@ -781,7 +781,8 @@ Settings load_settings(const std::filesystem::path &keys_ini_path) {
         else if (k == "ssgi") s.ssgi = std::clamp(std::atoi(v.c_str()), 0, 100);
         else if (k == "filmic") s.filmic = parse_bool(v, false);
         else if (k == "vignette") s.vignette = std::clamp(std::atoi(v.c_str()), 0, 100);
-        else if (k == "master_volume") s.master_volume = std::clamp(std::atoi(v.c_str()), 0, 100);
+        else if (k == "master_volume") s.master_volume = std::clamp(std::atoi(v.c_str()), 0, 200);
+        else if (k == "volume_boost") s.volume_boost = parse_bool(v, false);
         else if (k == "bgm_volume") s.bgm_volume = std::clamp(std::atoi(v.c_str()), 0, 100);
         else if (k == "sfx_volume") s.sfx_volume = std::clamp(std::atoi(v.c_str()), 0, 100);
         else if (k == "chime_volume") s.chime_volume = std::clamp(std::atoi(v.c_str()), 0, 100);
@@ -869,6 +870,9 @@ Settings load_settings(const std::filesystem::path &keys_ini_path) {
         else if (k == "launcher_fullscreen") s.launcher_fullscreen = parse_bool(v, false);
         else if (k == "cover_mode") s.cover_mode = (vl == "auto") ? "auto" : "crest";
         else if (k == "settings_schema") schema = std::atoi(v.c_str());
+    }
+    if (!s.volume_boost) {
+        s.master_volume = std::clamp(s.master_volume, 0, 100);
     }
     if (schema < 2) {
         // One-time migration to Pure Stock 1x baseline + Auto GPU backend (preserves keybinds, audio, mods, and packs)
@@ -979,7 +983,8 @@ bool save_settings(const std::filesystem::path &keys_ini_path, const Settings &s
     set("ssgi", std::to_string(std::clamp(s.ssgi, 0, 100)));
     set("filmic", s.filmic ? "on" : "off");
     set("vignette", std::to_string(std::clamp(s.vignette, 0, 100)));
-    set("master_volume", std::to_string(std::clamp(s.master_volume, 0, 100)));
+    set("master_volume", std::to_string(std::clamp(s.master_volume, 0, s.volume_boost ? 200 : 100)));
+    set("volume_boost", s.volume_boost ? "on" : "off");
     set("bgm_volume", std::to_string(std::clamp(s.bgm_volume, 0, 100)));
     set("sfx_volume", std::to_string(std::clamp(s.sfx_volume, 0, 100)));
     set("chime_volume", std::to_string(std::clamp(s.chime_volume, 0, 100)));

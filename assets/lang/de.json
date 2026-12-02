@@ -844,6 +844,11 @@
     "launcher.credits.cat_features": "Feature- & Ideen-Architekten",
     "launcher.credits.sec_features": "💡 FEATURE- & IDEEN-ARCHITEKTEN",
     "launcher.credits.rule_features_t": "Feature- & Ideen-Architekten (Umgesetzte Wünsche)",
-    "launcher.credits.rule_features_d": "Automatisch erfasst bei umgesetzten Feature-/Add-on-Vorschlägen. 1+ = Ideen-Architekt · 3+ = Feature-Visionär · 5+ = Groß-Visionär."
+    "launcher.credits.rule_features_d": "Automatisch erfasst bei umgesetzten Feature-/Add-on-Vorschlägen. 1+ = Ideen-Architekt · 3+ = Feature-Visionär · 5+ = Groß-Visionär.",
+    "launcher.settings.master_volume_tip": "Gesamtlautstärke für Musik, Stimmen, Soundeffekte und UI-Klänge.",
+    "launcher.settings.volume_boost": "Lautstärke-Boost erlauben (bis 200%)",
+    "launcher.settings.volume_boost_sub": "Schaltet 105%-200% Gesamtlautstärke mit Soft-Knee-Limiter frei",
+    "launcher.settings.volume_boost_tip": "Schaltet die Gesamtlautstärke bis 200% mit einem Soft-Knee-Limiter frei, um leise Spiele ohne Übersteuerung anzuheben.",
+    "qm.audio.mute": "Ton stummschalten"
   }
 }

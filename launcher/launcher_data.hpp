@@ -154,7 +154,8 @@ struct Settings {
     int vignette = 0;               // 0..100
 
     // Audio
-    int master_volume = 100;        // 0..100
+    int master_volume = 100;        // 0..100 (or 0..200 when volume_boost = true)
+    bool volume_boost = false;      // Allow Master Volume up to 200% (with soft-limiter)
     int bgm_volume = 100;           // 0..100
     int sfx_volume = 100;           // 0..100
     int chime_volume = 100;         // 0..100

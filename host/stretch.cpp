@@ -401,30 +401,44 @@ void SoundPipe::render(std::int16_t *out, std::size_t frames, double now, void (
         }
     }
     // Apply master game volume & mute smoothly (per-sample ramp avoids clicks/zipper noise) before mixing UI/achievement chimes.
+    // When gain > 1.0 (Volume Boost up to 200%), apply a transparent soft-knee limiter above 0.85 full-scale
+    // so quiet dialogue gets louder without harsh digital clipping on loud spells or FMVs.
+    auto scale_pcm16 = [](std::int16_t s, float g) noexcept -> std::int16_t {
+        if (g <= 1.001f) {
+            return static_cast<std::int16_t>(std::lrintf(static_cast<float>(s) * g));
+        }
+        const float x = (static_cast<float>(s) * g) * (1.0f / 32768.0f);
+        const float ax = std::fabs(x);
+        const float y = (ax <= 0.85f)
+            ? x
+            : std::copysign(0.85f + 0.15f * std::tanh((ax - 0.85f) * (1.0f / 0.15f)), x);
+        const long v = std::lrintf(y * 32767.0f);
+        return static_cast<std::int16_t>(v < -32768L ? -32768L : (v > 32767L ? 32767L : v));
+    };
     if (std::abs(current_gain_ - target_gain) > 0.0005f) {
         const std::size_t ramp = std::min<std::size_t>(frames, kFade);
         const float start_g = current_gain_;
         const float delta_g = target_gain - start_g;
         for (std::size_t i = 0; i < ramp; ++i) {
             const float g = start_g + delta_g * (static_cast<float>(i + 1) / static_cast<float>(ramp));
-            out[i * 2] = static_cast<std::int16_t>(std::lrintf(static_cast<float>(out[i * 2]) * g));
-            out[i * 2 + 1] = static_cast<std::int16_t>(std::lrintf(static_cast<float>(out[i * 2 + 1]) * g));
+            out[i * 2] = scale_pcm16(out[i * 2], g);
+            out[i * 2 + 1] = scale_pcm16(out[i * 2 + 1], g);
         }
         current_gain_ = target_gain;
         if (ramp < frames) {
             if (target_gain <= 0.0005f) {
                 std::memset(out + ramp * 2, 0, (frames - ramp) * 4);
-            } else if (target_gain < 0.999f) {
+            } else if (target_gain < 0.999f || target_gain > 1.001f) {
                 for (std::size_t i = ramp * 2; i < frames * 2; ++i)
-                    out[i] = static_cast<std::int16_t>(std::lrintf(static_cast<float>(out[i]) * target_gain));
+                    out[i] = scale_pcm16(out[i], target_gain);
             }
         }
     } else if (target_gain <= 0.0005f) {
         std::memset(out, 0, frames * 4);
         current_gain_ = 0.0f;
-    } else if (target_gain < 0.999f) {
+    } else if (target_gain < 0.999f || target_gain > 1.001f) {
         for (std::size_t i = 0; i < frames * 2; ++i)
-            out[i] = static_cast<std::int16_t>(std::lrintf(static_cast<float>(out[i]) * target_gain));
+            out[i] = scale_pcm16(out[i], target_gain);
         current_gain_ = target_gain;
     } else {
         current_gain_ = 1.0f;

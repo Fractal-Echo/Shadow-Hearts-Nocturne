@@ -24,12 +24,12 @@ constexpr Command kMainCmds[kMainEntries] = {
 };
 constexpr const char *kMainKeys[kMainEntries] = {"F1", "Ctrl+Num", "Shift+Num", "", "F4", "F12", "", "", "", "", ""};
 
-// Settings > Graphics Tab (Beta toggle, Display, Resolution, Widescreen, 60 FPS, GPU Backend, HUD + Back = 22)
-constexpr int kGfxEntries = 22;
+// Settings > Graphics Tab (Beta toggle, Display, Resolution, Widescreen, FMV, 60 FPS, GPU Backend, HUD + Back = 23)
+constexpr int kGfxEntries = 23;
 constexpr Command kGfxCmds[kGfxEntries] = {
     Command::experimental_beta,
     Command::gfx_preset, Command::scale_pow2, Command::scale_custom_begin, Command::adaptive_scale, Command::present_mode,
-    Command::aspect, Command::true_widescreen, Command::fmv_keep_43, Command::gameplay_60fps, Command::hud_anchor, Command::fullscreen,
+    Command::aspect, Command::true_widescreen, Command::fmv_keep_43, Command::fmv_upscale, Command::gameplay_60fps, Command::hud_anchor, Command::fullscreen,
     Command::gpu_adapter, Command::gpu_api, Command::gpu_submit, Command::gpu_binning,
     Command::perf_hud, Command::ring_hud, Command::strict_ring, Command::title_perf, Command::reset_graphics, Command::none
 };
@@ -50,10 +50,10 @@ constexpr Command kPacksCmds[kPacksEntries] = {
     Command::hd_textures, Command::hd_fmv, Command::tex_dump, Command::fmv_dump, Command::reload_packs, Command::none
 };
 
-// Settings > Audio Tab (7 items + Back = 8)
-constexpr int kAudEntries = 8;
+// Settings > Audio Tab (8 items + Back = 9)
+constexpr int kAudEntries = 9;
 constexpr Command kAudCmds[kAudEntries] = {
-    Command::master_volume, Command::mute, Command::audio_device, Command::audio_stretch, Command::chime_volume,
+    Command::master_volume, Command::volume_boost, Command::mute, Command::audio_device, Command::audio_stretch, Command::chime_volume,
     Command::bgm_volume, Command::sfx_volume, Command::none
 };
 
@@ -73,6 +73,7 @@ bool is_beta_command(Command c) {
     switch (c) {
     case Command::open_mods:
     case Command::fmv_keep_43:
+    case Command::fmv_upscale:
     case Command::gameplay_60fps:
     case Command::force_bilinear_3d:
     case Command::ssaa_downsample:
@@ -341,7 +342,7 @@ bool is_side_command(Command c) {
     case Command::experimental_beta:
     case Command::gfx_preset: case Command::scale_pow2: case Command::adaptive_scale: case Command::present_mode:
     case Command::look: case Command::sharp_2d: case Command::sharp_3d: case Command::anisotropy:
-    case Command::force_bilinear_3d: case Command::ssaa_downsample: case Command::fmv_keep_43: case Command::gameplay_60fps:
+    case Command::force_bilinear_3d: case Command::ssaa_downsample: case Command::fmv_keep_43: case Command::fmv_upscale: case Command::gameplay_60fps:
     case Command::fsr_upscale: case Command::cas_sharpen: case Command::aa_mode: case Command::lod_bias:
     case Command::aspect: case Command::true_widescreen: case Command::hud_anchor: case Command::brightness:
     case Command::contrast: case Command::saturation: case Command::color_temp: case Command::gamma: case Command::scanlines:
@@ -351,7 +352,7 @@ bool is_side_command(Command c) {
     case Command::gpu_adapter: case Command::gpu_api: case Command::gpu_submit: case Command::gpu_binning:
     case Command::hd_textures: case Command::hd_fmv: case Command::tex_dump: case Command::fmv_dump:
     case Command::fullscreen: case Command::perf_hud: case Command::ring_hud: case Command::strict_ring: case Command::title_perf:
-    case Command::master_volume: case Command::mute: case Command::audio_device: case Command::audio_stretch:
+    case Command::master_volume: case Command::volume_boost: case Command::mute: case Command::audio_device: case Command::audio_stretch:
     case Command::chime_volume: case Command::bgm_volume: case Command::sfx_volume:
     case Command::fast_disc: case Command::switch_disc: case Command::slot_picker_toggle: case Command::autosave: case Command::turbo_speed: case Command::turbo_ring_pause:
     case Command::coop_slot_1: case Command::coop_slot_2: case Command::coop_slot_3: case Command::coop_slot_4:
@@ -502,6 +503,17 @@ SettingRowInfo describe_setting_row(SettingsTab tab, int i, const Values &v, boo
             r.kind = WidgetKind::toggle;
             r.toggle_on = v.fmv_keep_43;
             r.help = nocturne::i18n::tr("launcher.settings.fmv_keep_43_tip", "[BETA] Prevents widescreen stretching/cropping during pre-rendered PS2 FMV cutscenes.");
+            return r;
+        case Command::fmv_upscale:
+            r.label = "[BETA] " + nocturne::i18n::tr("launcher.settings.fmv_upscale", "Real-Time FMV Enhancer");
+            r.kind = WidgetKind::selector;
+            r.value = (v.fmv_upscale == 2)
+                ? nocturne::i18n::tr("qm.graphics.fmv_strong", "Strong (Deep Deblock + Sharp)")
+                : (v.fmv_upscale == 1
+                    ? nocturne::i18n::tr("qm.graphics.fmv_standard", "Standard (Deblock + Upscale)")
+                    : nocturne::i18n::tr("qm.common.off", "Off"));
+            r.help = nocturne::i18n::tr("launcher.settings.fmv_upscale_tip",
+                "Real-time GPU video enhancer for built-in FMVs: 8x8 macroblock deblocking + edge-directed upscale + adaptive detail sharpening (Off by default).");
             return r;
         case Command::gameplay_60fps:
             r.label = "[BETA] " + nocturne::i18n::tr("launcher.settings.gameplay_60fps", "60 FPS Gameplay");
@@ -784,12 +796,21 @@ SettingRowInfo describe_setting_row(SettingsTab tab, int i, const Values &v, boo
             return r;
         }
         switch (kAudCmds[i]) {
-        case Command::master_volume:
-            r.label = "Master Volume";
+        case Command::master_volume: {
+            const float vmax = v.volume_boost ? 200.0f : 100.0f;
+            r.label = nocturne::i18n::tr("launcher.settings.master_vol", "Master Volume");
             r.kind = WidgetKind::slider;
-            r.slider_ratio = static_cast<float>(v.master_volume) / 100.0f;
-            r.value = std::to_string(v.master_volume) + "%";
-            r.help = "Overall output volume scaling for music, voices, SFX, and UI chimes.";
+            r.slider_ratio = std::clamp(static_cast<float>(v.master_volume) / vmax, 0.0f, 1.0f);
+            r.value = std::to_string(v.master_volume) + "%" + (v.master_volume > 100 ? " [BOOST]" : "");
+            r.help = nocturne::i18n::tr("launcher.settings.master_volume_tip", "Overall output volume scaling for music, voices, SFX, and UI chimes.");
+            return r;
+        }
+        case Command::volume_boost:
+            r.label = nocturne::i18n::tr("launcher.settings.volume_boost", "Allow Volume Boost (up to 200%)");
+            r.kind = WidgetKind::toggle;
+            r.toggle_on = v.volume_boost;
+            r.help = nocturne::i18n::tr("launcher.settings.volume_boost_tip",
+                "Unlocks Master Volume up to 200% with a soft-knee limiter to boost quiet games without harsh clipping.");
             return r;
         case Command::mute:
             r.label = "Mute All Audio";

@@ -223,6 +223,7 @@ std::uint64_t g_script_extra = 0;  // the pad script's clock goes on while the m
 int g_aspect_mode = 0;       // 0 = 4:3 (stock), 1 = 16:9, 2 = Stretch, 3 = Auto, 4 = 16:10, 5 = 21:9, 6 = 32:9
 bool g_true_widescreen = false; // Hor+ dynamic 3D camera projection & frustum expansion (opt-in)
 bool g_fmv_keep_43 = false;     // [BETA] Keep FMVs 4:3 while gameplay is widescreen (forced OFF when Beta OFF)
+int g_fmv_upscale = 0;          // [BETA] 0 = Off, 1 = Standard, 2 = Strong (real-time GPU IPU FMV enhancer)
 std::atomic<bool> g_gameplay_60fps{false};  // [BETA] 60 FPS gameplay mode (From the New World live; FMV-safe)
 bool g_gameplay_60fps_was_on = false;       // Tracks whether SH3 frame divisor was modified so toggling OFF restores 2 (30 FPS)
 bool g_force_bilinear_3d = false; // [BETA] Force bilinear filtering on 3D triangles (forced OFF when Beta OFF)
@@ -331,6 +332,7 @@ int g_cached_thumb_w = 0, g_cached_thumb_h = 0;
 
 // Live Audio controls
 int g_master_vol = 100;
+bool g_volume_boost = false;    // Allow Master Volume up to 200% (with soft-limiter)
 bool g_muted = false;
 std::string g_audio_device;  // empty = System Default
 bool g_audio_stretch = true;
@@ -379,6 +381,7 @@ void apply_video_params(bool skip_present = false) {
     }
     vp.true_widescreen = g_true_widescreen;
     vp.fmv_keep_43 = beta_on && g_fmv_keep_43;
+    vp.fmv_upscale = beta_on ? std::clamp(g_fmv_upscale, 0, 2) : 0;
     vp.hud_anchor_mode = g_hud_anchor_mode;
     vp.deinterlace = g_deinterlace;
     vp.ssao = beta_on ? (static_cast<float>(g_ssao) / 100.0f) : 0.0f;
@@ -845,7 +848,8 @@ void load_keys() {
         if (g_gpu_present) ps2::gs::gpu::set_present_mode(g_present_mode);
 #endif
     }
-    g_master_vol = std::clamp(config.master_volume, 0, 100);
+    g_volume_boost = (config.volume_boost != 0);
+    g_master_vol = std::clamp(config.master_volume, 0, g_volume_boost ? 200 : 100);
     g_muted = config.mute != 0;
     const std::string prev_audio_device = g_audio_device;
     g_audio_device = config.audio_device;
@@ -865,6 +869,7 @@ void load_keys() {
     g_slot_picker_on_quickkey = config.slot_picker_on_quickkey != 0;
     g_true_widescreen = config.true_widescreen != 0;
     g_fmv_keep_43 = beta_on && (config.fmv_keep_43 != 0);
+    g_fmv_upscale = beta_on ? std::clamp(config.fmv_upscale, 0, 2) : 0;
     g_gameplay_60fps.store(beta_on && (config.gameplay_60fps != 0), std::memory_order_relaxed);
     g_force_bilinear_3d = beta_on && (config.force_bilinear_3d != 0);
     g_ssaa_downsample = beta_on && (config.ssaa_downsample != 0);
@@ -1767,10 +1772,22 @@ debug_hud::Snapshot build_ps2_debug_hud_snapshot(int win_w, int win_h) {
         char buf[128];
 
         const auto fmv = ps2::fmv_stream_info();
-        if (fmv.active) {
-            std::snprintf(buf, sizeof(buf), "IPU FMV %ux%u @ %.2f fps (#%llu)",
-                          fmv.width, fmv.height, fmv.fps, static_cast<unsigned long long>(fmv.frame_index));
-            sec.rows.push_back({"Video Decoder", buf, debug_hud::Tone::Accent});
+        if (g_fmv_layer_active && fmv.active) {
+            std::snprintf(buf, sizeof(buf), "HD MP4 -> %dx%d @ %.2f fps (#%llu)",
+                          win_w, win_h, fmv.fps, static_cast<unsigned long long>(fmv.frame_index));
+            sec.rows.push_back({"Video Decoder", buf, debug_hud::Tone::Good});
+        } else if (fmv.active) {
+            const bool beta_now = g_experimental_beta.load(std::memory_order_relaxed);
+            const int eff_fmv = beta_now ? std::clamp(g_fmv_upscale, 0, 2) : 0;
+            const char *upscaler_tag = "Native";
+            if (eff_fmv == 2) upscaler_tag = "FMV-Strong";
+            else if (eff_fmv == 1) upscaler_tag = "FMV-Std";
+            else if (g_fsr_upscale == 2) upscaler_tag = "FSR-Ultra";
+            else if (g_fsr_upscale == 1) upscaler_tag = "FSR-Qual";
+            std::snprintf(buf, sizeof(buf), "IPU %ux%u -> %dx%d @ %.2f fps [%s]",
+                          fmv.width, fmv.height, win_w, win_h, fmv.fps, upscaler_tag);
+            sec.rows.push_back({"Video Decoder", buf,
+                                (eff_fmv > 0 || g_fsr_upscale > 0) ? debug_hud::Tone::Good : debug_hud::Tone::Accent});
         } else {
             std::snprintf(buf, sizeof(buf), "EE/GS Active  •  Fast Disc %s", g_fast_disc ? "ON" : "OFF");
             sec.rows.push_back({"Core / CDVD", buf, debug_hud::Tone::Normal});
@@ -1986,6 +2003,7 @@ void menu_paint(bool show_again) {
         v.aspect_mode = g_aspect_mode;
         v.true_widescreen = g_true_widescreen;
         v.fmv_keep_43 = g_fmv_keep_43;
+    v.fmv_upscale = g_fmv_upscale;
         v.gameplay_60fps = g_gameplay_60fps.load(std::memory_order_relaxed);
         v.hud_anchor_mode = g_hud_anchor_mode;
         v.anisotropy = g_anisotropy;
@@ -2083,6 +2101,7 @@ void menu_paint(bool show_again) {
         }
 
         v.master_volume = g_master_vol;
+    v.volume_boost = g_volume_boost;
         v.muted = g_muted;
         v.audio_device = g_audio_device.empty() ? "System Default" : g_audio_device;
         v.audio_stretch = g_audio_stretch;
@@ -3377,6 +3396,7 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
         if (!next) g_turbo_toggled.store(false, std::memory_order_relaxed);
         g_film_grain = next ? std::clamp(g_keys.film_grain, 0, 100) : 0;
         g_fmv_keep_43 = next && (g_keys.fmv_keep_43 != 0);
+        g_fmv_upscale = next ? std::clamp(g_keys.fmv_upscale, 0, 2) : 0;
         g_gameplay_60fps.store(next && (g_keys.gameplay_60fps != 0), std::memory_order_relaxed);
         g_force_bilinear_3d = next && (g_keys.force_bilinear_3d != 0);
         g_ssaa_downsample = next && (g_keys.ssaa_downsample != 0);
@@ -3594,6 +3614,16 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
         save_setting("fmv_keep_43", g_fmv_keep_43 ? "on" : "off", "keep FMVs 4:3");
         set_notice(std::string("[BETA] Keep FMVs in 4:3: ") + (g_fmv_keep_43 ? "ON" : "OFF"));
         break;
+    case Command::fmv_upscale: {
+        static const char *const kFmvKeys[3] = {"off", "standard", "strong"};
+        static const char *const kFmvLabels[3] = {"Off", "Standard", "Strong"};
+        g_fmv_upscale = (g_fmv_upscale + (step < 0 ? 2 : 1)) % 3;
+        g_keys.fmv_upscale = g_fmv_upscale;
+        apply_video_params();
+        save_setting("fmv_upscale", kFmvKeys[g_fmv_upscale], "real-time FMV enhancer");
+        set_notice(std::string("[BETA] Real-Time FMV Enhancer: ") + kFmvLabels[g_fmv_upscale]);
+        break;
+    }
     case Command::gameplay_60fps: {
         const bool next60 = !g_gameplay_60fps.load(std::memory_order_relaxed);
         g_gameplay_60fps.store(next60, std::memory_order_relaxed);
@@ -3910,6 +3940,8 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
         g_true_widescreen = false;
         g_fmv_keep_43 = false;
         g_keys.fmv_keep_43 = 0;
+        g_fmv_upscale = 0;
+        g_keys.fmv_upscale = 0;
         g_hd_textures_on = false;
         g_keys.hd_textures = 0;
         g_tex_dump_on = false;
@@ -3968,6 +4000,7 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
             s = keymap::with_setting(s, "aspect", "4:3");
             s = keymap::with_setting(s, "true_widescreen", "off");
             s = keymap::with_setting(s, "fmv_keep_43", "off");
+            s = keymap::with_setting(s, "fmv_upscale", "off");
             s = keymap::with_setting(s, "hd_textures", "off");
             s = keymap::with_setting(s, "tex_dump", "off");
             s = keymap::with_setting(s, "fmv_dump", "off");
@@ -4001,10 +4034,22 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
         set_notice("Image adjustments & lighting reset to defaults");
         break;
     case Command::master_volume:
-        g_master_vol = std::clamp(g_master_vol + step * 5, 0, 100);
+        g_master_vol = std::clamp(g_master_vol + step * 5, 0, g_volume_boost ? 200 : 100);
         g_keys.master_volume = g_master_vol;
         apply_audio_settings();
         save_setting("master_volume", std::to_string(g_master_vol), "master volume");
+        break;
+    case Command::volume_boost:
+        g_volume_boost = !g_volume_boost;
+        g_keys.volume_boost = g_volume_boost ? 1 : 0;
+        if (!g_volume_boost && g_master_vol > 100) {
+            g_master_vol = 100;
+            g_keys.master_volume = 100;
+            save_setting("master_volume", "100", "master volume");
+        }
+        apply_audio_settings();
+        save_setting("volume_boost", g_volume_boost ? "on" : "off", "volume boost");
+        set_notice(std::string("Volume Boost (up to 200%): ") + (g_volume_boost ? "ON" : "OFF"));
         break;
     case Command::mute:
         g_muted = !g_muted;
