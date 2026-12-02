@@ -264,7 +264,7 @@ void LauncherApp::render_library(ID2D1RenderTarget *rt, D2D1_RECT_F area, const 
         return;
     }
 
-    // Quadrilogy-Style Portrait Grimoire / Tome Grid standing on mahogany shelves
+    // Émigré Collection Portrait Grimoire / Tome Grid standing on mahogany shelves
     const int cols = (filtered.size() <= 3) ? static_cast<int>(filtered.size()) : 4;
     const float col_gap = 20.0f;
     const float tome_w = std::min(276.0f, (view_w - col_gap * static_cast<float>(cols - 1)) / static_cast<float>(cols));

@@ -3241,7 +3241,7 @@ std::vector<LibraryItem> default_library_catalog() {
            "Original PS2 manual covering Johnny Garland, Shania, Stock Gauge, Double Actions, and Stellar Charts.",
            "1929 • Game Manual", LibraryKind::Manual, static_cast<int>(GameId::FromTheNewWorld), false),
 
-        // Official Strategy Guides (Quadrilogy Walkthroughs & Compendiums)
+        // Official Strategy Guides (Émigré Collection Walkthroughs & Compendiums)
         mk("guide_koudelka", "Koudelka — Official Strategy Guide", "Prima / Official Walkthrough (1999)",
            "Complete room-by-room Nemeton Monastery map guide, puzzle solutions, boss strategies, and weapon/magic tables.",
            "1898 • Strategy Guide", LibraryKind::StrategyGuide, static_cast<int>(GameId::Koudelka), false),
