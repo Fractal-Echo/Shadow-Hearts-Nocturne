@@ -842,6 +842,9 @@ var<private> sprite_u_hi: i32 = 0;
 var<private> sprite_v_lo: i32 = 0;
 var<private> sprite_v_hi: i32 = 0;
 var<private> upscaled_source: bool = false;
+var<private> tri_aniso_on: bool = false;
+var<private> tri_duv_dx: vec2<f32> = vec2<f32>(0.0, 0.0);
+var<private> tri_duv_dy: vec2<f32> = vec2<f32>(0.0, 0.0);
 
 fn sharpen(f: f32) -> f32 {
     return clamp((f - 0.5) * f32(SCALE) * 0.5 * f32(SHARP) + 0.5, 0.0, 1.0);
@@ -1269,7 +1272,37 @@ fn plot(s: Setup, x: i32, y: i32, k: u32, at: Attr) {
                     lv = nv * f32(1u << l.th);
                 }
             }
-            let c = sample(l, lu, lv, k);
+            let aniso_max = (l.flags >> 16u) & 31u;
+            var taps = 1u;
+            var start_uv = vec2<f32>(lu, lv);
+            var step_uv = vec2<f32>(0.0, 0.0);
+            if (tri_aniso_on && aniso_max > 1u && has(l, F_BILINEAR) && n == 0u) {
+                let lx = length(tri_duv_dx);
+                let ly = length(tri_duv_dy);
+                let major_len = max(lx, ly);
+                if (major_len > 1.05) {
+                    let major_vec = select(tri_duv_dy, tri_duv_dx, lx >= ly);
+                    taps = clamp(u32(ceil(major_len)), 1u, aniso_max);
+                    let span = min(major_len, f32(aniso_max));
+                    step_uv = major_vec * (span / (major_len * f32(taps)));
+                    start_uv = vec2<f32>(lu, lv) - step_uv * (0.5 * f32(taps - 1u));
+                }
+            }
+            var c = 0u;
+            var acc = vec4<f32>(0.0);
+            for (var tap = 0u; tap < taps; tap = tap + 1u) {
+                let p_uv = start_uv + step_uv * f32(tap);
+                let tc = sample(l, p_uv.x, p_uv.y, k);
+                if (taps == 1u) {
+                    c = tc;
+                } else {
+                    acc = acc + vec4<f32>(f32(tc & 0xFFu), f32((tc >> 8u) & 0xFFu), f32((tc >> 16u) & 0xFFu), f32(tc >> 24u));
+                }
+            }
+            if (taps > 1u) {
+                let o = vec4<u32>(clamp(acc / f32(taps) + vec4<f32>(0.5), vec4<f32>(0.0), vec4<f32>(255.0)));
+                c = o.x | (o.y << 8u) | (o.z << 16u) | (o.w << 24u);
+            }
             if (i == 0u) {
                 t = c;
             } else {
@@ -1482,6 +1515,7 @@ fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
     sharp_sprite = false;
     crisp_aa_sprite = false;
     sprite_uv_clamp = false;
+    tri_aniso_on = false;
     switch kind {
         case 0u {
             let x0 = fat(p + 4u);
@@ -1585,6 +1619,29 @@ fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
                 sprite_v_hi = max(sprite_v_lo, i32(ceil(max(v0, max(v1, v2)))) - 1);
                 sprite_uv_clamp = true;
                 crisp_aa_sprite = (SHARP == 3u);
+            } else if (((s.flags >> 16u) & 31u) > 1u && has(s, F_TME) && !has(s, F_FST) && !rect && !upscaled_source && !tri_hd_override) {
+                // Analytical texel-space Jacobian per output pixel for 3D Anisotropic Filtering.
+                let q_cur = select(t.z, 1.0, t.z == 0.0);
+                let inv_s = inv / f32(SCALE);
+                let dw0x = (y1 - y2) * inv_s;
+                let dw1x = (y2 - y0) * inv_s;
+                let dw2x = (y0 - y1) * inv_s;
+                let dw0y = (x2 - x1) * inv_s;
+                let dw1y = (x0 - x2) * inv_s;
+                let dw2y = (x1 - x0) * inv_s;
+                let ds_dx = t0.x * dw0x + t1.x * dw1x + t2.x * dw2x;
+                let dt_dx = t0.y * dw0x + t1.y * dw1x + t2.y * dw2x;
+                let dq_dx = t0.z * dw0x + t1.z * dw1x + t2.z * dw2x;
+                let ds_dy = t0.x * dw0y + t1.x * dw1y + t2.x * dw2y;
+                let dt_dy = t0.y * dw0y + t1.y * dw1y + t2.y * dw2y;
+                let dq_dy = t0.z * dw0y + t1.z * dw1y + t2.z * dw2y;
+                let s_over_q = t.x / q_cur;
+                let t_over_q = t.y / q_cur;
+                let twf = f32(1u << s.tw);
+                let thf = f32(1u << s.th);
+                tri_duv_dx = vec2<f32>((ds_dx - s_over_q * dq_dx) / q_cur * twf, (dt_dx - t_over_q * dq_dx) / q_cur * thf);
+                tri_duv_dy = vec2<f32>((ds_dy - s_over_q * dq_dy) / q_cur * twf, (dt_dy - t_over_q * dq_dy) / q_cur * thf);
+                tri_aniso_on = true;
             }
             at = Attr(c.x, c.y, c.z, c.w, t.x, t.y, t.z, t.w, z_at(p, sum2(fat(p + 25u), fat(p + 26u), w1, w2)));
         }

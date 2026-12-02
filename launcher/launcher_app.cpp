@@ -1498,8 +1498,9 @@ void LauncherApp::render_home(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pal
     const D2D1_RECT_F dir_r{mode_r.right + 12.0f, y + 6.0f, mode_r.right + 142.0f, y + 52.0f};
     draw_button(rt, "home_shots", dir_r, nocturne::i18n::tr("launcher.home.screenshots", "Screenshots"), pal.card_bg, pal.border, pal.text_dim, false, [this]() {
         audio_.play(SoundCue::TabSwitch);
-        page_ = Page::SavesMedia;
-        saves_subtab_ = 1;
+        page_ = Page::Trophies;
+        archives_subtab_ = 1;
+        media_scroll_ = 0.0f;
     });
 
     const LibraryItem *manual = find_game_manual(state_, active_game_);

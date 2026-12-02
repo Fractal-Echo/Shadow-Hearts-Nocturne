@@ -3956,11 +3956,18 @@ std::uint32_t make_setup(const State &st, std::uint64_t attr, std::uint32_t *w) 
     if (c.fba & 1u) flags |= 4096u;
     if ((c.tex0 >> 34) & 1u) flags |= 8192u;
     if ((c.tex1 >> 5) & 1u) flags |= 16384u;
+    const ps2::VideoParams vp_setup = ps2::video_params();
+    const bool is_3d_textured = (flags & 2u) != 0u && (attr & 7u) != 6u && !(attr & 0x100u);
     // [BETA] Optional Forced Bilinear on 3D textured triangles (keeps 2D sprites/FST UI crisp)
-    if ((flags & 2u) && !(flags & 16384u) && (attr & 7u) != 6u && !(attr & 0x100u) && ps2::video_params().force_bilinear_3d) {
+    if (is_3d_textured && !(flags & 16384u) && vp_setup.force_bilinear_3d) {
         flags |= 16384u;
     }
     if ((st.texa >> 15) & 1u) flags |= 32768u;
+    // Pack 3D anisotropic filtering tap cap (4/8/16) in upper flags bits 16..20 for 3D textured triangles (0 = 1x/Off).
+    if (is_3d_textured) {
+        const std::uint32_t aniso = static_cast<std::uint32_t>(std::clamp(vp_setup.anisotropic_filtering, 1, 16));
+        if (aniso > 1u) flags |= (aniso << 16u);
+    }
     const std::uint32_t zpsm = 0x30u | (static_cast<std::uint32_t>(c.zbuf >> 24) & 0xFu);
     w[0] = flags;
     w[1] = (static_cast<std::uint32_t>(c.frame) & 0x1FFu) * 32u;
@@ -4005,8 +4012,17 @@ std::uint32_t make_mip(const State &st, std::uint64_t attr, std::uint32_t *m) {
     static const bool off = std::getenv("PS2_MIPMAP") && std::getenv("PS2_MIPMAP")[0] == '0';  // PS2_MIPMAP=0: level 0 and MMAG's filter, as before (an A/B aid)
     if (!(attr & 0x10u) || off) return 0;
     const Context &c = st.ctx[(attr >> 9) & 1u];
-    const std::uint32_t lcm = c.tex1 & 1u, mxl = std::min<std::uint32_t>(static_cast<std::uint32_t>(c.tex1 >> 2) & 7u, 6u), mmag = static_cast<std::uint32_t>(c.tex1 >> 5) & 1u;
-    const std::uint32_t mmin = static_cast<std::uint32_t>(c.tex1 >> 6) & 7u, l = static_cast<std::uint32_t>(c.tex1 >> 19) & 3u;
+    const std::uint32_t lcm = c.tex1 & 1u, mxl = std::min<std::uint32_t>(static_cast<std::uint32_t>(c.tex1 >> 2) & 7u, 6u);
+    std::uint32_t mmag = static_cast<std::uint32_t>(c.tex1 >> 5) & 1u;
+    std::uint32_t mmin = static_cast<std::uint32_t>(c.tex1 >> 6) & 7u;
+    const std::uint32_t l = static_cast<std::uint32_t>(c.tex1 >> 19) & 3u;
+    // [BETA] Forced Bilinear 3D also upgrades TEX1 minification/mipmap nearest modes on 3D triangles.
+    if ((attr & 7u) != 6u && !(attr & 0x100u) && ps2::video_params().force_bilinear_3d) {
+        mmag = 1u;
+        if (mmin == 0u) mmin = 1u;
+        else if (mmin == 2u) mmin = 4u;
+        else if (mmin == 3u) mmin = 5u;
+    }
     std::int32_t k_signed = static_cast<std::int32_t>(((static_cast<std::uint32_t>(c.tex1 >> 32) & 0xFFFu) << 20)) >> 20;
     k_signed = std::clamp<std::int32_t>(k_signed + ps2::lod_bias_fixed(), -2048, 2047);
     const std::uint32_t kraw = static_cast<std::uint32_t>(k_signed) & 0xFFFu;

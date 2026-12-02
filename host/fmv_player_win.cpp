@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <chrono>
 #include <cmath>
 #include <condition_variable>
 #include <cstdio>
@@ -87,7 +88,13 @@ public:
         stop_flag_.store(false, std::memory_order_relaxed);
         eos_.store(false, std::memory_order_relaxed);
         failed_.store(false, std::memory_order_relaxed);
-        seek_pending_.store(initial_pts_sec > 0.25, std::memory_order_relaxed);
+        // PS2 games pre-buffer compressed MPEG-2 frames into the IPU FIFO at FMV start, so initial_pts_sec
+        // often begins at 0.3-1.5s before frame 0 is even displayed. Anchor that FIFO lead as pts_offset_
+        // instead of issuing a startup keyframe seek; only seek on genuine mid-FMV jumps (e.g. save-state load).
+        const bool mid_stream_jump = (initial_pts_sec > 2.5);
+        pts_offset_ = mid_stream_jump ? 0.0 : std::clamp(initial_pts_sec, 0.0, 2.0);
+        last_seek_time_ = std::chrono::steady_clock::now();
+        seek_pending_.store(mid_stream_jump, std::memory_order_relaxed);
         seek_target_sec_.store(initial_pts_sec, std::memory_order_relaxed);
         worker_ = std::thread([this] { decode_loop(); });
         return true;
@@ -102,6 +109,7 @@ public:
         pool_.clear();
         current_.reset();
         hash_ = 0;
+        pts_offset_ = 0.0;
     }
 
     std::uint64_t hash() const { return hash_; }
@@ -110,10 +118,17 @@ public:
     std::shared_ptr<const VideoFrame> fetch_for_pts(double target_sec) {
         if (failed_.load(std::memory_order_relaxed)) return nullptr;
         std::unique_lock<std::mutex> lk(mtx_);
-        // If save-state load jumped PTS backward or far forward (> 1.0s), request a Media Foundation seek.
-        // Skip forward seeks once EOS is reached so an HD MP4 that ends slightly early doesn't thrash seeks every second.
-        const bool past_eos = eos_.load(std::memory_order_relaxed) && current_ && target_sec >= current_->pts_sec;
-        if (current_ && !past_eos && std::fabs(target_sec - current_->pts_sec) > 1.0 && !seek_pending_.load(std::memory_order_relaxed)) {
+        const double eff_target = std::max(0.0, target_sec - pts_offset_);
+        // Only issue a Media Foundation seek on large discontinuities (e.g. save-state load > 2.5s)
+        // with a 2.0s cooldown so keyframe-snapped H.264/HEVC seeks can never thrash in a freeze loop.
+        // Skip forward seeks once EOS is reached so an HD MP4 that ends slightly early doesn't thrash.
+        const bool past_eos = eos_.load(std::memory_order_relaxed) && current_ && eff_target >= current_->pts_sec;
+        const auto now = std::chrono::steady_clock::now();
+        const double since_seek = std::chrono::duration<double>(now - last_seek_time_).count();
+        if (current_ && !past_eos && since_seek >= 2.0 &&
+            std::fabs(eff_target - current_->pts_sec) > 2.5 && !seek_pending_.load(std::memory_order_relaxed)) {
+            last_seek_time_ = now;
+            pts_offset_ = 0.0;
             seek_target_sec_.store(std::max(0.0, target_sec), std::memory_order_relaxed);
             seek_pending_.store(true, std::memory_order_release);
             for (auto &f : queue_) recycle_locked(std::move(f));
@@ -123,12 +138,12 @@ public:
         }
         while (!queue_.empty()) {
             const bool need_first = !current_;
-            if (need_first || queue_.front()->pts_sec <= target_sec + 0.016) {
+            if (need_first || queue_.front()->pts_sec <= eff_target + 0.016) {
                 if (current_ && current_.use_count() == 1) recycle_locked(std::move(current_));
                 current_ = std::move(queue_.front());
                 queue_.pop_front();
                 cv_.notify_one();
-                if (need_first && current_->pts_sec >= target_sec) break;
+                if (need_first && current_->pts_sec >= eff_target) break;
             } else {
                 break;
             }
@@ -148,7 +163,7 @@ public:
 
 private:
     void recycle_locked(std::shared_ptr<VideoFrame> &&f) {
-        if (f && f.use_count() == 1 && pool_.size() < 6) pool_.push_back(std::move(f));
+        if (f && f.use_count() == 1 && pool_.size() < 10) pool_.push_back(std::move(f));
     }
 
     std::shared_ptr<VideoFrame> acquire_frame_locked(std::uint32_t w, std::uint32_t h) {
@@ -240,7 +255,7 @@ private:
                             cv_.wait(lk, [this] {
                                 return stop_flag_.load(std::memory_order_relaxed) ||
                                        seek_pending_.load(std::memory_order_relaxed) ||
-                                       queue_.size() < 4;
+                                       queue_.size() < 8;
                             });
                             if (stop_flag_.load(std::memory_order_relaxed)) break;
                             if (seek_pending_.load(std::memory_order_relaxed)) continue;
@@ -299,10 +314,10 @@ private:
                                         const BYTE *src_row = ptr + static_cast<std::size_t>(sy) * abs_stride;
                                         std::uint32_t *dst_row = f->rgba.data() + static_cast<std::size_t>(y) * width;
                                         for (std::uint32_t x = 0; x < width; ++x) {
-                                            const std::uint32_t b = src_row[x * 4u + 0u];
-                                            const std::uint32_t g = src_row[x * 4u + 1u];
-                                            const std::uint32_t r = src_row[x * 4u + 2u];
-                                            dst_row[x] = r | (g << 8) | (b << 16) | 0xFF000000u;
+                                            std::uint32_t px;
+                                            std::memcpy(&px, src_row + static_cast<std::size_t>(x) * 4u, 4u);
+                                            dst_row[x] = ((px & 0x00FF0000u) >> 16) | (px & 0x0000FF00u) |
+                                                         ((px & 0x000000FFu) << 16) | 0xFF000000u;
                                         }
                                     }
                                     std::lock_guard<std::mutex> lk(mtx_);
@@ -327,6 +342,8 @@ private:
 
     std::filesystem::path path_;
     std::uint64_t hash_ = 0;
+    double pts_offset_ = 0.0;
+    std::chrono::steady_clock::time_point last_seek_time_{};
     std::atomic<bool> stop_flag_{false};
     std::atomic<bool> eos_{false};
     std::atomic<bool> failed_{false};
