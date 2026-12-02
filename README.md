@@ -23,7 +23,7 @@
 
 *Built with C++20 static recompilation ([`recomp/`](recomp/) — `psxrecomp`, `eerecomp`, `vurecomp`) and custom native PS1/PS2 runtimes ([`psxruntime/`](psxruntime/), [`runtime/`](runtime/)). Each game's retail executable is statically recompiled locally on your PC into a native `game.dll`.*
 
-[**Honest Status & Transparency**](#transparency--honest-playability-status) · [**Quick Start**](#quick-start-5-minutes-to-play) · [**What's New**](#whats-new-in-nightly-vs-main) · [**Stable (`main`)**](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/tree/main) · [**Credits**](#-credits-notable-mentions--how-to-get-featured) · [**Reddit (`r/ShadowHeartsNocturne`)**](https://www.reddit.com/r/ShadowHeartsNocturne/) · [**FAQ**](#troubleshooting--faq)
+[**Honest Status & Transparency**](#transparency--honest-playability-status) · [**Playability Tracker**](PLAYABILITY.md) · [**Quick Start**](#quick-start-5-minutes-to-play) · [**What's New**](#whats-new-in-nightly-vs-main) · [**Stable (`main`)**](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/tree/main) · [**Credits**](#-credits-notable-mentions--how-to-get-featured) · [**Reddit (`r/ShadowHeartsNocturne`)**](https://www.reddit.com/r/ShadowHeartsNocturne/) · [**FAQ**](#troubleshooting--faq)
 
 </div>
 
@@ -43,6 +43,8 @@ Before downloading or judging this repository, here are the plain facts:
 | **Shadow Hearts** | PS2 (NTSC-U / PAL) | **Active Beta** — boots, plays, Hor+ widescreen, 2D field alignment fixes; needs full playthrough verification | Late-game & cutscene/battle regression testing |
 | **Shadow Hearts: Covenant** | PS2 (2 discs, NTSC-U / PAL) | **Active Beta** — boots, plays, dynamic `MWo3` overlays, 2-disc swap; optional DC upgrader is experimental | Full Disc 1 → Disc 2 playthrough verification |
 | **Shadow Hearts: From the New World** | PS2 (NTSC-U / PAL) | **Active Beta** — boots, plays, dynamic `.CPX` overlays; least playtested of the four | End-to-end playthrough testing & bug reports |
+
+See [**`PLAYABILITY.md`**](PLAYABILITY.md) for the milestone-by-milestone start-to-finish verification checklist across all 4 games.
 
 > [!IMPORTANT]
 > **Legal Notice — Bring Your Own Discs (BYOD):**
