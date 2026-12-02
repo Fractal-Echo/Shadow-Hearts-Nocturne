@@ -68,6 +68,7 @@ std::uint32_t true_widescreen_clip_bits();
 bool photo_hide_hud_active();
 float hud_pillar_scale();
 bool sh1_2d_field_active();
+bool deinterlace_active();
 std::int32_t lod_bias_fixed();
 
 // True while IPU/FMV video decoding is active (auto-holds 60 Hz so movies never desync).

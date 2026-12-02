@@ -6114,11 +6114,12 @@ bool present(const DisplaySource &src) {
         return true;
     }
     const std::uint32_t current = field_base(g_field), previous = field_base(g_field + 1);
+    static const bool weave_1x_on = std::getenv("PS2_WEAVE_1X") != nullptr;
     static const bool weave_env_off = std::getenv("PS2_NO_DEINTERLACE") != nullptr;
-    // At upscaled HD/4K/8K resolutions (g_scale > 1), gs.cpp strips the odd-field +0.5px XYOFFSET interlace
-    // jitter directly when vp.deinterlace is enabled, avoiding the blurry 50/50 temporal field blend.
-    // Keep 50/50 field weave only at native 1x resolution where interlaced fields look like a CRT.
-    const bool blend = src.halved && g_scale == 1u && g_have_previous && g_last_width == src.width && g_last_height == src.height && vp.deinterlace && !weave_env_off;
+    // gs.cpp strips the +0.5px (+8) XYOFFSET interlace jitter on all interlaced fields when
+    // vp.deinterlace is enabled, keeping every field crisp and rock-steady at 1x-8x without
+    // blurry 50/50 temporal field ghosting (opt-in legacy 1x CRT blend via PS2_WEAVE_1X=1).
+    const bool blend = weave_1x_on && src.halved && g_scale == 1u && g_have_previous && g_last_width == src.width && g_last_height == src.height && vp.deinterlace && !weave_env_off;
     const std::uint32_t param = display_params(src, current);
     push_display(src, current, param);
     // Resolve active PS2 GS Z-buffer on GPU into half-res g_depth only when SSAO or SSGI is active

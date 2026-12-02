@@ -554,6 +554,7 @@ std::atomic<std::uint32_t> g_true_widescreen_clip_bits{0x40000000u};   // 2.0f *
 std::atomic<bool> g_photo_hide_hud{false};
 std::atomic<std::uint32_t> g_hud_pillar_scale_bits{0x3F800000u};
 std::atomic<bool> g_fmv_keep_43_active{false};
+std::atomic<bool> g_deinterlace_active{true};
 std::atomic<std::int32_t> g_lod_bias_fixed{-8};
 
 float effective_target_aspect(const VideoParams &params, float fallback_window_aspect) {
@@ -601,6 +602,7 @@ void set_video_params(const VideoParams &params) {
     g_video_params = params;
     g_photo_hide_hud.store(params.photo_mode && params.photo_hide_hud, std::memory_order_relaxed);
     g_fmv_keep_43_active.store(params.fmv_keep_43 && params.aspect_mode != 2, std::memory_order_relaxed);
+    g_deinterlace_active.store(params.deinterlace, std::memory_order_relaxed);
     const float hud_scale = effective_hud_pillar_scale(params, params.window_aspect);
     g_hud_pillar_scale_bits.store(std::bit_cast<std::uint32_t>(hud_scale), std::memory_order_relaxed);
     const float clamped_lod = std::clamp(params.lod_bias, -2.0f, 2.0f);
@@ -626,6 +628,10 @@ bool photo_hide_hud_active() {
 
 bool sh1_2d_field_active() {
     return g_sh1_2d_field_active.load(std::memory_order_relaxed);
+}
+
+bool deinterlace_active() {
+    return g_deinterlace_active.load(std::memory_order_relaxed);
 }
 
 float hud_pillar_scale() {
