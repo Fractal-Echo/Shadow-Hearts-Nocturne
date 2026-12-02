@@ -1921,7 +1921,10 @@ void Menu::draw_keys(int window_width, int window_height, const Values &values, 
         const Values::KeyRow &row = values.key_rows[index];
 
         if (cap) {
-            const std::string prompt = "Press any key or mouse button...  (Esc to cancel)";
+            const bool is_hk = (n >= 2 && index >= n - 2);
+            const std::string prompt = is_hk
+                ? nocturne::i18n::tr("qm.keys.press_chord", "Press key or chord... (Backspace/Del clears, Esc cancels)")
+                : "Press any key or mouse button...  (Esc to cancel)";
             const auto pm = ui_draw::measure_text(ui_draw::FontStyle::Sans, lbl_px, true, prompt);
             ui_draw::draw_text(surf, lx, cy - pm.height / 2, ui_draw::FontStyle::Sans, lbl_px, true, prompt,
                                ui_draw::rgba(255, 240, 224, 255), true);

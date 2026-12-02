@@ -824,6 +824,10 @@
     "launcher.tooltip.mc_export_mcs": "Exporta esta ranura PS1 individual como archivo .mcs portable.",
     "launcher.tooltip.mc_export_psu": "Exporta este directorio como archivo .psu (compatible con uLaunchELF, mymc y PCSX2).",
     "launcher.tooltip.mc_export_folder": "Exporta este directorio directamente a una tarjeta en carpeta de PCSX2.",
-    "launcher.tooltip.mc_delete": "Haz clic dos veces para borrar esta partida de la Memory Card (crea copia de seguridad antes)."
+    "launcher.tooltip.mc_delete": "Haz clic dos veces para borrar esta partida de la Memory Card (crea copia de seguridad antes).",
+    "qm.keys.quicksave_kb": "Atajo de Guardado Rápido (Opcional)",
+    "qm.keys.quickload_kb": "Atajo de Carga Rápida (Opcional)",
+    "qm.keys.unbound": "Sin asignar",
+    "qm.keys.press_chord": "Pulsa tecla o combinación... (Retroceso/Supr borra, Esc cancela)"
   }
 }

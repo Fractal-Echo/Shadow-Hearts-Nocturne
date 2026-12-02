@@ -824,6 +824,10 @@
     "launcher.tooltip.mc_export_mcs": "将此 PS1 存档槽导出为独立 .mcs 文件。",
     "launcher.tooltip.mc_export_psu": "将此存档导出为 .psu 文件（兼容 uLaunchELF、mymc 与 PCSX2）。",
     "launcher.tooltip.mc_export_folder": "将此存档直接导出至 PCSX2 文件夹记忆卡。",
-    "launcher.tooltip.mc_delete": "点击两次以从记忆卡中删除此存档（自动先备份）。"
+    "launcher.tooltip.mc_delete": "点击两次以从记忆卡中删除此存档（自动先备份）。",
+    "qm.keys.quicksave_kb": "快速存档快捷键（可选）",
+    "qm.keys.quickload_kb": "快速读档快捷键（可选）",
+    "qm.keys.unbound": "未绑定",
+    "qm.keys.press_chord": "请按按键或组合键…（Backspace/Del 清除，Esc 取消）"
   }
 }

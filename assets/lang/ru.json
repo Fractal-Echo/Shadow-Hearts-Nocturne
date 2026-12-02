@@ -824,6 +824,10 @@
     "launcher.tooltip.mc_export_mcs": "Экспортировать этот слот PS1 как отдельный файл .mcs.",
     "launcher.tooltip.mc_export_psu": "Экспортировать это сохранение в архив .psu (совместимо с uLaunchELF, mymc и PCSX2).",
     "launcher.tooltip.mc_export_folder": "Экспортировать это сохранение напрямую в папку карты памяти PCSX2.",
-    "launcher.tooltip.mc_delete": "Нажмите дважды, чтобы удалить сохранение с карты памяти (сначала авто-бэкап)."
+    "launcher.tooltip.mc_delete": "Нажмите дважды, чтобы удалить сохранение с карты памяти (сначала авто-бэкап).",
+    "qm.keys.quicksave_kb": "Клавиша быстрого сохранения (необяз.)",
+    "qm.keys.quickload_kb": "Клавиша быстрой загрузки (необяз.)",
+    "qm.keys.unbound": "Не назначено",
+    "qm.keys.press_chord": "Нажмите клавишу или сочетание... (Backspace/Del — сброс, Esc — отмена)"
   }
 }

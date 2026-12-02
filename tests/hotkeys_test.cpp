@@ -87,6 +87,22 @@ int main() {
     CHECK(from_ini.ffw_toggle_pad == kR3);
     CHECK(from_ini.ffw_hold_pad == kL3);
 
+    // 6. Keyboard chord formatting & reservation helpers
+    CHECK(is_modifier_key_name("Left Ctrl"));
+    CHECK(is_modifier_key_name("Right Shift"));
+    CHECK(is_modifier_key_name("Left Alt"));
+    CHECK(!is_modifier_key_name("F5"));
+    CHECK(format_kb_chord("Left Ctrl", true, false, false).empty());
+    CHECK(format_kb_chord("F5", false, false, false) == "F5");
+    CHECK(format_kb_chord("S", true, false, false) == "Ctrl+S");
+    CHECK(format_kb_chord("F8", true, true, true) == "Ctrl+Shift+Alt+F8");
+    CHECK(kb_chord_is_hard_reserved("F1"));
+    CHECK(kb_chord_is_hard_reserved("Escape"));
+    CHECK(!kb_chord_is_hard_reserved("Ctrl+F1"));
+    CHECK(kb_chord_overlaps_mod_key("F5"));
+    CHECK(kb_chord_overlaps_mod_key("f8"));
+    CHECK(!kb_chord_overlaps_mod_key("Alt+F5"));
+
     std::printf("hotkeys_test: ALL PASSED\n");
     return 0;
 }

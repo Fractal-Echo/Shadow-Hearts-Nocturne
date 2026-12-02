@@ -2092,6 +2092,11 @@ void menu_paint(bool show_again) {
 
         if (g_menu.on_keys_page()) {
             for (int a = 0; a < keymap::kChangeableCount; ++a) v.key_rows.push_back({keymap::action_label(a), keymap::keys_text(g_keys, a)});
+            const std::string unbound_lbl = nocturne::i18n::tr("qm.keys.unbound", "Unbound");
+            v.key_rows.push_back({nocturne::i18n::tr("qm.keys.quicksave_kb", "Quick Save Hotkey (Optional)"),
+                                  g_hotkeys.quicksave_kb.empty() ? unbound_lbl : g_hotkeys.quicksave_kb});
+            v.key_rows.push_back({nocturne::i18n::tr("qm.keys.quickload_kb", "Quick Load Hotkey (Optional)"),
+                                  g_hotkeys.quickload_kb.empty() ? unbound_lbl : g_hotkeys.quickload_kb});
             v.key_note = g_key_note;
         }
         std::vector<achievements::Entry> ach_snapshot;
@@ -2277,7 +2282,7 @@ void open_menu(const char *why) {
     g_note_text.clear();
     g_key_note.clear();
     g_menu.open();
-    g_menu.set_key_rows(keymap::kChangeableCount);
+    g_menu.set_key_rows(keymap::kChangeableCount + 2);
     if (!g_coop.active()) {
         g_menu_hold.store(true, std::memory_order_release);
         if (g_pipe) g_pipe->set_paused(true);
@@ -2789,7 +2794,71 @@ int mouse_input(Uint8 button) {
 
 // The keys page waits for a key: the next key or mouse button (wheel too) is the highlighted button's new key. Esc or a controller button
 // cancels. Always true for the events that belong to input (nothing reaches the game).
+void save_setting(const char *key, const std::string &value, const char *what);
+
 bool capture_event(const SDL_Event &e) {
+    const int action = g_menu.key_row();
+    const bool is_hotkey_row = (action == keymap::kChangeableCount || action == keymap::kChangeableCount + 1);
+    if (is_hotkey_row) {
+        const bool is_qs = (action == keymap::kChangeableCount);
+        const char *ini_key = is_qs ? "hotkey_quicksave_kb" : "hotkey_quickload_kb";
+        const char *label = is_qs ? "Quick Save Hotkey" : "Quick Load Hotkey";
+        std::string &target = is_qs ? g_hotkeys.quicksave_kb : g_hotkeys.quickload_kb;
+        switch (e.type) {
+        case SDL_KEYDOWN: {
+            if (e.key.repeat) return true;
+            const SDL_Scancode sc = e.key.keysym.scancode;
+            if (sc == SDL_SCANCODE_ESCAPE) {
+                g_menu.stop_capture();
+                g_key_note = "Nothing changed.";
+                menu_paint();
+                return true;
+            }
+            if (sc == SDL_SCANCODE_BACKSPACE || sc == SDL_SCANCODE_DELETE) {
+                target.clear();
+                save_setting(ini_key, "none", label);
+                g_menu.stop_capture();
+                g_key_note = std::string(label) + " cleared (Unbound).";
+                menu_paint();
+                return true;
+            }
+            const char *kname = SDL_GetScancodeName(sc);
+            if (!kname || !*kname || nocturne::hotkeys::is_modifier_key_name(kname)) {
+                return true;  // wait for non-modifier key to complete the chord
+            }
+            const bool kc = (e.key.keysym.mod & KMOD_CTRL) != 0;
+            const bool ks = (e.key.keysym.mod & KMOD_SHIFT) != 0;
+            const bool ka = (e.key.keysym.mod & KMOD_ALT) != 0;
+            const std::string chord = nocturne::hotkeys::format_kb_chord(kname, kc, ks, ka);
+            if (chord.empty()) return true;
+            if (nocturne::hotkeys::kb_chord_is_hard_reserved(chord)) {
+                g_key_note = "F1 and Escape are reserved for the Quick Menu. Press another key or Esc to cancel.";
+                menu_paint();
+                return true;
+            }
+            target = chord;
+            save_setting(ini_key, chord, label);
+            g_menu.stop_capture();
+            g_key_note = std::string(label) + " -> " + chord;
+            if (nocturne::hotkeys::kb_chord_overlaps_mod_key(chord)) {
+                g_key_note += " (Note: F5-F8 also trigger Lua Mod / Co-op keys)";
+            }
+            std::fprintf(stderr, "[menu] hotkey: %s\n", g_key_note.c_str());
+            menu_paint();
+            return true;
+        }
+        case SDL_CONTROLLERBUTTONDOWN:
+            g_menu.stop_capture();
+            g_key_note = "Nothing changed.";
+            menu_paint();
+            return true;
+        case SDL_KEYUP: case SDL_MOUSEBUTTONDOWN: case SDL_MOUSEBUTTONUP: case SDL_MOUSEWHEEL:
+        case SDL_MOUSEMOTION: case SDL_CONTROLLERBUTTONUP: case SDL_CONTROLLERAXISMOTION:
+            return true;
+        default:
+            return false;
+        }
+    }
     int input = 0;
     switch (e.type) {
     case SDL_KEYDOWN:
@@ -2815,7 +2884,6 @@ bool capture_event(const SDL_Event &e) {
     if (input == 0) return true;
     std::vector<int> changed;
     std::string message;
-    const int action = g_menu.key_row();
     if (!keymap::assign_input(g_keys, action, input, changed, message)) {
         g_key_note = message;  // (it stays waiting)
     } else {
@@ -2879,7 +2947,7 @@ void open_save_picker_menu(quickmenu::SavePickerMode mode, const char *why) {
         g_note_text.clear();
         g_key_note.clear();
         g_menu.open_save_picker(mode, g_save_slot);
-        g_menu.set_key_rows(keymap::kChangeableCount);
+        g_menu.set_key_rows(keymap::kChangeableCount + 2);
         g_menu_hold.store(true, std::memory_order_release);
         if (g_pipe) g_pipe->set_paused(true);
         g_menu_opened_ticks = SDL_GetTicks();
@@ -3995,7 +4063,18 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
         std::vector<int> changed;
         keymap::restore_default_inputs(g_keys, changed);
         write_key_lines(changed);
-        g_key_note = changed.empty() ? "These are the default keys already." : "The default keys are back.";
+        bool hk_changed = false;
+        if (!g_hotkeys.quicksave_kb.empty()) {
+            g_hotkeys.quicksave_kb.clear();
+            save_setting("hotkey_quicksave_kb", "none", "Quick Save Hotkey");
+            hk_changed = true;
+        }
+        if (!g_hotkeys.quickload_kb.empty()) {
+            g_hotkeys.quickload_kb.clear();
+            save_setting("hotkey_quickload_kb", "none", "Quick Load Hotkey");
+            hk_changed = true;
+        }
+        g_key_note = (changed.empty() && !hk_changed) ? "These are the default keys already." : "The default keys are back.";
         std::fprintf(stderr, "[menu] the default keys are back (%zu button%s changed)\n", changed.size(), changed.size() == 1 ? "" : "s");
         break;
     }

@@ -824,6 +824,10 @@
     "launcher.tooltip.mc_export_mcs": "Export this individual PS1 save slot as a portable .mcs file.",
     "launcher.tooltip.mc_export_psu": "Export this save directory as a portable .psu archive (compatible with uLaunchELF, mymc, and PCSX2).",
     "launcher.tooltip.mc_export_folder": "Export this save directory directly into a PCSX2 Folder Memory Card.",
-    "launcher.tooltip.mc_delete": "Click twice to delete this save from the memory card (auto-backs up first)."
+    "launcher.tooltip.mc_delete": "Click twice to delete this save from the memory card (auto-backs up first).",
+    "qm.keys.quicksave_kb": "Quick Save Hotkey (Optional)",
+    "qm.keys.quickload_kb": "Quick Load Hotkey (Optional)",
+    "qm.keys.unbound": "Unbound",
+    "qm.keys.press_chord": "Press key or chord... (Backspace/Del clears, Esc cancels)"
   }
 }

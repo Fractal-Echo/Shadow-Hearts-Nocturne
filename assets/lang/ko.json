@@ -824,6 +824,10 @@
     "launcher.tooltip.mc_export_mcs": "이 개별 PS1 세이브 슬롯을 .mcs 파일로 내보냅니다.",
     "launcher.tooltip.mc_export_psu": "이 세이브를 .psu 아카이브로 내보냅니다(uLaunchELF, mymc, PCSX2 호환).",
     "launcher.tooltip.mc_export_folder": "이 세이브 폴더를 PCSX2 폴더 메모리 카드로 직접 내보냅니다.",
-    "launcher.tooltip.mc_delete": "두 번 클릭하여 메모리 카드에서 이 세이브를 삭제합니다(자동 백업)."
+    "launcher.tooltip.mc_delete": "두 번 클릭하여 메모리 카드에서 이 세이브를 삭제합니다(자동 백업).",
+    "qm.keys.quicksave_kb": "빠른 저장 단축키 (선택)",
+    "qm.keys.quickload_kb": "빠른 불러오기 단축키 (선택)",
+    "qm.keys.unbound": "미지정",
+    "qm.keys.press_chord": "키 또는 조합 입력... (Backspace/Del 해제, Esc 취소)"
   }
 }

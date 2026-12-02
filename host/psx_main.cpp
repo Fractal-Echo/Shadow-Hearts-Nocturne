@@ -637,7 +637,10 @@ constexpr int kPsxBindActions[] = {
     keymap::Start, keymap::Select,
 };
 constexpr int kPsxBindCount = static_cast<int>(std::size(kPsxBindActions));
-constexpr int kPsxControlsRowCount = kPsxBindCount + 1;
+constexpr int kPsxQuickSaveKbRow = kPsxBindCount + 0;
+constexpr int kPsxQuickLoadKbRow = kPsxBindCount + 1;
+constexpr int kPsxResetKeysRow = kPsxBindCount + 2;
+constexpr int kPsxControlsRowCount = kPsxBindCount + 3;
 constexpr int kPsxTrophiesRowCount = 50;
 
 inline bool psx_video_row_is_beta(int orig_row) noexcept {
@@ -939,6 +942,7 @@ void draw_quick_menu_overlay(ui_draw::Surface &surf, int tab, int cursor, int sc
         vals[5] = "memcard.mcr";
         vals[6] = "bug_reports/*.md";
     } else if (tab == 3) {
+        const std::string unbound_lbl = nocturne::i18n::tr("qm.keys.unbound", "Unbound");
         for (int i = 0; i < L.row_count; ++i) {
             const int abs_row = L.scroll_offset + i;
             if (abs_row < kPsxBindCount) {
@@ -948,6 +952,17 @@ void draw_quick_menu_overlay(ui_draw::Surface &surf, int tab, int cursor, int sc
                     vals[i] = "Press a key... (Esc cancels)";
                 } else {
                     vals[i] = keymap::keys_text(cfg, act);
+                }
+            } else if (abs_row == kPsxQuickSaveKbRow || abs_row == kPsxQuickLoadKbRow) {
+                const bool is_qs = (abs_row == kPsxQuickSaveKbRow);
+                labels[i] = is_qs
+                    ? nocturne::i18n::tr("qm.keys.quicksave_kb", "Quick Save Hotkey (Optional)")
+                    : nocturne::i18n::tr("qm.keys.quickload_kb", "Quick Load Hotkey (Optional)");
+                if (capturing_key_row == abs_row) {
+                    vals[i] = nocturne::i18n::tr("qm.keys.press_chord", "Press key or chord... (Backspace/Del clears, Esc cancels)");
+                } else {
+                    const std::string &cur = is_qs ? g_psx_hotkeys.quicksave_kb : g_psx_hotkeys.quickload_kb;
+                    vals[i] = cur.empty() ? unbound_lbl : cur;
                 }
             } else {
                 labels[i] = "Restore Default Keyboard Bindings";
@@ -2848,13 +2863,23 @@ int main(int argc, char **argv) {
             if (row >= 0 && row < kPsxBindCount) {
                 capturing_key_row = row;
                 show_toast(std::string("Press a key for ") + keymap::action_label(kPsxBindActions[row]) + " (Esc cancels)");
-            } else if (row == kPsxBindCount) {
+            } else if (row == kPsxQuickSaveKbRow || row == kPsxQuickLoadKbRow) {
+                capturing_key_row = row;
+                show_toast(std::string("Press key/chord for ") +
+                           (row == kPsxQuickSaveKbRow ? "Quick Save" : "Quick Load") +
+                           " (Backspace/Del clears, Esc cancels)");
+            } else if (row == kPsxResetKeysRow) {
                 capturing_key_row = -1;
                 std::vector<int> changed;
                 keymap::restore_default_inputs(cfg, changed);
                 for (int act : changed) {
                     keys_text = keymap::with_inputs(keys_text, act, cfg.inputs[act]);
                 }
+                vex.hotkeys.quicksave_kb.clear();
+                vex.hotkeys.quickload_kb.clear();
+                g_psx_hotkeys = vex.hotkeys;
+                keys_text = keymap::with_setting(keys_text, "hotkey_quicksave_kb", "none");
+                keys_text = keymap::with_setting(keys_text, "hotkey_quickload_kb", "none");
                 persist_keys();
                 show_toast("Restored Default Keyboard Bindings");
             }
@@ -3162,6 +3187,43 @@ int main(int argc, char **argv) {
                     if (sym == SDLK_ESCAPE) {
                         capturing_key_row = -1;
                         show_toast("Rebind Cancelled");
+                    } else if (capturing_key_row == kPsxQuickSaveKbRow || capturing_key_row == kPsxQuickLoadKbRow) {
+                        const bool is_qs = (capturing_key_row == kPsxQuickSaveKbRow);
+                        const char *ini_key = is_qs ? "hotkey_quicksave_kb" : "hotkey_quickload_kb";
+                        const char *label = is_qs ? "Quick Save Hotkey" : "Quick Load Hotkey";
+                        std::string &target = is_qs ? vex.hotkeys.quicksave_kb : vex.hotkeys.quickload_kb;
+                        if (sym == SDLK_BACKSPACE || sym == SDLK_DELETE) {
+                            target.clear();
+                            g_psx_hotkeys = vex.hotkeys;
+                            keys_text = keymap::with_setting(keys_text, ini_key, "none");
+                            persist_keys();
+                            capturing_key_row = -1;
+                            show_toast(std::string(label) + " cleared (Unbound)");
+                        } else {
+                            const char *kname = SDL_GetScancodeName(ev.key.keysym.scancode);
+                            if (kname && *kname && !nocturne::hotkeys::is_modifier_key_name(kname)) {
+                                const bool kc = (ev.key.keysym.mod & KMOD_CTRL) != 0;
+                                const bool ks = (ev.key.keysym.mod & KMOD_SHIFT) != 0;
+                                const bool ka = (ev.key.keysym.mod & KMOD_ALT) != 0;
+                                const std::string chord = nocturne::hotkeys::format_kb_chord(kname, kc, ks, ka);
+                                if (!chord.empty()) {
+                                    if (nocturne::hotkeys::kb_chord_is_hard_reserved(chord)) {
+                                        show_toast("F1 and Escape are reserved for the Quick Menu");
+                                    } else {
+                                        target = chord;
+                                        g_psx_hotkeys = vex.hotkeys;
+                                        keys_text = keymap::with_setting(keys_text, ini_key, chord);
+                                        persist_keys();
+                                        capturing_key_row = -1;
+                                        std::string msg = std::string(label) + " -> " + chord;
+                                        if (nocturne::hotkeys::kb_chord_overlaps_mod_key(chord)) {
+                                            msg += " (Note: F5-F8 overlap Lua Mod / Co-op)";
+                                        }
+                                        show_toast(msg);
+                                    }
+                                }
+                            }
+                        }
                     } else {
                         const int act = kPsxBindActions[capturing_key_row];
                         std::vector<int> changed;

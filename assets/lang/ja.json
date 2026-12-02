@@ -824,6 +824,10 @@
     "launcher.tooltip.mc_export_mcs": "このPS1セーブスロットを単体 .mcs ファイルとして書き出します。",
     "launcher.tooltip.mc_export_psu": "このセーブを .psu アーカイブとして書き出します（uLaunchELF・mymc・PCSX2互換）。",
     "launcher.tooltip.mc_export_folder": "このセーブをPCSX2フォルダメモリーカードへ直接書き出します。",
-    "launcher.tooltip.mc_delete": "2回クリックでこのセーブをメモリーカードから削除します（自動バックアップ付）。"
+    "launcher.tooltip.mc_delete": "2回クリックでこのセーブをメモリーカードから削除します（自動バックアップ付）。",
+    "qm.keys.quicksave_kb": "クイックセーブ ホットキー (任意)",
+    "qm.keys.quickload_kb": "クイックロード ホットキー (任意)",
+    "qm.keys.unbound": "未設定",
+    "qm.keys.press_chord": "キーまたは同時押しを入力... (Backspace/Del で解除、Esc でキャンセル)"
   }
 }

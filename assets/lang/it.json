@@ -824,6 +824,10 @@
     "launcher.tooltip.mc_export_mcs": "Esporta questo singolo slot PS1 come file .mcs portatile.",
     "launcher.tooltip.mc_export_psu": "Esporta questa cartella come archivio .psu (compatibile con uLaunchELF, mymc e PCSX2).",
     "launcher.tooltip.mc_export_folder": "Esporta questa cartella direttamente in una Memory Card a cartella PCSX2.",
-    "launcher.tooltip.mc_delete": "Clicca due volte per eliminare questo salvataggio dalla Memory Card (crea prima un backup)."
+    "launcher.tooltip.mc_delete": "Clicca due volte per eliminare questo salvataggio dalla Memory Card (crea prima un backup).",
+    "qm.keys.quicksave_kb": "Tasto Salvataggio Rapido (Opzionale)",
+    "qm.keys.quickload_kb": "Tasto Caricamento Rapido (Opzionale)",
+    "qm.keys.unbound": "Non assegnato",
+    "qm.keys.press_chord": "Premi un tasto o combinazione... (Backspace/Canc rimuove, Esc annulla)"
   }
 }

@@ -238,6 +238,42 @@ inline bool kb_chord_matches(std::string_view chord_str, std::string_view presse
     return detail::to_lower_ascii(detail::trim_ascii(pressed_key_name)) == main_key;
 }
 
+// True when key_name is a standalone modifier key (Ctrl/Shift/Alt/GUI) so interactive
+// chord capture waits for the non-modifier key instead of binding a bare modifier.
+inline bool is_modifier_key_name(std::string_view key_name) {
+    const std::string low = detail::to_lower_ascii(detail::trim_ascii(key_name));
+    return low == "left ctrl" || low == "right ctrl" || low == "ctrl" || low == "control" ||
+           low == "left shift" || low == "right shift" || low == "shift" ||
+           low == "left alt" || low == "right alt" || low == "alt" ||
+           low == "left gui" || low == "right gui" || low == "left windows" || low == "right windows" ||
+           low == "left super" || low == "right super";
+}
+
+// Format a captured key + modifier state into a canonical chord string (e.g. "F5", "Ctrl+S", "Ctrl+Shift+Q").
+inline std::string format_kb_chord(std::string_view key_name, bool ctrl_held, bool shift_held, bool alt_held) {
+    const std::string trimmed = detail::trim_ascii(key_name);
+    if (trimmed.empty() || is_modifier_key_name(trimmed)) return {};
+    std::string out;
+    if (ctrl_held) out += "Ctrl+";
+    if (shift_held) out += "Shift+";
+    if (alt_held) out += "Alt+";
+    out += trimmed;
+    return out;
+}
+
+// Bare F1 or Escape are hard-reserved for the Quick Menu / Cancel so players cannot lock themselves out.
+inline bool kb_chord_is_hard_reserved(std::string_view chord_str) {
+    const std::string low = detail::to_lower_ascii(detail::trim_ascii(chord_str));
+    return low == "f1" || low == "escape" || low == "esc";
+}
+
+// Bare F5-F8 overlap Lua Mod input slots and Co-op (F6/F7); allowed if the player wants them,
+// but the UI displays a friendly non-blocking heads-up.
+inline bool kb_chord_overlaps_mod_key(std::string_view chord_str) {
+    const std::string low = detail::to_lower_ascii(detail::trim_ascii(chord_str));
+    return low == "f5" || low == "f6" || low == "f7" || low == "f8";
+}
+
 // Parse HotkeyConfig overrides from keys.ini key/value pairs.
 inline void apply_ini_setting(HotkeyConfig &cfg, std::string_view key_raw, std::string_view val_raw) {
     const std::string k = detail::to_lower_ascii(detail::trim_ascii(key_raw));

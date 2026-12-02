@@ -824,6 +824,10 @@
     "launcher.tooltip.mc_export_mcs": "Exporter cet emplacement PS1 individuel en fichier .mcs portable.",
     "launcher.tooltip.mc_export_psu": "Exporter ce dossier de sauvegarde en archive .psu (compatible uLaunchELF, mymc et PCSX2).",
     "launcher.tooltip.mc_export_folder": "Exporter ce dossier directement vers une carte mémoire dossier PCSX2.",
-    "launcher.tooltip.mc_delete": "Cliquez deux fois pour supprimer cette sauvegarde de la carte mémoire (sauvegarde auto avant)."
+    "launcher.tooltip.mc_delete": "Cliquez deux fois pour supprimer cette sauvegarde de la carte mémoire (sauvegarde auto avant).",
+    "qm.keys.quicksave_kb": "Raccourci Sauvegarde Rapide (Optionnel)",
+    "qm.keys.quickload_kb": "Raccourci Chargement Rapide (Optionnel)",
+    "qm.keys.unbound": "Non assigné",
+    "qm.keys.press_chord": "Appuyez sur une touche ou combinaison... (Retour/Suppr efface, Échap annule)"
   }
 }
