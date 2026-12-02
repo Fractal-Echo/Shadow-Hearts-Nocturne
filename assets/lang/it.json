@@ -765,6 +765,8 @@
     "launcher.credits.rule_community_t": "Aiutanti Reddit e Community (r/ShadowHeartsNocturne)",
     "launcher.credits.rule_community_d": "Non usi GitHub? Aiutare i giocatori, scrivere guide o testare su r/ShadowHeartsNocturne fa ottenere il badge Reddit Helper!",
     "launcher.credits.rule_terms_t": "Badge Multi-Sezione, Anti-Spam e Privacy",
-    "launcher.credits.rule_terms_d": "Puoi apparire in più sezioni (★2x/★3x). Spam e duplicati sono esclusi, ogni aggiornamento è revisionato e puoi chiedere la rimozione in qualsiasi momento."
+    "launcher.credits.rule_terms_d": "Puoi apparire in più sezioni (★2x/★3x). Spam e duplicati sono esclusi, ogni aggiornamento è revisionato e puoi chiedere la rimozione in qualsiasi momento.",
+    "launcher.credits.legend_title": "LEGENDA ICONE E SIGILLI",
+    "launcher.credits.legend_body": "Anello Singolo = Livello 1–2  •  Doppio Anello = Livello 3+ / Creatori / Sostenitori  •  ★2x/3x = Più Sezioni  •  ★ Ruolo = Stargazer  •  ♥ Sostenitore · ◈ Tester · ⚔ Bug Hunter (5+) · ⚙ Modder · ✦ Traduttore/Artista · ✧ Reddit · ❖ Codice"
   }
 }

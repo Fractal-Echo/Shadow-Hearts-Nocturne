@@ -135,14 +135,19 @@ bool parse_credit_object(const std::string &s, std::size_t &i, CreditCategory ca
             if (s.compare(i, 4, "true") == 0) { out.manual = true; i += 4; }
             else if (s.compare(i, 5, "false") == 0) { out.manual = false; i += 5; }
             else skip_json_value(s, i);
-        } else if (key == "count") {
+        } else if (key == "stargazer") {
+            if (s.compare(i, 4, "true") == 0) { out.stargazer = true; i += 4; }
+            else if (s.compare(i, 5, "false") == 0) { out.stargazer = false; i += 5; }
+            else skip_json_value(s, i);
+        } else if (key == "count" || key == "tier") {
             int v = 0;
             bool neg = false;
             if (i < s.size() && s[i] == '-') { neg = true; ++i; }
             while (i < s.size() && std::isdigit(static_cast<unsigned char>(s[i]))) {
                 v = v * 10 + (s[i++] - '0');
             }
-            out.count = neg ? -v : v;
+            if (key == "count") out.count = neg ? -v : v;
+            else out.tier = std::clamp(neg ? -v : v, 1, 5);
         } else {
             skip_json_value(s, i);
         }
@@ -571,26 +576,28 @@ void LauncherApp::render_credits_view(ID2D1RenderTarget *rt, D2D1_RECT_F view, c
                     rt->DrawRoundedRectangle(err, bd, 1.15f);
                 }
 
-                // Section Crest Medallion (Bug Hunters with 5+ verified issues get double-ring gold seal!)
-                const bool is_bug_hunter = (sections[s].cat == CreditCategory::Testers && e.count >= 5);
+                // Section Crest Medallion (Tier 3+ / Bug Hunters / Supporters earn the prestigious double-ring seal!)
+                const bool is_elite_tester = (sections[s].cat == CreditCategory::Testers && (e.tier >= 4 || e.count >= 15));
+                const bool is_bug_hunter = (sections[s].cat == CreditCategory::Testers && (e.tier >= 3 || e.count >= 5));
+                const bool double_ring = (e.tier >= 3 || is_bug_hunter || sections[s].cat == CreditCategory::Supporters);
+                const char *glyph = is_elite_tester ? "★" : (is_bug_hunter ? "⚔" : sections[s].crest_glyph);
                 draw_crest_medallion(D2D1::RectF(er.left + 12.0f, er.top + 14.0f, er.left + 52.0f, er.top + 54.0f),
-                                     sections[s].badge_col, is_bug_hunter ? "⚔" : sections[s].crest_glyph,
-                                     is_bug_hunter || sections[s].cat == CreditCategory::Supporters);
+                                     sections[s].badge_col, glyph, double_ring);
 
                 const bool has_url = is_safe_http_url(e.url);
                 const float text_left = er.left + 64.0f;
                 const float text_right = has_url ? (er.right - 96.0f) : (er.right - 14.0f);
 
-                // Name + Multi-section badge + Role pill on top line
+                // Name + Multi-section badge + Stargazer ★ flair + Role pill on top line
                 const int multi_sec = credits_roster_.section_count_for(e.name);
-                const std::string display_name = (multi_sec >= 2)
-                    ? (e.name + "  ★" + std::to_string(multi_sec) + "x")
-                    : e.name;
+                std::string display_name = e.name;
+                if (multi_sec >= 2) display_name += "  ★" + std::to_string(multi_sec) + "x";
                 draw_text(rt, display_name, fmt_card_title_,
                           D2D1::RectF(text_left, er.top + 9.0f, text_left + std::min(340.0f, w * 0.44f), er.top + 31.0f),
                           col_rgba(250, 246, 236));
                 if (!e.role.empty()) {
-                    const std::string badge_txt = e.count > 0 ? (e.role + "  •  " + std::to_string(e.count)) : e.role;
+                    std::string badge_txt = e.stargazer ? ("★ " + e.role) : e.role;
+                    if (e.count > 0) badge_txt += "  •  " + std::to_string(e.count);
                     draw_text(rt, badge_txt, fmt_pill_,
                               D2D1::RectF(text_left + std::min(346.0f, w * 0.45f), er.top + 11.0f, text_right, er.top + 29.0f),
                               sections[s].badge_col, DWRITE_TEXT_ALIGNMENT_TRAILING);
@@ -639,8 +646,8 @@ void LauncherApp::render_credits_rules_modal(ID2D1RenderTarget *rt, float w, flo
     if (ID2D1SolidColorBrush *dim = solid_brush(rt, col_rgba(4, 3, 10, 0.78f))) {
         rt->FillRectangle(D2D1::RectF(0.0f, 0.0f, w, h), dim);
     }
-    const float mw = std::min(760.0f, w - 80.0f);
-    const float mh = std::min(560.0f, h - 72.0f);
+    const float mw = std::min(780.0f, w - 72.0f);
+    const float mh = std::min(622.0f, h - 52.0f);
     const D2D1_RECT_F box{(w - mw) * 0.5f, (h - mh) * 0.5f, (w + mw) * 0.5f, (h + mh) * 0.5f};
     const D2D1_ROUNDED_RECT brr = D2D1::RoundedRect(box, 12.0f, 12.0f);
     fill_hgrad_rounded(rt, brr, col_rgba(26, 20, 38, 0.98f), col_rgba(14, 12, 24, 0.98f));
@@ -703,7 +710,23 @@ void LauncherApp::render_credits_rules_modal(ID2D1RenderTarget *rt, float w, flo
                   col_rgba(252, 246, 232));
         draw_text(rt, lines[i].desc, fmt_small_, D2D1::RectF(rr.left + 44.0f, rr.top + 25.0f, rr.right - 12.0f, rr.bottom - 4.0f),
                   pal.text_dim);
-        y += 68.0f;
+        y += 66.0f;
+    }
+
+    // Icon & Badge Legend (Quick Cheat Sheet)
+    {
+        const D2D1_RECT_F leg{x0, y + 2.0f, x1, y + 54.0f};
+        if (ID2D1SolidColorBrush *bg = solid_brush(rt, with_a(pal.accent, 0.09f))) {
+            rt->FillRoundedRectangle(D2D1::RoundedRect(leg, 7.0f, 7.0f), bg);
+        }
+        if (ID2D1SolidColorBrush *bd = solid_brush(rt, with_a(pal.accent, 0.45f))) {
+            rt->DrawRoundedRectangle(D2D1::RoundedRect(leg, 7.0f, 7.0f), bd, 1.0f);
+        }
+        draw_text(rt, nocturne::i18n::tr("launcher.credits.legend_title", "ICON & SEAL LEGEND"),
+                  fmt_pill_, D2D1::RectF(leg.left + 12.0f, leg.top + 5.0f, leg.right - 12.0f, leg.top + 21.0f), pal.accent);
+        draw_text(rt, nocturne::i18n::tr("launcher.credits.legend_body",
+                  "Single Ring = Tier 1–2  •  Double Ring = Tier 3+ / Creators / Supporters  •  ★2x/3x = Multi-Section  •  ★ Role = Stargazer  •  ♥ Supporter · ◈ Tester · ⚔ Bug Hunter (5+) · ⚙ Modder · ✦ Translator/Artist · ✧ Reddit · ❖ Code"),
+                  fmt_small_, D2D1::RectF(leg.left + 12.0f, leg.top + 22.0f, leg.right - 12.0f, leg.bottom - 4.0f), pal.text_dim);
     }
 
     // Bottom quick links: Reddit & GitHub

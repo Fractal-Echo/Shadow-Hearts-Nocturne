@@ -1973,7 +1973,7 @@ void test_credits_roster_parse_and_sort() {
         {"name": "AmyPatron", "role": "Supporter", "note": "Love SH2!", "added": "2026-12-02", "manual": true}
       ],
       "testers": [
-        {"name": "AliceQA", "role": "Bug Hunter", "note": "5 confirmed reports", "url": "https://github.com/AliceQA", "added": "2026-12-02", "count": 5, "manual": false}
+        {"name": "AliceQA", "role": "Bug Hunter", "note": "5 confirmed reports", "url": "https://github.com/AliceQA", "added": "2026-12-02", "count": 5, "tier": 3, "stargazer": true, "manual": false}
       ],
       "modders": [
         {"name": "AliceQA", "role": "Mod Maker", "note": "Custom HUD mod", "added": "2026-12-02", "manual": false}
@@ -1989,8 +1989,9 @@ void test_credits_roster_parse_and_sort() {
     launcher::CreditsRoster r;
     check(launcher::parse_credits_json(sample, r), "parse_credits_json parses valid credits.json");
     check(r.supporters.size() == 2 && r.testers.size() == 1 && r.testers[0].count == 5 &&
+              r.testers[0].tier == 3 && r.testers[0].stargazer &&
               r.modders.size() == 1 && r.community_helpers.size() == 1 && r.special_thanks.size() == 1,
-          "parse_credits_json populates all 6 sections, counts, and URLs accurately");
+          "parse_credits_json populates all 6 sections, counts, tiers, stargazer flair, and URLs accurately");
     check(r.section_count_for("AliceQA") == 2 && r.section_count_for("u/RedditHelper") == 1,
           "CreditsRoster::section_count_for detects multi-section contributors accurately");
 

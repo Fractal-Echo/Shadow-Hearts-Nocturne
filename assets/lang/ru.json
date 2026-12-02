@@ -765,6 +765,8 @@
     "launcher.credits.rule_community_t": "Помощники на Reddit (r/ShadowHeartsNocturne)",
     "launcher.credits.rule_community_d": "Нет аккаунта GitHub? Регулярная помощь игрокам, гайды и тесты на r/ShadowHeartsNocturne приносят значок Reddit Helper!",
     "launcher.credits.rule_terms_t": "Несколько разделов, Анти-спам и Приватность",
-    "launcher.credits.rule_terms_d": "Можно быть сразу в нескольких разделах (★2x/★3x). Спам и дубликаты исключаются, всё проверяется авторами; удаление или смена ника — в любой момент."
+    "launcher.credits.rule_terms_d": "Можно быть сразу в нескольких разделах (★2x/★3x). Спам и дубликаты исключаются, всё проверяется авторами; удаление или смена ника — в любой момент.",
+    "launcher.credits.legend_title": "ЛЕГЕНДА ИКОНОК И ПЕЧАТЕЙ",
+    "launcher.credits.legend_body": "Одно кольцо = Ур. 1–2  •  Двойное кольцо = Ур. 3+ / Создатели / Поддержка  •  ★2x/3x = Несколько разделов  •  ★ Роль = Stargazer  •  ♥ Поддержка · ◈ Тестер · ⚔ Охотник (5+) · ⚙ Моды · ✦ Перевод/Арт · ✧ Reddit · ❖ Код"
   }
 }

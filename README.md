@@ -717,17 +717,26 @@ Want to talk about **Shadow Hearts: Nocturne**, share your **mods or HD texture/
 
 **Yes — you can appear in multiple sections!** If you help in more than one area (for example, you earn **Bug Hunter** on GitHub *and* publish a **Mod** *and* help newcomers on **Reddit**), you earn a badge card in **every** qualifying section plus a multi-section **`★2x` / `★3x`** star indicator.
 
-### Section Hierarchy, Badges & Exact Qualification Rules
+### Section Hierarchy, Tier Ladder & Exact Qualification Rules
 
-| Order | Section & Crest Badge | How You Get Added / Upgraded | Auto or Curated? |
-| :---: | :--- | :--- | :--- |
-| **1** | **★ Creators & Founders** *(Pinned)* | **The NfgBro's — NfgOdin & NfgAnarchy** (hardcoded & unmovable at the top of the Credits page). | Pinned in C++ |
-| **2** | **♥ Supporters & Donators** *(Double-Ring Ruby Seal)* | Voluntary opt-in thank-you for PayPal supporters who want a chosen handle listed. **Donations are voluntary gifts and never purchase perks, content, or priority.** | Manual opt-in |
-| **3** | **◈ Playtesters → ⚔ Bug Hunters** *(Double-Ring Gold Seal)* | Report verified bugs or playthrough reports on [GitHub Issues](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/issues) labeled `confirmed`, `bug`, or `playtest`. **`1+` verified issue = Playtester**; **`5+` verified issues = automatically upgraded to Bug Hunter (`⚔`)**. | Auto via GitHub Action *(Review PR)* |
-| **4** | **⚙ Mod & HD Pack Makers** *(Amethyst Crest)* | Merge a PR touching `assets/mods/` or `tools/mod_studio/`, or release a standout community HD texture/FMV pack. | Auto (PRs) + Curated |
-| **5** | **✦ Translators & Artists** *(Jade Crest)* | Merge a PR improving any `assets/lang/*.json` translation pack or contributing original **human-made** cover art, icons, or Soul Tarot illustrations. | Auto (PRs) + Curated |
-| **6** | **✧ Reddit & Community Helpers** *(Ember Crest)* | **Not on GitHub? No problem!** Consistently helping players troubleshoot, writing guides, testing builds, or answering setup questions on [**r/ShadowHeartsNocturne**](https://www.reddit.com/r/ShadowHeartsNocturne/) earns a **Reddit Helper** badge with your `u/<handle>` link. | Maintainer-curated |
-| **7** | **❖ Special Thanks & Open Source** *(Silver Crest)* | Other merged GitHub code/doc PRs (`Contributor`) plus the open-source foundations powering Nocturne (`SDL2`, `wgpu-native`, `Lua 5.4`, `llvm-mingw`). | Auto (PRs) + Curated |
+| Order | Section & Crest | Tier 1 (Single Ring) | Tier 2 (Single Ring) | Tier 3+ (Double-Ring Seal) | Auto or Curated? |
+| :---: | :--- | :--- | :--- | :--- | :--- |
+| **1** | **★ Creators** *(Pinned)* | **The NfgBro's — NfgOdin & NfgAnarchy** *(hardcoded & unmovable at the very top)* | — | — | Pinned in C++ |
+| **2** | **♥ Supporters** | **Supporter** *(single flat voluntary thank-you — intentionally no dollar tiers; donations never buy perks)* | — | — | Manual opt-in |
+| **3** | **◈ Testers & Bug Hunters** | **Playtester** (`1+` verified issue) | **Visual Scout** *(screenshot)* / **Clip Chronicler** *(video clip)* | **⚔ Bug Hunter** (`5+` verified) → **★ Elite Bug Hunter** (`15+` verified) | Auto via GitHub Action *(Review PR)* |
+| **4** | **⚙ Mod & Pack Makers** | **Mod Apprentice** (`1` merged mod/pack PR) | **Mod Craftsman** (`3+` merged PRs or published pack) | **Master Modsmith** (`5+` merged PRs or major mod/HD pack) | Auto (PRs) + Curated |
+| **5** | **✦ Translators & Artists** | **Scribe / Artist** (`1` merged lang/art PR) | **Senior Scribe / Illustrator** (`3+` merged PRs) | **Grand Archivist** (`5+` merged PRs or full language/art pack) | Auto (PRs) + Curated |
+| **6** | **✧ Reddit & Community** | **Community Helper** *(helpful on `r/ShadowHeartsNocturne`)* | **Guide Chronicler** *(guides / troubleshooting help)* | **Nemeton Elder** *(long-standing subreddit pillar)* | Maintainer-curated |
+| **7** | **❖ Special Thanks & Open Source** | **Contributor** (`1` merged code/doc PR) | **Core Contributor** (`3+` merged PRs) | **Engine Architect** (`10+` merged PRs) + **★ GitHub Stargazers** collective card & open-source libraries | Auto (PRs) + Curated |
+
+> **★ Stargazer Bonus Flair:** Every credited GitHub contributor who has also starred the repository automatically receives a gold **`★`** Stargazer flair on their Honor Card, alongside the collective **`★ GitHub Stargazers`** thank-you card in Special Thanks!
+
+### Badge & Icon Legend (Quick Cheat Sheet)
+- **Single-Ring Crest:** Tier 1 & Tier 2 earned community badges (`Playtester`, `Visual Scout`, `Clip Chronicler`, `Mod Apprentice`, `Mod Craftsman`, `Scribe`, `Artist`, `Community Helper`, `Contributor`).
+- **Double-Ring Seal:** Prestigious Tier 3+ badges (`Bug Hunter`, `Elite Bug Hunter`, `Master Modsmith`, `Grand Archivist`, `Nemeton Elder`, `Engine Architect`), **Creators**, and **Supporters**.
+- **Section Emblems:** `★` Creators / Elite Bug Hunter · `♥` Supporters · `◈` Playtesters / Scouts · `⚔` Bug Hunters (5+) · `⚙` Mod & Pack Makers · `✦` Translators & Artists · `✧` Reddit & Community Helpers · `❖` Contributors & Open Source.
+- **`★2x` / `★3x` (next to name):** Multi-section contributor who earned badges in 2 or more categories.
+- **`★` (before role):** **Stargazer Bonus Flair** — credited contributor who also starred the GitHub repository.
 
 ### Fair-Play Rules, Anti-Spam & Privacy Terms
 1. **Zero Spam Farming:** Raw unlabeled issues, duplicates, `invalid`, `spam`, `wontfix`, `not_planned`, or low-effort/AI-generated issue spam are strictly excluded from Playtester & Bug Hunter counts.

@@ -29,6 +29,8 @@ struct CreditEntry {
     std::string url;
     std::string added;  // YYYY-MM-DD (used for Newest sort)
     int count = 0;      // Optional verified issue/PR count
+    int tier = 1;       // 1..4 (3+ renders double-ring seal)
+    bool stargazer = false;  // Bonus gold ★ flair if contributor also starred the repo
     bool manual = false;
     CreditCategory category = CreditCategory::SpecialThanks;
 };

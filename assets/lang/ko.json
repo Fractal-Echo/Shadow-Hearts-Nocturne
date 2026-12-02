@@ -765,6 +765,8 @@
     "launcher.credits.rule_community_t": "Reddit 및 커뮤니티 도우미 (r/ShadowHeartsNocturne)",
     "launcher.credits.rule_community_d": "GitHub를 쓰지 않으셔도 됩니다! r/ShadowHeartsNocturne에서 문제 해결, 가이드 작성, 테스트를 꾸준히 도와주시면 Reddit Helper 배지를 드립니다.",
     "launcher.credits.rule_terms_t": "다중 섹션 배지, 스팸 방지 및 개인정보 약관",
-    "launcher.credits.rule_terms_d": "여러 섹션에 동시 등재 가능합니다(★2x/★3x). 스팸·중복 제보는 제외되며 모든 갱신은 관리자가 검토합니다. 언제든 삭제·이름 변경을 요청할 수 있습니다."
+    "launcher.credits.rule_terms_d": "여러 섹션에 동시 등재 가능합니다(★2x/★3x). 스팸·중복 제보는 제외되며 모든 갱신은 관리자가 검토합니다. 언제든 삭제·이름 변경을 요청할 수 있습니다.",
+    "launcher.credits.legend_title": "아이콘 및 인장 범례",
+    "launcher.credits.legend_body": "단일 링 = 티어 1–2  •  이중 링 = 티어 3+ / 제작자 / 후원자  •  ★2x/3x = 다중 섹션  •  ★ 역할 = Stargazer  •  ♥ 후원 · ◈ 테스터 · ⚔ 버그 헌터(5+) · ⚙ 모드 · ✦ 번역/아트 · ✧ Reddit · ❖ 코드"
   }
 }

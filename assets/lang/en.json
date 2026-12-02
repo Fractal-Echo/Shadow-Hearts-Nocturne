@@ -765,6 +765,8 @@
     "launcher.credits.rule_community_t": "Reddit & Community Helpers (r/ShadowHeartsNocturne)",
     "launcher.credits.rule_community_d": "Not on GitHub? Consistently helping players troubleshoot, writing guides, or testing on r/ShadowHeartsNocturne earns a Reddit Helper badge!",
     "launcher.credits.rule_terms_t": "Multi-Section Badges, Anti-Spam & Privacy Terms",
-    "launcher.credits.rule_terms_d": "You can appear in multiple sections (★2x/★3x). Spam/duplicate/AI-slop issues are excluded, all updates are maintainer-reviewed, and you may request removal or rename anytime."
+    "launcher.credits.rule_terms_d": "You can appear in multiple sections (★2x/★3x). Spam/duplicate/AI-slop issues are excluded, all updates are maintainer-reviewed, and you may request removal or rename anytime.",
+    "launcher.credits.legend_title": "ICON & SEAL LEGEND",
+    "launcher.credits.legend_body": "Single Ring = Tier 1–2  •  Double Ring = Tier 3+ / Creators / Supporters  •  ★2x/3x = Multi-Section  •  ★ Role = Stargazer  •  ♥ Supporter · ◈ Tester · ⚔ Bug Hunter (5+) · ⚙ Modder · ✦ Translator/Artist · ✧ Reddit · ❖ Code"
   }
 }

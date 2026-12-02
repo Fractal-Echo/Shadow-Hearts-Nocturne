@@ -765,6 +765,8 @@
     "launcher.credits.rule_community_t": "Reddit＆コミュニティ協力者（r/ShadowHeartsNocturne）",
     "launcher.credits.rule_community_d": "GitHub を使っていなくても大丈夫！ r/ShadowHeartsNocturne で質問対応・ガイド執筆・検証に継続協力すると Reddit Helper バッジを付与します。",
     "launcher.credits.rule_terms_t": "複数セクション掲載・スパム対策・プライバシー規約",
-    "launcher.credits.rule_terms_d": "複数セクションへの同時掲載に対応（★2x/★3x）。スパム・重複報告は除外され、全更新は管理者が確認します。削除・名前変更はいつでも可能です。"
+    "launcher.credits.rule_terms_d": "複数セクションへの同時掲載に対応（★2x/★3x）。スパム・重複報告は除外され、全更新は管理者が確認します。削除・名前変更はいつでも可能です。",
+    "launcher.credits.legend_title": "アイコン＆紋章凡例",
+    "launcher.credits.legend_body": "一重リング = ティア1〜2  •  二重リング = ティア3+／制作者／サポーター  •  ★2x/3x = 複数部門  •  ★ 役割 = Stargazer  •  ♥ 支援 · ◈ テスター · ⚔ バグハンター(5+) · ⚙ Mod · ✦ 翻訳/アート · ✧ Reddit · ❖ コード"
   }
 }
