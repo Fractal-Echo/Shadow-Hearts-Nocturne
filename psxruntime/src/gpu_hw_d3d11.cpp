@@ -435,7 +435,7 @@ float4 ps_present(VsOut i) : SV_Target {
         float3 mn = min(deblocked, min(min(n, s), min(w, e)));
         float3 mx = max(deblocked, max(max(n, s), max(w, e)));
         float3 avg = (n + s + w + e) * 0.25f;
-        float sharp_amt = strong ? 0.42f : 0.26f;
+        float sharp_amt = strong ? 0.65f : 0.38f;
         c = clamp(deblocked + (deblocked - avg) * sharp_amt, mn, mx);
     }
 

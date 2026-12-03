@@ -763,9 +763,10 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
         {
             const int max_vol = state_.settings.volume_boost ? 200 : 100;
             const int steps = state_.settings.volume_boost ? 40 : 20;
-            const std::string vol_lbl = std::to_string(state_.settings.master_volume) + "%" +
-                                        (state_.settings.master_volume > 100 ? " [BOOST]" : "");
-            draw_slider_row(rt, "set_mvol", rx + 6, cy, cw - 12, nocturne::i18n::tr("launcher.settings.master_vol", "Master Volume"),
+            const std::string vol_name = (state_.settings.master_volume > 100 ? std::string("[BOOST] ") : std::string()) +
+                                         nocturne::i18n::tr("launcher.settings.master_vol", "Master Volume");
+            const std::string vol_lbl = std::to_string(state_.settings.master_volume) + "%";
+            draw_slider_row(rt, "set_mvol", rx + 6, cy, cw - 12, vol_name,
                             vol_lbl, std::clamp(static_cast<float>(state_.settings.master_volume) / static_cast<float>(max_vol), 0.0f, 1.0f), pal,
                             [this, max_vol, steps](float t) {
                                 state_.settings.master_volume = std::clamp(static_cast<int>(t * static_cast<float>(steps) + 0.5f) * 5, 0, max_vol);

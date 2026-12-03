@@ -3301,6 +3301,22 @@ LRESULT LauncherApp::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         }
+        // Allow scrolling any hovered slider directly with the mouse wheel (main Settings tab and Launcher Settings modal).
+        if (lightbox_image_.empty() && !lang_popup_open_ && !bug_modal_open_ && !quick_upd_open_ &&
+            !card_rules_open_ && !credits_rules_open_ && card_inspect_id_.empty()) {
+            for (auto it = hits_.rbegin(); it != hits_.rend(); ++it) {
+                if (!it->is_slider || !it->on_drag || !pt_in(it->rect, mouse_pt_.x, mouse_pt_.y)) continue;
+                const float step = (it->id == "set_scale") ? (1.0f / 7.0f)
+                                 : (it->id == "set_mvol" && state_.settings.volume_boost) ? 0.025f
+                                 : 0.05f;
+                const float next_v = std::clamp(it->slider_val + (delta > 0 ? step : -step), 0.0f, 1.0f);
+                auto fn = it->on_drag;
+                fn(next_v);
+                audio_.play(SoundCue::Hover);
+                InvalidateRect(hwnd, nullptr, FALSE);
+                return 0;
+            }
+        }
         if (!lightbox_image_.empty() || lang_popup_open_ || launcher_settings_open_ || bug_modal_open_ ||
             quick_upd_open_ || card_rules_open_ || credits_rules_open_ || !card_inspect_id_.empty()) {
             return 0;

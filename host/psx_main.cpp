@@ -1297,18 +1297,36 @@ debug_hud::Snapshot build_psx_debug_hud_snapshot(
             sec.rows.push_back({"GTE PGXP", buf, low_pgxp ? debug_hud::Tone::Warn : debug_hud::Tone::Good});
         }
 
-        std::snprintf(buf, sizeof(buf), "%s  •  %llu blocks",
-                      mdec.active_cmd != 0 ? "DECODING FMV" : "Idle",
-                      static_cast<unsigned long long>(mdec.blocks_decoded));
-        sec.rows.push_back({"MDEC Decoder", buf, mdec.active_cmd != 0 ? debug_hud::Tone::Accent : debug_hud::Tone::Muted});
+        static std::uint64_t s_last_mdec_blocks = 0;
+        static int s_mdec_hold = 0;
+        if (mdec.blocks_decoded != s_last_mdec_blocks || mdec.active_cmd != 0 || gpu.is_24bit) {
+            s_last_mdec_blocks = mdec.blocks_decoded;
+            s_mdec_hold = 20;
+        } else if (s_mdec_hold > 0) {
+            --s_mdec_hold;
+        }
+        const bool fmv_live = (s_mdec_hold > 0 || gpu.is_24bit);
+        const char *fmv_tag = (gpu.fmv_upscale == 2) ? "FMV-Strong"
+                            : (gpu.fmv_upscale == 1) ? "FMV-Std"
+                            : (gpu.fsr_upscale ? "FSR" : "Native");
+        if (fmv_live) {
+            std::snprintf(buf, sizeof(buf), "ACTIVE  •  %llu blks  [%s]",
+                          static_cast<unsigned long long>(mdec.blocks_decoded), fmv_tag);
+            sec.rows.push_back({"MDEC Decoder", buf,
+                                (gpu.fmv_upscale > 0 || gpu.fsr_upscale) ? debug_hud::Tone::Good : debug_hud::Tone::Accent});
+        } else {
+            std::snprintf(buf, sizeof(buf), "Idle  •  %llu blocks",
+                          static_cast<unsigned long long>(mdec.blocks_decoded));
+            sec.rows.push_back({"MDEC Decoder", buf, debug_hud::Tone::Muted});
+        }
 
         int active_voices = 0;
         for (const auto &v : spu.voices) {
             if (v.phase != psx::Spu::EnvPhase::Off) ++active_voices;
         }
         const auto ps = sound_pipe.stats();
-        std::snprintf(buf, sizeof(buf), "%d/24 voices  •  %.0f ms  •  %.2fx",
-                      active_voices, sound_pipe.queued_ms(), sound_pipe.tempo());
+        std::snprintf(buf, sizeof(buf), "%02d/24 voices  •  %03.0f ms  •  %.2fx",
+                      active_voices, std::clamp(sound_pipe.queued_ms(), 0.0, 999.0), sound_pipe.tempo());
         const debug_hud::Tone aud_tone = (sound_pipe.queued_ms() < 8.0 || sound_pipe.queued_ms() > 180.0)
                                        ? debug_hud::Tone::Warn : debug_hud::Tone::Good;
         sec.rows.push_back({"SPU1 / XA", buf, aud_tone});
@@ -1346,6 +1364,8 @@ debug_hud::Snapshot build_psx_debug_hud_snapshot(
 
         std::string fx;
         if (gpu.pgxp_enabled) fx += "PGXP ";
+        if (gpu.fmv_upscale == 2) fx += "FMV-Strong ";
+        else if (gpu.fmv_upscale == 1) fx += "FMV-Std ";
         if (gpu.fsr_upscale) fx += "FSR ";
         if (gpu.cas_sharpening) fx += "CAS ";
         if (gpu.fxaa) fx += "FXAA ";
@@ -1397,7 +1417,7 @@ debug_hud::Snapshot build_psx_debug_hud_snapshot(
         debug_hud::Section sec;
         sec.title = "LIVE GAME STATE";
         char buf[128];
-        std::snprintf(buf, sizeof(buf), "VRAM (%d,%d)  •  Disp %s",
+        std::snprintf(buf, sizeof(buf), "VRAM (%03d,%03d)  •  Disp %s",
                       gpu.disp_vram_x, gpu.disp_vram_y, gpu.display_disabled ? "BLANK" : "ACTIVE");
         sec.rows.push_back({"Display Window", buf, debug_hud::Tone::Normal});
         std::snprintf(buf, sizeof(buf), "Disc %d/%d  •  Lid %s",
@@ -2175,10 +2195,12 @@ int main(int argc, char **argv) {
     sound_pipe.set_muted(cfg.mute != 0);
 
     bool suppress_catchup_audio = false;
+    bool turbo_audio_active = false;
     spu.set_audio_callback([&](const std::int16_t *lr, std::size_t frames) {
-        if (!suppress_catchup_audio) {
-            sound_pipe.push(lr, frames, steady_seconds());
-        }
+        if (suppress_catchup_audio) return;
+        // During Fast-Forward (Turbo), cap audio queue smoothly around ~95 ms instead of overflowing into dropped samples.
+        if (turbo_audio_active && sound_pipe.queued_ms() > 95.0) return;
+        sound_pipe.push(lr, frames, steady_seconds());
     });
 
     SDL_AudioSpec want = {}, have = {};
@@ -3715,8 +3737,23 @@ int main(int argc, char **argv) {
             } else if (ev.type == SDL_MOUSEWHEEL && photo_mode && !menu_open) {
                 gpu.photo_zoom = std::clamp(gpu.photo_zoom + static_cast<float>(ev.wheel.y) * 0.10f, 0.50f, 3.00f);
             } else if (ev.type == SDL_MOUSEWHEEL && menu_open && capturing_key_row < 0) {
-                if (ev.wheel.y > 0) qm.move(-1);
-                else if (ev.wheel.y < 0) qm.move(1);
+                if (ev.wheel.y != 0) {
+                    int mx = 0, my = 0;
+                    SDL_GetMouseState(&mx, &my);
+                    int uw = 960, uh = 720, ww = 1, wh = 1;
+                    get_ui_size(uw, uh);
+                    SDL_GetWindowSize(window, &ww, &wh);
+                    const int ux = (ww > 0) ? (mx * uw / ww) : mx;
+                    const int uy = (wh > 0) ? (my * uh / wh) : my;
+                    quickmenu::Command cmd = quickmenu::Command::none;
+                    if (qm.wheel_at(ux, uy, cmd) && cmd != quickmenu::Command::none) {
+                        dispatch_qm_command(cmd, ev.wheel.y > 0 ? 1 : -1);
+                    } else if (ev.wheel.y > 0) {
+                        qm.move(-1);
+                    } else {
+                        qm.move(1);
+                    }
+                }
             } else if (ev.type == SDL_FINGERDOWN && menu_open) {
                 int uw = 960, uh = 720;
                 get_ui_size(uw, uh);
@@ -4210,6 +4247,7 @@ int main(int argc, char **argv) {
 
         const bool pad_turbo = nocturne::hotkeys::pad_chord_active(g_psx_raw_pad_mask, vex.hotkeys.ffw_hold_pad);
         const bool turbo_active = (cfg.experimental_beta != 0) && !coop_session.active() && !menu_open && !photo_mode && (kb[SDL_SCANCODE_TAB] || turbo_toggle || pad_turbo);
+        turbo_audio_active = turbo_active;
         const int turbo_mul = (cfg.turbo_speed <= 0) ? 4 : (cfg.turbo_speed == 15 ? 15 : std::clamp(cfg.turbo_speed, 2, 4));
 
         if (photo_mode && !menu_open) {

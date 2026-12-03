@@ -83,6 +83,19 @@ fn scene_texel(x: i32, y: i32) -> vec3<f32> {
     return c;
 }
 
+// Fast single-field scene sample for wide-radius Bloom & SSGI passes (skips redundant tex_prev
+// blend under Deinterlace and uses hardware TMU bilinear when available, cutting VRAM bandwidth in half).
+fn scene_fast_single(uv: vec2<f32>) -> vec3<f32> {
+    if (blit.use_hw_tex != 0u) {
+        return textureSampleLevel(tex_cur, lin_samp, uv, 0.0).rgb;
+    }
+    let w = max(blit.width, 1u);
+    let h = max(blit.height, 1u);
+    let x = clamp(i32(uv.x * f32(w)), 0, i32(w) - 1);
+    let y = clamp(i32(uv.y * f32(h)), 0, i32(h) - 1);
+    return texel_buf(blit.current, x, y).rgb;
+}
+
 // Hardware TMU bilinear scene sample (1 TMU instruction per field instead of 4 storage reads + 4 unpacks + 3 mixes).
 fn scene_fast(uv: vec2<f32>) -> vec3<f32> {
     let w = max(blit.width, 1u);
@@ -348,7 +361,7 @@ fn post_grade(color: vec3<f32>, uv: vec2<f32>) -> vec3<f32> {
                     let zs = sample_depth_fast(suv);
                     if (zs > 0.0005 && zs < 0.9995) {
                         let depth_w = exp(-abs(zs - z0) * 38.0);
-                        let sc = scene_fast(suv);
+                        let sc = scene_fast_single(suv);
                         let lum = luma(sc);
                         let emit_w = smoothstep(0.32, 0.95, lum) * depth_w;
                         bounce = bounce + sc * emit_w;
@@ -361,7 +374,7 @@ fn post_grade(color: vec3<f32>, uv: vec2<f32>) -> vec3<f32> {
         }
     }
 
-    // 2. Bloom / HDR Glow (dual-ring single-tap gather: 4x fewer VRAM reads than bilinear)
+    // 2. Bloom / HDR Glow (dual-ring single-field TMU gather: halves bandwidth under Deinterlace)
     if (blit.bloom > 0.001) {
         const RING0 = array<vec2<f32>, 8>(
             vec2<f32>( 1.0000,  0.0000), vec2<f32>( 0.7071,  0.7071), vec2<f32>( 0.0000,  1.0000), vec2<f32>(-0.7071,  0.7071),
@@ -375,11 +388,11 @@ fn post_grade(color: vec3<f32>, uv: vec2<f32>) -> vec3<f32> {
         let s0 = 0.011 * inv_aspect;
         let s1 = 0.026 * inv_aspect;
         for (var k = 0; k < 8; k = k + 1) {
-            let sc0 = scene_fast(clamp(uv + RING0[k] * s0, vec2<f32>(0.002), vec2<f32>(0.998)));
+            let sc0 = scene_fast_single(clamp(uv + RING0[k] * s0, vec2<f32>(0.002), vec2<f32>(0.998)));
             let b0 = max(luma(sc0) - 0.70, 0.0) * 3.3333333;
             glow = glow + sc0 * (b0 * b0) * 0.65;
 
-            let sc1 = scene_fast(clamp(uv + RING1[k] * s1, vec2<f32>(0.002), vec2<f32>(0.998)));
+            let sc1 = scene_fast_single(clamp(uv + RING1[k] * s1, vec2<f32>(0.002), vec2<f32>(0.998)));
             let b1 = max(luma(sc1) - 0.70, 0.0) * 3.3333333;
             glow = glow + sc1 * (b1 * b1) * 0.35;
         }

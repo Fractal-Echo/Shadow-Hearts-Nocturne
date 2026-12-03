@@ -221,6 +221,7 @@ public:
     bool quit_armed() const { return quit_armed_; }
     bool select_at(int x, int y);
     bool click_at(int x, int y, Command &out_cmd);
+    bool wheel_at(int x, int y, Command &out_cmd);
 
     // Page queries & tab/filter controls
     bool on_main_page() const { return page_ == Page::main; }

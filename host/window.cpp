@@ -4511,7 +4511,18 @@ bool menu_event(const SDL_Event &e) {
         return true;
     case SDL_MOUSEBUTTONUP: return true;
     case SDL_MOUSEWHEEL:
-        if (e.wheel.y) move(e.wheel.y > 0 ? -1 : 1);
+        if (e.wheel.y) {
+            int mx = 0, my = 0;
+            SDL_GetMouseState(&mx, &my);
+            int px = mx, py = my;
+            menu_pointer_pixels(px, py);
+            Command cmd = Command::none;
+            if (g_menu.wheel_at(px, py, cmd) && cmd != Command::none) {
+                menu_command(cmd, e.wheel.y > 0 ? 1 : -1, true);
+            } else {
+                move(e.wheel.y > 0 ? -1 : 1);
+            }
+        }
         return true;
     default: return false;
     }
@@ -5773,6 +5784,7 @@ bool reopen_audio_device(const std::string &device_name) {
 
 // The sound chip's batches of 32 frames arrive here on the emulation thread.
 void queue_audio(const std::int16_t *samples, std::size_t frames) {
+    if (turbo_active_now() && g_pipe && g_pipe->queued_ms() > 95.0) return;
     const double now = audio_seconds();
     g_pushlog.add(0, static_cast<int>(frames), now);
     g_pipe->push(samples, frames, now);

@@ -73,6 +73,15 @@ fn cross2(a: f32, b: f32, c: f32, d: f32) -> f32 {
     return a * b - c * d;
 }
 
+// Endpoint-canonicalized 2D edge cross product: guarantees edge_cross(A, B, p) == -edge_cross(B, A, p)
+// bit-for-bit under FMA and non-power-of-two scales (3x, 5x, 6x, 7x), eliminating diagonal quad cracks.
+fn edge_cross(ax: f32, ay: f32, bx: f32, by: f32, px: f32, py: f32) -> f32 {
+    if (ay < by || (ay == by && ax < bx)) {
+        return cross2(ax - px, by - py, bx - px, ay - py);
+    }
+    return -cross2(bx - px, ay - py, ax - px, by - py);
+}
+
 fn sum2(a: f32, b: f32, w1: f32, w2: f32) -> f32 {
     if (EXPLICIT_FMA) {
         return fma(b, w2, a * w1);
@@ -1556,9 +1565,9 @@ fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
             let x2 = fat(p + 8u);
             let y2 = fat(p + 9u);
             let inv = fat(p + 10u);
-            let s0 = cross2(x1 - px, y2 - py, x2 - px, y1 - py) * inv;
-            let s1 = cross2(x2 - px, y0 - py, x0 - px, y2 - py) * inv;
-            let c2 = cross2(x0 - px, y1 - py, x1 - px, y0 - py) * inv;
+            let s0 = edge_cross(x1, y1, x2, y2, px, py) * inv;
+            let s1 = edge_cross(x2, y2, x0, y0, px, py) * inv;
+            let c2 = edge_cross(x0, y0, x1, y1, px, py) * inv;
             let inclusive = data[p + 27u];
             // An edge that is exactly horizontal or vertical decides coverage at the console pixel's centre, as a sprite does
             // below: 2D pieces laid side by side for the console's grid (Digital Devil Saga's solar-noise dial is two
@@ -1578,9 +1587,9 @@ fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
             let a0 = rect && (x1 == x2 || y1 == y2);
             let a1 = rect && (x2 == x0 || y2 == y0);
             let a2 = rect && (x0 == x1 || y0 == y1);
-            let ce0 = cross2(x1 - cx, y2 - cy, x2 - cx, y1 - cy) * inv;
-            let ce1 = cross2(x2 - cx, y0 - cy, x0 - cx, y2 - cy) * inv;
-            let ce2 = cross2(x0 - cx, y1 - cy, x1 - cx, y0 - cy) * inv;
+            let ce0 = edge_cross(x1, y1, x2, y2, cx, cy) * inv;
+            let ce1 = edge_cross(x2, y2, x0, y0, cx, cy) * inv;
+            let ce2 = edge_cross(x0, y0, x1, y1, cx, cy) * inv;
             // Such a half covers a sample only when the console pixel's centre lies in the whole rectangle, i.e. the triangle's
             // bounding box (left and top inclusive, as the edge rule): the half's own two straight edges are only two of the
             // rectangle's four. Tested on those two alone, the half below a diagonal took the samples next to its far corner whose
@@ -1728,8 +1737,10 @@ fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
             rt_copy = SCALE > 1u && has(s, F_TME) && direct && s.dec == 0xFFFFFFFFu && near_x && near_y && !exact;
             // HD Crisp-AA (SHARP == 3): smooth diagonal anti-aliasing on both Nearest & Bilinear 2D UI/font sprites
             // (including 480i interlaced 2:1 glyphs and scaled headers/banners), clamped to the sprite's own texel rect.
+            // Skip heavy diagonal AA on full-screen bilinear post-FX/glow overlays (e.g. SH3 bloom/fade passes) to save GPU time.
             let sprite_2d_eligible = SCALE > 1u && has(s, F_TME) && !is_hd_override && !upscaled_source && !rt_copy && !mip_levels(s);
-            crisp_aa_sprite = SHARP == 3u && sprite_2d_eligible;
+            let fullscreen_bilinear_fx = has(s, F_BILINEAR) && abs(dx) >= 480.0 && abs(dy) >= 360.0;
+            crisp_aa_sprite = SHARP == 3u && sprite_2d_eligible && !fullscreen_bilinear_fx;
             let want_sprite_clamp = sprite_2d_eligible;
             if (want_sprite_clamp) {
                 var ua = a.x;

@@ -588,10 +588,11 @@ float effective_present_aspect(const VideoParams &params, float fallback_window_
     if (params.aspect_mode == 2) {
         return effective_target_aspect(params, fallback_window_aspect);
     }
-    // In Shadow Hearts 1 2D pre-rendered field rooms, when True Hor+ Widescreen is active (non-Stretch),
-    // present the full native 640x448 frame cleanly at 4:3 with hardware black pillarboxes so 3D field
-    // characters stay 1:1 aligned with 2D backgrounds & occlusion masks even when hud_anchor is Off (default).
-    if (sh1_2d_field_active() && (params.true_widescreen || effective_hud_pillar_scale(params, fallback_window_aspect) < 0.999f)) {
+    // In Shadow Hearts 1 2D pre-rendered field rooms, when HUD Pillar-Anchor is active (non-Stretch),
+    // present the full native 640x448 frame cleanly at 4:3 with hardware black pillarboxes so 2D rooms
+    // stay unstretched while 3D battles & world map expand to full Hor+ widescreen. When HUD Pillar-Anchor
+    // is Off, honor the user's selected aspect ratio (16:9, 16:10, 21:9, 32:9, Auto, 4:3, Stretch).
+    if (sh1_2d_field_active() && effective_hud_pillar_scale(params, fallback_window_aspect) < 0.999f) {
         return 4.0f / 3.0f;
     }
     return effective_target_aspect(params, fallback_window_aspect);

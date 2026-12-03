@@ -125,8 +125,12 @@ int main() {
             std::memcpy(ps2::g_ram + 0x004D6C50u, &zero,  4);
             ps2::set_video_params(sh1_vp);
             check(ps2::sh1_2d_field_active(), "SH1 2D field: detected");
+            check(std::fabs(ps2::effective_present_aspect(sh1_vp) - (21.0f / 9.0f)) < 1e-5f,
+                  "SH1 2D field (21:9, hud_anchor=0): honors chosen 21:9 aspect ratio");
+            sh1_vp.hud_anchor_mode = 1;  // Ultrawide Only
+            ps2::set_video_params(sh1_vp);
             check(std::fabs(ps2::effective_present_aspect(sh1_vp) - (4.0f / 3.0f)) < 1e-5f,
-                  "SH1 2D field (21:9, default hud_anchor=0): presents unstretched 4:3");
+                  "SH1 2D field (21:9, hud_anchor=1): presents unstretched 4:3");
             sh1_vp.aspect_mode = 2;  // Stretch opt-in
             check(std::fabs(ps2::effective_present_aspect(sh1_vp, 21.0f / 9.0f) - (21.0f / 9.0f)) < 1e-5f,
                   "SH1 2D field (Stretch): honors Stretch opt-in");

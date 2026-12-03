@@ -21,6 +21,18 @@ inline std::int16_t clamp16(std::int32_t v) noexcept {
     return static_cast<std::int16_t>(std::clamp(v, -32768, 32767));
 }
 
+// Gentle soft-knee master limiter: bit-exact for normal levels (|v| <= 28672), smoothly compresses
+// loud SPU1 + XA peaks into 28672..32767 instead of harsh digital clipping.
+inline std::int16_t soft_limit16(std::int32_t v) noexcept {
+    constexpr std::int32_t kKnee = 28672;
+    const std::int32_t av = (v < 0) ? -v : v;
+    if (av <= kKnee) return static_cast<std::int16_t>(v);
+    const std::int32_t over = av - kKnee;
+    const std::int32_t head = 32767 - kKnee;
+    const std::int32_t compressed = kKnee + static_cast<std::int32_t>((static_cast<std::int64_t>(head) * over) / (over + head));
+    return static_cast<std::int16_t>(v < 0 ? -compressed : compressed);
+}
+
 inline std::int16_t decode_vol(std::uint16_t raw) noexcept {
     if (raw & 0x8000u) return 0x3FFF;  // Sweep mode fallback to full volume
     return static_cast<std::int16_t>(raw << 1);
@@ -342,8 +354,8 @@ void Spu::sample_one_48k(std::int16_t &out_l, std::int16_t &out_r) {
 
     mix_l = (mix_l * main_vol_l) >> 15;
     mix_r = (mix_r * main_vol_r) >> 15;
-    out_l = clamp16(mix_l);
-    out_r = clamp16(mix_r);
+    out_l = soft_limit16(mix_l);
+    out_r = soft_limit16(mix_r);
 }
 
 void Spu::tick(std::uint32_t cycles) {
@@ -434,7 +446,8 @@ void Spu::decode_xa_sector(const std::uint8_t *raw2352) {
         }
     }
 
-    // Linear-interpolated resample from 37,800 Hz (or 18,900 Hz) to 48,000 Hz stereo
+    // 4-tap Catmull-Rom cubic resample from 37,800 Hz (or 18,900 Hz) to 48,000 Hz stereo
+    // for cleaner voice acting and CD soundtrack highs without linear aliasing.
     const int src_rate = rate_18900 ? 18900 : 37800;
     const std::size_t src_frames = decoded_lr.size() / 2u;
     if (src_frames == 0) return;
@@ -444,16 +457,27 @@ void Spu::decode_xa_sector(const std::uint8_t *raw2352) {
         xa_queue_.erase(xa_queue_.begin(), xa_queue_.begin() + static_cast<std::ptrdiff_t>(dst_frames * 2u));
     }
 
+    auto src_at = [&](std::int64_t idx, std::size_t ch) -> float {
+        if (idx < 0) return static_cast<float>(xa_last_lr_[ch]);
+        const std::size_t clamped = std::min<std::size_t>(static_cast<std::size_t>(idx), src_frames - 1u);
+        return static_cast<float>(decoded_lr[clamped * 2u + ch]);
+    };
+    auto catmull = [](float y0, float y1, float y2, float y3, float t) -> std::int16_t {
+        const float t2 = t * t;
+        const float t3 = t2 * t;
+        const float v = 0.5f * ((2.0f * y1) +
+                                (-y0 + y2) * t +
+                                (2.0f * y0 - 5.0f * y1 + 4.0f * y2 - y3) * t2 +
+                                (-y0 + 3.0f * y1 - 3.0f * y2 + y3) * t3);
+        return clamp16(static_cast<std::int32_t>(v + (v >= 0.0f ? 0.5f : -0.5f)));
+    };
+
     for (std::size_t i = 0; i < dst_frames; ++i) {
         const std::uint64_t pos_fp = (static_cast<std::uint64_t>(i) * static_cast<std::uint64_t>(src_rate) << 12) / kOutputRate;
-        const std::size_t sidx = static_cast<std::size_t>(pos_fp >> 12);
-        const std::int32_t frac = static_cast<std::int32_t>(pos_fp & 0xFFFu);
-        const std::int32_t l0 = (sidx == 0) ? xa_last_lr_[0] : decoded_lr[std::min(sidx - 1u, src_frames - 1u) * 2u + 0u];
-        const std::int32_t r0 = (sidx == 0) ? xa_last_lr_[1] : decoded_lr[std::min(sidx - 1u, src_frames - 1u) * 2u + 1u];
-        const std::int32_t l1 = decoded_lr[std::min(sidx, src_frames - 1u) * 2u + 0u];
-        const std::int32_t r1 = decoded_lr[std::min(sidx, src_frames - 1u) * 2u + 1u];
-        xa_queue_.push_back(clamp16(l0 + (((l1 - l0) * frac) >> 12)));
-        xa_queue_.push_back(clamp16(r0 + (((r1 - r0) * frac) >> 12)));
+        const std::int64_t sidx = static_cast<std::int64_t>(pos_fp >> 12);
+        const float t = static_cast<float>(pos_fp & 0xFFFu) * (1.0f / 4096.0f);
+        xa_queue_.push_back(catmull(src_at(sidx - 2, 0), src_at(sidx - 1, 0), src_at(sidx, 0), src_at(sidx + 1, 0), t));
+        xa_queue_.push_back(catmull(src_at(sidx - 2, 1), src_at(sidx - 1, 1), src_at(sidx, 1), src_at(sidx + 1, 1), t));
     }
     xa_last_lr_[0] = decoded_lr[(src_frames - 1u) * 2u + 0u];
     xa_last_lr_[1] = decoded_lr[(src_frames - 1u) * 2u + 1u];

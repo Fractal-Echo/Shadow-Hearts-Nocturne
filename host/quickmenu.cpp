@@ -961,10 +961,11 @@ SettingRowInfo describe_setting_row(SettingsTab tab, int i, const Values &v, boo
         switch (row_cmd) {
         case Command::master_volume: {
             const float vmax = v.volume_boost ? 200.0f : 100.0f;
-            r.label = nocturne::i18n::tr("launcher.settings.master_vol", "Master Volume");
+            r.label = (v.master_volume > 100 ? std::string("[BOOST] ") : std::string()) +
+                      nocturne::i18n::tr("launcher.settings.master_vol", "Master Volume");
             r.kind = WidgetKind::slider;
             r.slider_ratio = std::clamp(static_cast<float>(v.master_volume) / vmax, 0.0f, 1.0f);
-            r.value = std::to_string(v.master_volume) + "%" + (v.master_volume > 100 ? " [BOOST]" : "");
+            r.value = std::to_string(v.master_volume) + "%";
             r.help = nocturne::i18n::tr("launcher.settings.master_volume_tip", "Overall output volume scaling for music, voices, SFX, and UI chimes.");
             return r;
         }
@@ -1719,6 +1720,44 @@ bool Menu::click_at(int x, int y, Command &out_cmd) {
     }
     out_cmd = choose();
     return true;
+}
+
+bool Menu::wheel_at(int x, int y, Command &out_cmd) {
+    out_cmd = Command::none;
+    if (page_ != Page::settings) return false;
+    int now = -1;
+    if (!hit_row(x, y, now)) return false;
+    const int n = count();
+    if (now < 0 || now >= n - 1) return false;
+    const Command c = tab_cmd_at(tab_, now, beta_on_, profile_, supports_60fps_);
+    switch (c) {
+    case Command::scale_pow2:
+    case Command::ps1_scale:
+    case Command::cas_sharpen:
+    case Command::lod_bias:
+    case Command::brightness:
+    case Command::contrast:
+    case Command::saturation:
+    case Command::color_temp:
+    case Command::gamma:
+    case Command::scanlines:
+    case Command::ssao:
+    case Command::bloom:
+    case Command::ssgi:
+    case Command::vignette:
+    case Command::film_grain:
+    case Command::master_volume:
+    case Command::chime_volume:
+    case Command::bgm_volume:
+    case Command::sfx_volume:
+    case Command::ps1_hdr_peak:
+    case Command::ps1_hdr_paper:
+        selected_ = now;
+        out_cmd = c;
+        return true;
+    default:
+        return false;
+    }
 }
 
 void Menu::rebuild_ach_filter(const Values &values) {
