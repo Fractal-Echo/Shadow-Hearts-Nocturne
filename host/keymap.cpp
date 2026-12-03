@@ -571,7 +571,16 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
             const std::string v = squash(value);
             if (v == "standard" || v == "1" || v == "on" || v == "true") config.fmv_upscale = 1;
             else if (v == "strong" || v == "2" || v == "high") config.fmv_upscale = 2;
+            else if (v == "cinema" || v == "3" || v == "2pass" || v == "twopass") config.fmv_upscale = 3;
             else config.fmv_upscale = 0;
+            continue;
+        }
+        if (name == "fmvdeblock") {
+            config.fmv_deblock = std::clamp(std::atoi(value.c_str()), 0, 100);
+            continue;
+        }
+        if (name == "fmvsharpness") {
+            config.fmv_sharpness = std::clamp(std::atoi(value.c_str()), 0, 100);
             continue;
         }
         if (name == "gameplay60fps") {
@@ -699,7 +708,7 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
         if (name == "renderer" || name == "pgxp" || name == "filter3d" || name == "vsync" ||
             name == "psxbloom" || name == "psxfxaa" || name == "psxvignette" || name == "dedither" ||
             name == "visualpreset" || name == "hdrmode" || name == "hdrpeaknits" || name == "hdrpaperwhite" ||
-            name == "fmvupscale") {
+            name == "fmvupscale" || name == "fmvdeblock" || name == "fmvsharpness") {
             continue;  // Koudelka PS1 keys.ini settings shared in common keys.ini
         }
         if (name.rfind("launcher", 0) == 0 || name == "covermode" || name.rfind("hotkey", 0) == 0) {

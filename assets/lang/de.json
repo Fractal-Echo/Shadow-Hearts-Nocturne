@@ -861,6 +861,12 @@
     "qm.bug.copied_note": "Bericht in die Zwischenablage kopiert — auf GitHub Issues mit Strg+V einfügen.",
     "qm.bug.open_folder": "Ordner bug_reports im Explorer öffnen",
     "qm.bug.open_github": "GitHub-Fehlerbericht-Formular öffnen",
-    "qm.bug.done": "Fertig — Zurück zum Menü"
+    "qm.bug.done": "Fertig — Zurück zum Menü",
+    "launcher.settings.fmv_cinema": "Kino (2-Pass)",
+    "qm.graphics.fmv_cinema": "Kino (2-Pass-Deblock)",
+    "launcher.settings.fmv_deblock": "FMV-Deblock-Starke",
+    "launcher.settings.fmv_deblock_tip": "Steuert, wie stark 8x8-MPEG-2-/MDEC-Kompressionsblocke und Moskito-Rauschen in FMVs geglattet werden (0% = aus, 50% = ausgewogen, 100% = maximal).",
+    "launcher.settings.fmv_sharpness": "FMV-Detailscharfe",
+    "launcher.settings.fmv_sharpness_tip": "Steuert die kontrastadaptive Kantenscharfung ohne Halos in FMVs (0% = weiches Kino, 50% = ausgewogen, 100% = scharfe Details)."
   }
 }

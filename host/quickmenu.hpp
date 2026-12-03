@@ -44,7 +44,9 @@ enum class Command {
     ps1_renderer, ps1_scale, ps1_pgxp, ps1_filter_3d, ps1_vsync, ps1_dedither,
     ps1_visual_preset, ps1_hdr_mode, ps1_hdr_peak, ps1_hdr_paper, ps1_pad_modern, ps1_flush_memcard,
     // In-Game Bug Snapshot confirmation dialog actions
-    bug_open_folder, bug_open_github
+    bug_open_folder, bug_open_github,
+    // [BETA] Real-Time FMV Enhancer fine-tuning sliders
+    fmv_deblock, fmv_sharpness
 };
 
 struct Values {
@@ -67,7 +69,9 @@ struct Values {
     int aspect_mode = 0;           // 0 = 4:3, 1 = 16:9, 2 = Stretch, 3 = Auto, 4 = 16:10, 5 = 21:9, 6 = 32:9
     bool true_widescreen = true;   // Hor+ 3D camera projection & frustum expansion for widescreen/ultrawide
     bool fmv_keep_43 = false;      // [BETA] Keep FMVs 4:3 while gameplay is widescreen
-    int fmv_upscale = 0;           // [BETA] 0=Off, 1=Standard, 2=Strong (Real-Time GPU FMV Enhancer)
+    int fmv_upscale = 0;           // [BETA] 0=Off, 1=Standard, 2=Strong, 3=Cinema (2-Pass Deblock)
+    int fmv_deblock = 50;          // [BETA] 0..100 FMV 8x8 macroblock deblock strength
+    int fmv_sharpness = 50;        // [BETA] 0..100 FMV clamped detail sharpening
     bool gameplay_60fps = false;   // [BETA] 60 FPS gameplay mode (Covenant & From the New World; FMV-safe)
     bool supports_60fps = true;    // False on SH1 (hides 60 FPS Gameplay toggle where unsupported)
     int hud_anchor_mode = 2;       // 0 = Off (Stretched), 1 = Ultrawide Only (21:9/32:9), 2 = All Widescreen (16:10+)

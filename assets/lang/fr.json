@@ -861,6 +861,12 @@
     "qm.bug.copied_note": "Rapport copié dans le presse-papiers — faites Ctrl+V sur GitHub Issues.",
     "qm.bug.open_folder": "Ouvrir le dossier bug_reports dans l’Explorateur",
     "qm.bug.open_github": "Ouvrir le formulaire de bug GitHub",
-    "qm.bug.done": "Terminé — Retour au menu"
+    "qm.bug.done": "Terminé — Retour au menu",
+    "launcher.settings.fmv_cinema": "Cinema (2 passes)",
+    "qm.graphics.fmv_cinema": "Cinema (Deblocage 2 passes)",
+    "launcher.settings.fmv_deblock": "Force du deblocage FMV",
+    "launcher.settings.fmv_deblock_tip": "Controle le lissage des blocs de compression 8x8 MPEG-2 / MDEC et du bruit moustique durant les FMV (0% = desactive, 50% = equilibre, 100% = maximum).",
+    "launcher.settings.fmv_sharpness": "Nettete des details FMV",
+    "launcher.settings.fmv_sharpness_tip": "Controle l'accentuation adaptative des contours sans halo durant les FMV (0% = cinema doux, 50% = equilibre, 100% = details nets)."
   }
 }

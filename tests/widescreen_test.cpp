@@ -156,14 +156,22 @@ int main() {
               "SH2 #30: PSMCT32/24/16 remain framebuffer color formats");
     }
 
-    // Real-Time FMV Enhancer regression: VideoParams::fmv_upscale defaults to 0 and round-trips 1/2 cleanly.
+    // Real-Time FMV Enhancer v2 regression: defaults (0, 50, 50) and Cinema (2-Pass) mode 3 + slider round-trip.
     {
         ps2::VideoParams fmv_vp;
         check(fmv_vp.fmv_upscale == 0, "PS2 Real-Time FMV Enhancer defaults to Off (0)");
-        fmv_vp.fmv_upscale = 2;
+        check(fmv_vp.fmv_deblock == 50, "PS2 FMV Deblock defaults to 50%");
+        check(fmv_vp.fmv_sharpness == 50, "PS2 FMV Sharpness defaults to 50%");
+        fmv_vp.fmv_upscale = 3;
+        fmv_vp.fmv_deblock = 75;
+        fmv_vp.fmv_sharpness = 35;
         ps2::set_video_params(fmv_vp);
-        check(ps2::video_params().fmv_upscale == 2, "PS2 Real-Time FMV Enhancer Strong (2) persists in VideoParams");
+        check(ps2::video_params().fmv_upscale == 3, "PS2 Real-Time FMV Enhancer Cinema 2-Pass (3) persists in VideoParams");
+        check(ps2::video_params().fmv_deblock == 75, "PS2 FMV Deblock (75) persists in VideoParams");
+        check(ps2::video_params().fmv_sharpness == 35, "PS2 FMV Sharpness (35) persists in VideoParams");
         fmv_vp.fmv_upscale = 0;
+        fmv_vp.fmv_deblock = 50;
+        fmv_vp.fmv_sharpness = 50;
         ps2::set_video_params(fmv_vp);
     }
 

@@ -223,8 +223,10 @@ std::uint64_t g_script_extra = 0;  // the pad script's clock goes on while the m
 int g_aspect_mode = 0;       // 0 = 4:3 (stock), 1 = 16:9, 2 = Stretch, 3 = Auto, 4 = 16:10, 5 = 21:9, 6 = 32:9
 bool g_true_widescreen = false; // Hor+ dynamic 3D camera projection & frustum expansion (opt-in)
 bool g_fmv_keep_43 = false;     // [BETA] Keep FMVs 4:3 while gameplay is widescreen (forced OFF when Beta OFF)
-int g_fmv_upscale = 0;          // [BETA] 0 = Off, 1 = Standard, 2 = Strong (real-time GPU IPU FMV enhancer)
-int g_fmv_upscale_env = -1;     // Optional PS2_FMV_UPSCALE runtime override (0..2; never written to keys.ini)
+int g_fmv_upscale = 0;          // [BETA] 0 = Off, 1 = Standard, 2 = Strong, 3 = Cinema (2-Pass Deblock)
+int g_fmv_deblock = 50;         // [BETA] 0..100 MPEG-2 8x8 macroblock deblock strength
+int g_fmv_sharpness = 50;       // [BETA] 0..100 clamped zero-halo RCAS edge sharpening
+int g_fmv_upscale_env = -1;     // Optional PS2_FMV_UPSCALE runtime override (0..3; never written to keys.ini)
 std::atomic<bool> g_gameplay_60fps{false};  // [BETA] 60 FPS gameplay mode (From the New World live; FMV-safe)
 bool g_gameplay_60fps_was_on = false;       // Tracks whether SH3 frame divisor was modified so toggling OFF restores 2 (30 FPS)
 bool g_force_bilinear_3d = true;  // Force bilinear filtering on 3D triangles (default ON)
@@ -382,7 +384,9 @@ void apply_video_params(bool skip_present = false) {
     }
     vp.true_widescreen = g_true_widescreen;
     vp.fmv_keep_43 = beta_on && g_fmv_keep_43;
-    vp.fmv_upscale = (g_fmv_upscale_env >= 0) ? g_fmv_upscale_env : (beta_on ? std::clamp(g_fmv_upscale, 0, 2) : 0);
+    vp.fmv_upscale = (g_fmv_upscale_env >= 0) ? g_fmv_upscale_env : (beta_on ? std::clamp(g_fmv_upscale, 0, 3) : 0);
+    vp.fmv_deblock = std::clamp(g_fmv_deblock, 0, 100);
+    vp.fmv_sharpness = std::clamp(g_fmv_sharpness, 0, 100);
     vp.hud_anchor_mode = g_hud_anchor_mode;
     vp.deinterlace = g_deinterlace;
     vp.ssao = beta_on ? (static_cast<float>(g_ssao) / 100.0f) : 0.0f;
@@ -870,9 +874,12 @@ void load_keys() {
     g_slot_picker_on_quickkey = config.slot_picker_on_quickkey != 0;
     g_true_widescreen = config.true_widescreen != 0;
     g_fmv_keep_43 = beta_on && (config.fmv_keep_43 != 0);
-    g_fmv_upscale = beta_on ? std::clamp(config.fmv_upscale, 0, 2) : 0;
+    g_fmv_upscale = beta_on ? std::clamp(config.fmv_upscale, 0, 3) : 0;
+    g_fmv_deblock = std::clamp(config.fmv_deblock, 0, 100);
+    g_fmv_sharpness = std::clamp(config.fmv_sharpness, 0, 100);
     if (const std::string env_fmv = ps2::os::env("PS2_FMV_UPSCALE"); !env_fmv.empty()) {
-        if (env_fmv == "2" || env_fmv == "strong" || env_fmv == "high") g_fmv_upscale_env = 2;
+        if (env_fmv == "3" || env_fmv == "cinema" || env_fmv == "2pass") g_fmv_upscale_env = 3;
+        else if (env_fmv == "2" || env_fmv == "strong" || env_fmv == "high") g_fmv_upscale_env = 2;
         else if (env_fmv == "1" || env_fmv == "standard" || env_fmv == "on") g_fmv_upscale_env = 1;
         else g_fmv_upscale_env = 0;
     }
@@ -1786,9 +1793,10 @@ debug_hud::Snapshot build_ps2_debug_hud_snapshot(int win_w, int win_h) {
             sec.rows.push_back({"Video Decoder", buf, debug_hud::Tone::Good});
         } else if (fmv.active) {
             const bool beta_now = g_experimental_beta.load(std::memory_order_relaxed);
-            const int eff_fmv = beta_now ? std::clamp(g_fmv_upscale, 0, 2) : 0;
+            const int eff_fmv = (g_fmv_upscale_env >= 0) ? g_fmv_upscale_env : (beta_now ? std::clamp(g_fmv_upscale, 0, 3) : 0);
             const char *upscaler_tag = "Native";
-            if (eff_fmv == 2) upscaler_tag = "FMV-Strong";
+            if (eff_fmv == 3) upscaler_tag = "FMV-2Pass";
+            else if (eff_fmv == 2) upscaler_tag = "FMV-Strong";
             else if (eff_fmv == 1) upscaler_tag = "FMV-Std";
             else if (g_fsr_upscale == 2) upscaler_tag = "FSR-Ultra";
             else if (g_fsr_upscale == 1) upscaler_tag = "FSR-Qual";
@@ -2018,6 +2026,8 @@ void menu_paint(bool show_again) {
         v.true_widescreen = g_true_widescreen;
         v.fmv_keep_43 = g_fmv_keep_43;
     v.fmv_upscale = g_fmv_upscale;
+    v.fmv_deblock = g_fmv_deblock;
+    v.fmv_sharpness = g_fmv_sharpness;
         v.gameplay_60fps = g_gameplay_60fps.load(std::memory_order_relaxed);
         v.supports_60fps = (nocturne::active_ps2_game() == nocturne::Ps2GameProfile::Sh2 ||
                             nocturne::active_ps2_game() == nocturne::Ps2GameProfile::Sh3);
@@ -3478,7 +3488,7 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
         if (!next) g_turbo_toggled.store(false, std::memory_order_relaxed);
         g_film_grain = next ? std::clamp(g_keys.film_grain, 0, 100) : 0;
         g_fmv_keep_43 = next && (g_keys.fmv_keep_43 != 0);
-        g_fmv_upscale = next ? std::clamp(g_keys.fmv_upscale, 0, 2) : 0;
+        g_fmv_upscale = next ? std::clamp(g_keys.fmv_upscale, 0, 3) : 0;
         g_gameplay_60fps.store(next && (g_keys.gameplay_60fps != 0), std::memory_order_relaxed);
         g_ssaa_downsample = next && (g_keys.ssaa_downsample != 0);
         g_crt_mask = next ? std::clamp(g_keys.crt_mask, 0, 2) : 0;
@@ -3696,15 +3706,29 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
         set_notice(std::string("[BETA] Keep FMVs in 4:3: ") + (g_fmv_keep_43 ? "ON" : "OFF"));
         break;
     case Command::fmv_upscale: {
-        static const char *const kFmvKeys[3] = {"off", "standard", "strong"};
-        static const char *const kFmvLabels[3] = {"Off", "Standard", "Strong"};
-        g_fmv_upscale = (g_fmv_upscale + (step < 0 ? 2 : 1)) % 3;
+        static const char *const kFmvKeys[4] = {"off", "standard", "strong", "cinema"};
+        static const char *const kFmvLabels[4] = {"Off", "Standard", "Strong", "Cinema (2-Pass)"};
+        g_fmv_upscale = (g_fmv_upscale + (step < 0 ? 3 : 1)) % 4;
         g_keys.fmv_upscale = g_fmv_upscale;
         apply_video_params();
         save_setting("fmv_upscale", kFmvKeys[g_fmv_upscale], "real-time FMV enhancer");
         set_notice(std::string("[BETA] Real-Time FMV Enhancer: ") + kFmvLabels[g_fmv_upscale]);
         break;
     }
+    case Command::fmv_deblock:
+        g_fmv_deblock = std::clamp(g_fmv_deblock + (step < 0 ? -5 : 5), 0, 100);
+        g_keys.fmv_deblock = g_fmv_deblock;
+        apply_video_params();
+        save_setting("fmv_deblock", std::to_string(g_fmv_deblock), "FMV deblock strength");
+        set_notice("[BETA] FMV Deblock Strength: " + std::to_string(g_fmv_deblock) + "%");
+        break;
+    case Command::fmv_sharpness:
+        g_fmv_sharpness = std::clamp(g_fmv_sharpness + (step < 0 ? -5 : 5), 0, 100);
+        g_keys.fmv_sharpness = g_fmv_sharpness;
+        apply_video_params();
+        save_setting("fmv_sharpness", std::to_string(g_fmv_sharpness), "FMV detail sharpness");
+        set_notice("[BETA] FMV Detail Sharpness: " + std::to_string(g_fmv_sharpness) + "%");
+        break;
     case Command::gameplay_60fps: {
         const bool next60 = !g_gameplay_60fps.load(std::memory_order_relaxed);
         g_gameplay_60fps.store(next60, std::memory_order_relaxed);
@@ -4023,6 +4047,10 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
         g_keys.fmv_keep_43 = 0;
         g_fmv_upscale = 0;
         g_keys.fmv_upscale = 0;
+        g_fmv_deblock = 50;
+        g_keys.fmv_deblock = 50;
+        g_fmv_sharpness = 50;
+        g_keys.fmv_sharpness = 50;
         g_hd_textures_on = false;
         g_keys.hd_textures = 0;
         g_tex_dump_on = false;
@@ -4082,6 +4110,8 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
             s = keymap::with_setting(s, "true_widescreen", "off");
             s = keymap::with_setting(s, "fmv_keep_43", "off");
             s = keymap::with_setting(s, "fmv_upscale", "off");
+            s = keymap::with_setting(s, "fmv_deblock", "50");
+            s = keymap::with_setting(s, "fmv_sharpness", "50");
             s = keymap::with_setting(s, "hd_textures", "off");
             s = keymap::with_setting(s, "tex_dump", "off");
             s = keymap::with_setting(s, "fmv_dump", "off");

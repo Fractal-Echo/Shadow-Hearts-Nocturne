@@ -173,8 +173,9 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
     const float lx = view.left;
     const float rx = view.left + cw + col_gap;
 
-    const float content_h = (settings_subtab_ == 0) ? (is_ps1 ? 540.0f : (beta_on ? 890.0f : 640.0f))
-                          : (settings_subtab_ == 1) ? (is_ps1 ? 440.0f : 680.0f)
+    const bool fmv_sliders = beta_on && state_.settings.fmv_upscale > 0;
+    const float content_h = (settings_subtab_ == 0) ? (is_ps1 ? 540.0f : (beta_on ? (fmv_sliders ? 990.0f : 890.0f) : 640.0f))
+                          : (settings_subtab_ == 1) ? (is_ps1 ? (beta_on ? 470.0f : 440.0f) : 680.0f)
                           : (settings_subtab_ == 2) ? 420.0f
                           : (is_ps1 ? 260.0f : 440.0f);
     settings_max_scroll_ = std::max(0.0f, content_h - view_h);
@@ -350,7 +351,7 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                         state_.settings.perf_hud, pal, [this](bool v) { state_.settings.perf_hud = v; persist_settings(); });
 
         // Right column: strictly PS1 or strictly PS2 GPU panel
-        panel(rx, by, cw, is_ps1 ? (beta_on ? 452.0f : 396.0f) : (beta_on ? 830.0f : 574.0f),
+        panel(rx, by, cw, is_ps1 ? (beta_on ? 452.0f : 396.0f) : (beta_on ? (fmv_sliders ? 926.0f : 830.0f) : 574.0f),
               is_ps1
                   ? nocturne::i18n::tr("launcher.settings.kdl_hdr", "KOUDELKA PS1 GPU REMASTER")
                   : nocturne::i18n::tr("launcher.settings.ps2_hdr", "PS2 GS & PRESENTATION TUNING"));
@@ -458,15 +459,42 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                                    "[BETA] " + nocturne::i18n::tr("launcher.settings.fmv_upscale", "Real-Time FMV Enhancer"),
                                    {nocturne::i18n::tr("launcher.common.off", "Off"),
                                     nocturne::i18n::tr("launcher.settings.fmv_standard", "Standard"),
-                                    nocturne::i18n::tr("launcher.settings.fmv_strong", "Strong")},
-                                   std::clamp(state_.settings.fmv_upscale, 0, 2), pal, [this](int idx) {
-                                       state_.settings.fmv_upscale = std::clamp(idx, 0, 2);
+                                    nocturne::i18n::tr("launcher.settings.fmv_strong", "Strong"),
+                                    nocturne::i18n::tr("launcher.settings.fmv_cinema", "Cinema (2-Pass)")},
+                                   std::clamp(state_.settings.fmv_upscale, 0, 3), pal, [this](int idx) {
+                                       state_.settings.fmv_upscale = std::clamp(idx, 0, 3);
                                        persist_settings("FMV Enhancer updated");
                                    });
                 register_tooltip(D2D1::RectF(rx + 6, cy, rx + cw - 6, cy + 50.0f),
                                  nocturne::i18n::tr("launcher.settings.fmv_upscale_tip",
                                                     "Real-time GPU video enhancer for built-in FMVs: 8x8 macroblock deblocking + edge-directed upscale + adaptive detail sharpening (Off by default)."));
                 cy += 56.0f;
+                if (state_.settings.fmv_upscale > 0) {
+                    draw_slider_row(rt, "set_fmv_deblock", rx + 6, cy, cw - 12,
+                                    "[BETA] " + nocturne::i18n::tr("launcher.settings.fmv_deblock", "FMV Deblock Strength"),
+                                    std::to_string(std::clamp(state_.settings.fmv_deblock, 0, 100)) + "%",
+                                    static_cast<float>(std::clamp(state_.settings.fmv_deblock, 0, 100)) / 100.0f, pal,
+                                    [this](float t) {
+                                        state_.settings.fmv_deblock = std::clamp(static_cast<int>(t * 20.0f + 0.5f) * 5, 0, 100);
+                                        persist_settings();
+                                    });
+                    register_tooltip(D2D1::RectF(rx + 6, cy, rx + cw - 6, cy + 44.0f),
+                                     nocturne::i18n::tr("launcher.settings.fmv_deblock_tip",
+                                                        "Controls how strongly 8x8 MPEG-2 / MDEC compression blocks and mosquito noise are smoothed during FMVs (0% = off, 50% = balanced, 100% = maximum)."));
+                    cy += 48.0f;
+                    draw_slider_row(rt, "set_fmv_sharpness", rx + 6, cy, cw - 12,
+                                    "[BETA] " + nocturne::i18n::tr("launcher.settings.fmv_sharpness", "FMV Detail Sharpness"),
+                                    std::to_string(std::clamp(state_.settings.fmv_sharpness, 0, 100)) + "%",
+                                    static_cast<float>(std::clamp(state_.settings.fmv_sharpness, 0, 100)) / 100.0f, pal,
+                                    [this](float t) {
+                                        state_.settings.fmv_sharpness = std::clamp(static_cast<int>(t * 20.0f + 0.5f) * 5, 0, 100);
+                                        persist_settings();
+                                    });
+                    register_tooltip(D2D1::RectF(rx + 6, cy, rx + cw - 6, cy + 44.0f),
+                                     nocturne::i18n::tr("launcher.settings.fmv_sharpness_tip",
+                                                        "Controls zero-halo contrast-adaptive edge sharpening during FMVs (0% = soft cinema, 50% = balanced, 100% = crisp detail)."));
+                    cy += 48.0f;
+                }
                 if (active_game_ == GameId::Covenant || active_game_ == GameId::FromTheNewWorld) {
                     draw_toggle_row(rt, "set_gameplay_60fps", rx + 6, cy, cw - 12,
                                     "[BETA] " + nocturne::i18n::tr("launcher.settings.gameplay_60fps", "60 FPS Gameplay"),
@@ -508,7 +536,7 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
     } else if (settings_subtab_ == 1) {
         // ---- TAB 1: POST-FX & IMAGE ----
         if (is_ps1) {
-            panel(lx, top_y, cw, 355.0f, nocturne::i18n::tr("launcher.settings.ps1_color_hdr", "PS1 IMAGE & COLOR GRADING"));
+            panel(lx, top_y, cw, fmv_sliders ? 451.0f : 355.0f, nocturne::i18n::tr("launcher.settings.ps1_color_hdr", "PS1 IMAGE & COLOR GRADING"));
             float cy = top_y + 34.0f;
             char brt_buf[16];
             std::snprintf(brt_buf, sizeof(brt_buf), "%+d", state_.settings.brightness);
@@ -535,14 +563,41 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                                    "[BETA] " + nocturne::i18n::tr("launcher.settings.fmv_upscale", "Real-Time FMV Enhancer"),
                                    {nocturne::i18n::tr("launcher.common.off", "Off"),
                                     nocturne::i18n::tr("launcher.settings.fmv_standard", "Standard"),
-                                    nocturne::i18n::tr("launcher.settings.fmv_strong", "Strong")},
-                                   std::clamp(state_.settings.fmv_upscale, 0, 2), pal, [this](int idx) {
-                                       state_.settings.fmv_upscale = std::clamp(idx, 0, 2);
+                                    nocturne::i18n::tr("launcher.settings.fmv_strong", "Strong"),
+                                    nocturne::i18n::tr("launcher.settings.fmv_cinema", "Cinema (2-Pass)")},
+                                   std::clamp(state_.settings.fmv_upscale, 0, 3), pal, [this](int idx) {
+                                       state_.settings.fmv_upscale = std::clamp(idx, 0, 3);
                                        persist_settings("FMV Enhancer updated");
                                    });
                 register_tooltip(D2D1::RectF(lx + 6, cy, lx + cw - 6, cy + 50.0f),
                                  nocturne::i18n::tr("launcher.settings.fmv_upscale_tip",
                                                     "Real-time GPU video enhancer for built-in FMVs: 8x8 macroblock deblocking + edge-directed upscale + adaptive detail sharpening (Off by default)."));
+                if (state_.settings.fmv_upscale > 0) {
+                    cy += 56.0f;
+                    draw_slider_row(rt, "set_fmv_deblock", lx + 6, cy, cw - 12,
+                                    "[BETA] " + nocturne::i18n::tr("launcher.settings.fmv_deblock", "FMV Deblock Strength"),
+                                    std::to_string(std::clamp(state_.settings.fmv_deblock, 0, 100)) + "%",
+                                    static_cast<float>(std::clamp(state_.settings.fmv_deblock, 0, 100)) / 100.0f, pal,
+                                    [this](float t) {
+                                        state_.settings.fmv_deblock = std::clamp(static_cast<int>(t * 20.0f + 0.5f) * 5, 0, 100);
+                                        persist_settings();
+                                    });
+                    register_tooltip(D2D1::RectF(lx + 6, cy, lx + cw - 6, cy + 44.0f),
+                                     nocturne::i18n::tr("launcher.settings.fmv_deblock_tip",
+                                                        "Controls how strongly 8x8 MPEG-2 / MDEC compression blocks and mosquito noise are smoothed during FMVs (0% = off, 50% = balanced, 100% = maximum)."));
+                    cy += 48.0f;
+                    draw_slider_row(rt, "set_fmv_sharpness", lx + 6, cy, cw - 12,
+                                    "[BETA] " + nocturne::i18n::tr("launcher.settings.fmv_sharpness", "FMV Detail Sharpness"),
+                                    std::to_string(std::clamp(state_.settings.fmv_sharpness, 0, 100)) + "%",
+                                    static_cast<float>(std::clamp(state_.settings.fmv_sharpness, 0, 100)) / 100.0f, pal,
+                                    [this](float t) {
+                                        state_.settings.fmv_sharpness = std::clamp(static_cast<int>(t * 20.0f + 0.5f) * 5, 0, 100);
+                                        persist_settings();
+                                    });
+                    register_tooltip(D2D1::RectF(lx + 6, cy, lx + cw - 6, cy + 44.0f),
+                                     nocturne::i18n::tr("launcher.settings.fmv_sharpness_tip",
+                                                        "Controls zero-halo contrast-adaptive edge sharpening during FMVs (0% = soft cinema, 50% = balanced, 100% = crisp detail)."));
+                }
             }
 
             panel(rx, top_y, cw, beta_on ? 240.0f : 110.0f, nocturne::i18n::tr("launcher.settings.ps1_fx_hdr", "ATMOSPHERE & CRT"));

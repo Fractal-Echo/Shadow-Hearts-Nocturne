@@ -630,11 +630,7 @@ fn lanczos2_scene(uv: vec2<f32>) -> vec3<f32> {
     return clamp(res, cmin, cmax);
 }
 
-// Real-Time PS2 IPU FMV Enhancer:
-// 1. 12-tap edge-directed anisotropic upscale (EASU) at true native MPEG-2 video pitch
-// 2. 8x8 DCT macroblock seam-aware edge-preserving bilateral deblocking
-// 3. Local min/max clamped RCAS detail sharpening (zero haloing)
-fn fmv_enhance(uv: vec2<f32>, mode: u32) -> vec3<f32> {
+fn fmv_video_dim() -> vec2<f32> {
     let opt_w = (blit.options >> 6u) & 1023u;
     let opt_h = (blit.options >> 16u) & 1023u;
     let fb_dim = vec2<f32>(max(f32(blit.width), 1.0), max(f32(blit.height), 1.0));
@@ -642,11 +638,85 @@ fn fmv_enhance(uv: vec2<f32>, mode: u32) -> vec3<f32> {
         select(640.0, f32(opt_w), opt_w >= 64u),
         select(448.0, f32(opt_h), opt_h >= 64u)
     );
-    let vid_dim = min(fb_dim, raw_vid);
+    return min(fb_dim, raw_vid);
+}
+
+fn fmv_deblock_strength() -> f32 {
+    if ((blit.fsr_upscale & (1u << 14u)) != 0u) {
+        return clamp(f32(blit.fsr_upscale & 0x7Fu) * 0.01, 0.0, 1.0);
+    }
+    return 0.5;
+}
+
+fn fmv_sharp_strength() -> f32 {
+    if ((blit.fsr_upscale & (1u << 14u)) != 0u) {
+        return clamp(f32((blit.fsr_upscale >> 7u) & 0x7Fu) * 0.01, 0.0, 1.0);
+    }
+    return 0.5;
+}
+
+// Pass 1 of Cinema (2-Pass) Real-Time FMV Enhancer: runs at native MPEG-2 video resolution
+// (e.g. 512x448 or 640x448) so 8x8 DCT macroblock seams and mosquito noise are cleaned BEFORE
+// Pass 2 runs 12-tap directional EASU edge upscaling.
+@fragment
+fn fs_fmv_deblock(in: VertexOut) -> @location(0) vec4<f32> {
+    let uv = in.uv;
+    let vid_dim = fmv_video_dim();
+    let inv = vec2<f32>(1.0) / vid_dim;
+    let uv_min = 0.5 * inv;
+    let uv_max = vec2<f32>(1.0) - 0.5 * inv;
+    let c = scene_linear(clamp(uv, uv_min, uv_max));
+    let db_str = fmv_deblock_strength();
+    if (db_str <= 0.005) {
+        return vec4<f32>(c, 1.0);
+    }
+
+    let tpos = uv * vid_dim;
+    let bx = fract(tpos.x * 0.125) * 8.0;
+    let by = fract(tpos.y * 0.125) * 8.0;
+    let seam_x = max(1.0 - smoothstep(0.0, 1.8, bx), smoothstep(6.2, 8.0, bx));
+    let seam_y = max(1.0 - smoothstep(0.0, 1.8, by), smoothstep(6.2, 8.0, by));
+    let seam = max(seam_x, seam_y);
+
+    let nb_n  = scene_linear(clamp(uv + vec2<f32>( 0.0, -inv.y), uv_min, uv_max));
+    let nb_s  = scene_linear(clamp(uv + vec2<f32>( 0.0,  inv.y), uv_min, uv_max));
+    let nb_w  = scene_linear(clamp(uv + vec2<f32>(-inv.x,  0.0), uv_min, uv_max));
+    let nb_e  = scene_linear(clamp(uv + vec2<f32>( inv.x,  0.0), uv_min, uv_max));
+    let nb_nw = scene_linear(clamp(uv + vec2<f32>(-inv.x, -inv.y), uv_min, uv_max));
+    let nb_ne = scene_linear(clamp(uv + vec2<f32>( inv.x, -inv.y), uv_min, uv_max));
+    let nb_sw = scene_linear(clamp(uv + vec2<f32>(-inv.x,  inv.y), uv_min, uv_max));
+    let nb_se = scene_linear(clamp(uv + vec2<f32>( inv.x,  inv.y), uv_min, uv_max));
+
+    let sigma = mix(0.055, 0.155, db_str);
+    let inv_2s2 = 0.5 / (sigma * sigma);
+    let base_w = (0.25 + 0.55 * db_str) + seam * (0.45 + 0.65 * db_str);
+    let wn  = exp(-dot(nb_n  - c, nb_n  - c) * inv_2s2) * base_w;
+    let ws  = exp(-dot(nb_s  - c, nb_s  - c) * inv_2s2) * base_w;
+    let ww  = exp(-dot(nb_w  - c, nb_w  - c) * inv_2s2) * base_w;
+    let we  = exp(-dot(nb_e  - c, nb_e  - c) * inv_2s2) * base_w;
+    let wnw = exp(-dot(nb_nw - c, nb_nw - c) * inv_2s2) * (base_w * 0.5);
+    let wne = exp(-dot(nb_ne - c, nb_ne - c) * inv_2s2) * (base_w * 0.5);
+    let wsw = exp(-dot(nb_sw - c, nb_sw - c) * inv_2s2) * (base_w * 0.5);
+    let wse = exp(-dot(nb_se - c, nb_se - c) * inv_2s2) * (base_w * 0.5);
+    let wsum = 1.0 + wn + ws + ww + we + wnw + wne + wsw + wse;
+    let res = (c + nb_n * wn + nb_s * ws + nb_w * ww + nb_e * we +
+               nb_nw * wnw + nb_ne * wne + nb_sw * wsw + nb_se * wse) / wsum;
+    return vec4<f32>(clamp(res, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
+}
+
+// Real-Time PS2 IPU FMV Enhancer:
+// 1. 12-tap edge-directed anisotropic upscale (EASU) at true native MPEG-2 video pitch
+// 2. 8x8 DCT macroblock seam-aware edge-preserving bilateral deblocking (1-pass modes 1/2; already done in Pass 1 for mode 3)
+// 3. Local min/max clamped RCAS detail sharpening (zero haloing)
+fn fmv_enhance(uv: vec2<f32>, mode: u32) -> vec3<f32> {
+    let vid_dim = fmv_video_dim();
     let inv = vec2<f32>(1.0) / vid_dim;
     let uv_min = 0.5 * inv;
     let uv_max = vec2<f32>(1.0) - 0.5 * inv;
     let strong = (mode == 2u);
+    let is_2pass = (mode == 3u);
+    let db_str = fmv_deblock_strength();
+    let sh_str = fmv_sharp_strength();
 
     // 1. 12-tap directional EASU upscale at native video grid (smoothly reconstructs diagonal edges even in Pixel look)
     let p = uv * vid_dim - vec2<f32>(0.5);
@@ -673,7 +743,7 @@ fn fmv_enhance(uv: vec2<f32>, mode: u32) -> vec3<f32> {
     let dir = vec2<f32>(gx / glen, gy / glen);
     let perp = vec2<f32>(-dir.y, dir.x);
     let aniso = clamp(glen * 1.4, 0.0, 1.0);
-    let stretch = 1.0 + aniso * select(0.75, 1.05, strong);
+    let stretch = 1.0 + aniso * select(0.75, 1.08, strong || is_2pass);
     let inv_stretch = 1.0 / stretch;
 
     let wb  = fsr_tap_weight(vec2<f32>( 0.0, -1.0), f, dir, perp, stretch, inv_stretch);
@@ -696,33 +766,41 @@ fn fmv_enhance(uv: vec2<f32>, mode: u32) -> vec3<f32> {
     let mx4 = max(max(f0, g), max(j, k));
     let upscaled = clamp(acc / max(wsum, 0.0001), mn4, mx4);
 
-    // 2. 8x8 MPEG-2 DCT macroblock seam-aware edge-preserving bilateral deblocking
-    let tpos = uv * vid_dim;
-    let bx = fract(tpos.x * 0.125) * 8.0;
-    let by = fract(tpos.y * 0.125) * 8.0;
-    let seam_x = max(1.0 - smoothstep(0.0, 1.6, bx), smoothstep(6.4, 8.0, bx));
-    let seam_y = max(1.0 - smoothstep(0.0, 1.6, by), smoothstep(6.4, 8.0, by));
-    let seam = max(seam_x, seam_y);
-
     let nb_n = scene_linear(clamp(uv + vec2<f32>( 0.0, -inv.y), uv_min, uv_max));
     let nb_s = scene_linear(clamp(uv + vec2<f32>( 0.0,  inv.y), uv_min, uv_max));
     let nb_w = scene_linear(clamp(uv + vec2<f32>(-inv.x,  0.0), uv_min, uv_max));
     let nb_e = scene_linear(clamp(uv + vec2<f32>( inv.x,  0.0), uv_min, uv_max));
 
-    let sigma = select(0.085, 0.125, strong);
-    let inv_2s2 = 0.5 / (sigma * sigma);
-    let base_w = select(0.32, 0.50, strong) + seam * select(0.55, 0.75, strong);
-    let wn = exp(-dot(nb_n - upscaled, nb_n - upscaled) * inv_2s2) * base_w;
-    let ws = exp(-dot(nb_s - upscaled, nb_s - upscaled) * inv_2s2) * base_w;
-    let ww = exp(-dot(nb_w - upscaled, nb_w - upscaled) * inv_2s2) * base_w;
-    let we = exp(-dot(nb_e - upscaled, nb_e - upscaled) * inv_2s2) * base_w;
-    let deblocked = (upscaled + nb_n * wn + nb_s * ws + nb_w * ww + nb_e * we) / (1.0 + wn + ws + ww + we);
+    // 2. 1-Pass modes run inline 8x8 seam bilateral deblocking; Cinema (2-Pass) already deblocked in Pass 1.
+    var deblocked = upscaled;
+    if (!is_2pass && db_str > 0.005) {
+        let tpos = uv * vid_dim;
+        let bx = fract(tpos.x * 0.125) * 8.0;
+        let by = fract(tpos.y * 0.125) * 8.0;
+        let seam_x = max(1.0 - smoothstep(0.0, 1.6, bx), smoothstep(6.4, 8.0, bx));
+        let seam_y = max(1.0 - smoothstep(0.0, 1.6, by), smoothstep(6.4, 8.0, by));
+        let seam = max(seam_x, seam_y);
+
+        let mode_mul = select(0.85, 1.25, strong);
+        let sigma = mix(0.050, 0.145, db_str) * select(0.90, 1.15, strong);
+        let inv_2s2 = 0.5 / (sigma * sigma);
+        let base_w = ((0.18 + 0.52 * db_str) + seam * (0.35 + 0.65 * db_str)) * mode_mul;
+        let wn = exp(-dot(nb_n - upscaled, nb_n - upscaled) * inv_2s2) * base_w;
+        let ws = exp(-dot(nb_s - upscaled, nb_s - upscaled) * inv_2s2) * base_w;
+        let ww = exp(-dot(nb_w - upscaled, nb_w - upscaled) * inv_2s2) * base_w;
+        let we = exp(-dot(nb_e - upscaled, nb_e - upscaled) * inv_2s2) * base_w;
+        deblocked = (upscaled + nb_n * wn + nb_s * ws + nb_w * ww + nb_e * we) / (1.0 + wn + ws + ww + we);
+    }
 
     // 3. Post-deblock adaptive RCAS detail sharpening (clamped to local min/max for zero haloing)
+    if (sh_str <= 0.005) {
+        return deblocked;
+    }
     let mn = min(deblocked, min(min(nb_n, nb_s), min(nb_w, nb_e)));
     let mx = max(deblocked, max(max(nb_n, nb_s), max(nb_w, nb_e)));
     let avg = (nb_n + nb_s + nb_w + nb_e) * 0.25;
-    let sharp_amt = select(0.28, 0.45, strong);
+    let sharp_max = select(0.62, 0.92, strong || is_2pass);
+    let sharp_amt = sh_str * sharp_max;
     return clamp(deblocked + (deblocked - avg) * sharp_amt, mn, mx);
 }
 

@@ -861,6 +861,12 @@
     "qm.bug.copied_note": "报告已复制到剪贴板 — 可在 GitHub Issues 中按 Ctrl+V 直接粘贴。",
     "qm.bug.open_folder": "在资源管理器中打开 bug_reports 文件夹",
     "qm.bug.open_github": "在浏览器中打开 GitHub 错误反馈表单",
-    "qm.bug.done": "完成 — 返回菜单"
+    "qm.bug.done": "完成 — 返回菜单",
+    "launcher.settings.fmv_cinema": "影院 (双通道)",
+    "qm.graphics.fmv_cinema": "影院 (双通道去色块)",
+    "launcher.settings.fmv_deblock": "FMV 去色块强度",
+    "launcher.settings.fmv_deblock_tip": "控制播放 FMV 时对 8x8 MPEG-2 / MDEC 压缩色块和蚊式噪点的平滑强度 (0% = 关闭, 50% = 均衡, 100% = 最大)。",
+    "launcher.settings.fmv_sharpness": "FMV 细节锐度",
+    "launcher.settings.fmv_sharpness_tip": "控制播放 FMV 时无光晕自适应边缘锐化的强度 (0% = 柔和影院, 50% = 均衡, 100% = 清晰细节)。"
   }
 }

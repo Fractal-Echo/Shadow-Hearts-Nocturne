@@ -759,7 +759,12 @@ Settings load_settings(const std::filesystem::path &keys_ini_path) {
         } else if (k == "fmv_upscale") {
             if (vl == "standard" || vl == "1" || vl == "on" || vl == "true") s.fmv_upscale = 1;
             else if (vl == "strong" || vl == "2" || vl == "high") s.fmv_upscale = 2;
+            else if (vl == "cinema" || vl == "3" || vl == "2pass" || vl == "twopass") s.fmv_upscale = 3;
             else s.fmv_upscale = 0;
+        } else if (k == "fmv_deblock") {
+            s.fmv_deblock = std::clamp(std::atoi(v.c_str()), 0, 100);
+        } else if (k == "fmv_sharpness") {
+            s.fmv_sharpness = std::clamp(std::atoi(v.c_str()), 0, 100);
         } else if (k == "look") s.look = v;
         else if (k == "sharp_2d") {
             if (vl == "soft" || vl == "0") s.sharp_2d = "soft";
@@ -964,9 +969,11 @@ bool save_settings(const std::filesystem::path &keys_ini_path, const Settings &s
     set("hdr_peak_nits", std::to_string(std::clamp(s.hdr_peak_nits, 400, 1600)));
     set("hdr_paper_white", std::to_string(std::clamp(s.hdr_paper_white, 80, 400)));
     {
-        static const char *const kFmvKeys[3] = {"off", "standard", "strong"};
-        set("fmv_upscale", kFmvKeys[std::clamp(s.fmv_upscale, 0, 2)]);
+        static const char *const kFmvKeys[4] = {"off", "standard", "strong", "cinema"};
+        set("fmv_upscale", kFmvKeys[std::clamp(s.fmv_upscale, 0, 3)]);
     }
+    set("fmv_deblock", std::to_string(std::clamp(s.fmv_deblock, 0, 100)));
+    set("fmv_sharpness", std::to_string(std::clamp(s.fmv_sharpness, 0, 100)));
     set("look", s.look);
     set("sharp_2d", s.sharp_2d);
     set("sharp_3d", s.sharp_3d ? "on" : "off");

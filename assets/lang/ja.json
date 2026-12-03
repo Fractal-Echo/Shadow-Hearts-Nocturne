@@ -861,6 +861,12 @@
     "qm.bug.copied_note": "レポートをクリップボードにコピー済み — GitHub Issues で Ctrl+V して貼り付けられます。",
     "qm.bug.open_folder": "エクスプローラーで bug_reports フォルダを開く",
     "qm.bug.open_github": "GitHub バグ報告フォームを開く",
-    "qm.bug.done": "完了 — メニューに戻る"
+    "qm.bug.done": "完了 — メニューに戻る",
+    "launcher.settings.fmv_cinema": "シネマ (2パス)",
+    "qm.graphics.fmv_cinema": "シネマ (2パス デブロック)",
+    "launcher.settings.fmv_deblock": "FMV デブロック強度",
+    "launcher.settings.fmv_deblock_tip": "FMV再生時の8x8 MPEG-2 / MDECブロックノイズやモスキートノイズの低減強度を調整します (0% = オフ、50% = 標準、100% = 最大)。",
+    "launcher.settings.fmv_sharpness": "FMV ディテール鮮鋭度",
+    "launcher.settings.fmv_sharpness_tip": "FMV再生時のハローを抑えた輪郭シャープ化の強度を調整します (0% = ソフト、50% = 標準、100% = くっきり)。"
   }
 }

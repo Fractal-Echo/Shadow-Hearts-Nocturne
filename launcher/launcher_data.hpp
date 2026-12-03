@@ -132,7 +132,9 @@ struct Settings {
     int hdr_mode = 0;               // Koudelka scRGB HDR: 0=off, 1=auto, 2=on
     int hdr_peak_nits = 800;        // 400..1600 nits
     int hdr_paper_white = 200;      // 80..400 nits
-    int fmv_upscale = 0;            // Real-time GPU FMV Enhancer: 0=off, 1=standard, 2=strong
+    int fmv_upscale = 0;            // Real-time GPU FMV Enhancer: 0=off, 1=standard, 2=strong, 3=cinema (2-pass deblock)
+    int fmv_deblock = 50;           // 0..100% FMV 8x8 macroblock deblocking strength (default 50%)
+    int fmv_sharpness = 50;         // 0..100% FMV edge detail sharpening strength (default 50%)
     std::string look = "crisp";            // "crisp" (1-tap stock), "sharp_edges", "sharp", "crisp_edges", "soft", "soft_edges"
     std::string sharp_2d = "soft";         // "soft" (stock), "sharp", "sharpest"
     bool sharp_3d = false;          // sharp-bilinear 3D texture filter (crisper polygons)

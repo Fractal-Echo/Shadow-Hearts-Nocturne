@@ -1743,11 +1743,21 @@ void test_turbo_ring_pause() {
     const std::filesystem::path ini = tmp / "keys.ini";
     launcher::Settings s;
     check(!s.turbo_ring_pause, "turbo_ring_pause defaults to OFF");
+    check(s.fmv_upscale == 0 && s.fmv_deblock == 50 && s.fmv_sharpness == 50,
+          "FMV Enhancer v2 defaults to Off (0), Deblock 50%, Sharpness 50%");
     s.turbo_ring_pause = true;
-    check(launcher::save_settings(ini, s), "save_settings writes turbo_ring_pause");
+    s.fmv_upscale = 3;
+    s.fmv_deblock = 75;
+    s.fmv_sharpness = 40;
+    check(launcher::save_settings(ini, s), "save_settings writes turbo_ring_pause & FMV v2");
     const launcher::Settings loaded = launcher::load_settings(ini);
     check(loaded.turbo_ring_pause, "load_settings round-trips turbo_ring_pause = on");
+    check(loaded.fmv_upscale == 3 && loaded.fmv_deblock == 75 && loaded.fmv_sharpness == 40,
+          "load_settings round-trips FMV Cinema (2-Pass) + deblock/sharpness sliders");
     s.turbo_ring_pause = false;
+    s.fmv_upscale = 0;
+    s.fmv_deblock = 50;
+    s.fmv_sharpness = 50;
     check(launcher::save_settings(ini, s), "save_settings writes turbo_ring_pause = off");
     check(!launcher::load_settings(ini).turbo_ring_pause, "load_settings round-trips turbo_ring_pause = off");
     std::filesystem::remove_all(tmp, ec);

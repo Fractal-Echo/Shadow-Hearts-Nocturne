@@ -307,9 +307,9 @@ cbuffer PresentCB : register(b0) {
     float4 u_uv_rect;     // x=u0, y=v0, z=du, w=dv
     float4 u_post;        // x=brightness, y=contrast, z=scanlines, w=disp_h
     float4 u_extra;       // x=visual_preset, y=cas_on, z=inv_tex_w, w=inv_tex_h
-    float4 u_fsr;         // x=fsr_on, y=tex_w, z=tex_h, w=fmv_enhance (0=off, 1=standard, 2=strong)
-    float4 u_remaster;    // x=bloom, y=fxaa_on, z=vignette, w=0
-    float4 u_hdr;         // x=hdr_active, y=paper_white/80, z=peak_nits/80, w=0
+    float4 u_fsr;         // x=fsr_on, y=tex_w, z=tex_h, w=fmv_enhance (0=off, 1=standard, 2=strong, 3=cinema 2-pass)
+    float4 u_remaster;    // x=bloom, y=fxaa_on, z=vignette, w=fmv_deblock (0..1)
+    float4 u_hdr;         // x=hdr_active, y=paper_white/80, z=peak_nits/80, w=fmv_sharpness (0..1)
 };
 Texture2D<float4> g_src : register(t0);
 SamplerState g_samp : register(s0);
@@ -399,6 +399,48 @@ float3 sample_fsr_easu(float2 uv) {
     return clamp(acc / max(wsum, 1e-5f), mn4, mx4);
 }
 
+// Pass 1 for Cinema (2-Pass) MDEC FMV Enhancer: runs at native 320x240 video pitch so 8x8 DCT
+// macroblock seams & mosquito noise are cleaned BEFORE Pass 2 runs 12-tap directional EASU upscaling.
+float4 ps_fmv_deblock(VsOut i) : SV_Target {
+    float2 inv = u_extra.zw;
+    float2 uv_min = u_uv_rect.xy + 0.5f * inv;
+    float2 uv_max = u_uv_rect.xy + u_uv_rect.zw - 0.5f * inv;
+    float3 c = g_src.SampleLevel(g_samp, clamp(i.uv, uv_min, uv_max), 0).rgb;
+    float db_str = saturate(u_remaster.w);
+    if (db_str <= 0.005f) return float4(c, 1.0f);
+
+    float2 tpos = i.uv * max(u_fsr.yz, float2(1.0f, 1.0f));
+    float bx = frac(tpos.x * 0.125f) * 8.0f;
+    float by = frac(tpos.y * 0.125f) * 8.0f;
+    float seam_x = max(1.0f - smoothstep(0.0f, 1.8f, bx), smoothstep(6.2f, 8.0f, bx));
+    float seam_y = max(1.0f - smoothstep(0.0f, 1.8f, by), smoothstep(6.2f, 8.0f, by));
+    float seam = max(seam_x, seam_y);
+
+    float3 n  = g_src.SampleLevel(g_samp, clamp(i.uv + float2( 0.0f, -inv.y), uv_min, uv_max), 0).rgb;
+    float3 s  = g_src.SampleLevel(g_samp, clamp(i.uv + float2( 0.0f,  inv.y), uv_min, uv_max), 0).rgb;
+    float3 w  = g_src.SampleLevel(g_samp, clamp(i.uv + float2(-inv.x,  0.0f), uv_min, uv_max), 0).rgb;
+    float3 e  = g_src.SampleLevel(g_samp, clamp(i.uv + float2( inv.x,  0.0f), uv_min, uv_max), 0).rgb;
+    float3 nw = g_src.SampleLevel(g_samp, clamp(i.uv + float2(-inv.x, -inv.y), uv_min, uv_max), 0).rgb;
+    float3 ne = g_src.SampleLevel(g_samp, clamp(i.uv + float2( inv.x, -inv.y), uv_min, uv_max), 0).rgb;
+    float3 sw = g_src.SampleLevel(g_samp, clamp(i.uv + float2(-inv.x,  inv.y), uv_min, uv_max), 0).rgb;
+    float3 se = g_src.SampleLevel(g_samp, clamp(i.uv + float2( inv.x,  inv.y), uv_min, uv_max), 0).rgb;
+
+    float sigma = lerp(0.055f, 0.165f, db_str);
+    float inv_2s2 = 0.5f / (sigma * sigma);
+    float base_w = (0.25f + 0.55f * db_str) + seam * (0.45f + 0.65f * db_str);
+    float wn  = exp(-dot(n  - c, n  - c) * inv_2s2) * base_w;
+    float ws  = exp(-dot(s  - c, s  - c) * inv_2s2) * base_w;
+    float ww  = exp(-dot(w  - c, w  - c) * inv_2s2) * base_w;
+    float we  = exp(-dot(e  - c, e  - c) * inv_2s2) * base_w;
+    float wnw = exp(-dot(nw - c, nw - c) * inv_2s2) * (base_w * 0.5f);
+    float wne = exp(-dot(ne - c, ne - c) * inv_2s2) * (base_w * 0.5f);
+    float wsw = exp(-dot(sw - c, sw - c) * inv_2s2) * (base_w * 0.5f);
+    float wse = exp(-dot(se - c, se - c) * inv_2s2) * (base_w * 0.5f);
+    float wsum = 1.0f + wn + ws + ww + we + wnw + wne + wsw + wse;
+    float3 res = (c + n * wn + s * ws + w * ww + e * we + nw * wnw + ne * wne + sw * wsw + se * wse) / wsum;
+    return float4(saturate(res), 1.0f);
+}
+
 float4 ps_present(VsOut i) : SV_Target {
     float2 inv = u_extra.zw;
     float2 uv_min = u_uv_rect.xy + 0.5f * inv;
@@ -408,35 +450,48 @@ float4 ps_present(VsOut i) : SV_Target {
 
     // 0. Real-Time FMV Enhancer (24-bit MDEC only: 8x8 macroblock deblocking + edge-preserving de-ring + RCAS detail)
     if (fmv_enh) {
-        bool strong = (u_fsr.w > 1.5f);
-        float2 tpos = i.uv * max(u_fsr.yz, float2(1.0f, 1.0f));
-        float bx = frac(tpos.x * 0.125f) * 8.0f;
-        float by = frac(tpos.y * 0.125f) * 8.0f;
-        float seam_x = max(smoothstep(1.6f, 0.0f, bx), smoothstep(6.4f, 8.0f, bx));
-        float seam_y = max(smoothstep(1.6f, 0.0f, by), smoothstep(6.4f, 8.0f, by));
-        float seam = max(seam_x, seam_y);
+        bool is_2pass = (u_fsr.w > 2.5f);
+        bool strong = (!is_2pass && u_fsr.w > 1.5f);
+        float db_str = saturate(u_remaster.w);
+        float sh_str = saturate(u_hdr.w);
 
         float3 n = g_src.SampleLevel(g_samp, clamp(i.uv + float2( 0.0f, -inv.y), uv_min, uv_max), 0).rgb;
         float3 s = g_src.SampleLevel(g_samp, clamp(i.uv + float2( 0.0f,  inv.y), uv_min, uv_max), 0).rgb;
         float3 w = g_src.SampleLevel(g_samp, clamp(i.uv + float2(-inv.x,  0.0f), uv_min, uv_max), 0).rgb;
         float3 e = g_src.SampleLevel(g_samp, clamp(i.uv + float2( inv.x,  0.0f), uv_min, uv_max), 0).rgb;
 
-        // Edge-preserving bilateral deblocking: melts 8x8 DCT block seams & mosquito noise, preserves real edges
-        float sigma = strong ? 0.135f : 0.095f;
-        float inv_2s2 = 0.5f / (sigma * sigma);
-        float base_w = (strong ? 0.55f : 0.35f) + seam * (strong ? 0.75f : 0.55f);
-        float wn = exp(-dot(n - c, n - c) * inv_2s2) * base_w;
-        float ws = exp(-dot(s - c, s - c) * inv_2s2) * base_w;
-        float ww = exp(-dot(w - c, w - c) * inv_2s2) * base_w;
-        float we = exp(-dot(e - c, e - c) * inv_2s2) * base_w;
-        float3 deblocked = (c + n * wn + s * ws + w * ww + e * we) / (1.0f + wn + ws + ww + we);
+        float3 deblocked = c;
+        if (!is_2pass && db_str > 0.005f) {
+            float2 tpos = i.uv * max(u_fsr.yz, float2(1.0f, 1.0f));
+            float bx = frac(tpos.x * 0.125f) * 8.0f;
+            float by = frac(tpos.y * 0.125f) * 8.0f;
+            float seam_x = max(1.0f - smoothstep(0.0f, 1.6f, bx), smoothstep(6.4f, 8.0f, bx));
+            float seam_y = max(1.0f - smoothstep(0.0f, 1.6f, by), smoothstep(6.4f, 8.0f, by));
+            float seam = max(seam_x, seam_y);
+
+            // Edge-preserving bilateral deblocking: melts 8x8 DCT block seams & mosquito noise, preserves real edges
+            float mode_mul = strong ? 1.25f : 0.85f;
+            float sigma = lerp(0.055f, 0.155f, db_str) * (strong ? 1.15f : 0.90f);
+            float inv_2s2 = 0.5f / (sigma * sigma);
+            float base_w = ((0.20f + 0.52f * db_str) + seam * (0.35f + 0.65f * db_str)) * mode_mul;
+            float wn = exp(-dot(n - c, n - c) * inv_2s2) * base_w;
+            float ws = exp(-dot(s - c, s - c) * inv_2s2) * base_w;
+            float ww = exp(-dot(w - c, w - c) * inv_2s2) * base_w;
+            float we = exp(-dot(e - c, e - c) * inv_2s2) * base_w;
+            deblocked = (c + n * wn + s * ws + w * ww + e * we) / (1.0f + wn + ws + ww + we);
+        }
 
         // Post-deblock adaptive RCAS detail sharpening (clamped to local min/max -> zero haloing)
-        float3 mn = min(deblocked, min(min(n, s), min(w, e)));
-        float3 mx = max(deblocked, max(max(n, s), max(w, e)));
-        float3 avg = (n + s + w + e) * 0.25f;
-        float sharp_amt = strong ? 0.65f : 0.38f;
-        c = clamp(deblocked + (deblocked - avg) * sharp_amt, mn, mx);
+        if (sh_str > 0.005f) {
+            float3 mn = min(deblocked, min(min(n, s), min(w, e)));
+            float3 mx = max(deblocked, max(max(n, s), max(w, e)));
+            float3 avg = (n + s + w + e) * 0.25f;
+            float sharp_max = (strong || is_2pass) ? 1.10f : 0.72f;
+            float sharp_amt = sh_str * sharp_max;
+            c = clamp(deblocked + (deblocked - avg) * sharp_amt, mn, mx);
+        } else {
+            c = deblocked;
+        }
     }
 
     // 1. FXAA 3.11-Lite Edge Anti-Aliasing (smooths jagged 3D silhouettes, leaves low-contrast 2D text crisp)
@@ -657,10 +712,11 @@ struct GpuHwBackend::Impl {
         bb_rtv.Reset();
         sc_w = 0; sc_h = 0;
         hdr_active = false;
-        vs_pres.Reset(); ps_pres.Reset(); ps_ui.Reset(); pres_cbo.Reset();
+        vs_pres.Reset(); ps_pres.Reset(); ps_fmv_deblock.Reset(); ps_ui.Reset(); pres_cbo.Reset();
         samp_point.Reset(); samp_linear.Reset(); blend_ui_alpha.Reset();
         ui_srv.Reset(); ui_tex.Reset(); ui_tex_w = 0; ui_tex_h = 0;
         sw_srv.Reset(); sw_tex.Reset(); sw_tex_w = 0; sw_tex_h = 0;
+        fmv_deblock_srv.Reset(); fmv_deblock_rtv.Reset(); fmv_deblock_tex.Reset(); fmv_deblock_w = 0; fmv_deblock_h = 0;
         glb_cache.clear();
         vs_glb.Reset(); ps_glb.Reset(); layout_glb.Reset();
         glb_cbo.Reset(); glb_bones_cbo.Reset();
@@ -798,6 +854,7 @@ struct GpuHwBackend::Impl {
     HMONITOR last_hdr_monitor = nullptr;
     ComPtr<ID3D11VertexShader> vs_pres;
     ComPtr<ID3D11PixelShader> ps_pres;
+    ComPtr<ID3D11PixelShader> ps_fmv_deblock;
     ComPtr<ID3D11PixelShader> ps_ui;
     ComPtr<ID3D11Buffer> pres_cbo;
     ComPtr<ID3D11SamplerState> samp_point;
@@ -809,6 +866,10 @@ struct GpuHwBackend::Impl {
     ComPtr<ID3D11Texture2D> sw_tex;
     ComPtr<ID3D11ShaderResourceView> sw_srv;
     int sw_tex_w = 0, sw_tex_h = 0;
+    ComPtr<ID3D11Texture2D> fmv_deblock_tex;
+    ComPtr<ID3D11RenderTargetView> fmv_deblock_rtv;
+    ComPtr<ID3D11ShaderResourceView> fmv_deblock_srv;
+    int fmv_deblock_w = 0, fmv_deblock_h = 0;
 
     // Layer 1d: High-Poly Skinned .glb Model Swap D3D11 resources
     struct GlbGpuMesh {
@@ -1843,13 +1904,15 @@ bool GpuHwBackend::init_swapchain(void *hwnd_ptr, int win_w, int win_h) {
         return false;
     };
 
-    std::vector<std::uint8_t> vs_bc, ps_bc, ui_bc;
+    std::vector<std::uint8_t> vs_bc, ps_bc, fmv_db_bc, ui_bc;
     if (!compile_or_load_dxbc(kPresentHlsl, "psx_pres", "vs_present", "vs_4_0", vs_bc)) return rollback_sc();
     if (!compile_or_load_dxbc(kPresentHlsl, "psx_pres", "ps_present", "ps_4_0", ps_bc)) return rollback_sc();
+    if (!compile_or_load_dxbc(kPresentHlsl, "psx_pres", "ps_fmv_deblock", "ps_4_0", fmv_db_bc)) return rollback_sc();
     if (!compile_or_load_dxbc(kPresentHlsl, "psx_pres", "ps_ui", "ps_4_0", ui_bc)) return rollback_sc();
 
     if (FAILED(impl_->device->CreateVertexShader(vs_bc.data(), vs_bc.size(), nullptr, &impl_->vs_pres))) return rollback_sc();
     if (FAILED(impl_->device->CreatePixelShader(ps_bc.data(), ps_bc.size(), nullptr, &impl_->ps_pres))) return rollback_sc();
+    if (FAILED(impl_->device->CreatePixelShader(fmv_db_bc.data(), fmv_db_bc.size(), nullptr, &impl_->ps_fmv_deblock))) return rollback_sc();
     if (FAILED(impl_->device->CreatePixelShader(ui_bc.data(), ui_bc.size(), nullptr, &impl_->ps_ui))) return rollback_sc();
 
     D3D11_BUFFER_DESC cbd{};
@@ -1975,15 +2038,15 @@ bool present_composite_impl(ID3D11Device *dev, ID3D11DeviceContext *ctx,
         cb.fsr[0] = p.fsr_upscale ? 1.0f : 0.0f;
         cb.fsr[1] = (inv_tex_w > 0.0f) ? (1.0f / inv_tex_w) : 1.0f;
         cb.fsr[2] = (inv_tex_h > 0.0f) ? (1.0f / inv_tex_h) : 1.0f;
-        cb.fsr[3] = (p.is_fmv_24bit && p.fmv_upscale > 0) ? static_cast<float>(std::clamp(p.fmv_upscale, 0, 2)) : 0.0f;
+        cb.fsr[3] = (p.is_fmv_24bit && p.fmv_upscale > 0) ? static_cast<float>(std::clamp(p.fmv_upscale, 0, 3)) : 0.0f;
         cb.remaster[0] = p.bloom;
         cb.remaster[1] = p.fxaa ? 1.0f : 0.0f;
         cb.remaster[2] = p.vignette;
-        cb.remaster[3] = 0.0f;
+        cb.remaster[3] = std::clamp(p.fmv_deblock, 0.0f, 1.0f);
         cb.hdr[0] = hdr_active ? 1.0f : 0.0f;
         cb.hdr[1] = std::clamp(p.hdr_paper_white, 80.0f, 400.0f) / 80.0f;
         cb.hdr[2] = std::clamp(p.hdr_peak_nits, 400.0f, 1600.0f) / 80.0f;
-        cb.hdr[3] = 0.0f;
+        cb.hdr[3] = std::clamp(p.fmv_sharpness, 0.0f, 1.0f);
         ctx->UpdateSubresource(pres_cbo, 0, nullptr, &cb, 0, 0);
 
         ctx->OMSetBlendState(blend_opaque, nullptr, 0xFFFFFFFFu);
@@ -2190,6 +2253,68 @@ bool GpuHwBackend::present_sw_direct(const std::uint32_t *rgba, int w, int h, co
     }
     const float inv_w = (w > 0) ? (1.0f / static_cast<float>(w)) : 0.0f;
     const float inv_h = (h > 0) ? (1.0f / static_cast<float>(h)) : 0.0f;
+    PresentParams p_eff = p;
+    // Pass 1 for Cinema (2-Pass) MDEC FMV Enhancer: deblock at native 320x240 pitch before Pass 2 EASU upscaling.
+    if (p.is_fmv_24bit && p.fmv_upscale == 3 && impl_->ps_fmv_deblock && srv && w > 0 && h > 0) {
+        if (!impl_->fmv_deblock_tex || impl_->fmv_deblock_w != w || impl_->fmv_deblock_h != h) {
+            impl_->fmv_deblock_srv.Reset();
+            impl_->fmv_deblock_rtv.Reset();
+            impl_->fmv_deblock_tex.Reset();
+            D3D11_TEXTURE2D_DESC fd{};
+            fd.Width = static_cast<UINT>(w);
+            fd.Height = static_cast<UINT>(h);
+            fd.MipLevels = 1;
+            fd.ArraySize = 1;
+            fd.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+            fd.SampleDesc.Count = 1;
+            fd.Usage = D3D11_USAGE_DEFAULT;
+            fd.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+            if (SUCCEEDED(impl_->device->CreateTexture2D(&fd, nullptr, &impl_->fmv_deblock_tex))) {
+                impl_->device->CreateRenderTargetView(impl_->fmv_deblock_tex.Get(), nullptr, &impl_->fmv_deblock_rtv);
+                impl_->device->CreateShaderResourceView(impl_->fmv_deblock_tex.Get(), nullptr, &impl_->fmv_deblock_srv);
+                impl_->fmv_deblock_w = w;
+                impl_->fmv_deblock_h = h;
+            }
+        }
+        if (impl_->fmv_deblock_rtv && impl_->fmv_deblock_srv) {
+            ID3D11ShaderResourceView *null_srv[1] = {nullptr};
+            impl_->ctx->PSSetShaderResources(0, 1, null_srv);
+            ID3D11RenderTargetView *rtvs[1] = {impl_->fmv_deblock_rtv.Get()};
+            impl_->ctx->OMSetRenderTargets(1, rtvs, nullptr);
+            D3D11_VIEWPORT fvp{0.0f, 0.0f, static_cast<float>(w), static_cast<float>(h), 0.0f, 1.0f};
+            impl_->ctx->RSSetViewports(1, &fvp);
+            D3D11_RECT fsc{0, 0, w, h};
+            impl_->ctx->RSSetScissorRects(1, &fsc);
+            impl_->ctx->IASetInputLayout(nullptr);
+            impl_->ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            impl_->ctx->RSSetState(impl_->rs.Get());
+            impl_->ctx->OMSetBlendState(impl_->blend_opaque.Get(), nullptr, 0xFFFFFFFFu);
+
+            PresentCbData fcb{};
+            fcb.uv_rect[0] = 0.0f; fcb.uv_rect[1] = 0.0f; fcb.uv_rect[2] = 1.0f; fcb.uv_rect[3] = 1.0f;
+            fcb.extra[2] = inv_w; fcb.extra[3] = inv_h;
+            fcb.fsr[1] = static_cast<float>(w); fcb.fsr[2] = static_cast<float>(h); fcb.fsr[3] = 3.0f;
+            fcb.remaster[3] = std::clamp(p.fmv_deblock, 0.0f, 1.0f);
+            fcb.hdr[3] = std::clamp(p.fmv_sharpness, 0.0f, 1.0f);
+            impl_->ctx->UpdateSubresource(impl_->pres_cbo.Get(), 0, nullptr, &fcb, 0, 0);
+
+            ID3D11Buffer *cbos[1] = {impl_->pres_cbo.Get()};
+            impl_->ctx->VSSetShader(impl_->vs_pres.Get(), nullptr, 0);
+            impl_->ctx->VSSetConstantBuffers(0, 1, cbos);
+            impl_->ctx->PSSetConstantBuffers(0, 1, cbos);
+            impl_->ctx->PSSetShader(impl_->ps_fmv_deblock.Get(), nullptr, 0);
+            ID3D11ShaderResourceView *srvs[1] = {srv};
+            impl_->ctx->PSSetShaderResources(0, 1, srvs);
+            ID3D11SamplerState *samps[1] = {impl_->samp_linear.Get()};
+            impl_->ctx->PSSetSamplers(0, 1, samps);
+            impl_->ctx->Draw(3, 0);
+            impl_->ctx->PSSetShaderResources(0, 1, null_srv);
+            impl_->ctx->OMSetRenderTargets(0, nullptr, nullptr);
+            srv = impl_->fmv_deblock_srv.Get();
+        } else {
+            p_eff.fmv_upscale = 2;  // Graceful 1-pass fallback if intermediate RT allocation failed
+        }
+    }
     const bool ok = present_composite_impl(impl_->device.Get(), impl_->ctx.Get(),
                            impl_->swapchain.Get(), impl_->bb_rtv, impl_->sc_w, impl_->sc_h,
                            impl_->allow_tearing, impl_->swap_flags, impl_->hdr_active,
@@ -2197,7 +2322,7 @@ bool GpuHwBackend::present_sw_direct(const std::uint32_t *rgba, int w, int h, co
                            impl_->pres_cbo.Get(), impl_->samp_point.Get(), impl_->samp_linear.Get(),
                            impl_->rs.Get(), impl_->blend_opaque.Get(), impl_->blend_ui_alpha.Get(),
                            srv, 0.0f, 0.0f, 1.0f, 1.0f, inv_w, inv_h,
-                           p, impl_->ui_tex, impl_->ui_srv, impl_->ui_tex_w, impl_->ui_tex_h,
+                           p_eff, impl_->ui_tex, impl_->ui_srv, impl_->ui_tex_w, impl_->ui_tex_h,
                            ui_rgba, ui_w, ui_h, ui_dst_h, ui_dirty);
     impl_->invalidate_draw_state();
     if (!ok) {

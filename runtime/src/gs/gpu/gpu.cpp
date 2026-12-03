@@ -120,6 +120,13 @@ struct BlitHw {
     std::uint32_t copy_color_w = 0, copy_color_h = 0;
     bool copy_depth_pending = false;
     std::uint32_t copy_depth_w = 0, copy_depth_h = 0;
+    // Cinema (2-Pass) FMV Deblock intermediate target (native MPEG-2 pitch, e.g. 640x448)
+    WGPURenderPipeline fmv_deblock_pipeline = nullptr;
+    WGPUTexture fmv_tex = nullptr;
+    WGPUTextureView fmv_view = nullptr;
+    WGPUBindGroup fmv_group = nullptr;
+    std::uint32_t fmv_w = 0, fmv_h = 0;
+    bool fmv_2pass_pending = false;
 } g_blit_hw;
 std::uint32_t g_max_texture_2d = 8192;
 // The overlay (overlay.hpp): the quick menu's panel, drawn over the game's picture in the present pass with alpha blending. Its pixels
@@ -3274,6 +3281,30 @@ void submit(WGPUTextureView present_view = nullptr) {
     }
     if (present_view) {
         wt::Scope s(wt::kRenderPass);
+        const float w = static_cast<float>(g_surface_width), h = static_cast<float>(g_surface_height);
+        const ps2::VideoParams vp = ps2::video_params();
+        const bool draw_hd_fmv = g_fmv.on && g_fmv.group && g_fmv.pipeline && g_fmv.width > 0 && g_fmv.height > 0;
+        const bool run_fmv_2pass = !draw_hd_fmv && g_blit_hw.fmv_2pass_pending &&
+                                   g_blit_hw.fmv_deblock_pipeline && g_blit_hw.fmv_view && g_blit_hw.fmv_group &&
+                                   g_blit_hw.fmv_w > 0 && g_blit_hw.fmv_h > 0;
+        g_blit_hw.fmv_2pass_pending = false;
+        if (run_fmv_2pass) {
+            WGPURenderPassColorAttachment fcol = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
+            fcol.view = g_blit_hw.fmv_view;
+            fcol.loadOp = WGPULoadOp_Clear;
+            fcol.storeOp = WGPUStoreOp_Store;
+            WGPURenderPassDescriptor frd = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
+            frd.colorAttachmentCount = 1;
+            frd.colorAttachments = &fcol;
+            WGPURenderPassEncoder frp = wgpuCommandEncoderBeginRenderPass(enc, &frd);
+            wgpuRenderPassEncoderSetViewport(frp, 0.0f, 0.0f, static_cast<float>(g_blit_hw.fmv_w), static_cast<float>(g_blit_hw.fmv_h), 0.0f, 1.0f);
+            wgpuRenderPassEncoderSetPipeline(frp, g_blit_hw.fmv_deblock_pipeline);
+            WGPUBindGroup src_blit = g_blit_hw.groups[g_blit_hw.active_slot] ? g_blit_hw.groups[g_blit_hw.active_slot] : g_blit_group;
+            wgpuRenderPassEncoderSetBindGroup(frp, 0, src_blit, 0, nullptr);
+            wgpuRenderPassEncoderDraw(frp, 3, 1, 0, 0);
+            wgpuRenderPassEncoderEnd(frp);
+            wgpuRenderPassEncoderRelease(frp);
+        }
         WGPURenderPassColorAttachment color = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
         color.view = present_view;
         color.loadOp = WGPULoadOp_Clear;
@@ -3283,9 +3314,6 @@ void submit(WGPUTextureView present_view = nullptr) {
         rd.colorAttachmentCount = 1;
         rd.colorAttachments = &color;
         WGPURenderPassEncoder rp = wgpuCommandEncoderBeginRenderPass(enc, &rd);
-        const float w = static_cast<float>(g_surface_width), h = static_cast<float>(g_surface_height);
-        const ps2::VideoParams vp = ps2::video_params();
-        const bool draw_hd_fmv = g_fmv.on && g_fmv.group && g_fmv.pipeline && g_fmv.width > 0 && g_fmv.height > 0;
         if (!draw_hd_fmv) {
             float vx = 0.0f, vy = 0.0f, vw = w, vh = h;
             if ((vp.aspect_mode != 2 || (vp.fmv_keep_43 && ps2::fmv_active())) && h > 0.0f) {
@@ -3297,7 +3325,9 @@ void submit(WGPUTextureView present_view = nullptr) {
             }
             wgpuRenderPassEncoderSetViewport(rp, vx, vy, vw, vh, 0.0f, 1.0f);
             wgpuRenderPassEncoderSetPipeline(rp, g_blit);
-            WGPUBindGroup active_blit = g_blit_hw.groups[g_blit_hw.active_slot] ? g_blit_hw.groups[g_blit_hw.active_slot] : g_blit_group;
+            WGPUBindGroup active_blit = run_fmv_2pass
+                ? g_blit_hw.fmv_group
+                : (g_blit_hw.groups[g_blit_hw.active_slot] ? g_blit_hw.groups[g_blit_hw.active_slot] : g_blit_group);
             wgpuRenderPassEncoderSetBindGroup(rp, 0, active_blit, 0, nullptr);
             wgpuRenderPassEncoderDraw(rp, 3, 1, 0, 0);
         } else {
@@ -5747,6 +5777,56 @@ void rebuild_blit_groups() {
         g_blit_hw.groups[slot] = wgpuDeviceCreateBindGroup(g_device, &bd);
     }
     g_blit_group = g_blit_hw.groups[g_blit_hw.active_slot & 1u];
+    if (g_blit_hw.fmv_view) {
+        if (g_blit_hw.fmv_group) {
+            wgpuBindGroupRelease(g_blit_hw.fmv_group);
+            g_blit_hw.fmv_group = nullptr;
+        }
+        WGPUBindGroupEntry fbe[7] = {
+            WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT,
+            WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT,
+            WGPU_BIND_GROUP_ENTRY_INIT,
+        };
+        fbe[0].binding = 0; fbe[0].buffer = g_scratch; fbe[0].size = WGPU_WHOLE_SIZE;
+        fbe[1].binding = 1; fbe[1].buffer = g_blit_params; fbe[1].size = 144;
+        fbe[2].binding = 2; fbe[2].buffer = g_depth; fbe[2].size = WGPU_WHOLE_SIZE;
+        fbe[3].binding = 3; fbe[3].textureView = g_blit_hw.fmv_view;
+        fbe[4].binding = 4; fbe[4].textureView = g_blit_hw.fmv_view;
+        fbe[5].binding = 5; fbe[5].sampler = g_blit_hw.linear_sampler;
+        fbe[6].binding = 6; fbe[6].textureView = g_blit_hw.depth_view;
+        WGPUBindGroupDescriptor fbd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
+        fbd.layout = g_blit_hw.layout;
+        fbd.entryCount = 7;
+        fbd.entries = fbe;
+        g_blit_hw.fmv_group = wgpuDeviceCreateBindGroup(g_device, &fbd);
+    }
+}
+
+bool ensure_fmv_deblock_texture(std::uint32_t w, std::uint32_t h) {
+    if (!g_device || !g_blit_hw.layout || !g_blit_hw.fmv_deblock_pipeline || w == 0 || h == 0) return false;
+    if (g_blit_hw.fmv_w == w && g_blit_hw.fmv_h == h && g_blit_hw.fmv_tex && g_blit_hw.fmv_view && g_blit_hw.fmv_group)
+        return true;
+    WGPUTextureDescriptor td = WGPU_TEXTURE_DESCRIPTOR_INIT;
+    td.dimension = WGPUTextureDimension_2D;
+    td.size = {w, h, 1};
+    td.mipLevelCount = 1;
+    td.sampleCount = 1;
+    td.format = WGPUTextureFormat_RGBA8Unorm;
+    td.usage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding;
+    WGPUTexture nt = wgpuDeviceCreateTexture(g_device, &td);
+    WGPUTextureView nv = nt ? wgpuTextureCreateView(nt, nullptr) : nullptr;
+    if (!nv) {
+        if (nt) wgpuTextureRelease(nt);
+        return false;
+    }
+    if (g_blit_hw.fmv_view) wgpuTextureViewRelease(g_blit_hw.fmv_view);
+    if (g_blit_hw.fmv_tex) wgpuTextureRelease(g_blit_hw.fmv_tex);
+    g_blit_hw.fmv_tex = nt;
+    g_blit_hw.fmv_view = nv;
+    g_blit_hw.fmv_w = w;
+    g_blit_hw.fmv_h = h;
+    rebuild_blit_groups();
+    return g_blit_hw.fmv_group != nullptr;
 }
 
 bool ensure_blit_color_textures(std::uint32_t w, std::uint32_t h) {
@@ -5954,6 +6034,22 @@ bool attach_surface(const SurfaceTarget &target) {
     rd.vertex.entryPoint = view("vs");
     rd.fragment = &fragment;
     g_blit = wgpuDeviceCreateRenderPipeline(g_device, &rd);
+    // Pass 1 pipeline for Cinema (2-Pass) Real-Time FMV Deblocking (RGBA8Unorm native-pitch intermediate)
+    {
+        WGPUColorTargetState fcol = WGPU_COLOR_TARGET_STATE_INIT;
+        fcol.format = WGPUTextureFormat_RGBA8Unorm;
+        WGPUFragmentState ffrag = WGPU_FRAGMENT_STATE_INIT;
+        ffrag.module = module;
+        ffrag.entryPoint = view("fs_fmv_deblock");
+        ffrag.targetCount = 1;
+        ffrag.targets = &fcol;
+        WGPURenderPipelineDescriptor frd = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
+        frd.layout = pipeline_layout;
+        frd.vertex.module = module;
+        frd.vertex.entryPoint = view("vs");
+        frd.fragment = &ffrag;
+        g_blit_hw.fmv_deblock_pipeline = wgpuDeviceCreateRenderPipeline(g_device, &frd);
+    }
     wgpuShaderModuleRelease(module);
     wgpuPipelineLayoutRelease(pipeline_layout);
     g_blit_params = make_buffer(144, WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst);
@@ -6234,10 +6330,11 @@ bool present(const DisplaySource &src) {
          std::fabs(vp.color_temp) <= 0.001f && vp.scanlines <= 0.001f && vp.ssao <= 0.001f &&
          vp.bloom <= 0.001f && vp.ssgi <= 0.001f && vp.vignette <= 0.001f &&
          vp.film_grain <= 0.001f && !vp.filmic && vp.crt_mask == 0) ? 1u : 0u;
-    const std::uint32_t fmv_enh = (ps2::fmv_active() && vp.fmv_upscale > 0)
-        ? static_cast<std::uint32_t>(std::clamp(vp.fmv_upscale, 0, 2))
+    std::uint32_t fmv_enh = (ps2::fmv_active() && vp.fmv_upscale > 0)
+        ? static_cast<std::uint32_t>(std::clamp(vp.fmv_upscale, 0, 3))
         : 0u;
     std::uint32_t fmv_w = 0u, fmv_h = 0u;
+    g_blit_hw.fmv_2pass_pending = false;
     if (fmv_enh != 0u) {
         const auto finfo = ps2::fmv_stream_info();
         fmv_w = (finfo.width >= 64u && finfo.width <= 1023u)
@@ -6246,8 +6343,19 @@ bool present(const DisplaySource &src) {
         fmv_h = (finfo.height >= 64u && finfo.height <= 1023u)
             ? finfo.height
             : std::min<std::uint32_t>(src.height > 0 ? src.height : 448u, 1023u);
+        if (fmv_enh == 3u) {
+            if (use_hw_tex && ensure_fmv_deblock_texture(fmv_w, fmv_h)) {
+                g_blit_hw.fmv_2pass_pending = true;
+            } else {
+                fmv_enh = 2u;  // Graceful 1-pass fallback if HW blit textures are unavailable
+            }
+        }
     }
-    const std::uint32_t eff_fsr = static_cast<std::uint32_t>(std::clamp(vp.fsr_upscale, 0, 2));
+    const std::uint32_t fmv_db_pct = static_cast<std::uint32_t>(std::clamp(vp.fmv_deblock, 0, 100));
+    const std::uint32_t fmv_sh_pct = static_cast<std::uint32_t>(std::clamp(vp.fmv_sharpness, 0, 100));
+    const std::uint32_t eff_fsr = (fmv_enh != 0u)
+        ? ((fmv_db_pct & 0x7Fu) | ((fmv_sh_pct & 0x7Fu) << 7u) | (1u << 14u))
+        : static_cast<std::uint32_t>(std::clamp(vp.fsr_upscale, 0, 2));
     const float eff_cas = std::clamp(vp.cas_sharpen, 0.0f, 1.0f);
     const std::uint32_t blit[36] = {
         out_w, out_h, current, previous, blend ? 1u : 0u,
@@ -6823,10 +6931,11 @@ bool present_again() {
          std::fabs(vp.color_temp) <= 0.001f && vp.scanlines <= 0.001f && vp.ssao <= 0.001f &&
          vp.bloom <= 0.001f && vp.ssgi <= 0.001f && vp.vignette <= 0.001f &&
          vp.film_grain <= 0.001f && !vp.filmic && vp.crt_mask == 0) ? 1u : 0u;
-    const std::uint32_t fmv_enh = (ps2::fmv_active() && vp.fmv_upscale > 0)
-        ? static_cast<std::uint32_t>(std::clamp(vp.fmv_upscale, 0, 2))
+    std::uint32_t fmv_enh = (ps2::fmv_active() && vp.fmv_upscale > 0)
+        ? static_cast<std::uint32_t>(std::clamp(vp.fmv_upscale, 0, 3))
         : 0u;
     std::uint32_t fmv_w = 0u, fmv_h = 0u;
+    g_blit_hw.fmv_2pass_pending = false;
     if (fmv_enh != 0u) {
         const auto finfo = ps2::fmv_stream_info();
         fmv_w = (finfo.width >= 64u && finfo.width <= 1023u)
@@ -6835,8 +6944,19 @@ bool present_again() {
         fmv_h = (finfo.height >= 64u && finfo.height <= 1023u)
             ? finfo.height
             : std::min<std::uint32_t>(g_last_height > 0 ? g_last_height : 448u, 1023u);
+        if (fmv_enh == 3u) {
+            if (g_blit_hw.last_used_hw_tex && ensure_fmv_deblock_texture(fmv_w, fmv_h)) {
+                g_blit_hw.fmv_2pass_pending = true;
+            } else {
+                fmv_enh = 2u;
+            }
+        }
     }
-    const std::uint32_t eff_fsr = static_cast<std::uint32_t>(std::clamp(vp.fsr_upscale, 0, 2));
+    const std::uint32_t fmv_db_pct = static_cast<std::uint32_t>(std::clamp(vp.fmv_deblock, 0, 100));
+    const std::uint32_t fmv_sh_pct = static_cast<std::uint32_t>(std::clamp(vp.fmv_sharpness, 0, 100));
+    const std::uint32_t eff_fsr = (fmv_enh != 0u)
+        ? ((fmv_db_pct & 0x7Fu) | ((fmv_sh_pct & 0x7Fu) << 7u) | (1u << 14u))
+        : static_cast<std::uint32_t>(std::clamp(vp.fsr_upscale, 0, 2));
     const float eff_cas = std::clamp(vp.cas_sharpen, 0.0f, 1.0f);
     const std::uint32_t tail[post::kBlitWords - 5] = {
         static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh),

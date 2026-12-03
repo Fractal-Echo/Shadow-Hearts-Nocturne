@@ -25,12 +25,12 @@ constexpr Command kMainCmds[kMainEntries] = {
 };
 constexpr const char *kMainKeys[kMainEntries] = {"F1", "Ctrl+Num", "Shift+Num", "", "F4", "F12", "", "", "", "", ""};
 
-// Settings > Graphics Tab (Beta toggle, Display, Resolution, Widescreen, FMV, 60 FPS, GPU Backend, HUD + Back = 23)
-constexpr int kGfxEntries = 23;
+// Settings > Graphics Tab (Beta toggle, Display, Resolution, Widescreen, FMV, 60 FPS, GPU Backend, HUD + Back = 25)
+constexpr int kGfxEntries = 25;
 constexpr Command kGfxCmds[kGfxEntries] = {
     Command::experimental_beta,
     Command::gfx_preset, Command::scale_pow2, Command::scale_custom_begin, Command::adaptive_scale, Command::present_mode,
-    Command::aspect, Command::true_widescreen, Command::fmv_keep_43, Command::fmv_upscale, Command::gameplay_60fps, Command::hud_anchor, Command::fullscreen,
+    Command::aspect, Command::true_widescreen, Command::fmv_keep_43, Command::fmv_upscale, Command::fmv_deblock, Command::fmv_sharpness, Command::gameplay_60fps, Command::hud_anchor, Command::fullscreen,
     Command::gpu_adapter, Command::gpu_api, Command::gpu_submit, Command::gpu_binning,
     Command::perf_hud, Command::ring_hud, Command::strict_ring, Command::title_perf, Command::reset_graphics, Command::none
 };
@@ -71,12 +71,12 @@ constexpr Command kCtlCmds[kCtlEntries] = {
 };
 
 // PS1 (Koudelka) Settings Tabs — strictly PS1-specific + shared controls (zero PS2 settings)
-constexpr int kPs1GfxEntries = 17;
+constexpr int kPs1GfxEntries = 19;
 constexpr Command kPs1GfxCmds[kPs1GfxEntries] = {
     Command::experimental_beta,
     Command::ps1_renderer, Command::ps1_scale, Command::ps1_pgxp, Command::ps1_filter_3d, Command::anisotropy,
     Command::aspect, Command::fullscreen, Command::ps1_vsync, Command::sharp_2d,
-    Command::fmv_upscale, Command::ps1_hdr_mode, Command::ps1_hdr_peak, Command::ps1_hdr_paper,
+    Command::fmv_upscale, Command::fmv_deblock, Command::fmv_sharpness, Command::ps1_hdr_mode, Command::ps1_hdr_peak, Command::ps1_hdr_paper,
     Command::perf_hud, Command::reset_graphics, Command::none
 };
 
@@ -105,6 +105,8 @@ bool is_beta_command(Command c) {
     case Command::open_mods:
     case Command::fmv_keep_43:
     case Command::fmv_upscale:
+    case Command::fmv_deblock:
+    case Command::fmv_sharpness:
     case Command::gameplay_60fps:
     case Command::ssaa_downsample:
     case Command::scanlines:
@@ -384,7 +386,7 @@ bool is_side_command(Command c) {
     case Command::experimental_beta:
     case Command::gfx_preset: case Command::scale_pow2: case Command::adaptive_scale: case Command::present_mode:
     case Command::look: case Command::sharp_2d: case Command::sharp_3d: case Command::anisotropy:
-    case Command::force_bilinear_3d: case Command::ssaa_downsample: case Command::fmv_keep_43: case Command::fmv_upscale: case Command::gameplay_60fps:
+    case Command::force_bilinear_3d: case Command::ssaa_downsample: case Command::fmv_keep_43: case Command::fmv_upscale: case Command::fmv_deblock: case Command::fmv_sharpness: case Command::gameplay_60fps:
     case Command::fsr_upscale: case Command::cas_sharpen: case Command::aa_mode: case Command::lod_bias:
     case Command::aspect: case Command::true_widescreen: case Command::hud_anchor: case Command::brightness:
     case Command::contrast: case Command::saturation: case Command::color_temp: case Command::gamma: case Command::scanlines:
@@ -561,13 +563,31 @@ SettingRowInfo describe_setting_row(SettingsTab tab, int i, const Values &v, boo
         case Command::fmv_upscale:
             r.label = "[BETA] " + nocturne::i18n::tr("launcher.settings.fmv_upscale", "Real-Time FMV Enhancer");
             r.kind = WidgetKind::selector;
-            r.value = (v.fmv_upscale == 2)
-                ? nocturne::i18n::tr("qm.graphics.fmv_strong", "Strong (Deep Deblock + Sharp)")
-                : (v.fmv_upscale == 1
-                    ? nocturne::i18n::tr("qm.graphics.fmv_standard", "Standard (Deblock + Upscale)")
-                    : nocturne::i18n::tr("qm.common.off", "Off"));
+            r.value = (v.fmv_upscale == 3)
+                ? nocturne::i18n::tr("qm.graphics.fmv_cinema", "Cinema (2-Pass Deblock)")
+                : (v.fmv_upscale == 2
+                    ? nocturne::i18n::tr("qm.graphics.fmv_strong", "Strong (Deep Deblock + Sharp)")
+                    : (v.fmv_upscale == 1
+                        ? nocturne::i18n::tr("qm.graphics.fmv_standard", "Standard (Deblock + Upscale)")
+                        : nocturne::i18n::tr("qm.common.off", "Off")));
             r.help = nocturne::i18n::tr("launcher.settings.fmv_upscale_tip",
                 "Real-time GPU video enhancer for built-in FMVs: 8x8 macroblock deblocking + edge-directed upscale + adaptive detail sharpening (Off by default).");
+            return r;
+        case Command::fmv_deblock:
+            r.label = "[BETA] " + nocturne::i18n::tr("launcher.settings.fmv_deblock", "FMV Deblock Strength");
+            r.kind = WidgetKind::slider;
+            r.slider_ratio = static_cast<float>(std::clamp(v.fmv_deblock, 0, 100)) / 100.0f;
+            r.value = std::to_string(std::clamp(v.fmv_deblock, 0, 100)) + "%";
+            r.help = nocturne::i18n::tr("launcher.settings.fmv_deblock_tip",
+                "Controls how strongly 8x8 MPEG-2 / MDEC compression blocks and mosquito noise are smoothed during FMVs (0% = off, 50% = balanced, 100% = maximum).");
+            return r;
+        case Command::fmv_sharpness:
+            r.label = "[BETA] " + nocturne::i18n::tr("launcher.settings.fmv_sharpness", "FMV Detail Sharpness");
+            r.kind = WidgetKind::slider;
+            r.slider_ratio = static_cast<float>(std::clamp(v.fmv_sharpness, 0, 100)) / 100.0f;
+            r.value = std::to_string(std::clamp(v.fmv_sharpness, 0, 100)) + "%";
+            r.help = nocturne::i18n::tr("launcher.settings.fmv_sharpness_tip",
+                "Controls zero-halo contrast-adaptive edge sharpening during FMVs (0% = soft cinema, 50% = balanced, 100% = crisp detail).");
             return r;
         case Command::gameplay_60fps:
             r.label = "[BETA] " + nocturne::i18n::tr("launcher.settings.gameplay_60fps", "60 FPS Gameplay");
@@ -1752,6 +1772,8 @@ bool Menu::wheel_at(int x, int y, Command &out_cmd) {
     case Command::sfx_volume:
     case Command::ps1_hdr_peak:
     case Command::ps1_hdr_paper:
+    case Command::fmv_deblock:
+    case Command::fmv_sharpness:
         selected_ = now;
         out_cmd = c;
         return true;

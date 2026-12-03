@@ -861,6 +861,12 @@
     "qm.bug.copied_note": "Текст отчёта скопирован в буфер обмена — нажмите Ctrl+V в GitHub Issues.",
     "qm.bug.open_folder": "Открыть папку bug_reports в Проводнике",
     "qm.bug.open_github": "Открыть форму отчёта об ошибке на GitHub",
-    "qm.bug.done": "Готово — Назад в меню"
+    "qm.bug.done": "Готово — Назад в меню",
+    "launcher.settings.fmv_cinema": "Кино (2 прохода)",
+    "qm.graphics.fmv_cinema": "Кино (2-проходный деблок)",
+    "launcher.settings.fmv_deblock": "Сила деблокинга FMV",
+    "launcher.settings.fmv_deblock_tip": "Регулирует сглаживание блоков сжатия 8x8 MPEG-2 / MDEC и москитного шума в видеороликах FMV (0% = выкл., 50% = баланс, 100% = максимум).",
+    "launcher.settings.fmv_sharpness": "Резкость деталей FMV",
+    "launcher.settings.fmv_sharpness_tip": "Регулирует адаптивную резкость контуров без ореолов в видеороликах FMV (0% = мягкое кино, 50% = баланс, 100% = четкие детали)."
   }
 }

@@ -486,8 +486,16 @@ void test_pgxp_and_d3d11_hw_renderer() {
         check_eq("set_filter_3d(9) clamps to 2", static_cast<std::uint32_t>(def_gpu.filter_3d), 2u);
         check_eq("set_filter_3d(2) sets sharp_3d=true", def_gpu.sharp_3d ? 1u : 0u, 1u);
 
-        // Real-Time FMV Enhancer defaults to Off (0)
+        // Real-Time FMV Enhancer v2 defaults (Off, 50% deblock, 50% sharpness) and Cinema (3) state
         check_eq("PS1 default fmv_upscale == 0 (Off)", static_cast<std::uint32_t>(def_gpu.fmv_upscale), 0u);
+        check_eq("PS1 default fmv_deblock == 50", static_cast<std::uint32_t>(def_gpu.fmv_deblock), 50u);
+        check_eq("PS1 default fmv_sharpness == 50", static_cast<std::uint32_t>(def_gpu.fmv_sharpness), 50u);
+        def_gpu.fmv_upscale = 3;
+        def_gpu.fmv_deblock = 80;
+        def_gpu.fmv_sharpness = 30;
+        check_eq("PS1 fmv_upscale accepts Cinema 2-Pass (3)", static_cast<std::uint32_t>(def_gpu.fmv_upscale), 3u);
+        check_eq("PS1 fmv_deblock accepts 80", static_cast<std::uint32_t>(def_gpu.fmv_deblock), 80u);
+        check_eq("PS1 fmv_sharpness accepts 30", static_cast<std::uint32_t>(def_gpu.fmv_sharpness), 30u);
     }
 }
 

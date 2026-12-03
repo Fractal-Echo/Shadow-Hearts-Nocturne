@@ -45,7 +45,9 @@ struct Config {
     int aspect = 0;            // 0 = 4:3 (stock), 1 = 16:9, 2 = stretch, 3 = auto, 4 = 16:10, 5 = 21:9, 6 = 32:9
     bool aspect_explicit = false; // true when keys.ini explicitly set 'aspect'
     int fmv_keep_43 = 0;       // [BETA] 0 = off (match display aspect), 1 = pillarbox FMV cutscenes to 4:3
-    int fmv_upscale = 0;       // [BETA] 0 = off, 1 = standard, 2 = strong (real-time GPU FMV enhancer)
+    int fmv_upscale = 0;       // [BETA] 0 = off, 1 = standard, 2 = strong, 3 = cinema (2-pass deblock)
+    int fmv_deblock = 50;      // [BETA] 0..100 MPEG-2/MDEC 8x8 macroblock deblock strength
+    int fmv_sharpness = 50;    // [BETA] 0..100 clamped zero-halo RCAS edge sharpening
     int gameplay_60fps = 0;    // [BETA] 0 = stock 30fps gameplay, 1 = 60fps gameplay (From the New World live; FMV-safe)
     int hud_anchor = 0;        // 0 = Off (stock), 1 = Ultrawide Only (21:9/32:9), 2 = All Widescreen (16:10+)
     int anisotropy = 16;       // 1 = Off, 4 = 4x, 8 = 8x, 16 = 16x (default 16x for crisp 3D textures)

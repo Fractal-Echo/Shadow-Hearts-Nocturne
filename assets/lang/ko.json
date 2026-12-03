@@ -861,6 +861,12 @@
     "qm.bug.copied_note": "보고서가 클립보드에 복사되었습니다 — GitHub Issues에서 Ctrl+V로 붙여넣으세요.",
     "qm.bug.open_folder": "탐색기에서 bug_reports 폴더 열기",
     "qm.bug.open_github": "GitHub 버그 제보 양식 열기",
-    "qm.bug.done": "완료 — 메뉴로 돌아가기"
+    "qm.bug.done": "완료 — 메뉴로 돌아가기",
+    "launcher.settings.fmv_cinema": "시네마 (2패스)",
+    "qm.graphics.fmv_cinema": "시네마 (2패스 디블록)",
+    "launcher.settings.fmv_deblock": "FMV 디블록 강도",
+    "launcher.settings.fmv_deblock_tip": "FMV 재생 시 8x8 MPEG-2 / MDEC 압축 블록과 모스키토 노이즈를 완화하는 강도를 조절합니다 (0% = 끔, 50% = 균형, 100% = 최대).",
+    "launcher.settings.fmv_sharpness": "FMV 디테일 선명도",
+    "launcher.settings.fmv_sharpness_tip": "FMV 재생 시 헤일로 없는 대비 적응형 윤곽 선명화 강도를 조절합니다 (0% = 부드러운 시네마, 50% = 균형, 100% = 선명한 디테일)."
   }
 }

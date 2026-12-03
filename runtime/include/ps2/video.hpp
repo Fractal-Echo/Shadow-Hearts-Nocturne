@@ -51,7 +51,9 @@ struct VideoParams {
     // Wave G: Next-gen pure-WGSL shaders & GS Mipmap LOD Bias
     int fsr_upscale = 0;             // 0 = Off, 1 = FSR 1.0 Quality (EASU+RCAS), 2 = FSR 1.0 Ultra
     float cas_sharpen = 0.0f;        //  0.00 ..  1.00 AMD Contrast-Adaptive Sharpening
-    int fmv_upscale = 0;             // [BETA] 0 = Off, 1 = Standard, 2 = Strong (auto-active on IPU FMV only)
+    int fmv_upscale = 0;             // [BETA] 0 = Off, 1 = Standard, 2 = Strong, 3 = Cinema (2-Pass Deblock)
+    int fmv_deblock = 50;            // [BETA] 0 .. 100 MPEG-2 8x8 macroblock deblock strength (default 50)
+    int fmv_sharpness = 50;          // [BETA] 0 .. 100 clamped zero-halo RCAS edge sharpening (default 50)
     int aa_mode = 0;                 // 0 = Off, 1 = FXAA-Fast, 2 = FXAA-Quality
     float color_temp = 0.0f;         // -1.00 (Cool Moonlight) .. +1.00 (Warm Candlelight)
     float film_grain = 0.0f;         //  0.00 ..  1.00 subtle animated cinema grain

@@ -88,7 +88,9 @@ public:
         int hdr_mode = 0;           // 0=Off, 1=Auto, 2=On
         float hdr_peak_nits = 800.0f;
         float hdr_paper_white = 200.0f;
-        int fmv_upscale = 0;        // 0=Off, 1=Standard, 2=Strong (applied only when is_fmv_24bit == true)
+        int fmv_upscale = 0;        // 0=Off, 1=Standard, 2=Strong, 3=Cinema (2-Pass Deblock)
+        float fmv_deblock = 0.5f;   // 0..1 MDEC 8x8 macroblock deblock strength
+        float fmv_sharpness = 0.5f; // 0..1 clamped zero-halo RCAS detail sharpening
         bool is_fmv_24bit = false;  // true while PS1 24-bit MDEC FMV is active
         float bloom = 0.0f;         // 0.0 .. 1.0 (Gothic Candlelight HDR Bloom)
         bool fxaa = false;          // Fast edge anti-aliasing

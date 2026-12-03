@@ -284,7 +284,7 @@ std::string summarize_keys_ini(const std::filesystem::path &keys_path) {
     static const char *kInteresting[] = {
         "scale", "aspect", "true_widescreen", "hud_anchor", "deinterlace", "look",
         "sharp_2d", "sharp_3d", "anisotropy", "force_bilinear_3d", "ssaa_downsample",
-        "fmv_keep_43", "gameplay_60fps", "fmv_upscale", "adaptive_scale", "present_mode", "gpu_api",
+        "fmv_keep_43", "gameplay_60fps", "fmv_upscale", "fmv_deblock", "fmv_sharpness", "adaptive_scale", "present_mode", "gpu_api",
         "experimental_beta", "hd_textures", "hd_fmv", "pgxp", "hdr_mode", "kdl_pad_modern",
         "ssao", "ssgi", "bloom", "fsr_upscale", "aa_mode", "mods_enabled", "active_mods", "active_cheats",
     };
