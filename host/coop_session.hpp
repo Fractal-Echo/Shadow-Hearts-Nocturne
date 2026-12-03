@@ -69,6 +69,10 @@ public:
     // Returns true if effective_pad should be applied to controller port 0.
     bool tick_frame(std::uint32_t frame, const PadSample &local_pad, PadSample &effective_pad);
 
+    // Lightweight inter-frame network pump (receives UDP packets & pumps blob chunks without
+    // sending duplicate InputFrames or advancing the jitter buffer on high-frequency window polls).
+    void poll_network();
+
     // True when the host/spectator should hold advancing sys.run_frame() for 1 tick
     // (either sender waiting for pre-handoff checkpoint ACK or spectator waiting for exact frame N).
     bool hold_emulation_frame() const { return hold_frame_; }

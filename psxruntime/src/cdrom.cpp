@@ -578,11 +578,11 @@ bool Cdrom::is_fast_data_lba(std::uint32_t lba) const noexcept {
 
 std::uint32_t Cdrom::sector_period_cycles(std::uint32_t lba) const noexcept {
     const std::uint32_t base = (mode_ & 0x80u) ? kSectorCycles2x : kSectorCycles1x;
-    return is_fast_data_lba(lba) ? (base / 4u) : base;
+    return is_fast_data_lba(lba) ? (base / 8u) : base;
 }
 
 std::uint32_t Cdrom::seek_delay_cycles() const noexcept {
-    return is_fast_data_lba(cur_lba_) ? (kSeekCompleteDelay / 4u) : kSeekCompleteDelay;
+    return is_fast_data_lba(cur_lba_) ? (kSeekCompleteDelay / 8u) : kSeekCompleteDelay;
 }
 
 std::uint32_t Cdrom::disc_total_sectors(int disc_num) const {

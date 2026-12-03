@@ -572,6 +572,12 @@ void CoopSession::setup_callbacks() {
     transport_.set_callbacks(std::move(cb));
 }
 
+void CoopSession::poll_network() {
+    if (!active_) return;
+    pump_compressed_blob();
+    transport_.poll();
+}
+
 bool CoopSession::tick_frame(std::uint32_t frame, const PadSample &local_pad, PadSample &effective_pad) {
     hold_frame_ = false;
     if (!active_) {

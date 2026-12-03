@@ -1063,10 +1063,10 @@ SettingRowInfo describe_setting_row(SettingsTab tab, int i, const Values &v, boo
     }
     switch (row_cmd) {
     case Command::fast_disc:
-        r.label = is_ps1 ? "Fast CD Loading (8x Smart)" : "Fast Disc Loading (SSD)";
+        r.label = is_ps1 ? "Fast CD Loading (16x Smart)" : "Fast Disc Loading (SSD)";
         r.kind = WidgetKind::toggle;
         r.toggle_on = v.fast_disc;
-        r.help = is_ps1 ? "Accelerates PS1 CD-ROM data loads (8x) while keeping XA voice & FMV playback at 1x."
+        r.help = is_ps1 ? "Accelerates PS1 CD-ROM data loads (16x) while keeping XA voice & FMV playback at 1x."
                         : "Eliminates PS2 DVD seek delays for near-instant area transitions and battles.";
         return r;
     case Command::switch_disc:

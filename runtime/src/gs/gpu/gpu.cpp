@@ -134,9 +134,11 @@ std::uint32_t g_max_texture_2d = 8192;
 struct Overlay {
     WGPURenderPipeline pipeline = nullptr;
     WGPUBindGroupLayout layout = nullptr;
-    WGPUBindGroup group = nullptr;
-    WGPUBuffer pixels = nullptr, rect = nullptr;
-    std::uint64_t capacity = 0;  // bytes of `pixels`
+    WGPUBindGroup group[2] = {nullptr, nullptr};
+    WGPUBuffer pixels[2] = {nullptr, nullptr};
+    WGPUBuffer rect[2] = {nullptr, nullptr};
+    std::uint64_t capacity[2] = {0, 0};  // bytes of `pixels`
+    int slot = 0;
     std::uint32_t x = 0, y = 0, width = 0, height = 0;
     bool on = false;
 } g_overlay;
@@ -3349,13 +3351,13 @@ void submit(WGPUTextureView present_view = nullptr) {
             wgpuRenderPassEncoderSetBindGroup(rp, 0, g_fmv.group, 0, nullptr);
             wgpuRenderPassEncoderDraw(rp, 3, 1, 0, 0);
         }
-        if (g_overlay.on && g_overlay.group && g_surface_width && g_surface_height) {
+        if (g_overlay.on && g_overlay.group[g_overlay.slot] && g_surface_width && g_surface_height) {
             // the panel's own rectangle, cut to the window (a window made smaller than the panel shows its top left part)
             const std::uint32_t ox = std::min(g_overlay.x, g_surface_width - 1), oy = std::min(g_overlay.y, g_surface_height - 1);
             const std::uint32_t ow = std::min(g_overlay.width, g_surface_width - ox), oh = std::min(g_overlay.height, g_surface_height - oy);
             wgpuRenderPassEncoderSetViewport(rp, static_cast<float>(ox), static_cast<float>(oy), static_cast<float>(ow), static_cast<float>(oh), 0.0f, 1.0f);
             wgpuRenderPassEncoderSetPipeline(rp, g_overlay.pipeline);
-            wgpuRenderPassEncoderSetBindGroup(rp, 0, g_overlay.group, 0, nullptr);
+            wgpuRenderPassEncoderSetBindGroup(rp, 0, g_overlay.group[g_overlay.slot], 0, nullptr);
             wgpuRenderPassEncoderDraw(rp, 3, 1, 0, 0);
         }
         if (g_toast.on && g_toast.group[g_toast.slot] && g_overlay.pipeline && g_surface_width && g_surface_height) {
@@ -6519,7 +6521,8 @@ bool make_overlay_pipeline() {
     g_overlay.pipeline = wgpuDeviceCreateRenderPipeline(g_device, &rd);
     wgpuShaderModuleRelease(module);
     wgpuPipelineLayoutRelease(pipeline_layout);
-    g_overlay.rect = make_buffer(16, WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst);
+    g_overlay.rect[0] = make_buffer(16, WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst);
+    g_overlay.rect[1] = make_buffer(16, WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst);
     if (!g_overlay.pipeline) std::fprintf(stderr, "[gpu] cannot make the overlay's pipeline: the quick menu is not shown\n");
     return g_overlay.pipeline != nullptr;
 }
@@ -6527,39 +6530,50 @@ bool make_overlay_pipeline() {
 }  // namespace
 
 void set_overlay(const std::uint32_t *rgba, std::uint32_t width, std::uint32_t height, std::uint32_t x, std::uint32_t y) {
-    post::drain();
     if (!rgba || !width || !height || !g_surface) {
         g_overlay.on = false;
         return;
     }
-    if (!g_overlay.pipeline && !make_overlay_pipeline()) return;
+    if (!g_overlay.pipeline) {
+        post::drain();
+        if (!make_overlay_pipeline()) return;
+    }
+    // Alternate between 2 double-buffered overlay slots so steady-state HUD/Co-op repaints
+    // never race post::loop() AND never stall the async GPU submit thread on post::drain().
+    const int next_slot = g_overlay.slot ^ 1;
+    if (!g_overlay.rect[next_slot]) {
+        post::drain();
+        g_overlay.rect[next_slot] = make_buffer(16, WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst);
+    }
     const std::uint64_t bytes = static_cast<std::uint64_t>(width) * height * 4;
-    if (bytes > g_overlay.capacity) {
-        if (g_overlay.group) wgpuBindGroupRelease(g_overlay.group);
-        if (g_overlay.pixels) wgpuBufferRelease(g_overlay.pixels);
-        g_overlay.capacity = std::max<std::uint64_t>(bytes, 1u << 20);
-        g_overlay.pixels = make_buffer(g_overlay.capacity, WGPUBufferUsage_Storage | WGPUBufferUsage_CopyDst);
+    if (bytes > g_overlay.capacity[next_slot]) {
+        post::drain();
+        if (g_overlay.group[next_slot]) { wgpuBindGroupRelease(g_overlay.group[next_slot]); g_overlay.group[next_slot] = nullptr; }
+        if (g_overlay.pixels[next_slot]) { wgpuBufferRelease(g_overlay.pixels[next_slot]); g_overlay.pixels[next_slot] = nullptr; }
+        g_overlay.capacity[next_slot] = std::max<std::uint64_t>(bytes, 1u << 20);
+        g_overlay.pixels[next_slot] = make_buffer(g_overlay.capacity[next_slot], WGPUBufferUsage_Storage | WGPUBufferUsage_CopyDst);
         WGPUBindGroupEntry be[2] = {WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT};
         be[0].binding = 0;
-        be[0].buffer = g_overlay.pixels;
+        be[0].buffer = g_overlay.pixels[next_slot];
         be[0].size = WGPU_WHOLE_SIZE;
         be[1].binding = 1;
-        be[1].buffer = g_overlay.rect;
+        be[1].buffer = g_overlay.rect[next_slot];
         be[1].size = 16;
         WGPUBindGroupDescriptor bd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
         bd.layout = g_overlay.layout;
         bd.entryCount = 2;
         bd.entries = be;
-        g_overlay.group = wgpuDeviceCreateBindGroup(g_device, &bd);
+        g_overlay.group[next_slot] = wgpuDeviceCreateBindGroup(g_device, &bd);
     }
-    wgpuQueueWriteBuffer(g_queue, g_overlay.pixels, 0, rgba, bytes);
+    wgpuQueueWriteBuffer(g_queue, g_overlay.pixels[next_slot], 0, rgba, bytes);
     const std::uint32_t rect[4] = {x, y, width, height};
-    wgpuQueueWriteBuffer(g_queue, g_overlay.rect, 0, rect, sizeof rect);
+    wgpuQueueWriteBuffer(g_queue, g_overlay.rect[next_slot], 0, rect, sizeof rect);
+    g_overlay.slot = next_slot;
     g_overlay.x = x;
     g_overlay.y = y;
     g_overlay.width = width;
     g_overlay.height = height;
-    g_overlay.on = g_overlay.group != nullptr;
+    g_overlay.on = g_overlay.group[next_slot] != nullptr;
 }
 
 void set_toast_overlay(const std::uint32_t *rgba, std::uint32_t width, std::uint32_t height, std::uint32_t x, std::uint32_t y) {

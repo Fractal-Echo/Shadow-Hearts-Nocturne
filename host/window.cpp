@@ -1423,21 +1423,55 @@ void poll_port(int port) {
         local_pad.ly = ly;
         local_pad.rx = rx;
         local_pad.ry = ry;
-        coop::PadSample eff_pad;
-        if (g_coop.tick_frame(local_pad.frame, local_pad, eff_pad)) {
-            pressed = static_cast<std::uint16_t>(eff_pad.buttons);
-            lx = eff_pad.lx;
-            ly = eff_pad.ly;
-            rx = eff_pad.rx;
-            ry = eff_pad.ry;
+        // Run tick_frame() ONCE per 60 Hz emulated PS2 frame (window poll runs at 250-1000 Hz;
+        // running tick_frame() every poll spammed 4x-16x UDP InputFrames and over-drained the jitter buffer).
+        static std::uint32_t s_last_coop_frame = ~0u;
+        static coop::PadSample s_last_eff_pad{};
+        static bool s_have_eff_pad = false;
+        if (local_pad.frame != s_last_coop_frame) {
+            s_last_coop_frame = local_pad.frame;
+            coop::PadSample eff_pad;
+            if (g_coop.tick_frame(local_pad.frame, local_pad, eff_pad)) {
+                s_last_eff_pad = eff_pad;
+                s_have_eff_pad = true;
+            } else {
+                s_have_eff_pad = false;
+            }
+        } else {
+            g_coop.poll_network();
         }
-        // Keep Turn Spotlight HUD & partner callout banners live without per-frame redraw churn
-        static std::string last_coop_hud_sig;
+        if (s_have_eff_pad) {
+            pressed = static_cast<std::uint16_t>(s_last_eff_pad.buttons);
+            lx = s_last_eff_pad.lx;
+            ly = s_last_eff_pad.ly;
+            rx = s_last_eff_pad.rx;
+            ry = s_last_eff_pad.ry;
+        }
+        // Keep Turn Spotlight HUD & partner callout banners live: repaint immediately on turn/peer/banner
+        // changes, and throttle pure RTT / Sync% text updates to 2 Hz so overlays never churn the GPU.
+        static std::string last_coop_urgent_sig;
+        static std::string last_coop_detail_sig;
+        static Uint32 last_coop_hud_ms = 0;
         const auto *cb = g_coop.active_banner();
-        const std::string hud_sig = g_coop.status_summary() + "|" + (cb ? cb->title : std::string());
-        if (hud_sig != last_coop_hud_sig && !g_menu.is_open() && !g_photo_mode) {
-            last_coop_hud_sig = hud_sig;
-            menu_paint(false);
+        const std::string urgent_sig = std::to_string(g_coop.has_authority() ? 1 : 0) + ":" +
+                                       std::to_string(unsigned(g_coop.authority_owner())) + ":" +
+                                       std::to_string(g_coop.connected_peers()) + "|" +
+                                       (cb ? cb->title : std::string());
+        const Uint32 hud_now_ms = SDL_GetTicks();
+        if (!g_menu.is_open() && !g_photo_mode) {
+            if (urgent_sig != last_coop_urgent_sig) {
+                last_coop_urgent_sig = urgent_sig;
+                last_coop_detail_sig = g_coop.status_summary();
+                last_coop_hud_ms = hud_now_ms;
+                menu_paint(false);
+            } else if (hud_now_ms - last_coop_hud_ms >= 500u) {
+                const std::string detail_sig = g_coop.status_summary();
+                if (detail_sig != last_coop_detail_sig) {
+                    last_coop_detail_sig = detail_sig;
+                    last_coop_hud_ms = hud_now_ms;
+                    menu_paint(false);
+                }
+            }
         }
         // Broadcast synced checkpoint after F8 quick-load finishes on emulation thread
         if (g_coop_quickload_sync_frames.load(std::memory_order_acquire) > 0) {
@@ -2241,8 +2275,9 @@ void menu_paint(bool show_again) {
             }
             // Composite the frozen F10 Debug HUD onto the full window first, then blend the centered F1 menu on top
             // so stats stay bright & readable on the sides while F1 controls are never obscured on narrow screens.
-            std::vector<std::uint32_t> full(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), 0u);
-            ui_draw::Surface msurf(full.data(), w, h);
+            static std::vector<std::uint32_t> s_full_buf;
+            s_full_buf.assign(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), 0u);
+            ui_draw::Surface msurf(s_full_buf.data(), w, h);
             debug_hud::draw_full(msurf, s_frozen_debug_snap, s_frozen_debug_hist, 0);
             for (int ry = 0; ry < g_menu_picture.height; ++ry) {
                 const int dy = g_menu_picture.y + ry;
@@ -2254,25 +2289,26 @@ void menu_paint(bool show_again) {
                     if ((px >> 24) != 0u) msurf.blend_px(dx, dy, px);
                 }
             }
-            g_menu_picture.rgba.swap(full);
+            g_menu_picture.rgba.swap(s_full_buf);
             g_menu_picture.x = 0;
             g_menu_picture.y = 0;
             g_menu_picture.width = w;
             g_menu_picture.height = h;
         } else {
             if (g_menu_picture.x != 0 || g_menu_picture.y != 0 || g_menu_picture.width != w || g_menu_picture.height != h) {
-                std::vector<std::uint32_t> full(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), 0u);
+                static std::vector<std::uint32_t> s_full_buf2;
+                s_full_buf2.assign(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), 0u);
                 for (int ry = 0; ry < g_menu_picture.height; ++ry) {
                     const int dy = g_menu_picture.y + ry;
                     if (dy < 0 || dy >= h) continue;
                     for (int rx = 0; rx < g_menu_picture.width; ++rx) {
                         const int dx = g_menu_picture.x + rx;
                         if (dx < 0 || dx >= w) continue;
-                        full[static_cast<std::size_t>(dy) * static_cast<std::size_t>(w) + static_cast<std::size_t>(dx)] =
+                        s_full_buf2[static_cast<std::size_t>(dy) * static_cast<std::size_t>(w) + static_cast<std::size_t>(dx)] =
                             g_menu_picture.rgba[static_cast<std::size_t>(ry) * static_cast<std::size_t>(g_menu_picture.width) + static_cast<std::size_t>(rx)];
                     }
                 }
-                g_menu_picture.rgba.swap(full);
+                g_menu_picture.rgba.swap(s_full_buf2);
                 g_menu_picture.x = 0;
                 g_menu_picture.y = 0;
                 g_menu_picture.width = w;

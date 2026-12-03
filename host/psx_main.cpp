@@ -1003,7 +1003,7 @@ PsxMenuLayout compute_psx_menu_layout(int sw, int sh, int tab, int scroll_offset
     } else if (tab == 5) {
         const int ad = sys.cdrom.active_disc();
         labels[0] = "Active Disc (1-4)";
-        labels[1] = "Fast Disc Loading (8x Data)";
+        labels[1] = "Fast Disc Loading (16x Data)";
         labels[2] = nocturne::i18n::tr("qm.beta.toggle", "Experimental / Beta Features");
         std::snprintf(buf, sizeof buf, "Disc %d (SLUS-01%s)", ad,
                       ad == 1 ? "051" : (ad == 2 ? "100" : (ad == 3 ? "101" : "102")));
@@ -1348,7 +1348,7 @@ debug_hud::Snapshot build_psx_debug_hud_snapshot(
         std::snprintf(buf, sizeof(buf), "dry %llu  •  drop %llu  •  CD %s",
                       static_cast<unsigned long long>(ps.dry),
                       static_cast<unsigned long long>(ps.dropped),
-                      sys.cdrom.fast_loading() ? "8x Smart" : "1x/2x");
+                      sys.cdrom.fast_loading() ? "16x Smart" : "1x/2x");
         sec.rows.push_back({"Audio / CD", buf, (ps.dry > 0 || ps.dropped > 0) ? debug_hud::Tone::Warn : debug_hud::Tone::Muted});
 
         snap.left_sections.push_back(std::move(sec));
@@ -2811,7 +2811,7 @@ int main(int argc, char **argv) {
                 sys.cdrom.set_fast_loading(cfg.fast_disc != 0);
                 keys_text = keymap::with_setting(keys_text, "fast_disc", cfg.fast_disc ? "on" : "off");
                 persist_keys();
-                show_toast(cfg.fast_disc ? "Fast Disc Loading (8x Data): ON" : "Fast Disc Loading: OFF (1x/2x PS1)");
+                show_toast(cfg.fast_disc ? "Fast Disc Loading (16x Data): ON" : "Fast Disc Loading: OFF (1x/2x PS1)");
             } else if (row == 2) {
                 cfg.experimental_beta = cfg.experimental_beta ? 0 : 1;
                 const bool now_beta = (cfg.experimental_beta != 0);
