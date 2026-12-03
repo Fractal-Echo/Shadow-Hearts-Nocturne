@@ -371,11 +371,11 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                 cy += 48.0f;
                 draw_toggle_row(rt, "set_kdl_pad_modern", rx + 6, cy, cw - 12,
                                 "[BETA] " + nocturne::i18n::tr("launcher.settings.kdl_pad_modern", "Modernized Gamepad Layout"),
-                                nocturne::i18n::tr("launcher.settings.kdl_pad_modern_sub", "Swaps Circle/Cross (Circle = Confirm/Action, Cross = Cancel/Run)"),
+                                nocturne::i18n::tr("launcher.settings.kdl_pad_modern_sub", "Swaps A/Cross & B/Circle (A/Cross = Confirm/Action, B/Circle = Cancel/Run)"),
                                 state_.settings.kdl_pad_modern, pal, [this](bool v) { state_.settings.kdl_pad_modern = v; persist_settings(); });
                 register_tooltip(D2D1::RectF(rx + 6, cy, rx + cw - 6, cy + 44.0f),
                                  nocturne::i18n::tr("launcher.settings.kdl_pad_modern_tip",
-                                                    "[BETA] Optional JRPG controller layout for Koudelka: Circle/B confirms & interacts, Cross/A cancels."));
+                                                    "[BETA] Optional modern Western controller layout for Koudelka: swaps A/B so bottom button (A/Cross) confirms & interacts and right button (B/Circle) cancels."));
                 cy += 48.0f;
             }
             draw_segmented_row(rt, "set_kdl_f3d", rx + 6, cy, cw - 12,
@@ -469,11 +469,11 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                 cy += 56.0f;
                 draw_toggle_row(rt, "set_gameplay_60fps", rx + 6, cy, cw - 12,
                                 "[BETA] " + nocturne::i18n::tr("launcher.settings.gameplay_60fps", "60 FPS Gameplay"),
-                                nocturne::i18n::tr("launcher.settings.gameplay_60fps_sub", "Unlocks 60 FPS field/battle gameplay (live in From the New World; FMV-safe)"),
+                                nocturne::i18n::tr("launcher.settings.gameplay_60fps_sub", "Unlocks 60 FPS field/battle gameplay (Covenant & From the New World; FMV-safe)"),
                                 state_.settings.gameplay_60fps, pal, [this](bool v) { state_.settings.gameplay_60fps = v; persist_settings(); });
                 register_tooltip(D2D1::RectF(rx + 6, cy, rx + cw - 6, cy + 44.0f),
                                  nocturne::i18n::tr("launcher.settings.gameplay_60fps_tip",
-                                                    "[BETA] Unlocks 60 FPS field/battle gameplay in From the New World (auto-reverts to 30 FPS during FMVs). Covenant requires per-game timing hooks."));
+                                                    "[BETA] Unlocks 60 FPS field/battle gameplay in Covenant & From the New World (auto-reverts to 30 FPS during FMVs; rebuild Covenant game.dll once to activate hooks)."));
                 cy += 48.0f;
                 draw_toggle_row(rt, "set_ssaa_downsample", rx + 6, cy, cw - 12,
                                 "[BETA] " + nocturne::i18n::tr("launcher.settings.ssaa_downsample", "Lanczos-2 SSAA Downsampling"),

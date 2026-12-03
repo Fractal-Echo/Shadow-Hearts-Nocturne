@@ -258,10 +258,14 @@ private:
                     // Shadow Hearts: Covenant (SLUS-21041/21044) [BETA] 60 FPS magic/item battle sequencer odd-frame skip
                     line("if (gameplay_60fps_active() && (ld32(c.r[28].w[0] - 0x7B38u) & 1u) == 0u) { c.r[2].sd[0] = -1; goto L_00331FB0; }");
                 } else if (a == 0x003C8478u && image_.word(0x003C847Cu) == 0x8E420098u) {
-                    // Shadow Hearts: Covenant (SLUS-21041/21044) [BETA] 60 FPS FMV safety guard (forces 30 FPS & dt=1/30 during FMVs)
-                    line("if (gameplay_60fps_active()) { const std::uint32_t _fp = ld32(c.r[18].w[0] + 0x98u) + c.r[16].w[0]; const std::uint32_t _fo = ld32(_fp); "
+                    // Shadow Hearts: Covenant (SLUS-21041/21044) [BETA] 60 FPS FMV safety guard & live toggle-off divisor restore:
+                    // Even if ps2::fmv_active() or a live F1 toggle already cleared gameplay_60fps_active(), restore
+                    // frame divisor (gp - 0x7DC4) from 1 -> 2 and dt -> 1/30 so FMVs/toggles never run at 2x speed.
+                    line("if (ld16(c.r[28].w[0] - 0x7DC4u) == 1u) { "
+                         "if (!gameplay_60fps_active()) { st16(c.r[28].w[0] - 0x7DC4u, 2u); } "
+                         "else { const std::uint32_t _fp = ld32(c.r[18].w[0] + 0x98u) + c.r[16].w[0]; const std::uint32_t _fo = ld32(_fp); "
                          "if (_fo != 0u && ld32(ld32(_fo + 8u) + 0x10u) == 0x0043B480u && ld32(c.r[18].w[0] + 0x20u) != 0u) { "
-                         "st16(c.r[28].w[0] - 0x7DC4u, 2u); st32(c.r[18].w[0] + 0x20u, 0x3D088889u); } }");
+                         "st16(c.r[28].w[0] - 0x7DC4u, 2u); st32(c.r[18].w[0] + 0x20u, 0x3D088889u); } } }");
                 }
             }
             const Insn i = at(a);

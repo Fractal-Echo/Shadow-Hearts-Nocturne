@@ -306,26 +306,35 @@ int main(int argc, char **argv) {
 
                     if (best_idx != static_cast<std::size_t>(-1)) {
                         const RefTex &rt = refs[best_idx];
+                        const std::uint32_t orig_w = rt.w ? rt.w : w;
+                        const std::uint32_t orig_h = rt.h ? rt.h : h;
                         char out_name[96] = {};
                         if (best_flip) {
-                            // Vertically flip pixels and save as PNG so orientation is right-side-up in Nocturne
+                            // Vertically flip pixels and save as PNG so orientation is right-side-up in Nocturne.
+                            // Filename suffix MUST encode the original PS2 texture dimensions (rt.w x rt.h)
+                            // so runtime TexPackManager::resolve_or_enqueue validates against orig_w/orig_h.
                             std::snprintf(out_name, sizeof(out_name), "%016llx_%016llx_%ux%u.png",
                                           static_cast<unsigned long long>(rt.tex_hash),
-                                          static_cast<unsigned long long>(rt.clut_hash), w, h);
+                                          static_cast<unsigned long long>(rt.clut_hash), orig_w, orig_h);
                             std::vector<std::uint32_t> flipped(rgba.size());
                             for (std::uint32_t y = 0; y < h; ++y) {
                                 std::memcpy(flipped.data() + static_cast<std::size_t>(y) * w,
                                             rgba.data() + static_cast<std::size_t>(h - 1u - y) * w,
                                             static_cast<std::size_t>(w) * 4u);
                             }
-                            ps2::png::encode_rgba(output_dir / out_name, w, h, flipped.data(), false);
+                            {
+                                std::lock_guard<std::mutex> lk(out_mtx);
+                                ps2::png::encode_rgba(output_dir / out_name, w, h, flipped.data(), false);
+                            }
                             flipped_cnt.fetch_add(1);
                         } else {
                             // Lossless pass-through copy preserving original .dds or .png!
+                            // Encode original PS2 dimensions (rt.w x rt.h) in filename for TexPackManager.
                             std::snprintf(out_name, sizeof(out_name), "%016llx_%016llx_%ux%u%s",
                                           static_cast<unsigned long long>(rt.tex_hash),
-                                          static_cast<unsigned long long>(rt.clut_hash), w, h, ext.c_str());
+                                          static_cast<unsigned long long>(rt.clut_hash), orig_w, orig_h, ext.c_str());
                             std::error_code cec;
+                            std::lock_guard<std::mutex> lk(out_mtx);
                             fs::copy_file(src_p, output_dir / out_name, fs::copy_options::overwrite_existing, cec);
                         }
                         matched_cnt.fetch_add(1);

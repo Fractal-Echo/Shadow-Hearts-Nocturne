@@ -1553,9 +1553,11 @@ void poll_port(int port) {
                         player_cash = static_cast<int>(std::min<std::uint32_t>(ps2::ld32(cash_addr), 999999999u));
                     }
                 } else if (sg == cards::SeriesGame::ShadowHearts1) {
-                    // SH1 NTSC-U SLUS-20347: Cash u32 @ 0x00100008
-                    cash_addr = 0x00100008u;
-                    player_cash = static_cast<int>(std::min<std::uint32_t>(ps2::ld32(cash_addr), 999999999u));
+                    // SH1 NTSC-U SLUS-20347 signature: "Changchun" @ 0x004CAE40; Cash u32 @ 0x00100008
+                    if (ps2::ld32(0x004CAE40u) == 0x6E616843u && ps2::ld32(0x004CAE44u) == 0x6E756863u) {
+                        cash_addr = 0x00100008u;
+                        player_cash = static_cast<int>(std::min<std::uint32_t>(ps2::ld32(cash_addr), 999999999u));
+                    }
                 }
 
                 auto sdl_gp_poll = []() -> std::uint32_t {
@@ -2448,8 +2450,9 @@ void poll_autosave_emulation() {
 
     const nocturne::Ps2GameProfile prof = nocturne::active_ps2_game();
     if (prof == nocturne::Ps2GameProfile::Sh1) {
-        // Shadow Hearts (SLUS-20347): live save block at 0x00100000
-        // Only autosave on field room transitions when Yuri has joined, playtime >= 2s, and not in battle/3D event
+        // Shadow Hearts (SLUS-20347): verify NTSC-U signature ("Changchun" @ 0x004CAE40) so JP/PAL never misfire
+        if (ps2::ld32(0x004CAE40u) != 0x6E616843u || ps2::ld32(0x004CAE44u) != 0x6E756863u) return;
+        // Live save block at 0x00100000: only autosave on field transitions when Yuri joined, playtime >= 2s, not in battle/event
         if ((ps2::ld8(0x00100280u) & 0x40u) == 0u) return;
         const std::uint32_t pt_ms = ps2::ld32(0x0010000Cu);
         if (pt_ms < 2000u || pt_ms > 3600000000u) return;
@@ -4342,7 +4345,11 @@ bool menu_event(const SDL_Event &e) {
         // the program's keys keep working; those that need the game running close the menu first
         case SDL_SCANCODE_F2: if (!e.key.repeat) menu_command(Command::look, 1); break;
         case SDL_SCANCODE_F5:
-            if (!e.key.repeat) menu_command(g_menu.on_save_states_page() ? Command::slot_save : Command::save, 1);
+            if (!e.key.repeat &&
+                (g_menu.on_save_states_page() ||
+                 nocturne::hotkeys::kb_chord_matches(g_hotkeys.quicksave_kb, "F5", false, false, false))) {
+                menu_command(g_menu.on_save_states_page() ? Command::slot_save : Command::save, 1);
+            }
             break;
         case SDL_SCANCODE_F6:
             if (!e.key.repeat) {
@@ -4359,7 +4366,11 @@ bool menu_event(const SDL_Event &e) {
             }
             break;
         case SDL_SCANCODE_F8:
-            if (!e.key.repeat) menu_command(g_menu.on_save_states_page() ? Command::slot_load : Command::load, 1);
+            if (!e.key.repeat &&
+                (g_menu.on_save_states_page() ||
+                 nocturne::hotkeys::kb_chord_matches(g_hotkeys.quickload_kb, "F8", false, false, false))) {
+                menu_command(g_menu.on_save_states_page() ? Command::slot_load : Command::load, 1);
+            }
             break;
         case SDL_SCANCODE_F9:
             if (!e.key.repeat) {
@@ -4797,7 +4808,9 @@ void poll() {
         if (e.type == SDL_KEYDOWN && !e.key.repeat) {
             if (is_help_key(e.key.keysym.scancode))
                 show_key_card((std::string("key ") + SDL_GetScancodeName(e.key.keysym.scancode) + " went down").c_str());
-            // Custom Quick Save / Quick Load keyboard chords (default unbound; configured via keys.ini / Hotkeys)
+            // Custom Quick Save / Quick Load keyboard chords (default unbound; configured via keys.ini / Hotkeys).
+            // Return/skip built-in function keys when a user-bound chord matches so overlapping keys never double-trigger.
+            bool custom_hotkey_handled = false;
             if (!g_hotkeys.quicksave_kb.empty() || !g_hotkeys.quickload_kb.empty()) {
                 const char *kname = SDL_GetScancodeName(e.key.keysym.scancode);
                 const bool kc = (e.key.keysym.mod & KMOD_CTRL) != 0;
@@ -4806,11 +4819,14 @@ void poll() {
                 if (kname && *kname) {
                     if (nocturne::hotkeys::kb_chord_matches(g_hotkeys.quicksave_kb, kname, kc, ks, ka)) {
                         do_slot_save(g_save_slot, false);
+                        custom_hotkey_handled = true;
                     } else if (nocturne::hotkeys::kb_chord_matches(g_hotkeys.quickload_kb, kname, kc, ks, ka)) {
                         do_slot_load(g_save_slot, false);
+                        custom_hotkey_handled = true;
                     }
                 }
             }
+            if (custom_hotkey_handled) continue;
             if (e.key.keysym.scancode == SDL_SCANCODE_F2) cycle_look();
             if (e.key.keysym.scancode == SDL_SCANCODE_F3) {
                 if ((e.key.keysym.mod & KMOD_CTRL) && nocturne::ring::probe_enabled()) {
@@ -5480,19 +5496,31 @@ void apply_gameplay_60fps_vblank() {
     constexpr std::uint32_t kSh3DivisorAddr = 0x003C842Cu;
     constexpr std::uint32_t kSh3FmvFlagAddr = 0x003C85B4u;
     constexpr std::uint32_t kSh3JohnnyFixAddr = 0x00B4A2D0u;
+    static std::uint32_t s_sh3_johnny_orig = 0u;
+    static bool s_sh3_johnny_patched = false;
     if (kSh3JohnnyFixAddr + 4u > ps2::kRamSize) return;
     if (want60) {
         const bool fmv_now = (ps2::g_ram[kSh3FmvFlagAddr] == 1u) || fmv_now_global;
         ps2::g_ram[kSh3DivisorAddr] = fmv_now ? 2u : 1u;
-        std::uint16_t lo16 = 0;
-        std::memcpy(&lo16, ps2::g_ram + kSh3JohnnyFixAddr, 2);
-        if (lo16 == 0xC5E6u) {
+        std::uint32_t cur_word = 0u;
+        std::memcpy(&cur_word, ps2::g_ram + kSh3JohnnyFixAddr, 4);
+        if ((cur_word & 0xFFFFu) == 0xC5E6u) {
+            s_sh3_johnny_orig = cur_word;
+            s_sh3_johnny_patched = true;
             const std::uint32_t fix_val = 0xC1DF23A4u;
             std::memcpy(ps2::g_ram + kSh3JohnnyFixAddr, &fix_val, 4);
         }
         g_gameplay_60fps_was_on = true;
     } else if (g_gameplay_60fps_was_on) {
         ps2::g_ram[kSh3DivisorAddr] = 2u;
+        if (s_sh3_johnny_patched) {
+            std::uint32_t cur_word = 0u;
+            std::memcpy(&cur_word, ps2::g_ram + kSh3JohnnyFixAddr, 4);
+            if (cur_word == 0xC1DF23A4u) {
+                std::memcpy(ps2::g_ram + kSh3JohnnyFixAddr, &s_sh3_johnny_orig, 4);
+            }
+            s_sh3_johnny_patched = false;
+        }
         g_gameplay_60fps_was_on = false;
     }
 }

@@ -101,8 +101,8 @@ def read_pvd_disc_marker(disc_path: str) -> str:
     return raw.split(b"\x00", 1)[0].decode("ascii", "replace").strip()
 
 
-SH2_DISC1_SERIALS = {"SLUS_210.41", "SLES_820.30"}
-SH2_DISC2_SERIALS = {"SLUS_210.44", "SLES_820.31"}
+SH2_DISC1_SERIALS = {"SLUS_210.41", "SLES_820.30", "SLPS_253.34", "SLPS_732.14", "SLPM_732.14", "SLPM_658.88"}
+SH2_DISC2_SERIALS = {"SLUS_210.44", "SLES_820.31", "SLPS_253.35", "SLPS_732.15", "SLPM_732.15"}
 
 
 def find_main_elf_ctors(elf: bytes, boot_name: str = "SLUS_210.41") -> list[int]:

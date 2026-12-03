@@ -154,6 +154,9 @@ static std::string probe_disc_serial_native(const std::filesystem::path &p) {
     static constexpr const char *kKnownSerials[] = {
         "SLUS_010.51", "SLUS_011.00", "SLUS_011.01", "SLUS_011.02",
         "SLES_028.97", "SLES_128.97", "SLES_228.97", "SLES_328.97",
+        "SLES_028.98", "SLES_128.98", "SLES_228.98", "SLES_328.98",
+        "SLES_028.99", "SLES_128.99", "SLES_228.99", "SLES_328.99",
+        "SLES_029.00", "SLES_129.00", "SLES_229.00", "SLES_329.00",
         "SLES_029.01", "SLES_129.01", "SLES_229.01", "SLES_329.01",
         "SLPS_024.60", "SLPS_024.61", "SLPS_024.62", "SLPS_024.63",
         "SLUS_203.47", "SLES_506.77", "SLES_508.22", "SLPS_250.41", "SLPS_734.18",
@@ -255,6 +258,16 @@ static NativeScanResult native_scan_folder_for_discs(const std::filesystem::path
         }
     };
     walk_dir(walk_dir, root, 0);
+    // If the user only has JP Shadow Hearts II Director's Cut (no US/PAL base Covenant disc),
+    // promote sh2_dc_d1/d2 to sh2_d1/d2 so standalone JP / Chinese-translated DC builds directly.
+    if (out.sh2_d1.empty() && !out.sh2_dc_d1.empty()) {
+        out.sh2_d1 = std::move(out.sh2_dc_d1);
+        out.sh2_dc_d1.clear();
+        if (out.sh2_d2.empty() && !out.sh2_dc_d2.empty()) {
+            out.sh2_d2 = std::move(out.sh2_dc_d2);
+            out.sh2_dc_d2.clear();
+        }
+    }
     return out;
 }
 

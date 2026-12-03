@@ -62,8 +62,21 @@ void LauncherApp::render_saves_media(ID2D1RenderTarget *rt, D2D1_RECT_F area, co
                 pal.card_bg, pal.border, pal.text_dim, false, [this]() {
                     std::error_code ec;
                     const auto sio2_bak = state_.paths.game_dir / "memcard.backups";
-                    if (!std::filesystem::exists(state_.paths.backups_dir, ec) &&
-                        std::filesystem::exists(sio2_bak, ec)) {
+                    bool sio2_has_files = false;
+                    if (active_game_ != GameId::Koudelka && std::filesystem::is_directory(sio2_bak, ec)) {
+                        for (const auto &ent : std::filesystem::directory_iterator(sio2_bak, ec)) {
+                            if (!ec && ent.is_regular_file(ec)) { sio2_has_files = true; break; }
+                        }
+                    }
+                    bool backups_has_files = false;
+                    if (std::filesystem::is_directory(state_.paths.backups_dir, ec)) {
+                        for (const auto &ent : std::filesystem::directory_iterator(state_.paths.backups_dir, ec)) {
+                            if (!ec && ent.is_regular_file(ec)) { backups_has_files = true; break; }
+                        }
+                    }
+                    if (sio2_has_files && !backups_has_files) {
+                        open_in_explorer(sio2_bak);
+                    } else if (sio2_has_files && saves_subtab_ == 1) {
                         open_in_explorer(sio2_bak);
                     } else {
                         std::filesystem::create_directories(state_.paths.backups_dir, ec);

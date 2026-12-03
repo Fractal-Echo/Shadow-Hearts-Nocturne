@@ -1760,7 +1760,7 @@ void Gpu::present_rgba8888(std::vector<std::uint32_t> &out_rgba, int &out_w, int
         case 3u: base_w = 640; break;
         }
     }
-    int base_h = (disp_mode & 0x04u) ? 480 : 240;
+    int base_h = (disp_mode & 0x04u) ? (is_pal() ? 512 : 480) : 240;
     const int v_lines = std::clamp(disp_v2 - disp_v1, 16, 256);
     if (!(disp_mode & 0x04u) && v_lines >= 200 && v_lines <= 256) {
         base_h = v_lines;
@@ -1981,7 +1981,7 @@ bool Gpu::present_direct(int dst_x, int dst_y, int dst_w, int dst_h, int win_w, 
         case 3u: base_w = 640; break;
         }
     }
-    int base_h = (disp_mode & 0x04u) ? 480 : 240;
+    int base_h = (disp_mode & 0x04u) ? (is_pal() ? 512 : 480) : 240;
     const int v_lines = std::clamp(disp_v2 - disp_v1, 16, 256);
     if (!(disp_mode & 0x04u) && v_lines >= 200 && v_lines <= 256) {
         base_h = v_lines;

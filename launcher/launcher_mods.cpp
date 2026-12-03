@@ -1125,51 +1125,53 @@ void LauncherApp::render_tools(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pa
                     });
         my += 36.0f;
 
-        const D2D1_RECT_F pcsx2_btn{mc.left + 16, my, mc.left + 16 + mw, my + 30};
-        draw_button(rt, "mod_convert_pcsx2_dds", pcsx2_btn,
-                    nocturne::i18n::tr("launcher.mods.btn_convert_pcsx2", "Import / Convert PCSX2 Pack (.dds / .png)"),
-                    with_a(pal.accent_crimson, 0.42f), pal.border_hi, pal.accent, false, [this]() {
-                        IFileOpenDialog *dlg = nullptr;
-                        if (SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg))) && dlg) {
-                            DWORD opts = 0;
-                            if (SUCCEEDED(dlg->GetOptions(&opts))) dlg->SetOptions(opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
-                            dlg->SetTitle(L"Select PCSX2 Texture Pack Folder (.dds / .png)");
-                            if (SUCCEEDED(dlg->Show(hwnd_))) {
-                                IShellItem *item = nullptr;
-                                if (SUCCEEDED(dlg->GetResult(&item)) && item) {
-                                    PWSTR wpath = nullptr;
-                                    if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &wpath)) && wpath) {
-                                        std::error_code ec;
-                                        const std::filesystem::path sr = state_.paths.scripts_root.empty() ? state_.paths.root_dir : state_.paths.scripts_root;
-                                        const std::filesystem::path portable_py = sr / "tools" / "portable" / "python" / "python.exe";
-                                        const std::wstring py_exe = std::filesystem::is_regular_file(portable_py, ec)
-                                            ? (L"\"" + portable_py.wstring() + L"\"")
-                                            : std::wstring(L"python");
-                                        const std::filesystem::path conv_script = sr / "scripts" / "pcsx2_pack_convert.py";
-                                        const std::wstring slug_w = utf8_to_wide(game_profile(active_game_).slug);
-                                        const std::wstring params =
-                                            L"/k \"" + py_exe + L" -X utf8 \"" + conv_script.wstring() +
-                                            L"\" --install-dir \"" + state_.paths.root_dir.wstring() +
-                                            L"\" --game " + slug_w +
-                                            L" --input \"" + std::wstring(wpath) + L"\"\"";
-                                        if (!state_.settings.hd_textures) {
-                                            state_.settings.hd_textures = true;
-                                            persist_settings(nocturne::i18n::tr("launcher.mods.pcsx2_started", "Started PCSX2 .dds/.png pack conversion -> texture_packs/"));
-                                        } else {
-                                            show_toast(nocturne::i18n::tr("launcher.mods.pcsx2_started", "Started PCSX2 .dds/.png pack conversion -> texture_packs/"));
+        if (active_game_ != GameId::Koudelka) {
+            const D2D1_RECT_F pcsx2_btn{mc.left + 16, my, mc.left + 16 + mw, my + 30};
+            draw_button(rt, "mod_convert_pcsx2_dds", pcsx2_btn,
+                        nocturne::i18n::tr("launcher.mods.btn_convert_pcsx2", "Import / Convert PCSX2 Pack (.dds / .png)"),
+                        with_a(pal.accent_crimson, 0.42f), pal.border_hi, pal.accent, false, [this]() {
+                            IFileOpenDialog *dlg = nullptr;
+                            if (SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg))) && dlg) {
+                                DWORD opts = 0;
+                                if (SUCCEEDED(dlg->GetOptions(&opts))) dlg->SetOptions(opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
+                                dlg->SetTitle(L"Select PCSX2 Texture Pack Folder (.dds / .png)");
+                                if (SUCCEEDED(dlg->Show(hwnd_))) {
+                                    IShellItem *item = nullptr;
+                                    if (SUCCEEDED(dlg->GetResult(&item)) && item) {
+                                        PWSTR wpath = nullptr;
+                                        if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &wpath)) && wpath) {
+                                            std::error_code ec;
+                                            const std::filesystem::path sr = state_.paths.scripts_root.empty() ? state_.paths.root_dir : state_.paths.scripts_root;
+                                            const std::filesystem::path portable_py = sr / "tools" / "portable" / "python" / "python.exe";
+                                            const std::wstring py_exe = std::filesystem::is_regular_file(portable_py, ec)
+                                                ? (L"\"" + portable_py.wstring() + L"\"")
+                                                : std::wstring(L"python");
+                                            const std::filesystem::path conv_script = sr / "scripts" / "pcsx2_pack_convert.py";
+                                            const std::wstring slug_w = utf8_to_wide(game_profile(active_game_).slug);
+                                            const std::wstring params =
+                                                L"/k \"" + py_exe + L" -X utf8 \"" + conv_script.wstring() +
+                                                L"\" --install-dir \"" + state_.paths.root_dir.wstring() +
+                                                L"\" --game " + slug_w +
+                                                L" --input \"" + std::wstring(wpath) + L"\"\"";
+                                            if (!state_.settings.hd_textures) {
+                                                state_.settings.hd_textures = true;
+                                                persist_settings(nocturne::i18n::tr("launcher.mods.pcsx2_started", "Started PCSX2 .dds/.png pack conversion -> texture_packs/"));
+                                            } else {
+                                                show_toast(nocturne::i18n::tr("launcher.mods.pcsx2_started", "Started PCSX2 .dds/.png pack conversion -> texture_packs/"));
+                                            }
+                                            ShellExecuteW(hwnd_, L"open", L"cmd.exe", params.c_str(), sr.c_str(), SW_SHOWNORMAL);
+                                            CoTaskMemFree(wpath);
                                         }
-                                        ShellExecuteW(hwnd_, L"open", L"cmd.exe", params.c_str(), sr.c_str(), SW_SHOWNORMAL);
-                                        CoTaskMemFree(wpath);
+                                        item->Release();
                                     }
-                                    item->Release();
                                 }
+                                dlg->Release();
                             }
-                            dlg->Release();
-                        }
-                    });
-        register_tooltip(pcsx2_btn, nocturne::i18n::tr("launcher.mods.btn_convert_pcsx2_tip",
-            "Converts a PCSX2 .dds or .png HD texture pack into Nocturne's hash format (supports RGBA8, BC1/DXT1, BC2/DXT3, BC3/DXT5, BC7) and installs it into texture_packs/."));
-        my += 36.0f;
+                        });
+            register_tooltip(pcsx2_btn, nocturne::i18n::tr("launcher.mods.btn_convert_pcsx2_tip",
+                "Converts a PCSX2 .dds or .png HD texture pack into Nocturne's hash format (supports RGBA8, BC1/DXT1, BC2/DXT3, BC3/DXT5, BC7) and installs it into texture_packs/."));
+            my += 36.0f;
+        }
 
         // --- FMV Cutscenes Section ---
         const char *fmv_hdr = (game_profile(active_game_).disc_count >= 2) ? "FMV CUTSCENES (DISC 1 & 2)" : "FMV CUTSCENES (DISC 1)";

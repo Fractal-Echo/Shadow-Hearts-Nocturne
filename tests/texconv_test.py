@@ -89,7 +89,13 @@ def main() -> int:
         assert res["matched"] == 1, res
         assert res["unmatched"] == 1, res
         assert res["decode_errors"] == 0, res
-        assert (out_dir / "1122334455667788_aabbccddeeff0011_64x64.dds").is_file()
+        # Output filename MUST carry original PS2 reference dimensions (32x32) so runtime
+        # TexPackManager::resolve_or_enqueue validates orig_w/orig_h, while pixel payload stays 64x64.
+        conv_dds = out_dir / "1122334455667788_aabbccddeeff0011_32x32.dds"
+        assert conv_dds.is_file(), f"expected {conv_dds.name}, found: {[p.name for p in out_dir.iterdir()]}"
+        dds_hdr = conv_dds.read_bytes()[:20]
+        dds_h, dds_w = struct.unpack_from("<II", dds_hdr, 12)
+        assert (dds_w, dds_h) == (64, 64), f"expected 64x64 HD payload inside DDS, got {dds_w}x{dds_h}"
         assert (out_dir / "9988776655443322_0000000000000000_16x16.dds").is_file()
         assert (out_dir / "conversion_report.txt").is_file()
         print("texconv_test: ALL PASSED", res)

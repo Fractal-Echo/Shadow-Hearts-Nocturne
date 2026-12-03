@@ -165,7 +165,7 @@ def decompress_cpx(data: bytes) -> bytes:
     return bytes(out)
 
 
-SH3_KNOWN_SERIALS = {"SLUS_213.26", "SLES_547.11"}
+SH3_KNOWN_SERIALS = {"SLUS_213.26", "SLES_547.11", "SLPM_660.70", "SLPM_660.71"}
 
 
 def find_main_elf_ctors(elf: bytes, boot_name: str = "SLUS_213.26") -> list[int]:

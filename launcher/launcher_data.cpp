@@ -806,6 +806,7 @@ Settings load_settings(const std::filesystem::path &keys_ini_path) {
             if (vl == "noir" || vl == "1") s.visual_preset = 1;
             else if (vl == "crisp" || vl == "2") s.visual_preset = 2;
             else if (vl == "vibrant" || vl == "3") s.visual_preset = 3;
+            else if (vl == "candle" || vl == "4") s.visual_preset = 4;
             else s.visual_preset = 0;
         } else if (k == "cas_sharpen" || k == "cas") {
             if (vl == "on" || vl == "yes" || vl == "true") s.cas_sharpen = 50;
@@ -929,7 +930,7 @@ bool save_settings(const std::filesystem::path &keys_ini_path, const Settings &s
     set("hud_anchor", s.hud_anchor == 0 ? "off" : (s.hud_anchor == 1 ? "ultrawide" : "all"));
     set("anisotropy", std::to_string(s.anisotropy));
     set("dedither", s.dedither ? "on" : "off");
-    set("visual_preset", s.visual_preset == 1 ? "noir" : (s.visual_preset == 2 ? "crisp" : (s.visual_preset == 3 ? "vibrant" : "raw")));
+    set("visual_preset", s.visual_preset == 1 ? "noir" : (s.visual_preset == 2 ? "crisp" : (s.visual_preset == 3 ? "vibrant" : (s.visual_preset == 4 ? "candle" : "raw"))));
     set("cas_sharpen", std::to_string(std::clamp(s.cas_sharpen, 0, 100)));
     set("fsr_upscale", s.fsr_upscale == 2 ? "ultra" : (s.fsr_upscale == 1 ? "quality" : "off"));
     set("aa_mode", s.aa_mode == 2 ? "quality" : (s.aa_mode == 1 ? "fast" : "off"));

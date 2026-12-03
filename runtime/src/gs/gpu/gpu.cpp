@@ -3301,10 +3301,12 @@ void submit(WGPUTextureView present_view = nullptr) {
             wgpuRenderPassEncoderSetBindGroup(rp, 0, active_blit, 0, nullptr);
             wgpuRenderPassEncoderDraw(rp, 3, 1, 0, 0);
         } else {
-            // Smart aspect-fit: preserve HD MP4's native aspect ratio (or 4:3 if fmv_keep_43) cleanly on black pillarboxes
-            const float fmv_aspect = vp.fmv_keep_43
-                ? (4.0f / 3.0f)
-                : (static_cast<float>(g_fmv.width) / static_cast<float>(g_fmv.height));
+            // Smart aspect-fit: preserve HD MP4's display aspect ratio cleanly on black pillarboxes.
+            // Standard PS2 FMVs (512x448 -> 1024x896, 640x448 -> 1280x896, etc.) have non-square SAR (1.143-1.429)
+            // with 4:3 container DAR; treat [1.05, 1.48] as 4:3 so upscaled FMVs never display squished narrow.
+            const float raw_ar = static_cast<float>(g_fmv.width) / static_cast<float>(g_fmv.height);
+            const float nat_ar = (raw_ar >= 1.05f && raw_ar <= 1.48f) ? (4.0f / 3.0f) : raw_ar;
+            const float fmv_aspect = vp.fmv_keep_43 ? (4.0f / 3.0f) : nat_ar;
             float fw = w, fh = h, fx = 0.0f, fy = 0.0f;
             if (vp.aspect_mode != 2) {
                 fw = std::min(w, h * fmv_aspect);
@@ -4907,6 +4909,8 @@ void draw(const State &st, const Vertex *v, int count) {
 
     // Wave D: 2D HUD & Judgment Ring 4:3 Pillar-Anchoring + Photo Mode 2D HUD Hide
     Vertex v_hud_scaled[3];
+    int eff_scax0 = scax0, eff_scax1 = scax1;
+    std::uint32_t eff_scissor_x = setup[10];
     const bool hide_hud = ps2::photo_hide_hud_active();
     const float hud_scale = ps2::hud_pillar_scale();
     const int fb_w_raw = static_cast<int>(setup[2]) * 64;
@@ -4961,6 +4965,14 @@ void draw(const State &st, const Vertex *v, int count) {
                     if (count == 2 && v[0].x != v[1].x && v_hud_scaled[0].x == v_hud_scaled[1].x) {
                         v_hud_scaled[1].x += (v[1].x > v[0].x) ? 16 : -16;
                     }
+                    // Scale sub-screen horizontal SCISSOR bounds in lockstep so off-center scissored
+                    // UI/text widgets aren't clipped when their vertices are pillar-anchored inward.
+                    if (scax0 > 0 || scax1 < static_cast<int>(fb_w) - 1) {
+                        const float cx = fb_w * 0.5f;
+                        eff_scax0 = std::clamp<int>(static_cast<int>(std::floor(cx + (static_cast<float>(scax0) - cx) * hud_scale)), 0, 2047);
+                        eff_scax1 = std::clamp<int>(static_cast<int>(std::ceil(cx + (static_cast<float>(scax1 + 1) - cx) * hud_scale)) - 1, eff_scax0, 2047);
+                        eff_scissor_x = static_cast<std::uint32_t>(eff_scax0) | (static_cast<std::uint32_t>(eff_scax1) << 16);
+                    }
                     v = v_hud_scaled;
                 }
             }
@@ -4974,7 +4986,7 @@ void draw(const State &st, const Vertex *v, int count) {
         if (count < 3) return;
         // the corners, the edge rule and the box as vectors (setup.hpp; tests/draw_setup.cpp checks it against the scalar arithmetic)
         int box[4];
-        if (!prim_setup::triangle(rec, box, v, ofx, ofy, samples, setup[10], setup[11], fst, iip)) return;
+        if (!prim_setup::triangle(rec, box, v, ofx, ofy, samples, eff_scissor_x, setup[11], fst, iip)) return;
         minx = box[0];
         miny = box[1];
         maxx = box[2];
@@ -4983,8 +4995,8 @@ void draw(const State &st, const Vertex *v, int count) {
     }
     case 6: {
         const float x0 = sx(v[0]), y0 = sy(v[0]), x1 = sx(v[1]), y1 = sy(v[1]);
-        minx = std::max(scax0, static_cast<int>(std::ceil(std::min(x0, x1))));
-        maxx = std::min(scax1, static_cast<int>(std::ceil(std::max(x0, x1))) - 1);
+        minx = std::max(eff_scax0, static_cast<int>(std::ceil(std::min(x0, x1))));
+        maxx = std::min(eff_scax1, static_cast<int>(std::ceil(std::max(x0, x1))) - 1);
         miny = std::max(scay0, static_cast<int>(std::ceil(std::min(y0, y1))));
         maxy = std::min(scay1, static_cast<int>(std::ceil(std::max(y0, y1))) - 1);
         rec[1] = 1;

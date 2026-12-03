@@ -2063,10 +2063,10 @@ void sync_swapchain_hdr_mode(ID3D11Device *device, ID3D11DeviceContext *ctx, HWN
     const int req = std::clamp(p.hdr_mode, 0, 2);
     const bool mode_changed = (req != io_last_req);
 
-    // Re-probe monitor HDR capability only when mode changes or the window moves to a different monitor
+    // Re-probe monitor HDR capability when mode changes or the window moves to a different monitor
     // (avoids periodic DXGI adapter/output enumeration hitches on the render thread).
     bool need_probe = mode_changed;
-    if (req == 1) {
+    if (req >= 1) {
         HMONITOR cur_mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
         if (cur_mon != io_last_monitor) {
             io_last_monitor = cur_mon;
@@ -2085,7 +2085,9 @@ void sync_swapchain_hdr_mode(ID3D11Device *device, ID3D11DeviceContext *ctx, HWN
         }
     }
 
-    const bool want_hdr = (req == 2) || (req == 1 && io_hdr_supported);
+    // Never activate FP16 scRGB output on an SDR display (even for req == 2 "On"): Windows DWM
+    // accepts FP16 scRGB on SDR monitors and hard-clips Paper-White-scaled linear values > 1.0 to white.
+    const bool want_hdr = (req >= 1) && io_hdr_supported;
     if (want_hdr == io_hdr_active) {
         io_last_req = req;
         return;

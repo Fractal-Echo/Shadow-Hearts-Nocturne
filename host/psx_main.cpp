@@ -275,9 +275,10 @@ bool save_koudelka_slot(const fs::path &states_dir, int slot,
     const int disc = std::clamp(sys.cdrom.active_disc(), 1, 4);
     const psx_ach::PartySnapshot snap = psx_ach::inspect_ram(sys.mem.ram);
     const int party_lv = snap.valid ? snap.max_level : 0;
+    const double fps_div = gpu.is_pal() ? 50.0 : 60.0;
     const double playtime_sec = (snap.valid && snap.playtime_frames > 0u)
-                                    ? (static_cast<double>(snap.playtime_frames) / 60.0)
-                                    : (static_cast<double>(sys.frame_count) / 60.0);
+                                    ? (static_cast<double>(snap.playtime_frames) / fps_div)
+                                    : (static_cast<double>(sys.frame_count) / fps_div);
     char meta[512];
     std::snprintf(meta, sizeof meta,
                   "timestamp=%s\nframe=%llu\nbytes=%zu\ndisc=%d\narea=Nemeton Monastery (Disc %d)\nlevel=%d\nplaytime=%.2f\n",
@@ -1011,7 +1012,7 @@ PsxMenuLayout compute_psx_menu_layout(int sw, int sh, int tab, int scroll_offset
             if (cfg.turbo_speed <= 0) vals[4] = "Max";
             else if (cfg.turbo_speed == 15) vals[4] = "1.5x";
             else { std::snprintf(buf, sizeof buf, "%dx", std::clamp(cfg.turbo_speed, 2, 4)); vals[4] = buf; }
-            vals[5] = vex.kdl_pad_modern ? "Modern (Circle=Act)" : "Classic PS1";
+            vals[5] = vex.kdl_pad_modern ? "Modern (A/Cross=Confirm)" : "Classic PS1";
             vals[6] = "F1 / Esc";
             vals[7] = "Exit";
         } else {
@@ -2495,9 +2496,21 @@ int main(int argc, char **argv) {
         std::vector<std::uint32_t> clean;
         gpu.present_rgba8888(clean, sw, sh);
         if (sw > 0 && sh > 0) {
+            float target_ar = 4.0f / 3.0f;
+            if (vex.aspect_mode == 2) target_ar = 16.0f / 10.0f;
+            else if (vex.aspect_mode == 3) target_ar = 16.0f / 9.0f;
+            else if (vex.aspect_mode == 4) target_ar = 21.0f / 9.0f;
+            else if (vex.aspect_mode == 5) target_ar = 32.0f / 9.0f;
+            else if (vex.aspect_mode == 6) {
+                int ww = 0, wh = 0;
+                SDL_GetWindowSize(window, &ww, &wh);
+                if (ww > 0 && wh > 0) target_ar = static_cast<float>(ww) / static_cast<float>(wh);
+            }
             screenshot::save_game_async(std::move(clean),
                                         static_cast<std::uint32_t>(sw),
-                                        static_cast<std::uint32_t>(sh));
+                                        static_cast<std::uint32_t>(sh),
+                                        nullptr,
+                                        target_ar);
             show_toast("Screenshot Saved");
         }
     };
@@ -2773,7 +2786,7 @@ int main(int argc, char **argv) {
                 keys_text = keymap::with_setting(keys_text, "kdl_pad_modern", vex.kdl_pad_modern ? "on" : "off");
                 persist_keys();
                 show_toast(vex.kdl_pad_modern
-                    ? "[BETA] Gamepad Layout: Modernized (Circle = Action)"
+                    ? "[BETA] Gamepad Layout: Modernized (A/Cross = Confirm)"
                     : "Gamepad Layout: Classic PS1");
             }
         } else if (tab == 6) {  // GAMEPLAY MODS & PER-MOD SETTINGS
@@ -3140,10 +3153,10 @@ int main(int argc, char **argv) {
             const int act = kPsxBindActions[i];
             v.key_rows.push_back({keymap::action_label(act), keymap::keys_text(cfg, act)});
         }
-        v.key_rows.push_back({nocturne::i18n::tr("qm.controls.quicksave_hotkey", "Quick Save Hotkey"),
-                              vex.hotkeys.quicksave_kb.empty() ? "Unbound" : vex.hotkeys.quicksave_kb});
-        v.key_rows.push_back({nocturne::i18n::tr("qm.controls.quickload_hotkey", "Quick Load Hotkey"),
-                              vex.hotkeys.quickload_kb.empty() ? "Unbound" : vex.hotkeys.quickload_kb});
+        v.key_rows.push_back({nocturne::i18n::tr("qm.keys.quicksave_kb", "Quick Save Hotkey"),
+                              vex.hotkeys.quicksave_kb.empty() ? nocturne::i18n::tr("qm.keys.unbound", "Unbound") : vex.hotkeys.quicksave_kb});
+        v.key_rows.push_back({nocturne::i18n::tr("qm.keys.quickload_kb", "Quick Load Hotkey"),
+                              vex.hotkeys.quickload_kb.empty() ? nocturne::i18n::tr("qm.keys.unbound", "Unbound") : vex.hotkeys.quickload_kb});
         if (capturing_key_row >= 0) {
             v.key_note = (capturing_key_row == kPsxQuickSaveKbRow || capturing_key_row == kPsxQuickLoadKbRow)
                 ? "Press any key or chord (Backspace/Del to clear, Esc to cancel)..."
@@ -3428,8 +3441,10 @@ int main(int argc, char **argv) {
             cfg.experimental_beta = 0;
             cfg.brightness = 0; cfg.contrast = 100; cfg.scanlines = 0;
             cfg.anisotropy = 16; cfg.dedither = 1;
+            cfg.visual_preset = 0; cfg.fsr_upscale = 0; cfg.cas_sharpen = 0; cfg.aa_mode = 0;
             vex.filter_3d = 2;
-            vex.pgxp = false; vex.hdr_mode = 0; vex.fmv_upscale = 0; vex.bloom = 0; vex.vignette = 0;
+            vex.pgxp = false; vex.hdr_mode = 0; vex.hdr_peak_nits = 800; vex.hdr_paper_white = 200;
+            vex.fmv_upscale = 0; vex.bloom = 0; vex.vignette = 0;
             vex.kdl_pad_modern = false;
             gpu.set_pgxp_enabled(false);
             gpu.set_filter_3d(2);
@@ -3447,6 +3462,15 @@ int main(int argc, char **argv) {
             keys_text = keymap::with_setting(keys_text, "pgxp", "off");
             keys_text = keymap::with_setting(keys_text, "fmv_upscale", "off");
             keys_text = keymap::with_setting(keys_text, "hdr_mode", "off");
+            keys_text = keymap::with_setting(keys_text, "hdr_peak_nits", "800");
+            keys_text = keymap::with_setting(keys_text, "hdr_paper_white", "200");
+            keys_text = keymap::with_setting(keys_text, "bloom", "0");
+            keys_text = keymap::with_setting(keys_text, "vignette", "0");
+            keys_text = keymap::with_setting(keys_text, "visual_preset", "raw");
+            keys_text = keymap::with_setting(keys_text, "fsr_upscale", "off");
+            keys_text = keymap::with_setting(keys_text, "cas_sharpen", "0");
+            keys_text = keymap::with_setting(keys_text, "aa_mode", "off");
+            keys_text = keymap::with_setting(keys_text, "kdl_pad_modern", "off");
             keys_text = keymap::with_setting(keys_text, "brightness", "0");
             keys_text = keymap::with_setting(keys_text, "contrast", "100");
             keys_text = keymap::with_setting(keys_text, "scanlines", "0");
@@ -3804,6 +3828,35 @@ int main(int argc, char **argv) {
                         if (photo_mode && sym == SDLK_F1) set_photo_mode(false);
                         set_menu_open(!menu_open);
                     }
+                } else if (!menu_open && !photo_mode &&
+                           !vex.hotkeys.quicksave_kb.empty() &&
+                           nocturne::hotkeys::kb_chord_matches(
+                               vex.hotkeys.quicksave_kb, SDL_GetScancodeName(ev.key.keysym.scancode),
+                               (ev.key.keysym.mod & KMOD_CTRL) != 0,
+                               (ev.key.keysym.mod & KMOD_SHIFT) != 0,
+                               (ev.key.keysym.mod & KMOD_ALT) != 0)) {
+                    if (save_koudelka_slot(states_dir, cfg.save_slot, sys, gpu, mdec, spu)) {
+                        invalidate_slot_preview();
+                        show_toast("Quick Saved to Slot " + std::to_string(cfg.save_slot));
+                    } else {
+                        show_toast("Save State Failed");
+                    }
+                } else if (!menu_open && !photo_mode &&
+                           !vex.hotkeys.quickload_kb.empty() &&
+                           nocturne::hotkeys::kb_chord_matches(
+                               vex.hotkeys.quickload_kb, SDL_GetScancodeName(ev.key.keysym.scancode),
+                               (ev.key.keysym.mod & KMOD_CTRL) != 0,
+                               (ev.key.keysym.mod & KMOD_SHIFT) != 0,
+                               (ev.key.keysym.mod & KMOD_ALT) != 0)) {
+                    if (psx::load_state_file(slot_path(cfg.save_slot), sys, gpu, mdec, spu)) {
+                        sound_pipe.flush();
+                        if (coop_session.active() && coop_session.has_authority()) {
+                            coop_session.broadcast_checkpoint(true);
+                        }
+                        show_toast("Loaded State from Slot " + std::to_string(cfg.save_slot));
+                    } else {
+                        show_toast("Slot " + std::to_string(cfg.save_slot) + " is Empty");
+                    }
                 } else if (sym == SDLK_F11 || (alt && sym == SDLK_RETURN)) {
                     cfg.fullscreen = !cfg.fullscreen;
                     SDL_SetWindowFullscreen(window, cfg.fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
@@ -3893,35 +3946,6 @@ int main(int argc, char **argv) {
                         keys_text = keymap::with_setting(keys_text, "scanlines", std::to_string(cfg.scanlines));
                         persist_keys();
                         show_toast(cfg.scanlines ? "CRT Scanlines: ON (25%)" : "CRT Scanlines: OFF");
-                    }
-                } else if (!menu_open && !photo_mode &&
-                           (!vex.hotkeys.quicksave_kb.empty() || !vex.hotkeys.quickload_kb.empty()) &&
-                           nocturne::hotkeys::kb_chord_matches(
-                               vex.hotkeys.quicksave_kb, SDL_GetScancodeName(ev.key.keysym.scancode),
-                               (ev.key.keysym.mod & KMOD_CTRL) != 0,
-                               (ev.key.keysym.mod & KMOD_SHIFT) != 0,
-                               (ev.key.keysym.mod & KMOD_ALT) != 0)) {
-                    if (save_koudelka_slot(states_dir, cfg.save_slot, sys, gpu, mdec, spu)) {
-                        invalidate_slot_preview();
-                        show_toast("Quick Saved to Slot " + std::to_string(cfg.save_slot));
-                    } else {
-                        show_toast("Save State Failed");
-                    }
-                } else if (!menu_open && !photo_mode &&
-                           !vex.hotkeys.quickload_kb.empty() &&
-                           nocturne::hotkeys::kb_chord_matches(
-                               vex.hotkeys.quickload_kb, SDL_GetScancodeName(ev.key.keysym.scancode),
-                               (ev.key.keysym.mod & KMOD_CTRL) != 0,
-                               (ev.key.keysym.mod & KMOD_SHIFT) != 0,
-                               (ev.key.keysym.mod & KMOD_ALT) != 0)) {
-                    if (psx::load_state_file(slot_path(cfg.save_slot), sys, gpu, mdec, spu)) {
-                        sound_pipe.flush();
-                        if (coop_session.active() && coop_session.has_authority()) {
-                            coop_session.broadcast_checkpoint(true);
-                        }
-                        show_toast("Loaded State from Slot " + std::to_string(cfg.save_slot));
-                    } else {
-                        show_toast("Slot " + std::to_string(cfg.save_slot) + " is Empty");
                     }
                 } else if (sym == SDLK_F6) {
                     if (coop_session.active()) {

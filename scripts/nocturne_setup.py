@@ -268,6 +268,15 @@ def scan_folder_for_discs(folder: str, max_depth: int = 4) -> dict:
                 if slot and not found[slot]:
                     found[slot] = path
 
+    # If the user only has JP Shadow Hearts II Director's Cut (no US/PAL base Covenant disc),
+    # promote sh2_dc_d1/d2 to sh2_d1/d2 so standalone JP / Chinese-translated DC builds directly.
+    if not found["sh2_d1"] and found["sh2_dc_d1"]:
+        found["sh2_d1"] = found["sh2_dc_d1"]
+        found["sh2_dc_d1"] = None
+        if not found["sh2_d2"] and found["sh2_dc_d2"]:
+            found["sh2_d2"] = found["sh2_dc_d2"]
+            found["sh2_dc_d2"] = None
+
     return found
 
 

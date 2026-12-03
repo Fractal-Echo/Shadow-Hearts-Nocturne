@@ -592,6 +592,8 @@ void reset() {
     }
     g_csr = 0x551B4000ull;
     g_imr = 0x7F00ull;
+    g_smode2 = 0u;
+    g_smode2_atomic.store(0u, std::memory_order_relaxed);
     g_finish_pending = 0;
     g_finish_queued = 0;
     if (queue::active()) queue::post(queue::kReset, 0, 0, nullptr, 0);
@@ -1976,6 +1978,7 @@ void render_state(ps2::state::Stream &s) {
     s.pod(g_pmode);
     s.pod(g_smode1);
     s.pod(g_smode2);
+    if (s.loading()) g_smode2_atomic.store(g_smode2, std::memory_order_relaxed);
     s.pod(g_srfsh);
     s.pod(g_synch1);
     s.pod(g_synch2);

@@ -576,7 +576,7 @@ SettingRowInfo describe_setting_row(SettingsTab tab, int i, const Values &v, boo
             r.label = "[BETA] " + nocturne::i18n::tr("launcher.settings.gameplay_60fps", "60 FPS Gameplay");
             r.kind = WidgetKind::toggle;
             r.toggle_on = v.gameplay_60fps;
-            r.help = nocturne::i18n::tr("launcher.settings.gameplay_60fps_tip", "[BETA] Unlocks 60 FPS field/battle gameplay in From the New World (auto-reverts to 30 FPS during FMVs). Covenant requires per-game timing hooks.");
+            r.help = nocturne::i18n::tr("launcher.settings.gameplay_60fps_tip", "[BETA] Unlocks 60 FPS field/battle gameplay in Covenant & From the New World (auto-reverts to 30 FPS during FMVs; rebuild Covenant game.dll once to activate hooks).");
             return r;
         case Command::fsr_upscale:
             if (is_ps1) {

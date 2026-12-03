@@ -588,10 +588,10 @@ float effective_present_aspect(const VideoParams &params, float fallback_window_
     if (params.fmv_keep_43 && fmv_active()) {
         return 4.0f / 3.0f;
     }
-    // In Shadow Hearts 1 2D pre-rendered field rooms, when 2D HUD/Background Pillar-Anchoring is active,
+    // In Shadow Hearts 1 2D pre-rendered field rooms, when True Hor+ Widescreen is active (non-Stretch),
     // present the full native 640x448 frame cleanly at 4:3 with hardware black pillarboxes so 3D field
-    // characters stay 1:1 aligned with 2D backgrounds & occlusion masks with zero stretching or side artifacts.
-    if (sh1_2d_field_active() && effective_hud_pillar_scale(params, fallback_window_aspect) < 0.999f) {
+    // characters stay 1:1 aligned with 2D backgrounds & occlusion masks even when hud_anchor is Off (default).
+    if (sh1_2d_field_active() && (params.true_widescreen || effective_hud_pillar_scale(params, fallback_window_aspect) < 0.999f)) {
         return 4.0f / 3.0f;
     }
     return effective_target_aspect(params, fallback_window_aspect);
@@ -602,6 +602,7 @@ std::atomic<std::uint32_t> g_aniso_level{16u};
 std::atomic<std::uint32_t> g_video_filter_gen{1u};
 
 void set_video_params(const VideoParams &params) {
+    refresh_sh1_2d_field_state();
     std::lock_guard<std::mutex> lock(g_video_params_mutex);
     const bool filter_changed =
         (g_video_params.force_bilinear_3d != params.force_bilinear_3d) ||

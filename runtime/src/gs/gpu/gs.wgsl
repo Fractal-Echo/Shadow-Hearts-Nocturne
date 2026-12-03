@@ -1280,18 +1280,22 @@ fn plot(s: Setup, x: i32, y: i32, k: u32, at: Attr) {
             var start_uv = vec2<f32>(lu, lv);
             var step_uv = vec2<f32>(0.0, 0.0);
             if (tri_aniso_on && aniso_max > 1u && has(l, F_BILINEAR) && n == 0u) {
+                let is_hd_l = l.dec != 0xFFFFFFFFu && ((l.dec >> 28u) & 7u) > 0u;
+                let hd_mul_l = select(1.0, f32(1u << ((l.dec >> 28u) & 7u)), is_hd_l);
                 let lx = length(tri_duv_dx);
                 let ly = length(tri_duv_dy);
                 let major_len = max(lx, ly);
                 let minor_len = min(lx, ly);
+                let major_len_hd = major_len * hd_mul_l;
                 let ratio = major_len / max(minor_len, 1e-4);
                 // Only run multi-tap anisotropic filtering when truly oblique (ratio > 1.25) and finite;
                 // avoids 64-fetch isotropic blur on head-on surfaces and prevents Inf*0=NaN poisoning.
-                if (major_len > 1.05 && major_len < 1e5 && minor_len < 1e5 && ratio > 1.25) {
+                // Keep step_uv in native PS2-texel units (matching vec2(lu, lv)) since sample() applies hd_mul_l.
+                if (major_len_hd > 1.05 && major_len_hd < 1e5 && minor_len < 1e5 && ratio > 1.25) {
                     let major_vec = select(tri_duv_dy, tri_duv_dx, lx >= ly);
                     taps = clamp(u32(ceil(ratio)), 2u, aniso_max);
-                    let span = min(major_len, f32(taps));
-                    step_uv = major_vec * (span / (major_len * f32(taps)));
+                    let span_native = min(major_len, f32(taps) / hd_mul_l);
+                    step_uv = major_vec * (span_native / (major_len * f32(taps)));
                     start_uv = vec2<f32>(lu, lv) - step_uv * (0.5 * f32(taps - 1u));
                 }
             }
@@ -1637,9 +1641,9 @@ fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
                 let v_min = min(v0, min(v1, v2));
                 let v_max = max(v0, max(v1, v2));
                 sprite_u_lo = i32(floor(u_min));
-                sprite_u_hi = max(sprite_u_lo, i32(ceil(u_max)) - 1);
+                sprite_u_hi = max(sprite_u_lo, i32(ceil(u_max - 1e-3)) - 1);
                 sprite_v_lo = i32(floor(v_min));
-                sprite_v_hi = max(sprite_v_lo, i32(ceil(v_max)) - 1);
+                sprite_v_hi = max(sprite_v_lo, i32(ceil(v_max - 1e-3)) - 1);
                 // Clamp non-repeating axes AND sub-rect 2D tiles (even under default WMS/WMT=REPEAT,
                 // e.g. SH1 water/background tiles cut from POT atlases) while letting scrolling/wrapping
                 // full-texture backgrounds wrap seamlessly.
@@ -1668,9 +1672,9 @@ fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
                 let dq_dy = t0.z * dw0y + t1.z * dw1y + t2.z * dw2y;
                 let s_over_q = t.x / q_cur;
                 let t_over_q = t.y / q_cur;
-                let hd_mul = select(1.0, f32(1u << ((s.dec >> 28u) & 7u)), tri_hd_override);
-                let twf = f32(1u << s.tw) * hd_mul;
-                let thf = f32(1u << s.th) * hd_mul;
+                // Keep Jacobian in native PS2-texel units (matching lu, lv); HD scale is applied in sample().
+                let twf = f32(1u << s.tw);
+                let thf = f32(1u << s.th);
                 tri_duv_dx = vec2<f32>((ds_dx - s_over_q * dq_dx) / q_cur * twf, (dt_dx - t_over_q * dq_dx) / q_cur * thf);
                 tri_duv_dy = vec2<f32>((ds_dy - s_over_q * dq_dy) / q_cur * twf, (dt_dy - t_over_q * dq_dy) / q_cur * thf);
                 tri_aniso_on = true;
@@ -1744,9 +1748,9 @@ fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
                 let v_min = min(va, vb);
                 let v_max = max(va, vb);
                 sprite_u_lo = i32(floor(u_min));
-                sprite_u_hi = max(sprite_u_lo, i32(ceil(u_max)) - 1);
+                sprite_u_hi = max(sprite_u_lo, i32(ceil(u_max - 1e-3)) - 1);
                 sprite_v_lo = i32(floor(v_min));
-                sprite_v_hi = max(sprite_v_lo, i32(ceil(v_max)) - 1);
+                sprite_v_hi = max(sprite_v_lo, i32(ceil(v_max - 1e-3)) - 1);
                 let twf_c = f32(1u << s.tw);
                 let thf_c = f32(1u << s.th);
                 let u_subrect = (u_min >= -0.01) && (u_max <= twf_c + 0.01) && ((u_max - u_min) < twf_c - 0.5);

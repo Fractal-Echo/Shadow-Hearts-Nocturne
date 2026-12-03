@@ -155,7 +155,7 @@ def find_boot_elf(disc_dir: str) -> str:
     boot_name = None
     with open(sys_cnf, "r", encoding="ascii", errors="replace") as f:
         for line in f:
-            m = re.search(r"BOOT2\s*=\s*cdrom0:\\([^\s;]+)", line, re.I)
+            m = re.search(r"BOOT2\s*=\s*cdrom0:[\\/]*([^\s;]+)", line, re.I)
             if m:
                 boot_name = m.group(1).strip()
                 break
