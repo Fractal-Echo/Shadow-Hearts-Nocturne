@@ -406,6 +406,9 @@ float4 ps_fmv_deblock(VsOut i) : SV_Target {
     float2 uv_min = u_uv_rect.xy + 0.5f * inv;
     float2 uv_max = u_uv_rect.xy + u_uv_rect.zw - 0.5f * inv;
     float3 c = g_src.SampleLevel(g_samp, clamp(i.uv, uv_min, uv_max), 0).rgb;
+    bool split_on = (u_fsr.w >= 15.5f);
+    float norm_x = (i.uv.x - u_uv_rect.x) / max(u_uv_rect.z, 1e-5f);
+    if (split_on && norm_x < 0.5f) return float4(c, 1.0f);
     float db_str = saturate(u_remaster.w);
     if (db_str <= 0.005f) return float4(c, 1.0f);
 
@@ -445,13 +448,17 @@ float4 ps_present(VsOut i) : SV_Target {
     float2 inv = u_extra.zw;
     float2 uv_min = u_uv_rect.xy + 0.5f * inv;
     float2 uv_max = u_uv_rect.xy + u_uv_rect.zw - 0.5f * inv;
-    bool fmv_enh = (u_fsr.w > 0.5f);
-    float3 c = (u_fsr.x > 0.5f || fmv_enh) ? sample_fsr_easu(i.uv) : g_src.Sample(g_samp, i.uv).rgb;
+    bool fmv_split = (u_fsr.w >= 15.5f);
+    float fmv_mode = fmv_split ? (u_fsr.w - 16.0f) : u_fsr.w;
+    bool fmv_enh = (fmv_mode > 0.5f);
+    float fmv_norm_x = (i.uv.x - u_uv_rect.x) / max(u_uv_rect.z, 1e-5f);
+    bool fmv_left_raw = fmv_enh && fmv_split && (fmv_norm_x < 0.5f);
+    float3 c = (u_fsr.x > 0.5f || (fmv_enh && !fmv_left_raw)) ? sample_fsr_easu(i.uv) : g_src.Sample(g_samp, i.uv).rgb;
 
     // 0. Real-Time FMV Enhancer (24-bit MDEC only: 8x8 macroblock deblocking + edge-preserving de-ring + RCAS detail)
-    if (fmv_enh) {
-        bool is_2pass = (u_fsr.w > 2.5f);
-        bool strong = (!is_2pass && u_fsr.w > 1.5f);
+    if (fmv_enh && !fmv_left_raw) {
+        bool is_2pass = (fmv_mode > 2.5f);
+        bool strong = (!is_2pass && fmv_mode > 1.5f);
         float db_str = saturate(u_remaster.w);
         float sh_str = saturate(u_hdr.w);
 
@@ -492,6 +499,9 @@ float4 ps_present(VsOut i) : SV_Target {
         } else {
             c = deblocked;
         }
+    }
+    if (fmv_enh && fmv_split && abs(fmv_norm_x - 0.5f) < 0.0012f) {
+        c = float3(0.92f, 0.78f, 0.42f);
     }
 
     // 1. FXAA 3.11-Lite Edge Anti-Aliasing (smooths jagged 3D silhouettes, leaves low-contrast 2D text crisp)
@@ -2038,7 +2048,9 @@ bool present_composite_impl(ID3D11Device *dev, ID3D11DeviceContext *ctx,
         cb.fsr[0] = p.fsr_upscale ? 1.0f : 0.0f;
         cb.fsr[1] = (inv_tex_w > 0.0f) ? (1.0f / inv_tex_w) : 1.0f;
         cb.fsr[2] = (inv_tex_h > 0.0f) ? (1.0f / inv_tex_h) : 1.0f;
-        cb.fsr[3] = (p.is_fmv_24bit && p.fmv_upscale > 0) ? static_cast<float>(std::clamp(p.fmv_upscale, 0, 3)) : 0.0f;
+        cb.fsr[3] = (p.is_fmv_24bit && p.fmv_upscale > 0)
+            ? (static_cast<float>(std::clamp(p.fmv_upscale, 0, 3)) + (p.fmv_split_preview ? 16.0f : 0.0f))
+            : 0.0f;
         cb.remaster[0] = p.bloom;
         cb.remaster[1] = p.fxaa ? 1.0f : 0.0f;
         cb.remaster[2] = p.vignette;
@@ -2293,7 +2305,8 @@ bool GpuHwBackend::present_sw_direct(const std::uint32_t *rgba, int w, int h, co
             PresentCbData fcb{};
             fcb.uv_rect[0] = 0.0f; fcb.uv_rect[1] = 0.0f; fcb.uv_rect[2] = 1.0f; fcb.uv_rect[3] = 1.0f;
             fcb.extra[2] = inv_w; fcb.extra[3] = inv_h;
-            fcb.fsr[1] = static_cast<float>(w); fcb.fsr[2] = static_cast<float>(h); fcb.fsr[3] = 3.0f;
+            fcb.fsr[1] = static_cast<float>(w); fcb.fsr[2] = static_cast<float>(h);
+            fcb.fsr[3] = 3.0f + (p.fmv_split_preview ? 16.0f : 0.0f);
             fcb.remaster[3] = std::clamp(p.fmv_deblock, 0.0f, 1.0f);
             fcb.hdr[3] = std::clamp(p.fmv_sharpness, 0.0f, 1.0f);
             impl_->ctx->UpdateSubresource(impl_->pres_cbo.Get(), 0, nullptr, &fcb, 0, 0);

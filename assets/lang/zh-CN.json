@@ -867,6 +867,10 @@
     "launcher.settings.fmv_deblock": "FMV 去色块强度",
     "launcher.settings.fmv_deblock_tip": "控制播放 FMV 时对 8x8 MPEG-2 / MDEC 压缩色块和蚊式噪点的平滑强度 (0% = 关闭, 50% = 均衡, 100% = 最大)。",
     "launcher.settings.fmv_sharpness": "FMV 细节锐度",
-    "launcher.settings.fmv_sharpness_tip": "控制播放 FMV 时无光晕自适应边缘锐化的强度 (0% = 柔和影院, 50% = 均衡, 100% = 清晰细节)。"
+    "launcher.settings.fmv_sharpness_tip": "控制播放 FMV 时无光晕自适应边缘锐化的强度 (0% = 柔和影院, 50% = 均衡, 100% = 清晰细节)。",
+    "qm.graphics.fmv_split": "FMV 分屏对比预览",
+    "qm.graphics.fmv_split_on": "开启 (左: 原画 | 右: 增强)",
+    "qm.graphics.fmv_split_need_enh": "请先启用 FMV 实时增强",
+    "qm.graphics.fmv_split_tip": "仅限本次运行的调校辅助功能 (下次启动自动关闭)。用金色竖线将 FMV 左右对半分屏: 左侧原画，右侧增强效果。"
   }
 }

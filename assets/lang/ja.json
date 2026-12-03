@@ -867,6 +867,10 @@
     "launcher.settings.fmv_deblock": "FMV デブロック強度",
     "launcher.settings.fmv_deblock_tip": "FMV再生時の8x8 MPEG-2 / MDECブロックノイズやモスキートノイズの低減強度を調整します (0% = オフ、50% = 標準、100% = 最大)。",
     "launcher.settings.fmv_sharpness": "FMV ディテール鮮鋭度",
-    "launcher.settings.fmv_sharpness_tip": "FMV再生時のハローを抑えた輪郭シャープ化の強度を調整します (0% = ソフト、50% = 標準、100% = くっきり)。"
+    "launcher.settings.fmv_sharpness_tip": "FMV再生時のハローを抑えた輪郭シャープ化の強度を調整します (0% = ソフト、50% = 標準、100% = くっきり)。",
+    "qm.graphics.fmv_split": "FMV 画面分割比較",
+    "qm.graphics.fmv_split_on": "オン (左: 原画 | 右: 補正後)",
+    "qm.graphics.fmv_split_need_enh": "先に FMV 高画質化を有効にしてください",
+    "qm.graphics.fmv_split_tip": "現在のセッション限定の調整用機能です (次回起動時にオフ)。FMVを左右50/50で分割し、左に原画、右に補正後を表示します。"
   }
 }

@@ -867,6 +867,10 @@
     "launcher.settings.fmv_deblock": "FMV-Deblock-Starke",
     "launcher.settings.fmv_deblock_tip": "Steuert, wie stark 8x8-MPEG-2-/MDEC-Kompressionsblocke und Moskito-Rauschen in FMVs geglattet werden (0% = aus, 50% = ausgewogen, 100% = maximal).",
     "launcher.settings.fmv_sharpness": "FMV-Detailscharfe",
-    "launcher.settings.fmv_sharpness_tip": "Steuert die kontrastadaptive Kantenscharfung ohne Halos in FMVs (0% = weiches Kino, 50% = ausgewogen, 100% = scharfe Details)."
+    "launcher.settings.fmv_sharpness_tip": "Steuert die kontrastadaptive Kantenscharfung ohne Halos in FMVs (0% = weiches Kino, 50% = ausgewogen, 100% = scharfe Details).",
+    "qm.graphics.fmv_split": "FMV-Splitscreen-Vergleich",
+    "qm.graphics.fmv_split_on": "Ein (Links: Nativ | Rechts: Verbessert)",
+    "qm.graphics.fmv_split_need_enh": "Zuerst FMV-Verbesserung aktivieren",
+    "qm.graphics.fmv_split_tip": "Nur fur diese Sitzung (beim nachsten Start wieder aus). Teilt laufende FMVs 50/50 mit goldener Linie: links nativ, rechts verbessert."
   }
 }

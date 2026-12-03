@@ -6354,7 +6354,7 @@ bool present(const DisplaySource &src) {
     const std::uint32_t fmv_db_pct = static_cast<std::uint32_t>(std::clamp(vp.fmv_deblock, 0, 100));
     const std::uint32_t fmv_sh_pct = static_cast<std::uint32_t>(std::clamp(vp.fmv_sharpness, 0, 100));
     const std::uint32_t eff_fsr = (fmv_enh != 0u)
-        ? ((fmv_db_pct & 0x7Fu) | ((fmv_sh_pct & 0x7Fu) << 7u) | (1u << 14u))
+        ? ((fmv_db_pct & 0x7Fu) | ((fmv_sh_pct & 0x7Fu) << 7u) | (1u << 14u) | (vp.fmv_split_preview ? (1u << 15u) : 0u))
         : static_cast<std::uint32_t>(std::clamp(vp.fsr_upscale, 0, 2));
     const float eff_cas = std::clamp(vp.cas_sharpen, 0.0f, 1.0f);
     const std::uint32_t blit[36] = {
@@ -6955,7 +6955,7 @@ bool present_again() {
     const std::uint32_t fmv_db_pct = static_cast<std::uint32_t>(std::clamp(vp.fmv_deblock, 0, 100));
     const std::uint32_t fmv_sh_pct = static_cast<std::uint32_t>(std::clamp(vp.fmv_sharpness, 0, 100));
     const std::uint32_t eff_fsr = (fmv_enh != 0u)
-        ? ((fmv_db_pct & 0x7Fu) | ((fmv_sh_pct & 0x7Fu) << 7u) | (1u << 14u))
+        ? ((fmv_db_pct & 0x7Fu) | ((fmv_sh_pct & 0x7Fu) << 7u) | (1u << 14u) | (vp.fmv_split_preview ? (1u << 15u) : 0u))
         : static_cast<std::uint32_t>(std::clamp(vp.fsr_upscale, 0, 2));
     const float eff_cas = std::clamp(vp.cas_sharpen, 0.0f, 1.0f);
     const std::uint32_t tail[post::kBlitWords - 5] = {

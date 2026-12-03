@@ -42,6 +42,7 @@ public:
     int fmv_upscale = 0;                 // 0 = Off, 1 = Standard, 2 = Strong, 3 = Cinema (2-Pass Deblock)
     int fmv_deblock = 50;                // 0 .. 100 MDEC 8x8 macroblock deblock strength
     int fmv_sharpness = 50;              // 0 .. 100 clamped zero-halo RCAS edge sharpening
+    bool fmv_split_preview = false;      // Session-only 50/50 split compare (Left: Native | Right: Enhanced)
     float bloom = 0.0f;                  // 0.0 .. 1.0 Gothic Candlelight HDR Bloom (D3D11)
     bool fxaa = false;                   // Fast edge anti-aliasing (D3D11)
     float item_glow_strength = 0.0f;         // Mod-driven item glow base strength (0 = off, up to 1.5)

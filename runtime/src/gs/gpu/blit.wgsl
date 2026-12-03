@@ -655,6 +655,10 @@ fn fmv_sharp_strength() -> f32 {
     return 0.5;
 }
 
+fn fmv_split_preview() -> bool {
+    return (blit.fsr_upscale & (1u << 15u)) != 0u;
+}
+
 // Pass 1 of Cinema (2-Pass) Real-Time FMV Enhancer: runs at native MPEG-2 video resolution
 // (e.g. 512x448 or 640x448) so 8x8 DCT macroblock seams and mosquito noise are cleaned BEFORE
 // Pass 2 runs 12-tap directional EASU edge upscaling.
@@ -666,6 +670,9 @@ fn fs_fmv_deblock(in: VertexOut) -> @location(0) vec4<f32> {
     let uv_min = 0.5 * inv;
     let uv_max = vec2<f32>(1.0) - 0.5 * inv;
     let c = scene_linear(clamp(uv, uv_min, uv_max));
+    if (fmv_split_preview() && uv.x < 0.5) {
+        return vec4<f32>(c, 1.0);
+    }
     let db_str = fmv_deblock_strength();
     if (db_str <= 0.005) {
         return vec4<f32>(c, 1.0);
@@ -816,7 +823,15 @@ fn fs(in: VertexOut) -> @location(0) vec4<f32> {
     var used_sharp = false;
     var c: vec3<f32>;
     if (fmv_enh != 0u) {
-        c = fmv_enhance(uv, fmv_enh);
+        let split_on = fmv_split_preview();
+        let line_hw = max(1.0 / max(f32(blit.out_width), 1.0), 0.0008);
+        if (split_on && abs(uv.x - 0.5) < line_hw) {
+            c = vec3<f32>(0.92, 0.78, 0.42);
+        } else if (split_on && uv.x < 0.5) {
+            c = scene_linear(uv);
+        } else {
+            c = fmv_enhance(uv, fmv_enh);
+        }
         used_sharp = true;
     } else if ((blit.options & 8u) != 0u) {
         c = lanczos2_scene(uv);

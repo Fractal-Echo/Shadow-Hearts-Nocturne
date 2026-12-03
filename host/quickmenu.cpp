@@ -25,12 +25,12 @@ constexpr Command kMainCmds[kMainEntries] = {
 };
 constexpr const char *kMainKeys[kMainEntries] = {"F1", "Ctrl+Num", "Shift+Num", "", "F4", "F12", "", "", "", "", ""};
 
-// Settings > Graphics Tab (Beta toggle, Display, Resolution, Widescreen, FMV, 60 FPS, GPU Backend, HUD + Back = 25)
-constexpr int kGfxEntries = 25;
+// Settings > Graphics Tab (Beta toggle, Display, Resolution, Widescreen, FMV, 60 FPS, GPU Backend, HUD + Back = 26)
+constexpr int kGfxEntries = 26;
 constexpr Command kGfxCmds[kGfxEntries] = {
     Command::experimental_beta,
     Command::gfx_preset, Command::scale_pow2, Command::scale_custom_begin, Command::adaptive_scale, Command::present_mode,
-    Command::aspect, Command::true_widescreen, Command::fmv_keep_43, Command::fmv_upscale, Command::fmv_deblock, Command::fmv_sharpness, Command::gameplay_60fps, Command::hud_anchor, Command::fullscreen,
+    Command::aspect, Command::true_widescreen, Command::fmv_keep_43, Command::fmv_upscale, Command::fmv_deblock, Command::fmv_sharpness, Command::fmv_split_preview, Command::gameplay_60fps, Command::hud_anchor, Command::fullscreen,
     Command::gpu_adapter, Command::gpu_api, Command::gpu_submit, Command::gpu_binning,
     Command::perf_hud, Command::ring_hud, Command::strict_ring, Command::title_perf, Command::reset_graphics, Command::none
 };
@@ -71,12 +71,12 @@ constexpr Command kCtlCmds[kCtlEntries] = {
 };
 
 // PS1 (Koudelka) Settings Tabs — strictly PS1-specific + shared controls (zero PS2 settings)
-constexpr int kPs1GfxEntries = 19;
+constexpr int kPs1GfxEntries = 20;
 constexpr Command kPs1GfxCmds[kPs1GfxEntries] = {
     Command::experimental_beta,
     Command::ps1_renderer, Command::ps1_scale, Command::ps1_pgxp, Command::ps1_filter_3d, Command::anisotropy,
     Command::aspect, Command::fullscreen, Command::ps1_vsync, Command::sharp_2d,
-    Command::fmv_upscale, Command::fmv_deblock, Command::fmv_sharpness, Command::ps1_hdr_mode, Command::ps1_hdr_peak, Command::ps1_hdr_paper,
+    Command::fmv_upscale, Command::fmv_deblock, Command::fmv_sharpness, Command::fmv_split_preview, Command::ps1_hdr_mode, Command::ps1_hdr_peak, Command::ps1_hdr_paper,
     Command::perf_hud, Command::reset_graphics, Command::none
 };
 
@@ -107,6 +107,7 @@ bool is_beta_command(Command c) {
     case Command::fmv_upscale:
     case Command::fmv_deblock:
     case Command::fmv_sharpness:
+    case Command::fmv_split_preview:
     case Command::gameplay_60fps:
     case Command::ssaa_downsample:
     case Command::scanlines:
@@ -386,7 +387,7 @@ bool is_side_command(Command c) {
     case Command::experimental_beta:
     case Command::gfx_preset: case Command::scale_pow2: case Command::adaptive_scale: case Command::present_mode:
     case Command::look: case Command::sharp_2d: case Command::sharp_3d: case Command::anisotropy:
-    case Command::force_bilinear_3d: case Command::ssaa_downsample: case Command::fmv_keep_43: case Command::fmv_upscale: case Command::fmv_deblock: case Command::fmv_sharpness: case Command::gameplay_60fps:
+    case Command::force_bilinear_3d: case Command::ssaa_downsample: case Command::fmv_keep_43: case Command::fmv_upscale: case Command::fmv_deblock: case Command::fmv_sharpness: case Command::fmv_split_preview: case Command::gameplay_60fps:
     case Command::fsr_upscale: case Command::cas_sharpen: case Command::aa_mode: case Command::lod_bias:
     case Command::aspect: case Command::true_widescreen: case Command::hud_anchor: case Command::brightness:
     case Command::contrast: case Command::saturation: case Command::color_temp: case Command::gamma: case Command::scanlines:
@@ -588,6 +589,18 @@ SettingRowInfo describe_setting_row(SettingsTab tab, int i, const Values &v, boo
             r.value = std::to_string(std::clamp(v.fmv_sharpness, 0, 100)) + "%";
             r.help = nocturne::i18n::tr("launcher.settings.fmv_sharpness_tip",
                 "Controls zero-halo contrast-adaptive edge sharpening during FMVs (0% = soft cinema, 50% = balanced, 100% = crisp detail).");
+            return r;
+        case Command::fmv_split_preview:
+            r.label = "[BETA] " + nocturne::i18n::tr("qm.graphics.fmv_split", "FMV Split-Screen Compare");
+            r.kind = WidgetKind::toggle;
+            r.toggle_on = (v.fmv_upscale > 0) && v.fmv_split_preview;
+            r.value = (v.fmv_upscale <= 0)
+                ? nocturne::i18n::tr("qm.graphics.fmv_split_need_enh", "Enable FMV Enhancer First")
+                : (v.fmv_split_preview
+                    ? nocturne::i18n::tr("qm.graphics.fmv_split_on", "On (Left: Native | Right: Enhanced)")
+                    : nocturne::i18n::tr("qm.common.off", "Off"));
+            r.help = nocturne::i18n::tr("qm.graphics.fmv_split_tip",
+                "Session-only tuning aid (resets Off on next launch). Splits live FMVs 50/50 with a gold divider: left half untouched native video, right half enhanced.");
             return r;
         case Command::gameplay_60fps:
             r.label = "[BETA] " + nocturne::i18n::tr("launcher.settings.gameplay_60fps", "60 FPS Gameplay");

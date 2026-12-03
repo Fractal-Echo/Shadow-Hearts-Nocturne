@@ -490,12 +490,15 @@ void test_pgxp_and_d3d11_hw_renderer() {
         check_eq("PS1 default fmv_upscale == 0 (Off)", static_cast<std::uint32_t>(def_gpu.fmv_upscale), 0u);
         check_eq("PS1 default fmv_deblock == 50", static_cast<std::uint32_t>(def_gpu.fmv_deblock), 50u);
         check_eq("PS1 default fmv_sharpness == 50", static_cast<std::uint32_t>(def_gpu.fmv_sharpness), 50u);
+        check_eq("PS1 default fmv_split_preview == 0 (Off)", def_gpu.fmv_split_preview ? 1u : 0u, 0u);
         def_gpu.fmv_upscale = 3;
         def_gpu.fmv_deblock = 80;
         def_gpu.fmv_sharpness = 30;
+        def_gpu.fmv_split_preview = true;
         check_eq("PS1 fmv_upscale accepts Cinema 2-Pass (3)", static_cast<std::uint32_t>(def_gpu.fmv_upscale), 3u);
         check_eq("PS1 fmv_deblock accepts 80", static_cast<std::uint32_t>(def_gpu.fmv_deblock), 80u);
         check_eq("PS1 fmv_sharpness accepts 30", static_cast<std::uint32_t>(def_gpu.fmv_sharpness), 30u);
+        check_eq("PS1 fmv_split_preview accepts true", def_gpu.fmv_split_preview ? 1u : 0u, 1u);
     }
 }
 

@@ -91,6 +91,7 @@ public:
         int fmv_upscale = 0;        // 0=Off, 1=Standard, 2=Strong, 3=Cinema (2-Pass Deblock)
         float fmv_deblock = 0.5f;   // 0..1 MDEC 8x8 macroblock deblock strength
         float fmv_sharpness = 0.5f; // 0..1 clamped zero-halo RCAS detail sharpening
+        bool fmv_split_preview = false; // Session-only 50/50 split compare (Left: Native | Right: Enhanced)
         bool is_fmv_24bit = false;  // true while PS1 24-bit MDEC FMV is active
         float bloom = 0.0f;         // 0.0 .. 1.0 (Gothic Candlelight HDR Bloom)
         bool fxaa = false;          // Fast edge anti-aliasing

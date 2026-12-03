@@ -867,6 +867,10 @@
     "launcher.settings.fmv_deblock": "Intensidad de desbloqueo FMV",
     "launcher.settings.fmv_deblock_tip": "Controla cuanto se suavizan los bloques de compresion 8x8 MPEG-2 / MDEC y el ruido mosquito en los FMV (0% = desactivado, 50% = equilibrado, 100% = maximo).",
     "launcher.settings.fmv_sharpness": "Nitidez de detalle FMV",
-    "launcher.settings.fmv_sharpness_tip": "Controla el enfoque adaptativo sin halos en los bordes durante los FMV (0% = cine suave, 50% = equilibrado, 100% = detalle nitido)."
+    "launcher.settings.fmv_sharpness_tip": "Controla el enfoque adaptativo sin halos en los bordes durante los FMV (0% = cine suave, 50% = equilibrado, 100% = detalle nitido).",
+    "qm.graphics.fmv_split": "Comparativa dividida FMV",
+    "qm.graphics.fmv_split_on": "Activada (Izq.: Nativo | Der.: Mejorado)",
+    "qm.graphics.fmv_split_need_enh": "Activa el mejorador FMV primero",
+    "qm.graphics.fmv_split_tip": "Ayuda de ajuste solo para esta sesion (se desactiva al reiniciar). Divide los FMV 50/50 con una linea dorada: izquierda video nativo, derecha mejorado."
   }
 }

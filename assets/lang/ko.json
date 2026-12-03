@@ -867,6 +867,10 @@
     "launcher.settings.fmv_deblock": "FMV 디블록 강도",
     "launcher.settings.fmv_deblock_tip": "FMV 재생 시 8x8 MPEG-2 / MDEC 압축 블록과 모스키토 노이즈를 완화하는 강도를 조절합니다 (0% = 끔, 50% = 균형, 100% = 최대).",
     "launcher.settings.fmv_sharpness": "FMV 디테일 선명도",
-    "launcher.settings.fmv_sharpness_tip": "FMV 재생 시 헤일로 없는 대비 적응형 윤곽 선명화 강도를 조절합니다 (0% = 부드러운 시네마, 50% = 균형, 100% = 선명한 디테일)."
+    "launcher.settings.fmv_sharpness_tip": "FMV 재생 시 헤일로 없는 대비 적응형 윤곽 선명화 강도를 조절합니다 (0% = 부드러운 시네마, 50% = 균형, 100% = 선명한 디테일).",
+    "qm.graphics.fmv_split": "FMV 화면 분할 비교",
+    "qm.graphics.fmv_split_on": "켜짐 (왼쪽: 원본 | 오른쪽: 향상)",
+    "qm.graphics.fmv_split_need_enh": "먼저 FMV 화질 향상을 켜세요",
+    "qm.graphics.fmv_split_tip": "현재 세션 전용 조정 도구입니다 (다음 실행 시 꺼짐). FMV를 50/50으로 나누어 왼쪽은 원본, 오른쪽은 향상된 화면으로 비교합니다."
   }
 }
