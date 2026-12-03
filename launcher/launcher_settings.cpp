@@ -1522,7 +1522,7 @@ void LauncherApp::render_quick_update_modal(ID2D1RenderTarget *rt, float w, floa
     hover_credit_active_ = false;
     has_clip_rect_ = false;
 
-    const float mw = std::min(560.0f, w - 64.0f);
+    const float mw = std::min(600.0f, w - 64.0f);
     const float mh = failed ? 256.0f : 224.0f;
     const float mx = (w - mw) * 0.5f;
     const float my = (h - mh) * 0.5f;
@@ -1573,9 +1573,11 @@ void LauncherApp::render_quick_update_modal(ID2D1RenderTarget *rt, float w, floa
         draw_text(rt, err, fmt_body_, D2D1::RectF(ix, cy, ix + iw, cy + 88.0f), pal.text,
                   DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_NEAR, false);
         const float by = my + mh - 56.0f;
-        const float bw = (iw - 12.0f) * 0.5f;
+        const float gap = 10.0f;
+        const float bw = (iw - gap * 2.0f) / 3.0f;
         const D2D1_RECT_F r_retry{ix, by, ix + bw, by + 36.0f};
-        const D2D1_RECT_F r_close{ix + bw + 12.0f, by, ix + iw, by + 36.0f};
+        const D2D1_RECT_F r_cli{ix + bw + gap, by, ix + bw * 2.0f + gap, by + 36.0f};
+        const D2D1_RECT_F r_close{ix + (bw + gap) * 2.0f, by, ix + iw, by + 36.0f};
         draw_button(rt, "qupd_retry", r_retry,
                     nocturne::i18n::tr("launcher.updates.modal_retry", "Retry Update"),
                     with_a(pal.accent_crimson, 0.78f), pal.accent, pal.text, true, [this]() {
@@ -1583,6 +1585,42 @@ void LauncherApp::render_quick_update_modal(ID2D1RenderTarget *rt, float w, floa
                         start_quick_update();
                     });
         register_tooltip(r_retry, nocturne::i18n::tr("launcher.updates.modal_retry_tip", "Retry downloading and verifying the update."));
+        draw_button(rt, "qupd_cli", r_cli,
+                    nocturne::i18n::tr("launcher.updates.modal_cli", "Console Updater"),
+                    pal.card_hover, pal.border_hi, pal.text, false, [this]() {
+                        audio_.play(SoundCue::Click);
+                        std::error_code ec;
+                        const std::wstring wch = (global_cfg_.update_channel == "nightly") ? L"nightly" : L"main";
+                        const std::filesystem::path sr = state_.paths.scripts_root.empty() ? state_.paths.root_dir : state_.paths.scripts_root;
+                        wchar_t self_exe_buf[MAX_PATH * 4] = {};
+                        GetModuleFileNameW(nullptr, self_exe_buf, static_cast<DWORD>(std::size(self_exe_buf)));
+                        const std::wstring self_exe(self_exe_buf);
+                        if (!state_.paths.build_cmd.empty() && std::filesystem::is_regular_file(state_.paths.build_cmd, ec)) {
+                            std::wstring params = L"/c \"timeout /t 1 /nobreak >nul & call \"" +
+                                                  state_.paths.build_cmd.wstring() + L"\" update --relaunch --channel " + wch;
+                            if (!self_exe.empty()) {
+                                params += L" --launcher-exe \"" + self_exe + L"\"";
+                            }
+                            params += L"\"";
+                            ShellExecuteW(nullptr, L"open", L"cmd.exe", params.c_str(), sr.c_str(), SW_SHOWNORMAL);
+                            if (hwnd_) PostMessageW(hwnd_, WM_CLOSE, 0, 0);
+                        } else if (!state_.paths.update_script.empty() && std::filesystem::is_regular_file(state_.paths.update_script, ec)) {
+                            const std::filesystem::path py = sr / "tools" / "portable" / "python" / "python.exe";
+                            const std::wstring py_exe = std::filesystem::is_regular_file(py, ec) ? py.wstring() : L"python.exe";
+                            std::wstring params = L"-X utf8 -u \"" + state_.paths.update_script.wstring() +
+                                                  L"\" --relaunch --channel " + wch;
+                            if (!self_exe.empty()) {
+                                params += L" --launcher-exe \"" + self_exe + L"\"";
+                            }
+                            ShellExecuteW(nullptr, L"open", py_exe.c_str(), params.c_str(), sr.c_str(), SW_SHOWNORMAL);
+                            if (hwnd_) PostMessageW(hwnd_, WM_CLOSE, 0, 0);
+                        } else {
+                            show_toast(nocturne::i18n::tr("launcher.updates.missing_toast",
+                                "Updater script not found — re-run Install Shadow Hearts Nocturne.cmd (saves preserved) or check launcher.ini."));
+                        }
+                    });
+        register_tooltip(r_cli, nocturne::i18n::tr("launcher.updates.modal_cli_tip",
+                         "Close the Launcher and run the visible Setup Command Manager updater (saves & mods preserved)."));
         draw_button(rt, "qupd_close", r_close,
                     nocturne::i18n::tr("launcher.updates.modal_close", "Close"),
                     pal.card_bg, pal.border, pal.text_dim, false, [this]() {

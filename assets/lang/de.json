@@ -649,6 +649,8 @@
     "launcher.updates.modal_note": "Download & Prüfung laufen im Launcher — kurzes Schließen (~0,5s) nur zum Dateitausch und Neustart.",
     "launcher.updates.modal_retry": "Erneut versuchen",
     "launcher.updates.modal_retry_tip": "Download und Prüfung des Updates erneut starten.",
+    "launcher.updates.modal_cli": "Konsolen-Updater",
+    "launcher.updates.modal_cli_tip": "Schließt den Launcher und startet den sichtbaren Setup-Konsolen-Updater (Spielstände & Mods bleiben erhalten).",
     "launcher.updates.modal_close": "Schließen",
     "launcher.updates.modal_close_tip": "Fehlerdialog schließen.",
     "launcher.settings.kdl_pad_modern": "Modernisiertes Gamepad-Layout",

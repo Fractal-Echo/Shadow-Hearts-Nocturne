@@ -649,6 +649,8 @@
     "launcher.updates.modal_note": "Téléchargement et vérification dans le Launcher — fermeture brève (~0,5s) pour appliquer et redémarrer.",
     "launcher.updates.modal_retry": "Réessayer",
     "launcher.updates.modal_retry_tip": "Réessayer le téléchargement et la vérification.",
+    "launcher.updates.modal_cli": "MàJ Console",
+    "launcher.updates.modal_cli_tip": "Ferme le Lanceur et exécute le programme de mise à jour en console du Gestionnaire d’installation (sauvegardes et mods préservés).",
     "launcher.updates.modal_close": "Fermer",
     "launcher.updates.modal_close_tip": "Fermer cette boîte d'erreur.",
     "launcher.settings.kdl_pad_modern": "Manette modernisée",

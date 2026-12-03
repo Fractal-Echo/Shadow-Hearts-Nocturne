@@ -649,6 +649,8 @@
     "launcher.updates.modal_note": "Download e verifica nel Launcher — si chiuderà brevemente (~0.5s) per sostituire i file e riavviarsi.",
     "launcher.updates.modal_retry": "Riprova",
     "launcher.updates.modal_retry_tip": "Riprova a scaricare e verificare l'aggiornamento.",
+    "launcher.updates.modal_cli": "Updater Console",
+    "launcher.updates.modal_cli_tip": "Chiude il Launcher e avvia il programma di aggiornamento da console del Gestore di Configurazione (salvataggi e mod preservati).",
     "launcher.updates.modal_close": "Chiudi",
     "launcher.updates.modal_close_tip": "Chiudi questa finestra di errore.",
     "launcher.settings.kdl_pad_modern": "Layout Gamepad Modernizzato",

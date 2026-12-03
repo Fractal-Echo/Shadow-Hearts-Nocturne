@@ -649,6 +649,8 @@
     "launcher.updates.modal_note": "正在启动器内直接下载并校验 — 稍后将短暂关闭（约 0.5 秒）以替换文件并自动重启。",
     "launcher.updates.modal_retry": "重试更新",
     "launcher.updates.modal_retry_tip": "重新尝试下载并校验本次更新。",
+    "launcher.updates.modal_cli": "控制台更新器",
+    "launcher.updates.modal_cli_tip": "关闭启动器并运行可见的安装命令管理器更新程序（保留存档与 Mod）。",
     "launcher.updates.modal_close": "关闭",
     "launcher.updates.modal_close_tip": "关闭此更新错误对话框。",
     "launcher.settings.kdl_pad_modern": "现代手柄键位布局",

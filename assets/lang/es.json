@@ -649,6 +649,8 @@
     "launcher.updates.modal_note": "Descargando y verificando dentro del Launcher — se cerrará brevemente (~0.5s) para aplicar los archivos y reiniciar.",
     "launcher.updates.modal_retry": "Reintentar",
     "launcher.updates.modal_retry_tip": "Volver a descargar y verificar la actualización.",
+    "launcher.updates.modal_cli": "Actualizador CLI",
+    "launcher.updates.modal_cli_tip": "Cierra el Lanzador y ejecuta el actualizador en consola del Gestor de Instalación (partidas y mods preservados).",
     "launcher.updates.modal_close": "Cerrar",
     "launcher.updates.modal_close_tip": "Cerrar este aviso de error.",
     "launcher.settings.kdl_pad_modern": "Mando modernizado",

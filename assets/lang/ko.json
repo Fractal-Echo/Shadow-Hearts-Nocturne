@@ -649,6 +649,8 @@
     "launcher.updates.modal_note": "런처 내부에서 다운로드 및 검증 중입니다 — 파일 교체 및 재시작을 위해 잠시(~0.5초) 닫힙니다.",
     "launcher.updates.modal_retry": "업데이트 재시도",
     "launcher.updates.modal_retry_tip": "업데이트 다운로드 및 검증을 다시 시도합니다.",
+    "launcher.updates.modal_cli": "콘솔 업데이터",
+    "launcher.updates.modal_cli_tip": "런처를 닫고 Setup Command Manager 콘솔 업데이터를 실행합니다(세이브 및 모드 보존).",
     "launcher.updates.modal_close": "닫기",
     "launcher.updates.modal_close_tip": "이 업데이트 오류 대화 상자를 닫습니다.",
     "launcher.settings.kdl_pad_modern": "현대식 게임패드 배치",

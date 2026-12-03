@@ -649,6 +649,8 @@
     "launcher.updates.modal_note": "Downloading & verifying inside the Launcher — it will close briefly (~0.5s) to swap files and restart.",
     "launcher.updates.modal_retry": "Retry Update",
     "launcher.updates.modal_retry_tip": "Retry downloading and verifying the update.",
+    "launcher.updates.modal_cli": "Console Updater",
+    "launcher.updates.modal_cli_tip": "Close the Launcher and run the visible Setup Command Manager updater (saves & mods preserved).",
     "launcher.updates.modal_close": "Close",
     "launcher.updates.modal_close_tip": "Dismiss this update error dialog.",
     "launcher.settings.kdl_pad_modern": "Modernized Gamepad Layout",

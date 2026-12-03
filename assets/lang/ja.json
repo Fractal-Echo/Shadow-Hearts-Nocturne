@@ -649,6 +649,8 @@
     "launcher.updates.modal_note": "ランチャー内でダウンロードと検証を行い、ファイル入替と再起動のため一瞬（約0.5秒）だけ閉じます。",
     "launcher.updates.modal_retry": "再試行",
     "launcher.updates.modal_retry_tip": "更新のダウンロードと検証を再試行します。",
+    "launcher.updates.modal_cli": "コンソール更新",
+    "launcher.updates.modal_cli_tip": "ランチャーを閉じて、セットアップコマンドマネージャーのコンソール更新を実行します（セーブ・MOD保持）。",
     "launcher.updates.modal_close": "閉じる",
     "launcher.updates.modal_close_tip": "このエラー表示を閉じます。",
     "launcher.settings.kdl_pad_modern": "モダンコントローラー配置",

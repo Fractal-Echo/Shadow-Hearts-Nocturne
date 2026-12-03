@@ -649,6 +649,8 @@
     "launcher.updates.modal_note": "Загрузка и проверка выполняются внутри лаунчера — он ненадолго закроется (~0.5 с) для замены файлов и перезапуска.",
     "launcher.updates.modal_retry": "Повторить обновление",
     "launcher.updates.modal_retry_tip": "Повторить загрузку и проверку обновления.",
+    "launcher.updates.modal_cli": "Консольный апдейтер",
+    "launcher.updates.modal_cli_tip": "Закрыть лаунчер и запустить консольный обновлятель Setup Command Manager (сохранения и моды сохраняются).",
     "launcher.updates.modal_close": "Закрыть",
     "launcher.updates.modal_close_tip": "Закрыть это окно ошибки обновления.",
     "launcher.settings.kdl_pad_modern": "Современная раскладка геймпада",
