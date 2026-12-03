@@ -2398,6 +2398,10 @@ int main(int argc, char **argv) {
         list_scroll = std::clamp(list_scroll, 0, max_s);
     };
 
+    debug_hud::Snapshot kdl_frozen_debug_snap;
+    debug_hud::FrameTimeHistory kdl_frozen_debug_hist;
+    bool kdl_frozen_debug_valid = false;
+
     auto set_menu_open = [&](bool open) {
         menu_open = open;
         capturing_key_row = -1;
@@ -2409,6 +2413,7 @@ int main(int argc, char **argv) {
             invalidate_slot_preview();
         } else {
             qm.close();
+            kdl_frozen_debug_valid = false;
         }
         sound_pipe.set_paused(menu_open && !coop_session.active());
     };
@@ -4660,7 +4665,7 @@ int main(int argc, char **argv) {
                 (!kdl_mod_engine.hud_widgets().empty() || !kdl_mod_engine.canvas_cmds().empty());
             const bool show_mod_dev = !menu_open && kdl_mod_engine.dev_mode() && kdl_mod_inspector_open;
             const bool show_coop_ov = !photo_mode && !menu_open && coop_overlay.has_visible_content(coop_session);
-            const bool show_debug_full = !photo_mode && !menu_open && (cfg.perf_hud == 2);
+            const bool show_debug_full = !photo_mode && (cfg.perf_hud == 2);
             const bool toast_active = !toast_msg.empty() && now < toast_until;
             const bool need_full_ui = menu_open || trophy_toast || show_photo_bar || show_mod_hud || show_mod_dev || show_coop_ov || show_debug_full;
             const bool need_hud_strip = !need_full_ui && ((!photo_mode && (cfg.perf_hud == 1 || turbo_active)) || toast_active);
@@ -4708,12 +4713,27 @@ int main(int argc, char **argv) {
                                    sys.cdrom.active_disc(), gpu.scale, toast_msg, toast_until, now,
                                    coop_session.active() ? coop_session.kdl_turn_diag() : std::string());
                 if (show_debug_full) {
-                    kdl_proc_sampler.sample(now, kdl_cpu_pct, kdl_ram_mb);
-                    const auto snap = build_psx_debug_hud_snapshot(
-                        win_w, win_h, fps_smooth, kdl_cpu_pct, kdl_ram_mb, kdl_total_frames,
-                        turbo_active, turbo_mul, cfg, vex, sys, gpu, mdec, spu, sound_pipe,
-                        kdl_mod_engine, coop_session, controller, kdl_frame_hist);
-                    debug_hud::draw_full(ui_surf, snap, kdl_frame_hist, 0);
+                    if (menu_open) {
+                        if (!kdl_frozen_debug_valid) {
+                            kdl_proc_sampler.sample(now, kdl_cpu_pct, kdl_ram_mb);
+                            kdl_frozen_debug_snap = build_psx_debug_hud_snapshot(
+                                win_w, win_h, fps_smooth, kdl_cpu_pct, kdl_ram_mb, kdl_total_frames,
+                                turbo_active, turbo_mul, cfg, vex, sys, gpu, mdec, spu, sound_pipe,
+                                kdl_mod_engine, coop_session, controller, kdl_frame_hist);
+                            kdl_frozen_debug_snap.subtitle += "  •  FROZEN";
+                            kdl_frozen_debug_hist = kdl_frame_hist;
+                            kdl_frozen_debug_valid = true;
+                        }
+                        debug_hud::draw_full(ui_surf, kdl_frozen_debug_snap, kdl_frozen_debug_hist, 0);
+                    } else {
+                        kdl_frozen_debug_valid = false;
+                        kdl_proc_sampler.sample(now, kdl_cpu_pct, kdl_ram_mb);
+                        const auto snap = build_psx_debug_hud_snapshot(
+                            win_w, win_h, fps_smooth, kdl_cpu_pct, kdl_ram_mb, kdl_total_frames,
+                            turbo_active, turbo_mul, cfg, vex, sys, gpu, mdec, spu, sound_pipe,
+                            kdl_mod_engine, coop_session, controller, kdl_frame_hist);
+                        debug_hud::draw_full(ui_surf, snap, kdl_frame_hist, 0);
+                    }
                 }
                 if (trophy_toast) kdl_trophies.draw_active_toast(ui_surf, cfg.toast_theme, now);
                 if (show_photo_bar) {
@@ -4790,7 +4810,7 @@ int main(int argc, char **argv) {
                 (!kdl_mod_engine.hud_widgets().empty() || !kdl_mod_engine.canvas_cmds().empty());
             const bool show_mod_dev = !menu_open && kdl_mod_engine.dev_mode() && kdl_mod_inspector_open;
             const bool show_coop_ov = !photo_mode && !menu_open && coop_overlay.has_visible_content(coop_session);
-            const bool show_debug_full = !photo_mode && !menu_open && (cfg.perf_hud == 2);
+            const bool show_debug_full = !photo_mode && (cfg.perf_hud == 2);
             const bool toast_active = !toast_msg.empty() && now < toast_until;
             const bool need_full_ui = menu_open || trophy_toast || show_photo_bar || show_mod_hud || show_mod_dev || show_coop_ov || show_debug_full;
             const bool need_hud_strip = !need_full_ui && ((!photo_mode && (cfg.perf_hud == 1 || turbo_active)) || toast_active);
@@ -4846,12 +4866,27 @@ int main(int argc, char **argv) {
                                    sys.cdrom.active_disc(), gpu.scale, toast_msg, toast_until, now,
                                    coop_session.active() ? coop_session.kdl_turn_diag() : std::string());
                 if (show_debug_full) {
-                    kdl_proc_sampler.sample(now, kdl_cpu_pct, kdl_ram_mb);
-                    const auto snap = build_psx_debug_hud_snapshot(
-                        win_w, win_h, fps_smooth, kdl_cpu_pct, kdl_ram_mb, kdl_total_frames,
-                        turbo_active, turbo_mul, cfg, vex, sys, gpu, mdec, spu, sound_pipe,
-                        kdl_mod_engine, coop_session, controller, kdl_frame_hist);
-                    debug_hud::draw_full(ui_surf, snap, kdl_frame_hist, 0);
+                    if (menu_open) {
+                        if (!kdl_frozen_debug_valid) {
+                            kdl_proc_sampler.sample(now, kdl_cpu_pct, kdl_ram_mb);
+                            kdl_frozen_debug_snap = build_psx_debug_hud_snapshot(
+                                win_w, win_h, fps_smooth, kdl_cpu_pct, kdl_ram_mb, kdl_total_frames,
+                                turbo_active, turbo_mul, cfg, vex, sys, gpu, mdec, spu, sound_pipe,
+                                kdl_mod_engine, coop_session, controller, kdl_frame_hist);
+                            kdl_frozen_debug_snap.subtitle += "  •  FROZEN";
+                            kdl_frozen_debug_hist = kdl_frame_hist;
+                            kdl_frozen_debug_valid = true;
+                        }
+                        debug_hud::draw_full(ui_surf, kdl_frozen_debug_snap, kdl_frozen_debug_hist, 0);
+                    } else {
+                        kdl_frozen_debug_valid = false;
+                        kdl_proc_sampler.sample(now, kdl_cpu_pct, kdl_ram_mb);
+                        const auto snap = build_psx_debug_hud_snapshot(
+                            win_w, win_h, fps_smooth, kdl_cpu_pct, kdl_ram_mb, kdl_total_frames,
+                            turbo_active, turbo_mul, cfg, vex, sys, gpu, mdec, spu, sound_pipe,
+                            kdl_mod_engine, coop_session, controller, kdl_frame_hist);
+                        debug_hud::draw_full(ui_surf, snap, kdl_frame_hist, 0);
+                    }
                 }
                 if (trophy_toast) {
                     kdl_trophies.draw_active_toast(ui_surf, cfg.toast_theme, now);

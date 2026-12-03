@@ -1955,13 +1955,19 @@ debug_hud::Snapshot build_ps2_debug_hud_snapshot(int win_w, int win_h) {
 
 // Makes the panel (the menu, Photo Mode bar, the note after it, or the compact corner FPS/Turbo HUD) for the window's size and hands it to the one who draws (or takes it away).
 void menu_paint(bool show_again) {
+    static debug_hud::Snapshot s_frozen_debug_snap;
+    static debug_hud::FrameTimeHistory s_frozen_debug_hist;
+    static bool s_frozen_debug_valid = false;
     if (show_again) g_menu_redraw = true;
     const bool photo_bar = g_photo_mode && !g_menu.is_open() && g_photo_show_bar;
     const bool coop_hud = !g_menu.is_open() && !g_photo_mode && g_note_text.empty() && g_coop.active() && g_coop.settings().show_hud;
     const bool coop_ov_want = !g_menu.is_open() && !g_photo_mode && g_coop_overlay.has_visible_content(g_coop);
-    const bool debug_full_want = !g_menu.is_open() && !g_photo_mode && g_note_text.empty() && (g_perf_hud == 2);
+    const bool debug_full_want = !g_photo_mode && g_note_text.empty() && (g_perf_hud == 2);
     const bool hud_want = !g_menu.is_open() && !g_photo_mode && g_note_text.empty() && !debug_full_want &&
                           ((g_perf_hud == 1) || g_ring_hud || g_strict_ring || turbo_active_now() || turbo_paused_for_ring_now()) && !g_hud_text.empty();
+    if (!g_menu.is_open()) {
+        s_frozen_debug_valid = false;
+    }
     bool mod_hud_want = false;
     bool mod_dev_want = false;
     {
@@ -2202,16 +2208,26 @@ void menu_paint(bool show_again) {
     }
     if ((mod_hud_want || mod_dev_want || coop_ov_want || debug_full_want || (coop_hud && hud_want)) &&
         g_menu_picture.width > 0 && g_menu_picture.height > 0) {
-        if (g_menu_picture.x != 0 || g_menu_picture.y != 0 || g_menu_picture.width != w || g_menu_picture.height != h) {
+        if (g_menu.is_open() && debug_full_want) {
+            if (!s_frozen_debug_valid) {
+                s_frozen_debug_snap = build_ps2_debug_hud_snapshot(w, h);
+                s_frozen_debug_snap.subtitle += "  •  FROZEN";
+                s_frozen_debug_hist = g_debug_frame_hist;
+                s_frozen_debug_valid = true;
+            }
+            // Composite the frozen F10 Debug HUD onto the full window first, then blend the centered F1 menu on top
+            // so stats stay bright & readable on the sides while F1 controls are never obscured on narrow screens.
             std::vector<std::uint32_t> full(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), 0u);
+            ui_draw::Surface msurf(full.data(), w, h);
+            debug_hud::draw_full(msurf, s_frozen_debug_snap, s_frozen_debug_hist, 0);
             for (int ry = 0; ry < g_menu_picture.height; ++ry) {
                 const int dy = g_menu_picture.y + ry;
                 if (dy < 0 || dy >= h) continue;
                 for (int rx = 0; rx < g_menu_picture.width; ++rx) {
                     const int dx = g_menu_picture.x + rx;
                     if (dx < 0 || dx >= w) continue;
-                    full[static_cast<std::size_t>(dy) * static_cast<std::size_t>(w) + static_cast<std::size_t>(dx)] =
-                        g_menu_picture.rgba[static_cast<std::size_t>(ry) * static_cast<std::size_t>(g_menu_picture.width) + static_cast<std::size_t>(rx)];
+                    const std::uint32_t px = g_menu_picture.rgba[static_cast<std::size_t>(ry) * static_cast<std::size_t>(g_menu_picture.width) + static_cast<std::size_t>(rx)];
+                    if ((px >> 24) != 0u) msurf.blend_px(dx, dy, px);
                 }
             }
             g_menu_picture.rgba.swap(full);
@@ -2219,33 +2235,52 @@ void menu_paint(bool show_again) {
             g_menu_picture.y = 0;
             g_menu_picture.width = w;
             g_menu_picture.height = h;
-        }
-        ui_draw::Surface msurf(g_menu_picture.rgba.data(), g_menu_picture.width, g_menu_picture.height);
-        if (mod_hud_want || mod_dev_want) {
-            std::lock_guard<std::mutex> mlk(g_mod_mutex);
-            if (mod_hud_want) {
-                mod_overlays::draw_canvas_commands(msurf, g_mod_engine.canvas_cmds());
-                mod_overlays::draw_hud_widgets(msurf, g_mod_engine.hud_widgets());
+        } else {
+            if (g_menu_picture.x != 0 || g_menu_picture.y != 0 || g_menu_picture.width != w || g_menu_picture.height != h) {
+                std::vector<std::uint32_t> full(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), 0u);
+                for (int ry = 0; ry < g_menu_picture.height; ++ry) {
+                    const int dy = g_menu_picture.y + ry;
+                    if (dy < 0 || dy >= h) continue;
+                    for (int rx = 0; rx < g_menu_picture.width; ++rx) {
+                        const int dx = g_menu_picture.x + rx;
+                        if (dx < 0 || dx >= w) continue;
+                        full[static_cast<std::size_t>(dy) * static_cast<std::size_t>(w) + static_cast<std::size_t>(dx)] =
+                            g_menu_picture.rgba[static_cast<std::size_t>(ry) * static_cast<std::size_t>(g_menu_picture.width) + static_cast<std::size_t>(rx)];
+                    }
+                }
+                g_menu_picture.rgba.swap(full);
+                g_menu_picture.x = 0;
+                g_menu_picture.y = 0;
+                g_menu_picture.width = w;
+                g_menu_picture.height = h;
             }
-            if (mod_dev_want) mod_overlays::draw_dev_inspector(msurf, g_mod_engine, ps2::g_ram, ps2::kRamSize);
-        }
-        if (coop_ov_want) {
-            g_coop_overlay.draw(msurf, g_coop);
-        }
-        if (debug_full_want) {
-            const auto snap = build_ps2_debug_hud_snapshot(w, h);
-            debug_hud::draw_full(msurf, snap, g_debug_frame_hist, 0);
-        } else if (coop_hud && hud_want) {
-            quickmenu::Picture pill;
-            quickmenu::Menu::draw_perf_hud(w, h, g_hud_text, turbo_active_now(), pill);
-            for (int ry = 0; ry < pill.height; ++ry) {
-                const int dy = pill.y + ry;
-                if (dy < 0 || dy >= h) continue;
-                for (int rx = 0; rx < pill.width; ++rx) {
-                    const int dx = pill.x + rx;
-                    if (dx < 0 || dx >= w) continue;
-                    const std::uint32_t px = pill.rgba[static_cast<std::size_t>(ry) * static_cast<std::size_t>(pill.width) + static_cast<std::size_t>(rx)];
-                    if ((px >> 24) != 0u) msurf.blend_px(dx, dy, px);
+            ui_draw::Surface msurf(g_menu_picture.rgba.data(), g_menu_picture.width, g_menu_picture.height);
+            if (mod_hud_want || mod_dev_want) {
+                std::lock_guard<std::mutex> mlk(g_mod_mutex);
+                if (mod_hud_want) {
+                    mod_overlays::draw_canvas_commands(msurf, g_mod_engine.canvas_cmds());
+                    mod_overlays::draw_hud_widgets(msurf, g_mod_engine.hud_widgets());
+                }
+                if (mod_dev_want) mod_overlays::draw_dev_inspector(msurf, g_mod_engine, ps2::g_ram, ps2::kRamSize);
+            }
+            if (coop_ov_want) {
+                g_coop_overlay.draw(msurf, g_coop);
+            }
+            if (debug_full_want) {
+                const auto snap = build_ps2_debug_hud_snapshot(w, h);
+                debug_hud::draw_full(msurf, snap, g_debug_frame_hist, 0);
+            } else if (coop_hud && hud_want) {
+                quickmenu::Picture pill;
+                quickmenu::Menu::draw_perf_hud(w, h, g_hud_text, turbo_active_now(), pill);
+                for (int ry = 0; ry < pill.height; ++ry) {
+                    const int dy = pill.y + ry;
+                    if (dy < 0 || dy >= h) continue;
+                    for (int rx = 0; rx < pill.width; ++rx) {
+                        const int dx = pill.x + rx;
+                        if (dx < 0 || dx >= w) continue;
+                        const std::uint32_t px = pill.rgba[static_cast<std::size_t>(ry) * static_cast<std::size_t>(pill.width) + static_cast<std::size_t>(rx)];
+                        if ((px >> 24) != 0u) msurf.blend_px(dx, dy, px);
+                    }
                 }
             }
         }
