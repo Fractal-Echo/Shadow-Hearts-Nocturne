@@ -1316,13 +1316,16 @@ debug_hud::Snapshot build_psx_debug_hud_snapshot(
             --s_mdec_hold;
         }
         const bool fmv_live = (s_mdec_hold > 0 || gpu.is_24bit);
-        const char *fmv_tag = (gpu.fmv_upscale == 3) ? (gpu.fmv_split_preview ? "FMV-2Pass+SPLIT" : "FMV-2Pass")
-                            : (gpu.fmv_upscale == 2) ? (gpu.fmv_split_preview ? "FMV-Strong+SPLIT" : "FMV-Strong")
-                            : (gpu.fmv_upscale == 1) ? (gpu.fmv_split_preview ? "FMV-Std+SPLIT" : "FMV-Std")
+        std::string fmv_tag = (gpu.fmv_upscale == 3) ? "FMV-2Pass"
+                            : (gpu.fmv_upscale == 2) ? "FMV-Strong"
+                            : (gpu.fmv_upscale == 1) ? "FMV-Std"
                             : (gpu.fsr_upscale ? "FSR" : "Native");
+        if (gpu.fmv_upscale > 0 && gpu.fmv_split_pos > 0) {
+            fmv_tag += "+SPLIT " + std::to_string(std::clamp(gpu.fmv_split_pos, 5, 95)) + "%";
+        }
         if (fmv_live) {
             std::snprintf(buf, sizeof(buf), "ACTIVE  •  %llu blks  [%s]",
-                          static_cast<unsigned long long>(mdec.blocks_decoded), fmv_tag);
+                          static_cast<unsigned long long>(mdec.blocks_decoded), fmv_tag.c_str());
             sec.rows.push_back({"MDEC Decoder", buf,
                                 (gpu.fmv_upscale > 0 || gpu.fsr_upscale) ? debug_hud::Tone::Good : debug_hud::Tone::Accent});
         } else {
@@ -1375,9 +1378,13 @@ debug_hud::Snapshot build_psx_debug_hud_snapshot(
 
         std::string fx;
         if (gpu.pgxp_enabled) fx += "PGXP ";
-        if (gpu.fmv_upscale == 3) fx += gpu.fmv_split_preview ? "FMV-2Pass+SPLIT " : "FMV-2Pass ";
-        else if (gpu.fmv_upscale == 2) fx += gpu.fmv_split_preview ? "FMV-Strong+SPLIT " : "FMV-Strong ";
-        else if (gpu.fmv_upscale == 1) fx += gpu.fmv_split_preview ? "FMV-Std+SPLIT " : "FMV-Std ";
+        if (gpu.fmv_upscale == 3) fx += "FMV-2Pass";
+        else if (gpu.fmv_upscale == 2) fx += "FMV-Strong";
+        else if (gpu.fmv_upscale == 1) fx += "FMV-Std";
+        if (gpu.fmv_upscale > 0) {
+            if (gpu.fmv_split_pos > 0) fx += "+SPLIT(" + std::to_string(std::clamp(gpu.fmv_split_pos, 5, 95)) + "%)";
+            fx += " ";
+        }
         if (gpu.fsr_upscale) fx += "FSR ";
         if (gpu.cas_sharpening) fx += "CAS ";
         if (gpu.fxaa) fx += "FXAA ";
@@ -1633,7 +1640,7 @@ int main(int argc, char **argv) {
     int cli_renderer = -1;    // -1 = keys.ini default, 0 = sw, 1 = hw (D3D11)
     int cli_filter_3d = -1;   // -1 = keys.ini default, 0 = nearest, 1 = bilinear, 2 = sharp
     int cli_fmv_upscale = -1; // -1 = keys.ini default, 0 = off, 1 = standard, 2 = strong, 3 = cinema (runtime-only)
-    bool cli_fmv_split = false; // Optional --fmv-split runtime-only split-screen preview flag
+    int cli_fmv_split_pos = 0; // Optional --fmv-split [5..95] runtime-only split curtain % (default 50)
     int max_frames = 0;
     int telemetry_interval = 0;
     bool headless = false;
@@ -1680,7 +1687,11 @@ int main(int argc, char **argv) {
             else if (std::strcmp(uv, "standard") == 0 || std::strcmp(uv, "1") == 0 || std::strcmp(uv, "on") == 0) cli_fmv_upscale = 1;
             else cli_fmv_upscale = 0;
         } else if (std::strcmp(argv[i], "--fmv-split") == 0) {
-            cli_fmv_split = true;
+            cli_fmv_split_pos = 50;
+            if (i + 1 < argc && argv[i + 1][0] >= '0' && argv[i + 1][0] <= '9') {
+                const int pct = std::atoi(argv[++i]);
+                if (pct >= 5 && pct <= 95) cli_fmv_split_pos = pct;
+            }
         } else if (std::strcmp(argv[i], "--fullscreen") == 0) {
             cli_fullscreen = 1;
         } else if (std::strcmp(argv[i], "--window") == 0) {
@@ -1917,7 +1928,7 @@ int main(int argc, char **argv) {
     gpu.fmv_upscale = (cli_fmv_upscale >= 0) ? cli_fmv_upscale : ((cfg.experimental_beta != 0) ? std::clamp(vex.fmv_upscale, 0, 3) : 0);
     gpu.fmv_deblock = std::clamp(vex.fmv_deblock, 0, 100);
     gpu.fmv_sharpness = std::clamp(vex.fmv_sharpness, 0, 100);
-    gpu.fmv_split_preview = (gpu.fmv_upscale > 0) && cli_fmv_split;
+    gpu.fmv_split_pos = (gpu.fmv_upscale > 0 && cli_fmv_split_pos > 0) ? std::clamp(cli_fmv_split_pos, 5, 95) : 0;
     gpu.bloom = std::clamp(vex.bloom, 0, 100) / 100.0f;
     gpu.fxaa = vex.fxaa;
     gpu.vignette = std::clamp(vex.vignette, 0, 75) / 100.0f;
@@ -2501,7 +2512,7 @@ int main(int argc, char **argv) {
         gpu.fmv_upscale = beta_on ? std::clamp(vex.fmv_upscale, 0, 3) : 0;
         gpu.fmv_deblock = std::clamp(vex.fmv_deblock, 0, 100);
         gpu.fmv_sharpness = std::clamp(vex.fmv_sharpness, 0, 100);
-        if (!beta_on || gpu.fmv_upscale == 0) gpu.fmv_split_preview = false;
+        if (!beta_on || gpu.fmv_upscale == 0) gpu.fmv_split_pos = 0;
         if (!beta_on) turbo_toggle = false;
         gpu.bloom = std::clamp(vex.bloom, 0, 100) / 100.0f;
         gpu.fxaa = vex.fxaa;
@@ -3172,7 +3183,7 @@ int main(int argc, char **argv) {
         v.fmv_upscale = std::clamp(gpu.fmv_upscale, 0, 3);
         v.fmv_deblock = std::clamp(vex.fmv_deblock, 0, 100);
         v.fmv_sharpness = std::clamp(vex.fmv_sharpness, 0, 100);
-        v.fmv_split_preview = (gpu.fmv_upscale > 0) && gpu.fmv_split_preview;
+        v.fmv_split_pos = (gpu.fmv_upscale > 0 && gpu.fmv_split_pos > 0) ? std::clamp(gpu.fmv_split_pos, 5, 95) : 0;
         v.ps1_hdr_mode = std::clamp(vex.hdr_mode, 0, 2);
         v.ps1_hdr_active = gpu.is_hdr_active();
         v.ps1_hdr_peak_nits = std::clamp(vex.hdr_peak_nits, 400, 1600);
@@ -3304,7 +3315,7 @@ int main(int argc, char **argv) {
         }
     };
 
-    auto dispatch_qm_command = [&](quickmenu::Command cmd, int step) {
+    auto dispatch_qm_command = [&](quickmenu::Command cmd, int step, bool from_side = false) {
         using C = quickmenu::Command;
         if (cmd == C::none) return;
         const int dir = (step < 0) ? -1 : 1;
@@ -3497,7 +3508,7 @@ int main(int argc, char **argv) {
             static const char *const kFmvKeys[4] = {"off", "standard", "strong", "cinema"};
             vex.fmv_upscale = (vex.fmv_upscale + (dir < 0 ? 3 : 1)) % 4;
             gpu.fmv_upscale = (cfg.experimental_beta != 0) ? vex.fmv_upscale : 0;
-            if (gpu.fmv_upscale == 0) gpu.fmv_split_preview = false;
+            if (gpu.fmv_upscale == 0) gpu.fmv_split_pos = 0;
             keys_text = keymap::with_setting(keys_text, "fmv_upscale", kFmvKeys[vex.fmv_upscale]);
             persist_keys();
             break;
@@ -3516,9 +3527,13 @@ int main(int argc, char **argv) {
             break;
         case C::fmv_split_preview:
             if (gpu.fmv_upscale <= 0) {
-                gpu.fmv_split_preview = false;
+                gpu.fmv_split_pos = 0;
+            } else if (!from_side) {
+                gpu.fmv_split_pos = (gpu.fmv_split_pos > 0) ? 0 : 50;
+            } else if (dir < 0) {
+                gpu.fmv_split_pos = (gpu.fmv_split_pos <= 5) ? 0 : (gpu.fmv_split_pos - 5);
             } else {
-                gpu.fmv_split_preview = !gpu.fmv_split_preview;
+                gpu.fmv_split_pos = (gpu.fmv_split_pos == 0) ? 50 : std::min(gpu.fmv_split_pos + 5, 95);
             }
             break;
         case C::ps1_hdr_mode: {
@@ -3560,7 +3575,7 @@ int main(int argc, char **argv) {
             gpu.set_filter_3d(2);
             gpu.set_anisotropy(16);
             gpu.set_disable_dithering(true);
-            gpu.fmv_upscale = 0; gpu.fmv_deblock = 50; gpu.fmv_sharpness = 50; gpu.fmv_split_preview = false;
+            gpu.fmv_upscale = 0; gpu.fmv_deblock = 50; gpu.fmv_sharpness = 50; gpu.fmv_split_pos = 0;
             gpu.hdr_mode = 0; gpu.hdr_peak_nits = 800; gpu.hdr_paper_white = 200;
             gpu.bloom = 0.0f; gpu.vignette = 0.0f;
             gpu.visual_preset = 0;
@@ -3799,7 +3814,7 @@ int main(int argc, char **argv) {
                     const int uy = (wh > 0) ? (my * uh / wh) : my;
                     quickmenu::Command cmd = quickmenu::Command::none;
                     if (qm.wheel_at(ux, uy, cmd) && cmd != quickmenu::Command::none) {
-                        dispatch_qm_command(cmd, ev.wheel.y > 0 ? 1 : -1);
+                        dispatch_qm_command(cmd, ev.wheel.y > 0 ? 1 : -1, true);
                     } else if (ev.wheel.y > 0) {
                         qm.move(-1);
                     } else {
@@ -3863,10 +3878,10 @@ int main(int argc, char **argv) {
                             qm.move(1);
                         } else if (btn == SDL_CONTROLLER_BUTTON_DPAD_LEFT) {
                             if (qm.on_achievements_page()) qm.cycle_ach_tier(-1);
-                            else dispatch_qm_command(qm.side(), -1);
+                            else dispatch_qm_command(qm.side(), -1, true);
                         } else if (btn == SDL_CONTROLLER_BUTTON_DPAD_RIGHT) {
                             if (qm.on_achievements_page()) qm.cycle_ach_tier(1);
-                            else dispatch_qm_command(qm.side(), 1);
+                            else dispatch_qm_command(qm.side(), 1, true);
                         } else if (btn == SDL_CONTROLLER_BUTTON_LEFTSHOULDER) {
                             if (qm.on_settings_page()) qm.switch_tab(-1);
                             else if (qm.on_achievements_page()) qm.cycle_ach_status(-1);
@@ -4168,10 +4183,10 @@ int main(int argc, char **argv) {
                         else if (qm.on_achievements_page()) qm.cycle_ach_status(1);
                     } else if (sym == SDLK_LEFT || sym == SDLK_a) {
                         if (qm.on_achievements_page()) qm.cycle_ach_tier(-1);
-                        else dispatch_qm_command(qm.side(), -1);
+                        else dispatch_qm_command(qm.side(), -1, true);
                     } else if (sym == SDLK_RIGHT || sym == SDLK_d) {
                         if (qm.on_achievements_page()) qm.cycle_ach_tier(1);
-                        else dispatch_qm_command(qm.side(), 1);
+                        else dispatch_qm_command(qm.side(), 1, true);
                     } else if (sym == SDLK_DELETE && qm.on_save_states_page()) {
                         dispatch_qm_command(quickmenu::Command::slot_delete, 1);
                     } else if (sym == SDLK_r && qm.on_achievements_page()) {

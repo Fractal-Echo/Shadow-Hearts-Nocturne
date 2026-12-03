@@ -2012,7 +2012,7 @@ bool Gpu::present_direct(int dst_x, int dst_y, int dst_w, int dst_h, int win_w, 
     p.fmv_upscale = std::clamp(fmv_upscale, 0, 3);
     p.fmv_deblock = std::clamp(fmv_deblock, 0, 100) / 100.0f;
     p.fmv_sharpness = std::clamp(fmv_sharpness, 0, 100) / 100.0f;
-    p.fmv_split_preview = fmv_split_preview;
+    p.fmv_split_pos = (fmv_split_pos > 0) ? std::clamp(fmv_split_pos, 5, 95) : 0;
     p.is_fmv_24bit = is_24bit;
     p.bloom = bloom;
     p.fxaa = fxaa;

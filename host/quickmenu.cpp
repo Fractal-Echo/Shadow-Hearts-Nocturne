@@ -590,18 +590,20 @@ SettingRowInfo describe_setting_row(SettingsTab tab, int i, const Values &v, boo
             r.help = nocturne::i18n::tr("launcher.settings.fmv_sharpness_tip",
                 "Controls zero-halo contrast-adaptive edge sharpening during FMVs (0% = soft cinema, 50% = balanced, 100% = crisp detail).");
             return r;
-        case Command::fmv_split_preview:
+        case Command::fmv_split_preview: {
             r.label = "[BETA] " + nocturne::i18n::tr("qm.graphics.fmv_split", "FMV Split-Screen Compare");
-            r.kind = WidgetKind::toggle;
-            r.toggle_on = (v.fmv_upscale > 0) && v.fmv_split_preview;
+            r.kind = WidgetKind::slider;
+            const int sp = (v.fmv_upscale > 0 && v.fmv_split_pos > 0) ? std::clamp(v.fmv_split_pos, 5, 95) : 0;
+            r.slider_ratio = static_cast<float>(sp) / 100.0f;
             r.value = (v.fmv_upscale <= 0)
                 ? nocturne::i18n::tr("qm.graphics.fmv_split_need_enh", "Enable FMV Enhancer First")
-                : (v.fmv_split_preview
-                    ? nocturne::i18n::tr("qm.graphics.fmv_split_on", "On (Left: Native | Right: Enhanced)")
+                : (sp > 0
+                    ? (std::to_string(sp) + "% (" + nocturne::i18n::tr("qm.graphics.fmv_split_sides", "Native | Enhanced") + ")")
                     : nocturne::i18n::tr("qm.common.off", "Off"));
             r.help = nocturne::i18n::tr("qm.graphics.fmv_split_tip",
-                "Session-only tuning aid (resets Off on next launch). Splits live FMVs 50/50 with a gold divider: left half untouched native video, right half enhanced.");
+                "Session-only tuning aid (resets Off on next launch). Click/Enter toggles 50%; Left/Right or mouse wheel sweeps the gold divider (5% to 95%) across live FMVs.");
             return r;
+        }
         case Command::gameplay_60fps:
             r.label = "[BETA] " + nocturne::i18n::tr("launcher.settings.gameplay_60fps", "60 FPS Gameplay");
             r.kind = WidgetKind::toggle;
@@ -1787,6 +1789,7 @@ bool Menu::wheel_at(int x, int y, Command &out_cmd) {
     case Command::ps1_hdr_paper:
     case Command::fmv_deblock:
     case Command::fmv_sharpness:
+    case Command::fmv_split_preview:
         selected_ = now;
         out_cmd = c;
         return true;

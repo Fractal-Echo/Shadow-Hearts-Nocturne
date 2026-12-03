@@ -871,6 +871,7 @@
     "qm.graphics.fmv_split": "Comparativa dividida FMV",
     "qm.graphics.fmv_split_on": "Activada (Izq.: Nativo | Der.: Mejorado)",
     "qm.graphics.fmv_split_need_enh": "Activa el mejorador FMV primero",
-    "qm.graphics.fmv_split_tip": "Ayuda de ajuste solo para esta sesion (se desactiva al reiniciar). Divide los FMV 50/50 con una linea dorada: izquierda video nativo, derecha mejorado."
+    "qm.graphics.fmv_split_tip": "Ayuda de ajuste solo para esta sesion (se desactiva al reiniciar). Clic/Enter activa 50%; Izquierda/Derecha o la rueda del raton deslizan la linea dorada (5% a 95%).",
+    "qm.graphics.fmv_split_sides": "Nativo | Mejorado"
   }
 }

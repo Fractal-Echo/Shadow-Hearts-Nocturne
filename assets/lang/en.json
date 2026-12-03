@@ -871,6 +871,7 @@
     "qm.graphics.fmv_split": "FMV Split-Screen Compare",
     "qm.graphics.fmv_split_on": "On (Left: Native | Right: Enhanced)",
     "qm.graphics.fmv_split_need_enh": "Enable FMV Enhancer First",
-    "qm.graphics.fmv_split_tip": "Session-only tuning aid (resets Off on next launch). Splits live FMVs 50/50 with a gold divider: left half untouched native video, right half enhanced."
+    "qm.graphics.fmv_split_tip": "Session-only tuning aid (resets Off on next launch). Click/Enter toggles 50%; Left/Right or mouse wheel sweeps the gold divider (5% to 95%) across live FMVs.",
+    "qm.graphics.fmv_split_sides": "Native | Enhanced"
   }
 }

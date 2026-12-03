@@ -162,20 +162,20 @@ int main() {
         check(fmv_vp.fmv_upscale == 0, "PS2 Real-Time FMV Enhancer defaults to Off (0)");
         check(fmv_vp.fmv_deblock == 50, "PS2 FMV Deblock defaults to 50%");
         check(fmv_vp.fmv_sharpness == 50, "PS2 FMV Sharpness defaults to 50%");
-        check(!fmv_vp.fmv_split_preview, "PS2 FMV Split-Screen Compare defaults to Off");
+        check(fmv_vp.fmv_split_pos == 0, "PS2 FMV Split-Screen Curtain defaults to Off (0)");
         fmv_vp.fmv_upscale = 3;
         fmv_vp.fmv_deblock = 75;
         fmv_vp.fmv_sharpness = 35;
-        fmv_vp.fmv_split_preview = true;
+        fmv_vp.fmv_split_pos = 35;
         ps2::set_video_params(fmv_vp);
         check(ps2::video_params().fmv_upscale == 3, "PS2 Real-Time FMV Enhancer Cinema 2-Pass (3) persists in VideoParams");
         check(ps2::video_params().fmv_deblock == 75, "PS2 FMV Deblock (75) persists in VideoParams");
         check(ps2::video_params().fmv_sharpness == 35, "PS2 FMV Sharpness (35) persists in VideoParams");
-        check(ps2::video_params().fmv_split_preview, "PS2 FMV Split-Screen Compare persists in VideoParams");
+        check(ps2::video_params().fmv_split_pos == 35, "PS2 FMV Split-Screen Curtain (35%) persists in VideoParams");
         fmv_vp.fmv_upscale = 0;
         fmv_vp.fmv_deblock = 50;
         fmv_vp.fmv_sharpness = 50;
-        fmv_vp.fmv_split_preview = false;
+        fmv_vp.fmv_split_pos = 0;
         ps2::set_video_params(fmv_vp);
     }
 

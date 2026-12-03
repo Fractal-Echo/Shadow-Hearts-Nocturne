@@ -226,7 +226,7 @@ bool g_fmv_keep_43 = false;     // [BETA] Keep FMVs 4:3 while gameplay is widesc
 int g_fmv_upscale = 0;          // [BETA] 0 = Off, 1 = Standard, 2 = Strong, 3 = Cinema (2-Pass Deblock)
 int g_fmv_deblock = 50;         // [BETA] 0..100 MPEG-2 8x8 macroblock deblock strength
 int g_fmv_sharpness = 50;       // [BETA] 0..100 clamped zero-halo RCAS edge sharpening
-bool g_fmv_split_preview = false; // [BETA] Session-only 50/50 split compare (Left: Native | Right: Enhanced)
+int g_fmv_split_pos = 0;        // [BETA] Session-only split curtain % (0 = Off, 5..95 = Left: Native | Right: Enhanced)
 int g_fmv_upscale_env = -1;     // Optional PS2_FMV_UPSCALE runtime override (0..3; never written to keys.ini)
 std::atomic<bool> g_gameplay_60fps{false};  // [BETA] 60 FPS gameplay mode (From the New World live; FMV-safe)
 bool g_gameplay_60fps_was_on = false;       // Tracks whether SH3 frame divisor was modified so toggling OFF restores 2 (30 FPS)
@@ -388,7 +388,7 @@ void apply_video_params(bool skip_present = false) {
     vp.fmv_upscale = (g_fmv_upscale_env >= 0) ? g_fmv_upscale_env : (beta_on ? std::clamp(g_fmv_upscale, 0, 3) : 0);
     vp.fmv_deblock = std::clamp(g_fmv_deblock, 0, 100);
     vp.fmv_sharpness = std::clamp(g_fmv_sharpness, 0, 100);
-    vp.fmv_split_preview = (vp.fmv_upscale > 0) && g_fmv_split_preview;
+    vp.fmv_split_pos = (vp.fmv_upscale > 0 && g_fmv_split_pos > 0) ? std::clamp(g_fmv_split_pos, 5, 95) : 0;
     vp.hud_anchor_mode = g_hud_anchor_mode;
     vp.deinterlace = g_deinterlace;
     vp.ssao = beta_on ? (static_cast<float>(g_ssao) / 100.0f) : 0.0f;
@@ -885,8 +885,13 @@ void load_keys() {
         else if (env_fmv == "1" || env_fmv == "standard" || env_fmv == "on") g_fmv_upscale_env = 1;
         else g_fmv_upscale_env = 0;
     }
-    if (const std::string env_split = ps2::os::env("PS2_FMV_SPLIT"); env_split == "1" || env_split == "on" || env_split == "true") {
-        g_fmv_split_preview = true;
+    if (const std::string env_split = ps2::os::env("PS2_FMV_SPLIT"); !env_split.empty()) {
+        if (env_split == "1" || env_split == "on" || env_split == "true") {
+            g_fmv_split_pos = 50;
+        } else {
+            const int pct = std::atoi(env_split.c_str());
+            if (pct >= 5 && pct <= 95) g_fmv_split_pos = pct;
+        }
     }
     g_gameplay_60fps.store(beta_on && (config.gameplay_60fps != 0), std::memory_order_relaxed);
     g_force_bilinear_3d = (config.force_bilinear_3d != 0);
@@ -1799,14 +1804,17 @@ debug_hud::Snapshot build_ps2_debug_hud_snapshot(int win_w, int win_h) {
         } else if (fmv.active) {
             const bool beta_now = g_experimental_beta.load(std::memory_order_relaxed);
             const int eff_fmv = (g_fmv_upscale_env >= 0) ? g_fmv_upscale_env : (beta_now ? std::clamp(g_fmv_upscale, 0, 3) : 0);
-            const char *upscaler_tag = "Native";
-            if (eff_fmv == 3) upscaler_tag = g_fmv_split_preview ? "FMV-2Pass+SPLIT" : "FMV-2Pass";
-            else if (eff_fmv == 2) upscaler_tag = g_fmv_split_preview ? "FMV-Strong+SPLIT" : "FMV-Strong";
-            else if (eff_fmv == 1) upscaler_tag = g_fmv_split_preview ? "FMV-Std+SPLIT" : "FMV-Std";
+            std::string upscaler_tag = "Native";
+            if (eff_fmv == 3) upscaler_tag = "FMV-2Pass";
+            else if (eff_fmv == 2) upscaler_tag = "FMV-Strong";
+            else if (eff_fmv == 1) upscaler_tag = "FMV-Std";
             else if (g_fsr_upscale == 2) upscaler_tag = "FSR-Ultra";
             else if (g_fsr_upscale == 1) upscaler_tag = "FSR-Qual";
+            if (eff_fmv > 0 && g_fmv_split_pos > 0) {
+                upscaler_tag += "+SPLIT " + std::to_string(std::clamp(g_fmv_split_pos, 5, 95)) + "%";
+            }
             std::snprintf(buf, sizeof(buf), "IPU %ux%u -> %dx%d @ %.2f fps [%s]",
-                          fmv.width, fmv.height, win_w, win_h, fmv.fps, upscaler_tag);
+                          fmv.width, fmv.height, win_w, win_h, fmv.fps, upscaler_tag.c_str());
             sec.rows.push_back({"Video Decoder", buf,
                                 (eff_fmv > 0 || g_fsr_upscale > 0) ? debug_hud::Tone::Good : debug_hud::Tone::Accent});
         } else {
@@ -2033,7 +2041,7 @@ void menu_paint(bool show_again) {
     v.fmv_upscale = (g_fmv_upscale_env >= 0) ? g_fmv_upscale_env : g_fmv_upscale;
     v.fmv_deblock = g_fmv_deblock;
     v.fmv_sharpness = g_fmv_sharpness;
-    v.fmv_split_preview = g_fmv_split_preview;
+    v.fmv_split_pos = g_fmv_split_pos;
         v.gameplay_60fps = g_gameplay_60fps.load(std::memory_order_relaxed);
         v.supports_60fps = (nocturne::active_ps2_game() == nocturne::Ps2GameProfile::Sh2 ||
                             nocturne::active_ps2_game() == nocturne::Ps2GameProfile::Sh3);
@@ -3495,7 +3503,7 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
         g_film_grain = next ? std::clamp(g_keys.film_grain, 0, 100) : 0;
         g_fmv_keep_43 = next && (g_keys.fmv_keep_43 != 0);
         g_fmv_upscale = next ? std::clamp(g_keys.fmv_upscale, 0, 3) : 0;
-        if (!next || g_fmv_upscale == 0) g_fmv_split_preview = false;
+        if (!next || g_fmv_upscale == 0) g_fmv_split_pos = 0;
         g_gameplay_60fps.store(next && (g_keys.gameplay_60fps != 0), std::memory_order_relaxed);
         g_ssaa_downsample = next && (g_keys.ssaa_downsample != 0);
         g_crt_mask = next ? std::clamp(g_keys.crt_mask, 0, 2) : 0;
@@ -3717,7 +3725,7 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
         static const char *const kFmvLabels[4] = {"Off", "Standard", "Strong", "Cinema (2-Pass)"};
         g_fmv_upscale = (g_fmv_upscale + (step < 0 ? 3 : 1)) % 4;
         g_keys.fmv_upscale = g_fmv_upscale;
-        if (g_fmv_upscale == 0) g_fmv_split_preview = false;
+        if (g_fmv_upscale == 0) g_fmv_split_pos = 0;
         apply_video_params();
         save_setting("fmv_upscale", kFmvKeys[g_fmv_upscale], "real-time FMV enhancer");
         set_notice(std::string("[BETA] Real-Time FMV Enhancer: ") + kFmvLabels[g_fmv_upscale]);
@@ -3739,13 +3747,19 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
         break;
     case Command::fmv_split_preview:
         if (g_fmv_upscale <= 0 && g_fmv_upscale_env <= 0) {
-            g_fmv_split_preview = false;
+            g_fmv_split_pos = 0;
             set_notice("[BETA] Enable Real-Time FMV Enhancer first to use Split-Screen Compare");
         } else {
-            g_fmv_split_preview = !g_fmv_split_preview;
+            if (from_choose) {
+                g_fmv_split_pos = (g_fmv_split_pos > 0) ? 0 : 50;
+            } else if (step < 0) {
+                g_fmv_split_pos = (g_fmv_split_pos <= 5) ? 0 : (g_fmv_split_pos - 5);
+            } else {
+                g_fmv_split_pos = (g_fmv_split_pos == 0) ? 50 : std::min(g_fmv_split_pos + 5, 95);
+            }
             apply_video_params();
-            set_notice(g_fmv_split_preview
-                ? "[BETA] FMV Split-Screen Compare: ON (Left: Native | Right: Enhanced)"
+            set_notice(g_fmv_split_pos > 0
+                ? ("[BETA] FMV Split-Screen Compare: " + std::to_string(g_fmv_split_pos) + "% (Left: Native | Right: Enhanced)")
                 : "[BETA] FMV Split-Screen Compare: OFF");
         }
         break;
@@ -4071,7 +4085,7 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
         g_keys.fmv_deblock = 50;
         g_fmv_sharpness = 50;
         g_keys.fmv_sharpness = 50;
-        g_fmv_split_preview = false;
+        g_fmv_split_pos = 0;
         g_hd_textures_on = false;
         g_keys.hd_textures = 0;
         g_tex_dump_on = false;
@@ -4604,7 +4618,7 @@ bool menu_event(const SDL_Event &e) {
             menu_pointer_pixels(px, py);
             Command cmd = Command::none;
             if (g_menu.wheel_at(px, py, cmd) && cmd != Command::none) {
-                menu_command(cmd, e.wheel.y > 0 ? 1 : -1, true);
+                menu_command(cmd, e.wheel.y > 0 ? 1 : -1, false);
             } else {
                 move(e.wheel.y > 0 ? -1 : 1);
             }

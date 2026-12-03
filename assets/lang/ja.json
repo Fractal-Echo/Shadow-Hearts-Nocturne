@@ -871,6 +871,7 @@
     "qm.graphics.fmv_split": "FMV 画面分割比較",
     "qm.graphics.fmv_split_on": "オン (左: 原画 | 右: 補正後)",
     "qm.graphics.fmv_split_need_enh": "先に FMV 高画質化を有効にしてください",
-    "qm.graphics.fmv_split_tip": "現在のセッション限定の調整用機能です (次回起動時にオフ)。FMVを左右50/50で分割し、左に原画、右に補正後を表示します。"
+    "qm.graphics.fmv_split_tip": "現在のセッション限定の調整用機能です (次回起動時にオフ)。決定で50%切替、左右キーまたはマウスホイールで分割線を5%から95%へ動かせます。",
+    "qm.graphics.fmv_split_sides": "原画 | 補正後"
   }
 }

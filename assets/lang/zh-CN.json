@@ -871,6 +871,7 @@
     "qm.graphics.fmv_split": "FMV 分屏对比预览",
     "qm.graphics.fmv_split_on": "开启 (左: 原画 | 右: 增强)",
     "qm.graphics.fmv_split_need_enh": "请先启用 FMV 实时增强",
-    "qm.graphics.fmv_split_tip": "仅限本次运行的调校辅助功能 (下次启动自动关闭)。用金色竖线将 FMV 左右对半分屏: 左侧原画，右侧增强效果。"
+    "qm.graphics.fmv_split_tip": "仅限本次运行的调校辅助功能 (下次启动自动关闭)。点击/回车切换 50%，左右键或鼠标滚轮可在 5% 到 95% 间自由拖动金色分屏线。",
+    "qm.graphics.fmv_split_sides": "原画 | 增强"
   }
 }

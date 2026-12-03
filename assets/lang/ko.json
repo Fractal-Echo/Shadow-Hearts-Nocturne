@@ -871,6 +871,7 @@
     "qm.graphics.fmv_split": "FMV 화면 분할 비교",
     "qm.graphics.fmv_split_on": "켜짐 (왼쪽: 원본 | 오른쪽: 향상)",
     "qm.graphics.fmv_split_need_enh": "먼저 FMV 화질 향상을 켜세요",
-    "qm.graphics.fmv_split_tip": "현재 세션 전용 조정 도구입니다 (다음 실행 시 꺼짐). FMV를 50/50으로 나누어 왼쪽은 원본, 오른쪽은 향상된 화면으로 비교합니다."
+    "qm.graphics.fmv_split_tip": "현재 세션 전용 조정 도구입니다 (다음 실행 시 꺼짐). 클릭/Enter로 50% 전환, 좌/우 또는 마우스 휠로 분할선을 5%~95%까지 이동할 수 있습니다.",
+    "qm.graphics.fmv_split_sides": "원본 | 향상"
   }
 }

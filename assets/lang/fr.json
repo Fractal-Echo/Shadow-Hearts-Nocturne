@@ -871,6 +871,7 @@
     "qm.graphics.fmv_split": "Comparaison ecran scinde FMV",
     "qm.graphics.fmv_split_on": "Active (Gauche : Natif | Droite : Ameliore)",
     "qm.graphics.fmv_split_need_enh": "Activez d'abord l'amelioration FMV",
-    "qm.graphics.fmv_split_tip": "Outil de reglage pour cette session uniquement (reinitialise au prochain lancement). Divise les FMV 50/50 : gauche natif, droite ameliore."
+    "qm.graphics.fmv_split_tip": "Outil pour cette session uniquement (desactive au prochain lancement). Clic/Entree bascule 50% ; Gauche/Droite ou molette deplacent la ligne doree (5% a 95%).",
+    "qm.graphics.fmv_split_sides": "Natif | Ameliore"
   }
 }

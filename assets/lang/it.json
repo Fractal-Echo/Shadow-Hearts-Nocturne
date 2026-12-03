@@ -871,6 +871,7 @@
     "qm.graphics.fmv_split": "Confronto split-screen FMV",
     "qm.graphics.fmv_split_on": "Attivo (Sin.: Nativo | Des.: Migliorato)",
     "qm.graphics.fmv_split_need_enh": "Attiva prima il miglioratore FMV",
-    "qm.graphics.fmv_split_tip": "Aiuto di regolazione solo per questa sessione (si disattiva al riavvio). Divide gli FMV 50/50 con una linea dorata: sinistra nativo, destra migliorato."
+    "qm.graphics.fmv_split_tip": "Aiuto di regolazione solo per questa sessione (si disattiva al riavvio). Clic/Invio attiva 50%; Sinistra/Destra o rotellina spostano la linea dorata (5% - 95%).",
+    "qm.graphics.fmv_split_sides": "Nativo | Migliorato"
   }
 }
