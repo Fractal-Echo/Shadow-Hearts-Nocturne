@@ -3382,13 +3382,49 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
             }
         }
         std::filesystem::path md_path;
-        if (ingame_bug::write_snapshot_markdown(bug_dir, stem, snap, &md_path)) {
+        std::string md_body;
+        if (ingame_bug::write_snapshot_markdown(bug_dir, stem, snap, &md_path, &md_body)) {
+            const bool copied = (!md_body.empty() && SDL_SetClipboardText(md_body.c_str()) == 0);
+            std::error_code aec;
+            const std::filesystem::path abs_md = std::filesystem::absolute(md_path, aec);
+            const std::string display_md = ps2::os::utf8(aec ? md_path : abs_md);
+            g_menu.open_bug_snapshot_result(true, display_md, snap.screenshot_filename, copied);
             set_notice("Bug Snapshot saved -> bug_reports/" + stem + ".md");
             if (g_beep_on) g_beep_request = 1;
+            menu_paint();
         } else {
+            g_menu.open_bug_snapshot_result(false, "", "", false,
+                "Could not write to bug_reports/ folder — check folder permissions.");
             set_notice("Bug Snapshot failed: could not write to bug_reports/");
             if (g_beep_on) g_beep_request = 4;
+            menu_paint();
         }
+        break;
+    }
+    case Command::bug_open_folder: {
+        const std::filesystem::path gdir = ps2::os::path(ps2::g_options.game_dir);
+        const std::filesystem::path bug_dir = ingame_bug::resolve_bug_reports_dir(gdir);
+        std::error_code ec;
+        std::filesystem::path newest_md;
+        std::filesystem::file_time_type newest_t{};
+        if (std::filesystem::is_directory(bug_dir, ec)) {
+            for (const auto &ent : std::filesystem::directory_iterator(bug_dir, ec)) {
+                if (!ec && ent.is_regular_file(ec) && ent.path().extension() == ".md") {
+                    const auto mt = ent.last_write_time(ec);
+                    if (!ec && (newest_md.empty() || mt > newest_t)) {
+                        newest_t = mt;
+                        newest_md = ent.path();
+                    }
+                }
+            }
+        }
+        ingame_bug::open_bug_reports_folder(newest_md.empty() ? bug_dir : newest_md);
+        set_notice("Opened bug_reports/ in Explorer");
+        break;
+    }
+    case Command::bug_open_github: {
+        ingame_bug::open_github_bug_form();
+        set_notice("Opened GitHub Bug Report form in browser");
         break;
     }
     case Command::experimental_beta: {

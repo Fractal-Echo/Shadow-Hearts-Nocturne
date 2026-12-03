@@ -12,9 +12,9 @@ This document tracks **verified, real-world playthrough progress** for all four 
 
 ---
 
-## 0. Koudelka (PS1 — 4 Discs, NTSC-U)
+## 0. Koudelka (PS1 — 4 Discs, NTSC-U / PAL 50 Hz / NTSC-J)
 
-**Build Target:** `games\koudelka\game.dll` (`SLUS-01051`, `SLUS-01100`, `SLUS-01101`, `SLUS-01102`)
+**Build Target:** `games\koudelka\game.dll` (`SLUS-01051`–`01102`, PAL `SLES-02897`–`32901`, NTSC-J `SLPS-02460`–`02463`)
 
 | Milestone | Status | Notes / Known Issues |
 |---|---|---|
@@ -77,5 +77,5 @@ This document tracks **verified, real-world playthrough progress** for all four 
 ## How to Submit a Verification or Bug Report
 
 1. **Test with `Experimental / Beta Features` turned `OFF`** (the default safe-mode baseline) so reports reflect core playability.
-2. **If you hit a bug:** Press `F1` → **Capture Bug Snapshot** in-game (saves a privacy-scrubbed report + screenshot to `bug_reports\`), then submit a [**Bug Report**](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/issues/new?template=bug_report.yml).
+2. **If you hit a bug:** Press `F1` → **Capture Bug Snapshot** in-game (saves a privacy-scrubbed report + screenshot to `bug_reports\`, copies the report to your clipboard, and opens a confirmation card with 1-click **Open `bug_reports` Folder** & **Open GitHub Bug Report Form** buttons).
 3. **If you clear a milestone cleanly (or finish a playtest session):** Use the 1-click [**Playtest & Playability Milestone Report**](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/issues/new?template=playtest.yml) form (include your build commit hash from **Launcher → Tools → Updates**, GPU/OS, and disc region) or open a PR updating the row above.

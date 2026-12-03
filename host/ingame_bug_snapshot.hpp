@@ -13,6 +13,14 @@
 #include <sstream>
 #include <string>
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <shellapi.h>
+#endif
+
 namespace ingame_bug {
 
 struct SnapshotInfo {
@@ -95,7 +103,8 @@ inline std::filesystem::path resolve_bug_reports_dir(const std::filesystem::path
 inline bool write_snapshot_markdown(const std::filesystem::path &bug_reports_dir,
                                     const std::string &stem,
                                     const SnapshotInfo &info,
-                                    std::filesystem::path *out_md_path = nullptr) {
+                                    std::filesystem::path *out_md_path = nullptr,
+                                    std::string *out_markdown_body = nullptr) {
     std::error_code ec;
     std::filesystem::create_directories(bug_reports_dir, ec);
     if (ec) return false;
@@ -143,7 +152,33 @@ inline bool write_snapshot_markdown(const std::filesystem::path &bug_reports_dir
     out.close();
     if (!out) return false;
     if (out_md_path) *out_md_path = md_path;
+    if (out_markdown_body) *out_markdown_body = body;
     return true;
+}
+
+inline void open_bug_reports_folder(const std::filesystem::path &md_or_dir) {
+#ifdef _WIN32
+    std::error_code ec;
+    const std::filesystem::path abs = std::filesystem::absolute(md_or_dir, ec);
+    const std::filesystem::path target = ec ? md_or_dir : abs;
+    if (std::filesystem::is_regular_file(target, ec)) {
+        const std::wstring arg = L"/select,\"" + target.wstring() + L"\"";
+        ShellExecuteW(nullptr, L"open", L"explorer.exe", arg.c_str(), nullptr, SW_SHOWNORMAL);
+    } else {
+        std::filesystem::create_directories(target, ec);
+        ShellExecuteW(nullptr, L"open", target.wstring().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    }
+#else
+    (void)md_or_dir;
+#endif
+}
+
+inline void open_github_bug_form() {
+#ifdef _WIN32
+    ShellExecuteW(nullptr, L"open",
+                  L"https://github.com/NfgOdin/Shadow-Hearts-Nocturne/issues/new?template=bug_report.yml",
+                  nullptr, nullptr, SW_SHOWNORMAL);
+#endif
 }
 
 }  // namespace ingame_bug

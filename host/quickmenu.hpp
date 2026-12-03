@@ -42,7 +42,9 @@ enum class Command {
     coop_auto_turn, coop_relay_combos, coop_hud_toggle, coop_ping_toggle, coop_chat_toggle,
     // PS1 (Koudelka) Console-Specific Controls (hidden on PS2)
     ps1_renderer, ps1_scale, ps1_pgxp, ps1_filter_3d, ps1_vsync, ps1_dedither,
-    ps1_visual_preset, ps1_hdr_mode, ps1_hdr_peak, ps1_hdr_paper, ps1_pad_modern, ps1_flush_memcard
+    ps1_visual_preset, ps1_hdr_mode, ps1_hdr_peak, ps1_hdr_paper, ps1_pad_modern, ps1_flush_memcard,
+    // In-Game Bug Snapshot confirmation dialog actions
+    bug_open_folder, bug_open_github
 };
 
 struct Values {
@@ -286,6 +288,11 @@ public:
     bool arm_slot_delete();
     void clear_slot_armed() { slot_save_armed_ = slot_delete_armed_ = false; }
 
+    // In-game Bug Snapshot confirmation card
+    bool on_bug_snapshot_page() const { return page_ == Page::bug_snapshot_done; }
+    void open_bug_snapshot_result(bool ok, const std::string &md_path, const std::string &png_name,
+                                  bool copied_to_clipboard, const std::string &err_msg = {});
+
     bool back();
     void draw(int window_width, int window_height, const Values &values, Picture &out);
     static void draw_note(int window_width, int window_height, const std::string &text, Picture &out);
@@ -298,7 +305,7 @@ public:
     static std::string format_bytes(std::uint64_t bytes);
 
 private:
-    enum class Page { main, settings, keys, achievements, mods, save_states };
+    enum class Page { main, settings, keys, achievements, mods, save_states, bug_snapshot_done };
 
     int count(const Values *v = nullptr) const;
     bool hit_row(int x, int y, int &out_row) const;
@@ -310,6 +317,7 @@ private:
     void draw_achievements(int window_width, int window_height, const Values &values, Picture &out);
     void draw_mods(int window_width, int window_height, const Values &values, Picture &out);
     void draw_save_states(int window_width, int window_height, const Values &values, Picture &out);
+    void draw_bug_snapshot_done(int window_width, int window_height, Picture &out);
 
     bool open_ = false;
     ConsoleProfile profile_ = ConsoleProfile::ps2;
@@ -369,6 +377,13 @@ private:
     int tab_x0_[5] = {}, tab_x1_[5] = {};
     Rect settings_scroll_rect_{};
     Rect keys_scroll_rect_{};
+
+    // Bug Snapshot confirmation card state
+    bool bug_ok_ = false;
+    bool bug_copied_ = false;
+    std::string bug_md_path_;
+    std::string bug_png_name_;
+    std::string bug_err_;
 };
 
 }  // namespace quickmenu

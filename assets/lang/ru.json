@@ -854,6 +854,13 @@
     "qm.audio.mute": "Отключить звук",
     "launcher.settings.original_hw": "Оригинальная консоль",
     "launcher.settings.original_hw_tip": "Включает аутентичную графику оригинальной консоли (1x, Nearest, AF 1x, дизеринг PS1 ВКЛ, 4:3, Бета ВЫКЛ).",
-    "launcher.settings.original_hw_toast": "Применён пресет оригинальной консоли (1x, Nearest, AF 1x, 4:3, Бета ВЫКЛ)."
+    "launcher.settings.original_hw_toast": "Применён пресет оригинальной консоли (1x, Nearest, AF 1x, 4:3, Бета ВЫКЛ).",
+    "qm.bug.saved_title": "Снимок ошибки сохранён!",
+    "qm.bug.failed_title": "Ошибка сохранения снимка",
+    "qm.bug.saved_sub": "Отчёт диагностики и скриншот сохранены в папке Nocturne:",
+    "qm.bug.copied_note": "Текст отчёта скопирован в буфер обмена — нажмите Ctrl+V в GitHub Issues.",
+    "qm.bug.open_folder": "Открыть папку bug_reports в Проводнике",
+    "qm.bug.open_github": "Открыть форму отчёта об ошибке на GitHub",
+    "qm.bug.done": "Готово — Назад в меню"
   }
 }

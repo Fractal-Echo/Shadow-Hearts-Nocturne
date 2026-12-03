@@ -854,6 +854,13 @@
     "qm.audio.mute": "Silenciar áudio",
     "launcher.settings.original_hw": "Hardware Original",
     "launcher.settings.original_hw_tip": "Aplica o visual autêntico do console original (resolução 1x, texturas Nearest, AF 1x, dithering PS1 ativado, 4:3, Beta desativado).",
-    "launcher.settings.original_hw_toast": "Predefinição Hardware Original aplicada (1x, Nearest, AF 1x, 4:3, Beta desativado)."
+    "launcher.settings.original_hw_toast": "Predefinição Hardware Original aplicada (1x, Nearest, AF 1x, 4:3, Beta desativado).",
+    "qm.bug.saved_title": "Instantâneo de bug salvo!",
+    "qm.bug.failed_title": "Falha ao salvar instantâneo",
+    "qm.bug.saved_sub": "Relatório de diagnóstico e captura salvos na sua pasta do Nocturne:",
+    "qm.bug.copied_note": "Texto copiado para a área de transferência — pressione Ctrl+V no GitHub Issues.",
+    "qm.bug.open_folder": "Abrir pasta bug_reports no Explorer",
+    "qm.bug.open_github": "Abrir formulário de bug no GitHub",
+    "qm.bug.done": "Concluído — Voltar ao menu"
   }
 }

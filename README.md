@@ -40,10 +40,12 @@ Before downloading or judging this repository, here are the plain facts:
 
 | Title | Platform | Current Honest Status | What We Need Most |
 |---|---|---|---|
-| **Koudelka** | PS1 (4 discs, NTSC-U) | **Active Beta** — boots, plays, 4-disc swap, D3D11/SW GPU, SPU1/XA audio working; ongoing visual/PGXP & late-game polish | Full start-to-finish playthrough reports & edge-case bug snapshots (`F1`) |
-| **Shadow Hearts** | PS2 (NTSC-U / PAL) | **Active Beta** — boots, plays, Hor+ widescreen, 2D field alignment fixes; needs full playthrough verification | Late-game & cutscene/battle regression testing |
-| **Shadow Hearts: Covenant** | PS2 (2 discs, NTSC-U / PAL) | **Active Beta** — boots, plays, dynamic `MWo3` overlays, 2-disc swap; optional DC upgrader is experimental | Full Disc 1 → Disc 2 playthrough verification |
-| **Shadow Hearts: From the New World** | PS2 (NTSC-U / PAL) | **Active Beta** — boots, plays, dynamic `.CPX` overlays; least playtested of the four | End-to-end playthrough testing & bug reports |
+| **Koudelka** | PS1 (4 discs, NTSC-U / PAL 50 Hz / NTSC-J*) | **Active Beta** — boots, plays, 4-disc swap, D3D11/SW GPU with 16× 3D AF, automatic PAL 50 Hz timing, SPU1/XA audio working; ongoing visual/PGXP & late-game polish | Full start-to-finish playthrough reports & edge-case bug snapshots (`F1`) |
+| **Shadow Hearts** | PS2 (NTSC-U / PAL / NTSC-J*) | **Active Beta** — boots, plays, Hor+ widescreen, 2D field alignment & deinterlacing fixes; needs full playthrough verification | Late-game & cutscene/battle regression testing |
+| **Shadow Hearts: Covenant** | PS2 (2 discs, NTSC-U / PAL / NTSC-J*) | **Active Beta** — boots, plays, dynamic `MWo3` overlays, 2-disc swap, analytical 16× 3D AF; optional DC upgrader & `[BETA]` 60 FPS are experimental | Full Disc 1 → Disc 2 playthrough verification |
+| **Shadow Hearts: From the New World** | PS2 (NTSC-U / PAL / NTSC-J*) | **Active Beta** — boots, plays, dynamic `.CPX` overlays, `[BETA]` 60 FPS hook; least playtested of the four | End-to-end playthrough testing & bug reports |
+
+<sub>*NTSC-J (Japanese) & fan-translated discs are detected by the Setup Wizard/scanner, but have not been playtested start-to-finish by the maintainers yet (NTSC-U RAM-address trophies, Hor+ widescreen, and 60 FPS hooks stay safely dormant on PAL/JP builds).</sub>
 
 See [**`PLAYABILITY.md`**](PLAYABILITY.md) for the milestone-by-milestone start-to-finish verification checklist across all 4 games.
 
@@ -63,13 +65,13 @@ See [**`PLAYABILITY.md`**](PLAYABILITY.md) for the milestone-by-milestone start-
 
 > `nightly` is the pre-release integration branch for community playtesting before promotion to [`main`](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/tree/main). Opt in via **Launcher → Tools → Updates → Channel: Nightly → Quick Update**.
 
-- **1-Click Bug Reporter (`F1 → Capture Bug Snapshot` & Launcher Bug Icon):** Collects hardware, disc serials, active settings, and privacy-scrubbed logs (`<USER>` redacted; zero ROMs or saves) into `bug_reports\*.md` + screenshot for GitHub Issues.
-- **Experimental / Beta Safe-Mode Gate (`OFF` by default):** Keeps un-greenlit graphics (PGXP, Native scRGB HDR, Real-Time FMV Enhancer, heavy Post-FX), HD Packs, Cheats, Turbo/Ring Auto-Pause, Co-op, and Gameplay Mods hidden and forced `OFF` until explicitly opted into.
-- **Shadow Hearts 1 Ultrawide, Deinterlacing & Covenant DC Upgrader Fixes:** Fixed SH1 2D field-room aspect/character alignment & battle UI scaling at 21:9/32:9 (#22), fixed inverted `g_odd_field` deinterlace jitter & blurry 1× field blend (#20), and hardened `FIELD.BIN` Tailor patching + PAL guard in `sh2_dc_upgrade.py` (#23).
-- **PS1 & PS2 Stability, Filtering & Save-State Hardening:** Hardened save-state round-trips (SIF/IOPUTY v12, SPU1/MDEC bounds, DuckStation `0xA1` deleted `.mcr` block reuse, PS2 tray-open disc swap pulse), fixed 3D Anisotropic/Bilinear/Lanczos-2 filtering, fixed Koudelka Auto aspect stretching & PGXP vertex loss on interpreted MFC2/LW load-delay, and unified the PS1/PS2 `F1` Quick Menu.
-- **PAL Region Support & Optional `xdelta3` Patcher:** Recognizes PAL serials across all 4 games with automatic 50 Hz PAL timing (`--ntsc` override), dynamic `MWo3`/`.CPX` overlay support, and optional `--patch` / `--patch1` / `--patch2` `xdelta3` patching.
-- **1-Click Memory Card Importer & Pre-Upgrade Backups:** Import standard 8 MB `.ps2` or 128 KB `.mcr`/`.mcd`/`.srm` memory cards from **Launcher → Saves** with header/size validation and automatic timestamped backups.
-- **Optional Beta Tooling:** Native `.DDS` HD texture decoder & converter (#25), drop-in `.pnach` / GameShark `.txt` cheat engine (#26), 10-language UI localization (`assets/lang/`), Co-op netcode desync recovery updates, and 8-tab Nocturne Mod Studio (`Launch Mod Studio.cmd`).
+- **1-Click Bug Reporter (`F1 → Capture Bug Snapshot` & Launcher Bug Icon):** Captures hardware, disc serials, active settings, clean screenshot, and privacy-scrubbed logs (`<USER>` redacted; zero ROMs or saves) into `bug_reports\*.md` + `.png`, **copies the Markdown report straight to your clipboard**, and pops up an in-menu confirmation card with **1-click Open `bug_reports` Folder & Open GitHub Bug Form** buttons.
+- **Experimental / Beta Safe-Mode Gate (`OFF` by default):** Keeps un-greenlit graphics (PGXP, Native scRGB HDR, Real-Time FMV Enhancer, heavy Post-FX, `[BETA]` 60 FPS Gameplay), HD Packs, Cheats, Turbo/Ring Auto-Pause, Co-op, and Gameplay Mods hidden and forced `OFF` until explicitly opted into.
+- **Crisp PC Filtering Defaults & Original Hardware Preset (#21):** Greenlit **Forced Bilinear 3D** + real analytical `16×` 3D Anisotropic Filtering across all 4 games (PS2 `gs.wgsl` + Koudelka D3D11, including fixed HD-pack AF math), **Original Hardware** & **Reset Defaults** presets, **200% Master Volume Boost**, and **4:3 DAR** preservation for upscaled HD FMVs (`hd_fmv` defaults to `OFF`).
+- **Ultrawide, Deinterlacing, Battle Transitions & Save-State Fixes (#20, #22, #28, #30):** Fixed SH1 2D field-room pillarboxing even with default `hud_anchor = Off`, fixed SH2 ultrawide `PSMT8H`/`PSMT4HL`/`PSMT4HH` flickering text & pillar-anchored `SCISSOR` bounds, fixed SH1 8K 2D water seams & save-state deinterlace sync, fixed Koudelka battle transitions (tile-accurate 15-bit RTT + `CopyVram` STP bit 15) & automatic PAL 50 Hz timing (`SLES-02897`–`32901`), unified PS1/PS2 `F1` Quick Menu, and added custom Quick Save/Load hotkey capture.
+- **PAL + NTSC-J Region Support & Optional `xdelta3` Patcher (#28, #29):** Recognizes NTSC-U, PAL, and Japanese (`SLPS`/`SLPM`, including standalone JP SH2 Director's Cut & fan-translated ISOs) serials across all 4 games with automatic 50 Hz PAL timing (`--ntsc` override), dynamic `MWo3`/`.CPX` overlays, and `--patch` / `--patch1` / `--patch2` `xdelta3` patching.
+- **Hardened Quick Updater & Memory Card Suite (#31):** Fixed the `df28933` Quick Update `'short'` error, added docs-only prebuilt release matching, zero double-download ABI handoff, a 1-click **Console Updater** fallback button in the Quick Update error dialog, 7-second memory card recovery boot toasts, and a 1-click **Open Backups** shortcut in Launcher → Saves.
+- **Optional Beta Tooling (#5, #25, #26, #27):** Fixed `.DDS` PCSX2 converter (`nocturne_texconv`) filename sizing & `DDSD_PITCH` decoding (#25), `[BETA]` FMV-safe **60 FPS Gameplay** for *From the New World* & *Covenant* (#27), Koudelka SDR-safe **Native scRGB HDR** (#5), drop-in `.pnach` / GameShark `.txt` cheat engine (#26), **10-language** UI localization (`assets/lang/`, 856 keys), Co-op netcode updates, and 8-tab Nocturne Mod Studio (`Launch Mod Studio.cmd`).
 
 </details>
 
@@ -117,10 +119,10 @@ See [**`PLAYABILITY.md`**](PLAYABILITY.md) for the milestone-by-milestone start-
 
 | # | Chronicle | Platform & Supported Serial(s) | Discs | Local Game Module | Key Features & Enhancements *(Active Beta)* |
 |---|---|---|---|---|---|
-| **0** | **Koudelka** *(1898)* | PS1 NTSC-U `SLUS-01051` / `01100` / `01101` / `01102` *(PAL `SLES-02897`–`32901` recognized by unpacker; PAL overlays WIP)* | 4 | `games\koudelka\game.dll` | Native R3000A + GTE static recomp, D3D11 Hardware GPU (`1×`–`8×`) & CPU Software (`1×`–`4×`), PGXP Subpixel + Persp UV, 5 Visual Presets (FXAA, Gothic Bloom, Vignette, AMD CAS, AMD FSR 1.0, 1898 Candlelight, 24-bit De-Dither), **Layer 1d `.glb` 3D Skinned Model Swaps**, SPU1 Hardware Reverb + 4-tap ADPCM, **50-Trophy Gallery**, Collectible Card drops & `[Square]` NPC Duels, `PSXSTAT3` save states, 4-disc auto-swap, **Online/LAN Co-op (up to 3P, Beta)** |
-| **I** | **Shadow Hearts** *(1913)* | PS2 NTSC-U `SLUS-20347` · PAL `SLES-50677` / `50822` *(+ `--patch` xdelta3)* | 1 | `games\sh1\game.dll` | Native AOT static recomp, Auto-PAL 50 Hz (`--ntsc`), True Hor+ Widescreen (`16:10` / `16:9` / `21:9` / `32:9` / `Auto`) with 1:1 2D field alignment protection, low-latency Judgment Ring pipeline, **75-Trophy Gallery**, Area Autosave + LZ4 Save States, Offline `.PKB` Texture (`~1,000+` PNGs) & FMV (`19` cutscenes) Extractor, 1-Click VU1 Baker, Co-op *(up to 4P, Beta — untested)* |
-| **II** | **Shadow Hearts: Covenant** *(1915)* | PS2 NTSC-U `SLUS-21041` (D1) / `SLUS-21044` (D2) · PAL `SLES-82030`/`82031` *(+ optional JP DC `SLPS-73214`, `--patch1`/`--patch2` xdelta3)* | 2 | `games\sh2-covenant\game.dll` | Native AOT static recomp (dynamic `MWo3` overlays), Auto-PAL 50 Hz, Disc 1 ↔ Disc 2 auto-swap with NTFS hardlink deduplication, **Clean-Room Director's Cut Permanent Upgrader (Regular & UnDub + English `.MSC` translation engine)**, True Hor+ Widescreen + HUD Pillar-Anchor, Live Ring HUD & Strict Ring Mode, **110-Trophy Gallery**, Area Autosave + LZ4 Save States, Offline `.PKB` Extractor (~5,650 PNGs + 40 FMVs), Co-op *(up to 4P, Beta — untested)* |
-| **III** | **Shadow Hearts: From the New World** *(1929)* | PS2 NTSC-U `SLUS-21326` · PAL `SLES-54711` *(+ `--patch` xdelta3)* | 1 | `games\sh3-ftnw\game.dll` | Native AOT static recomp (dynamic `.CPX` overlays), Auto-PAL 50 Hz, True Hor+ Widescreen + HUD Pillar-Anchor, Live Ring HUD & Strict Ring Mode, **75-Trophy Gallery**, Area Autosave + LZ4 Save States, Offline `.PKB` Texture & FMV Extractor, `1×`–`12×` Launcher / custom internal scale + Depth Post-FX, Co-op *(up to 4P, Beta — untested)* |
+| **0** | **Koudelka** *(1898)* | PS1 NTSC-U `SLUS-01051` / `01100` / `01101` / `01102` · PAL 50 Hz `SLES-02897`–`32901` · NTSC-J `SLPS-02460`–`02463` *(PAL/JP overlays WIP)* | 4 | `games\koudelka\game.dll` | Native R3000A + GTE static recomp, D3D11 Hardware GPU (`1×`–`8×`) & CPU Software (`1×`–`4×`), Automatic PAL 50 Hz pacing, **16× 3D Anisotropic + Sharp-3D Filtering**, PGXP Subpixel + Persp UV *(Beta)*, Native scRGB HDR *(Beta)*, 5 Visual Presets (FXAA, Gothic Bloom, Vignette, AMD CAS, AMD FSR 1.0, 1898 Candlelight, 24-bit De-Dither), **Layer 1d `.glb` 3D Skinned Model Swaps**, SPU1 Hardware Reverb + 4-tap ADPCM, **50-Trophy Gallery**, Collectible Card drops & `[Square]` NPC Duels, `PSXSTAT3` save states, 4-disc auto-swap, **Online/LAN Co-op (up to 3P, Beta)** |
+| **I** | **Shadow Hearts** *(1913)* | PS2 NTSC-U `SLUS-20347` · PAL `SLES-50677` / `50822` · NTSC-J `SLPS-25041` / `73418` *(+ `--patch` xdelta3)* | 1 | `games\sh1\game.dll` | Native AOT static recomp, Auto-PAL 50 Hz (`--ntsc`), True Hor+ Widescreen (`16:10` / `16:9` / `21:9` / `32:9` / `Auto`) with 1:1 2D field alignment protection, Forced Bilinear 3D + 16× 3D AF, low-latency Judgment Ring pipeline, **75-Trophy Gallery**, Area Autosave + LZ4 Save States, Offline `.PKB` Texture (`~1,000+` PNGs) & FMV (`19` cutscenes) Extractor, 1-Click VU1 Baker, Co-op *(up to 4P, Beta — untested)* |
+| **II** | **Shadow Hearts: Covenant** *(1915)* | PS2 NTSC-U `SLUS-21041` (D1) / `SLUS-21044` (D2) · PAL `SLES-82030`/`82031` · NTSC-J `SLPS-25334`/`25335` & DC `SLPS-73214`/`73215`, `SLPM-73214`/`73215`/`65888` *(+ `--patch1`/`--patch2` xdelta3)* | 2 | `games\sh2-covenant\game.dll` | Native AOT static recomp (dynamic `MWo3` overlays), Auto-PAL 50 Hz, Disc 1 ↔ Disc 2 auto-swap with NTFS hardlink deduplication, **Clean-Room Director's Cut Permanent Upgrader (Regular & UnDub + English `.MSC` translation engine)**, True Hor+ Widescreen + HUD Pillar-Anchor, `[BETA]` 60 FPS Gameplay, Live Ring HUD & Strict Ring Mode, **110-Trophy Gallery**, Area Autosave + LZ4 Save States, Offline `.PKB` Extractor (~5,650 PNGs + 40 FMVs), Co-op *(up to 4P, Beta — untested)* |
+| **III** | **Shadow Hearts: From the New World** *(1929)* | PS2 NTSC-U `SLUS-21326` · PAL `SLES-54711` · NTSC-J `SLPM-66070`/`66071` *(+ `--patch` xdelta3)* | 1 | `games\sh3-ftnw\game.dll` | Native AOT static recomp (dynamic `.CPX` overlays), Auto-PAL 50 Hz, True Hor+ Widescreen + HUD Pillar-Anchor, `[BETA]` 60 FPS Gameplay, Live Ring HUD & Strict Ring Mode, **75-Trophy Gallery**, Area Autosave + LZ4 Save States, Offline `.PKB` Texture & FMV Extractor, `1×`–`12×` Launcher / custom internal scale + Depth Post-FX, Co-op *(up to 4P, Beta — untested)* |
 
 ---
 
@@ -267,17 +269,17 @@ Click any tutorial below to expand it (all Table of Contents links jump directly
 <details>
 <summary><b>2. Preparing & Verifying Your Disc Images</b></summary>
 
-**Supported Base Retail Discs (NTSC-U & PAL):**
+**Supported Base Retail Discs (NTSC-U, PAL & NTSC-J):**
 
 | Game | Supported Serial(s) | Accepted Formats |
 |---|---|---|
-| **Koudelka** | NTSC-U: `SLUS_010.51` (D1), `SLUS_011.00` (D2), `SLUS_011.01` (D3), `SLUS_011.02` (D4) · PAL: `SLES_028.97`–`329.01` *(unpacker recognized; PAL overlays WIP)* | `.bin`+`.cue` (Mode 2/2352), `.chd` |
-| **Shadow Hearts** | NTSC-U: `SLUS_203.47` · PAL: `SLES_506.77`, `SLES_508.22` | `.iso`, `.chd`, `.cso`, `.bin`+`.cue` |
-| **Shadow Hearts: Covenant** | NTSC-U: `SLUS_210.41` (D1), `SLUS_210.44` (D2) · PAL: `SLES_820.30` (D1), `SLES_820.31` (D2) | `.iso`, `.chd`, `.cso`, `.bin`+`.cue` |
-| **Shadow Hearts: From the New World** | NTSC-U: `SLUS_213.26` · PAL: `SLES_547.11` | `.iso`, `.chd`, `.cso`, `.bin`+`.cue` |
+| **Koudelka** | NTSC-U: `SLUS_010.51`–`011.02` · PAL (50 Hz auto): `SLES_028.97`–`329.01` · NTSC-J: `SLPS_024.60`–`024.63` *(PAL/JP AOT overlays WIP)* | `.bin`+`.cue` (Mode 2/2352), `.chd` |
+| **Shadow Hearts** | NTSC-U: `SLUS_203.47` · PAL: `SLES_506.77`, `SLES_508.22` · NTSC-J: `SLPS_250.41`, `SLPS_734.18` | `.iso`, `.chd`, `.cso`, `.bin`+`.cue` |
+| **Shadow Hearts: Covenant** | NTSC-U: `SLUS_210.41` (D1), `SLUS_210.44` (D2) · PAL: `SLES_820.30` (D1), `SLES_820.31` (D2) · NTSC-J: `SLPS_253.34`/`.35` & DC `SLPS_732.14`/`.15`, `SLPM_732.14`/`.15`, `SLPM_658.88` | `.iso`, `.chd`, `.cso`, `.bin`+`.cue` |
+| **Shadow Hearts: From the New World** | NTSC-U: `SLUS_213.26` · PAL: `SLES_547.11` · NTSC-J: `SLPM_660.70`, `SLPM_660.71` | `.iso`, `.chd`, `.cso`, `.bin`+`.cue` |
 
-**Optional Japanese Disc (Covenant Director's Cut Upgrader ONLY):**
-- **Shadow Hearts II: Director's Cut (NTSC-J):** `SLPS_732.14` (Disc 1 & Disc 2, raw `.iso`—used alongside an existing US *Covenant* install; see [Tutorial 5](#tutorial-directors-cut)).
+**Optional Japanese Disc (Covenant Director's Cut Upgrader or Standalone JP DC):**
+- **Shadow Hearts II: Director's Cut (NTSC-J):** `SLPS_732.14` / `SLPS_732.15` (Disc 1 & Disc 2) — if placed alongside US *Covenant*, it feeds the **Director's Cut Upgrader** ([Tutorial 5](#tutorial-directors-cut)); if scanned by itself (or as a Chinese/English fan-translated JP DC ISO), it builds directly as a standalone game.
 
 **Optional Fan-Translation Patching (`xdelta3`):**
 - Pass `--patch <file.xdelta>` (SH1 / SH3) or `--patch1 <d1.xdelta> --patch2 <d2.xdelta>` (SH2: Covenant) to patch clean Redump ISOs non-destructively (supports `.xdelta`, `.xdelta3`, `.vcdiff`; see [`docs/LOCALIZATION.md`](docs/LOCALIZATION.md)). PS2 PAL discs auto-default to 50 Hz (`--ntsc` overrides for 60 Hz patches); NTSC-U RAM-address achievements and mods remain dormant on PAL/relocated discs.
@@ -486,23 +488,24 @@ To bake all captured VU1/VU0 programs directly into your `games\<slug>\game.dll`
 
 | Key / Combo | PS2 (*SH1 / SH2 / SH3*) | PS1 (*Koudelka*) |
 |---|---|---|
-| **`F5` / `F8`** | Quick Save / Quick Load active Slot `0`–`9` | Quick Save / Quick Load active Slot `0`–`9` |
 | **`Ctrl + Numpad 0`–`9`** | Quick Save directly to Slot `0`–`9` | Quick Save directly to Slot `0`–`9` |
 | **`Shift + Numpad 0`–`9`** | Quick Load Slot `0`–`9` *(syncs Co-op partners)* | Quick Load Slot `0`–`9` *(syncs Co-op partners)* |
+| **Custom Quick Save / Load** *(unbound by default)* | Bind any key/chord (including `F5`/`F8`) in **`F1 → Settings → Controls → Remap Keyboard & Mouse Controls`** | Bind any key/chord (including `F5`/`F8`) in **`F1 → Settings → Controls → Remap Keyboard & Mouse Controls`** |
 | **`F1`** *(or `Start+Select` on PS1 & PS2 / `Guide` on PS2)* | Open / close **Quick Menu Hub** | Open / close **Quick Menu Hub** *(swallowed from game)* |
-| **`F2`** | Cycle picture filter / look (6 styles) | Toggle CRT Scanlines (`0%` / `25%`) |
-| **`F3`** *(or gamepad **`L3`**)* | Toggle **Turbo Fast-Forward** *(disabled in Co-op)* | Toggle **Turbo Fast-Forward** *(disabled in Co-op)* |
-| **`Tab`** / gamepad **`R3`** *(hold)* | Hold Turbo *(in-game)* · Reveal Secrets *(Trophies)* · Hide HUD *(Photo Mode)* | Hold Turbo *(in-game)* · Hide HUD *(Photo Mode)* |
+| **`F2`** | Cycle picture filter / look (6 styles) | Toggle CRT Scanlines (`0%` / `25%`) *(Beta ON)* |
+| **`F3`** *(or gamepad **`L3`**)* | Toggle **`[BETA]` Turbo Fast-Forward** *(requires Beta ON; disabled in Co-op)* | Toggle **`[BETA]` Turbo Fast-Forward** *(requires Beta ON; disabled in Co-op)* |
+| **`Tab`** / gamepad **`R3`** *(hold)* | Hold **`[BETA]` Turbo** *(in-game)* · Reveal Secrets *(Trophies)* · Hide HUD *(Photo Mode)* | Hold **`[BETA]` Turbo** *(in-game)* · Hide HUD *(Photo Mode)* |
 | **`F4`** | Toggle **Photo Mode** (freeze, frame-step, 2D pan/zoom/tilt, hide 2D HUD) | Toggle **Photo Mode** (freeze, frame-step, 2D pan/zoom/tilt, hide 2D HUD) |
+| **`F5` / `F8`** | Reserved for Lua Mods & Co-op *(or bind to Quick Save/Load in `F1 → Controls`)* | Reserved for Lua Mods & Co-op *(or bind to Quick Save/Load in `F1 → Controls`)* |
 | **`F6`** | Previous Save Slot *(or Co-op Pass Control; `F6 ×2` Host = force-reclaim)* | Previous Save Slot *(or Co-op Pass Control; `F6 ×2` Host = force-reclaim)* |
 | **`F7`** | Next Save Slot *(or Co-op Cycle Emote Ping)* | Next Save Slot *(or Co-op Cycle Emote Ping)* |
-| **`F9`** | Write diagnostic problem report *(or reload mods in `--mod-dev`)* | Reload mods in `--mod-dev` mode |
+| **`F9`** | Write diagnostic problem report *(or reload mods in `--mod-dev`)* | Write diagnostic problem report *(or reload mods in `--mod-dev`)* |
 | **`F10`** | Toggle **Corner FPS HUD + Co-op Telemetry** *(or Mod Inspector in `--mod-dev`)* | Toggle **Corner FPS HUD + Co-op Telemetry** *(or Mod Inspector in `--mod-dev`)* |
 | **`F11`** *(or `Alt+Enter`)* | Toggle Borderless Fullscreen | Toggle Borderless Fullscreen |
-| **`F12`** | Clean game-only PNG screenshot | Clean game-only PNG screenshot |
+| **`F12`** | Clean game-only PNG screenshot *(aspect-corrected)* | Clean game-only PNG screenshot *(aspect-corrected)* |
 | **`1`–`9`, `0`** *(top number row)* | Game & Lua Mod shortcuts (`5`: `NocturneQoL`, `7`: `PartyVitalsHUD`, `9`: `DirectorsCutWarpQA`) | Game & Lua Mod shortcuts (`8`: `NocturneDurabilityMod` / `NemetonTracker`) |
 | **`*`** *(Numpad `*` / `Shift+8`)* | Forwarded to Lua mod `on_hotkey("*")` | Forwarded to Lua mod `on_hotkey("*")` *(e.g. `NemetonLantern`)* |
-| **`Q` / `E`** *(or `L1` / `R1`)* | Switch Quick Menu tabs / Trophy tiers | Switch Quick Menu tabs |
+| **`Q` / `E`** *(or `L1` / `R1`)* | Switch Quick Menu tabs / Trophy tiers | Switch Quick Menu tabs / Trophy tiers |
 
 > **Customizable Controller Chords (`keys.ini`):** Override `hotkey_menu_pad` (default `Start+Select`), `hotkey_ffw_toggle_pad` (default `L3`), or `hotkey_ffw_hold_pad` (default `R3`) in `games\<slug>\keys.ini` using any `+`-joined button chord (e.g., `L1+R1+Start` or `None`).
 
@@ -533,16 +536,17 @@ Because the setup compiles unsigned native binaries (`game.dll`) locally on your
 <details>
 <summary><b>"Disc image not recognized" or wrong region (PAL / NTSC-J / Fan Translations)</b></summary>
 
-Supported base retail disc dumps (**NTSC-U** and **PAL**):
-- **Koudelka:** NTSC-U `SLUS-01051` / `01100` / `01101` / `01102` *(PAL `SLES-02897`–`32901` are recognized by the unpacker, though PAL overlay addresses are still WIP)*
-- **Shadow Hearts:** NTSC-U `SLUS-20347` · PAL `SLES-50677`, `SLES-50822`
-- **Shadow Hearts: Covenant:** NTSC-U `SLUS-21041` / `SLUS-21044` · PAL `SLES-82030` / `SLES-82031`
-- **Shadow Hearts: From the New World:** NTSC-U `SLUS-21326` · PAL `SLES-54711`
+Supported retail disc dumps (**NTSC-U**, **PAL**, and **NTSC-J**):
+- **Koudelka:** NTSC-U `SLUS-01051`–`01102` · PAL 50 Hz `SLES-02897`–`32901` · NTSC-J `SLPS-02460`–`02463` *(PAL/JP AOT overlays WIP; safely falls back where needed)*
+- **Shadow Hearts:** NTSC-U `SLUS-20347` · PAL `SLES-50677`, `SLES-50822` · NTSC-J `SLPS-25041`, `SLPS-73418`
+- **Shadow Hearts: Covenant:** NTSC-U `SLUS-21041` / `SLUS-21044` · PAL `SLES-82030` / `SLES-82031` · NTSC-J `SLPS-25334` / `25335` & DC `SLPS-73214` / `73215`, `SLPM-73214` / `73215`, `SLPM-65888`
+- **Shadow Hearts: From the New World:** NTSC-U `SLUS-21326` · PAL `SLES-54711` · NTSC-J `SLPM-66070` / `66071`
 
 **Notes on PAL, NTSC-J & Fan Translations:**
-- **PS2 PAL discs** automatically default to 50 Hz pacing (`--ntsc` overrides for 60 Hz patches) and use dynamic overlay discovery for SH2/SH3. NTSC-U RAM-address achievements and gameplay mods remain dormant on PAL/relocated binaries.
+- **PAL discs** (both Koudelka PS1 and PS2 trilogy) automatically run at 50 Hz pacing (`--ntsc` overrides for 60 Hz PS2 patches) and use dynamic overlay discovery for SH2/SH3.
+- **NTSC-J (Japanese) & Chinese/English fan-translated ISOs** are recognized by the Setup Wizard and builders (standalone JP SH2 Director's Cut builds directly when no US base disc is present, or feeds the US-to-DC upgrader when placed alongside US *Covenant*). Because the maintainers only own NTSC-U discs, JP/fan-translated playthroughs have not been verified end-to-end yet — please report any region-specific quirks!
+- **NTSC-U RAM-address features** (trophies, Hor+ widescreen, `[BETA]` 60 FPS, and RAM-address mods) remain safely dormant on PAL/JP/relocated binaries.
 - **Fan translations (`.xdelta` / `.xdelta3` / `.vcdiff`):** Pass `--patch <file.xdelta>` (SH1 / SH3) or `--patch1 <d1.xdelta> --patch2 <d2.xdelta>` (SH2: Covenant) — see [`docs/LOCALIZATION.md`](docs/LOCALIZATION.md).
-- **NTSC-J exception:** Japanese *Shadow Hearts II: Director's Cut* (`SLPS-73214`, Disc 1 & 2 `.iso`) is accepted by the **Covenant Director's Cut Upgrader** on top of an existing US *Covenant* install. Other Japanese (`SLPS-*`/`SLPM-*`) dumps are not supported yet.
 
 </details>
 
@@ -610,10 +614,10 @@ ShadowHeartsNocturne\
 ├── Launch Mod Studio.cmd           # 8-Tab Visual / Lua 5.4 / Cheats / .DDS / C++ Mod Workbench
 ├── launcher.ini                    # Global launcher preferences, UI language & Co-op defaults
 ├── install_config.json             # Update channel, compile threads & installed commit stamp
-├── bug_reports\                    # Portable privacy-scrubbed diagnostic .md bug reports
+├── bug_reports\                    # Portable privacy-scrubbed diagnostic .md + .png bug snapshots
 ├── logs\                           # Setup Wizard & Director's Cut Upgrader logs
 ├── SDL2.dll, dxcompiler.dll, ...   # Shared runtime DLLs (zero duplicates per game)
-├── assets\lang\                    # Dynamic UTF-8 JSON UI language packs (en, es, it, fr, de, pt-BR, ja)
+├── assets\lang\                    # Dynamic UTF-8 JSON UI language packs (10 languages: en, es, it, fr, de, pt-BR, ja, ru, ko, zh-CN)
 ├── library\                        # Your Grimoire Archives PDFs & CBZs (Manga/Guides/Novels)
 ├── engine\
 │   ├── nocturne_ps2.exe            # Shared PS2 engine (runs SH1, SH2, SH3)
@@ -642,7 +646,7 @@ ShadowHeartsNocturne\
 
 Requires **Clang (`llvm-mingw`) with C++20**, **CMake 3.20+**, and **Ninja** (all bootstrapped automatically by `scripts/portable.ps1`). MSVC and GCC are unsupported due to Clang vector builtins (`__builtin_elementwise_min`, `__builtin_reduce_or`).
 
-Automated CI (`.github/workflows/ci.yml`) builds **25 CTest C++ targets** (running **23** in CI while skipping the 2 multi-minute GS stress suites) + **10 Python regression & validation scripts** (**33 suites on Windows CI; 35 locally**) on every push to `main` and `nightly`, and `.github/workflows/release-engine.yml` publishes SHA-256-verified prebuilt Windows shared engine updates automatically.
+Automated CI (`.github/workflows/ci.yml`) builds **26 CTest C++ targets** (running **24** in CI while skipping the 2 multi-minute GS stress suites) + **15 Python regression & validation scripts** (**39 suites on Windows CI; 41 locally**) on every push to `main` and `nightly`, and `.github/workflows/release-engine.yml` publishes SHA-256-verified prebuilt Windows shared engine updates automatically.
 
 ```powershell
 # 1. Load portable toolchain onto PATH (required for windres + clang++)
@@ -651,29 +655,20 @@ Automated CI (`.github/workflows/ci.yml`) builds **25 CTest C++ targets** (runni
 # 2. Configure & build the shared engine + launcher (zero game discs required!)
 cmake -S . -B build/engine -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++ `
   -DPS2_WGPU_DIR="$PWD/third_party/wgpu-native" -DCMAKE_PREFIX_PATH="$PWD/third_party/sdl2"
-ninja -j 1 -C build/engine sh2launcher nocturne_ps2 nocturne_psx
+ninja -j 1 -C build/engine sh2launcher nocturne_ps2 nocturne_psx nocturne_texconv
 
-# 3. Build & run all 25 disc-free C++ regression suites via CTest
+# 3. Build all 26 disc-free C++ regression suites
 ninja -j 2 -C build/engine `
   eerecomp vurecomp psxrecomp chdunpack ps2runtime psxruntime `
   ps2thbasetest ps2sifcmdtest ps2savetest ps2discinputtest ps2iopboundstest `
   ps2vuregtest ps2queuestresstest ps2vucleanuptest ps2decodecachetest `
   ps2drawsetuptest ps2tilelisttest ps2trustedtest ps2pacetest ps2displaylinestest `
   psxgtetest psxrecomptest psxdisctest psxgpusputest ps2launchertest ps2cooptest `
-  ps2widescreentest mod_engine_test ps2hotkeystest ps2i18ntest ps2gamedlltest
-ctest --test-dir build/engine --output-on-failure
+  ps2widescreentest mod_engine_test ps2hotkeystest ps2i18ntest ps2gamedlltest ps2memcardtest
 
-# 4. Run Python recompiler, CHD, updater, Director's Cut, fan-translation & i18n checks
-$PY = ".\tools\portable\python\python.exe"
-foreach ($t in @("analysis_tailcall","elf_bss","codegen_fallthrough","codegen_labels")) {
-  & $PY "tests/$t.py" --recompiler build/engine/eerecomp.exe
-}
-& $PY tests/vurecomp_incremental.py --vurecomp build/engine/vurecomp.exe
-& $PY tests/chd_check.py --chdunpack build/engine/chdunpack.exe
-& $PY tests/nocturne_update_test.py
-& $PY tests/sh2_dc_test.py
-& $PY tests/fan_translation_test.py
-& $PY scripts/check_lang.py --strict
+# 4. Run the full 1-command verification gate (CI parity, 10-language strict i18n, CTest & all Python suites)
+powershell -ExecutionPolicy Bypass -File scripts/verify_all.ps1
+# Add -IncludeStress to also run the 2 multi-minute GS queue/tile stress suites (all 26 CTests)
 ```
 
 For deep engine architecture notes (`SDRV_IOP`, `IOPUTY`, `FIO`, `MWo3` overlays, GPU tile binning, `SSHSys::DiskChange`), see [`SHADOW_HEARTS_COVENANT.md`](SHADOW_HEARTS_COVENANT.md), [`docs/MODDING_GUIDE.md`](docs/MODDING_GUIDE.md), and [`docs/LOCALIZATION.md`](docs/LOCALIZATION.md).
@@ -686,14 +681,13 @@ Because **Shadow Hearts: Nocturne** is an active community Beta, clear bug repor
 
 1. **Right Inside the Game (`F1` → `Capture Bug Snapshot`) — *Best for Visual / Gameplay Glitches*:**
    - The moment you see a rendering bug, flicker, misaligned HUD, or audio quirk, press **`F1`** (or `Select + Start`) and click **`Capture Bug Snapshot`**.
-   - Nocturne instantly saves a clean screenshot + a ready-to-paste Markdown report in **`bug_reports\<game>_<timestamp>.md`** containing your exact Nocturne build commit, GPU/CPU, active game & disc serial, resolution/aspect/shader/Beta settings, and recent runtime log lines.
-   - Open `bug_reports\`, paste the `.md` report (and drag-and-drop the matching `.png` screenshot) into a [**GitHub Issue**](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/issues) — done!
+   - Nocturne saves a clean `.png` screenshot + a ready-to-paste Markdown report in **`bug_reports\ingame_<game>_<timestamp>.md`**, **automatically copies the report text to your clipboard**, and opens an on-screen confirmation card showing the exact file path with **1-click `Open bug_reports Folder in Explorer`** (with the file highlighted!) and **`Open GitHub Bug Report Form`** buttons — just hit `Ctrl+V` and drag-and-drop the `.png`!
 2. **From the Launcher (Top-Right Bug Icon `🐞`) — *Best for Crashes, Setup, or General Issues*:**
    - Click the **Bug icon** in the top-right titlebar of `Shadow Hearts Nocturne.exe`.
    - Click **Collect Diagnostics** → **Copy Report** → **Open GitHub Issues**, then paste into the issue box and add a sentence or two describing what happened.
 3. **Co-op Issues:** Press **`F10`** in-game to record live 1 Hz network/handoff telemetry (`%TEMP%\nocturne_coop_live.txt`) and attach it to your report.
 
-> **100% Privacy-Safe & Portable:** Both built-in bug reporters automatically scrub your Windows username and local PC paths before saving, and never touch or upload copyrighted game assets or save files. Every verified bug report, screenshot, video clip, or shipped feature request also earns you an automatic badge in **Credits & Notable Mentions**!
+> **Privacy-Safe & Portable:** Both built-in bug reporters automatically scrub your Windows username and local PC paths before saving, and never touch or upload copyrighted game assets or save files. Every verified bug report, screenshot, video clip, or shipped feature request also earns you an automatic badge in **Credits & Notable Mentions**!
 
 ---
 

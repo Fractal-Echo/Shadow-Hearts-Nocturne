@@ -1171,6 +1171,7 @@ int Menu::count(const Values *) const {
     case Page::achievements: return static_cast<int>(ach_filtered_.size()) + 1;  // +1 for Back
     case Page::mods: return (mod_settings_idx_ >= 0) ? (mod_settings_rows_ + 2) : (mod_rows_ + 1);  // +Reset/+Back or +Back
     case Page::save_states: return 12;  // Slots 0..9 + Auto (10) + Back (11)
+    case Page::bug_snapshot_done: return bug_ok_ ? 3 : 1;  // Open Folder, Open GitHub, Done (or Back)
     }
     return main_entry_count(beta_on_);
 }
@@ -1208,6 +1209,21 @@ void Menu::open_save_picker(SavePickerMode mode, int initial_slot) {
     direct_picker_ = (mode != SavePickerMode::browse);
     selected_ = std::clamp(initial_slot, 0, 9);
     top_ = 0;
+}
+
+void Menu::open_bug_snapshot_result(bool ok, const std::string &md_path, const std::string &png_name,
+                                    bool copied_to_clipboard, const std::string &err_msg) {
+    open_ = true;
+    if (page_ == Page::main) main_selected_ = selected_;
+    page_ = Page::bug_snapshot_done;
+    selected_ = 0;
+    top_ = 0;
+    quit_armed_ = false;
+    bug_ok_ = ok;
+    bug_copied_ = copied_to_clipboard;
+    bug_md_path_ = md_path;
+    bug_png_name_ = png_name;
+    bug_err_ = err_msg;
 }
 
 void Menu::select_slot(int slot) {
@@ -1390,7 +1406,7 @@ bool Menu::back() {
         exit_mod_settings();
         return true;
     }
-    if (page_ == Page::settings || page_ == Page::achievements || page_ == Page::mods) {
+    if (page_ == Page::settings || page_ == Page::achievements || page_ == Page::mods || page_ == Page::bug_snapshot_done) {
         page_ = Page::main;
         selected_ = main_selected_;
         top_ = 0;
@@ -1506,6 +1522,14 @@ Command Menu::choose() {
         }
         return Command::mod_toggle;
     }
+    if (page_ == Page::bug_snapshot_done) {
+        if (bug_ok_) {
+            if (selected_ == 0) return Command::bug_open_folder;
+            if (selected_ == 1) return Command::bug_open_github;
+        }
+        back();
+        return Command::none;
+    }
     // Page::achievements
     if (selected_ >= static_cast<int>(ach_filtered_.size())) {
         back();
@@ -1595,6 +1619,14 @@ bool Menu::hit_row(int x, int y, int &out_row) const {
         }
         if (y >= footer_y_ && y < footer_y_ + entry_h_) {
             out_row = 11;
+            return true;
+        }
+        return false;
+    }
+    if (page_ == Page::bug_snapshot_done) {
+        const int n = bug_ok_ ? 3 : 1;
+        if (y >= rows_y_ && y < rows_y_ + n * entry_h_) {
+            out_row = (y - rows_y_) / entry_h_;
             return true;
         }
         return false;
@@ -1784,7 +1816,7 @@ void Menu::draw_main(int window_width, int window_height, const Values &values, 
         case Command::open_save_states:  label = nocturne::i18n::tr("qm.main.save_states", "Save States (0-9)"); break;
         case Command::photo_mode:        label = nocturne::i18n::tr("qm.main.photo_mode", "Photo Mode (Free-Cam)"); sub_tag = "HUD Toggle & Tilt"; break;
         case Command::screenshot:        label = nocturne::i18n::tr("qm.main.screenshot", "Take Screenshot"); break;
-        case Command::bug_snapshot:      label = nocturne::i18n::tr("qm.main.bug_snapshot", "Capture Bug Snapshot"); break;
+        case Command::bug_snapshot:      label = nocturne::i18n::tr("qm.main.bug_snapshot", "Capture Bug Snapshot"); sub_tag = "Saves .md + .png to bug_reports/"; break;
         case Command::open_achievements:
             label = nocturne::i18n::tr("qm.main.achievements", "Trophy Gallery");
             is_trophy_pill = true;
@@ -3172,7 +3204,128 @@ void Menu::draw(int window_width, int window_height, const Values &values, Pictu
     case Page::achievements: draw_achievements(window_width, window_height, values, out); break;
     case Page::mods: draw_mods(window_width, window_height, values, out); break;
     case Page::save_states: draw_save_states(window_width, window_height, values, out); break;
+    case Page::bug_snapshot_done: draw_bug_snapshot_done(window_width, window_height, out); break;
     }
+}
+
+void Menu::draw_bug_snapshot_done(int window_width, int window_height, Picture &out) {
+    const int panel_w = std::clamp(window_width * 72 / 100, std::min(window_width - 24, 560), 860);
+    const int panel_h = std::clamp(window_height * 66 / 100, std::min(window_height - 24, 380), 500);
+    out.width = panel_w;
+    out.height = panel_h;
+    out.x = std::max(0, (window_width - panel_w) / 2);
+    out.y = std::max(0, (window_height - panel_h) / 2);
+    out.rgba.assign(static_cast<std::size_t>(panel_w) * panel_h, 0u);
+
+    const float sc = std::clamp(std::min(static_cast<float>(panel_w) / 760.0f, static_cast<float>(panel_h) / 440.0f), 0.72f, 1.30f);
+    const auto spx = [&](float base, int lo = 1) -> int { return std::max(lo, static_cast<int>(base * sc + 0.5f)); };
+
+    ui_draw::Surface surf(out.rgba.data(), panel_w, panel_h);
+    draw_nocturne_panel(surf, panel_w, panel_h, sc);
+
+    const int pad = spx(26.0f, 14);
+    const int ix = pad;
+    const int iw = panel_w - pad * 2;
+    int y = pad;
+
+    const int title_px = spx(23.0f, 16);
+    const std::string hdr = bug_ok_
+        ? nocturne::i18n::tr("qm.bug.saved_title", "Bug Snapshot Saved!")
+        : nocturne::i18n::tr("qm.bug.failed_title", "Bug Snapshot Failed");
+    ui_draw::draw_text(surf, ix, y, ui_draw::FontStyle::Serif, title_px, true, hdr,
+                       bug_ok_ ? pal::kOnText : ui_draw::rgba(255, 160, 150, 255), true);
+    y += spx(34.0f, 24);
+
+    const int body_px = spx(13.0f, 10);
+    const int path_px = spx(12.0f, 9);
+
+    if (bug_ok_) {
+        const std::string sub = nocturne::i18n::tr("qm.bug.saved_sub",
+            "Saved your diagnostic report and clean screenshot to your Nocturne folder:");
+        ui_draw::draw_text(surf, ix, y, ui_draw::FontStyle::Sans, body_px, false,
+                           ui_draw::fit_text_px(ui_draw::FontStyle::Sans, body_px, false, sub, iw), pal::kTextSoft, false);
+        y += spx(24.0f, 18);
+
+        // Highlighted full-path card so players immediately see where the files live
+        const int card_h = bug_png_name_.empty() ? spx(42.0f, 32) : spx(64.0f, 48);
+        surf.fill_rounded_rect(ix, y, iw, card_h, spx(8.0f, 5), ui_draw::rgba(14, 16, 28, 236));
+        surf.stroke_rounded_rect(ix, y, iw, card_h, spx(8.0f, 5), 1.2f, pal::kGoldHair);
+        const int cpx = ix + spx(12.0f, 8);
+        const int ciw = iw - spx(24.0f, 16);
+        const std::string md_fit = ui_draw::fit_text_px(ui_draw::FontStyle::Sans, path_px, true, bug_md_path_, ciw);
+        ui_draw::draw_text(surf, cpx, y + spx(11.0f, 7), ui_draw::FontStyle::Sans, path_px, true, md_fit, pal::kTitle, false);
+        if (!bug_png_name_.empty()) {
+            const std::string png_line = "+ Screenshot: " + bug_png_name_ + "  (in the same bug_reports/ folder)";
+            const std::string png_fit = ui_draw::fit_text_px(ui_draw::FontStyle::Sans, path_px, false, png_line, ciw);
+            ui_draw::draw_text(surf, cpx, y + spx(35.0f, 25), ui_draw::FontStyle::Sans, path_px, false, png_fit, pal::kText, false);
+        }
+        y += card_h + spx(12.0f, 8);
+
+        if (bug_copied_) {
+            const std::string clip = nocturne::i18n::tr("qm.bug.copied_note",
+                "Report text copied to your clipboard — press Ctrl+V on GitHub Issues to paste it.");
+            const int ph = spx(26.0f, 20);
+            const std::string clip_fit = ui_draw::fit_text_px(ui_draw::FontStyle::Sans, path_px, true, clip, iw - spx(20.0f, 12));
+            ui_draw::draw_pill(surf, ix, y, ph, ui_draw::FontStyle::Sans, path_px, true, clip_fit,
+                               ui_draw::rgba(22, 68, 54, 235), pal::kOnBdr, pal::kOnText);
+            y += ph + spx(16.0f, 10);
+        }
+    } else {
+        const std::string err = bug_err_.empty() ? "Could not write to bug_reports/ folder." : bug_err_;
+        ui_draw::draw_text(surf, ix, y, ui_draw::FontStyle::Sans, body_px, false,
+                           ui_draw::fit_text_px(ui_draw::FontStyle::Sans, body_px, false, err, iw), pal::kText, false);
+        y += spx(34.0f, 24);
+    }
+
+    const int n_rows = bug_ok_ ? 3 : 1;
+    const int row_h = spx(38.0f, 28);
+    const int row_gap = spx(6.0f, 4);
+    const int row_stride = row_h + row_gap;
+    entry_x_ = ix;
+    entry_w_ = iw;
+    rows_y_ = y;
+    entry_h_ = row_stride;
+
+    const int lbl_px = spx(14.0f, 11);
+    const int sub_px = spx(11.5f, 9);
+    for (int i = 0; i < n_rows; ++i) {
+        const bool lit = (i == selected_);
+        draw_nocturne_row(surf, ix, y, iw, row_h, sc, lit, false, false);
+        std::string lbl, sub;
+        if (bug_ok_) {
+            if (i == 0) {
+                lbl = nocturne::i18n::tr("qm.bug.open_folder", "Open bug_reports Folder in Explorer");
+                sub = "Highlights the saved .md & .png";
+            } else if (i == 1) {
+                lbl = nocturne::i18n::tr("qm.bug.open_github", "Open GitHub Bug Report Form");
+                sub = "Opens browser (report is in your clipboard)";
+            } else {
+                lbl = nocturne::i18n::tr("qm.bug.done", "Done — Back to Menu");
+            }
+        } else {
+            lbl = nocturne::i18n::tr("qm.bug.done", "Done — Back to Menu");
+        }
+        const int cy = y + row_h / 2;
+        const int lx = ix + spx(16.0f, 10);
+        const auto lm = ui_draw::measure_text(ui_draw::FontStyle::Sans, lbl_px, lit, lbl);
+        ui_draw::draw_text(surf, lx, cy - lm.height / 2, ui_draw::FontStyle::Sans, lbl_px, lit, lbl,
+                           lit ? ui_draw::rgba(255, 246, 214, 255) : pal::kText, lit);
+        if (!sub.empty()) {
+            const auto sm = ui_draw::measure_text(ui_draw::FontStyle::Sans, sub_px, false, sub);
+            if (lx + lm.width + spx(14.0f, 8) + sm.width < ix + iw - spx(12.0f, 8)) {
+                ui_draw::draw_text(surf, lx + lm.width + spx(12.0f, 8), cy - sm.height / 2 + 1,
+                                   ui_draw::FontStyle::Sans, sub_px, false, sub, lit ? pal::kTitle : pal::kDim, false);
+            }
+        }
+        y += row_stride;
+    }
+
+    const int fy = panel_h - pad - spx(18.0f, 12);
+    surf.fill_rect(ix, fy - spx(8.0f, 4), iw, 1, pal::kDivider);
+    const std::string hint = "Enter / Cross: Select   •   Esc / Circle: Back to Menu";
+    const int hpx = spx(11.5f, 9);
+    const auto hm = ui_draw::measure_text(ui_draw::FontStyle::Sans, hpx, false, hint);
+    ui_draw::draw_text(surf, ix + std::max(0, (iw - hm.width) / 2), fy, ui_draw::FontStyle::Sans, hpx, false, hint, pal::kDim, false);
 }
 
 void Menu::draw_note(int window_width, int window_height, const std::string &text, Picture &out) {

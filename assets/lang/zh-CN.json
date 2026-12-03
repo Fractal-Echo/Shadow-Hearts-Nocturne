@@ -854,6 +854,13 @@
     "qm.audio.mute": "静音",
     "launcher.settings.original_hw": "原版主机画质",
     "launcher.settings.original_hw_tip": "切换为原版主机真实画质（1x 分辨率、Nearest 纹理、1x 各向异性过滤、开启 PS1 抖动、4:3、关闭测试功能）。",
-    "launcher.settings.original_hw_toast": "已应用原版主机画质预设（1x、Nearest、1x AF、4:3、测试功能关闭）。"
+    "launcher.settings.original_hw_toast": "已应用原版主机画质预设（1x、Nearest、1x AF、4:3、测试功能关闭）。",
+    "qm.bug.saved_title": "已保存错误快照！",
+    "qm.bug.failed_title": "保存错误快照失败",
+    "qm.bug.saved_sub": "诊断报告和截图已保存到您的 Nocturne 文件夹：",
+    "qm.bug.copied_note": "报告已复制到剪贴板 — 可在 GitHub Issues 中按 Ctrl+V 直接粘贴。",
+    "qm.bug.open_folder": "在资源管理器中打开 bug_reports 文件夹",
+    "qm.bug.open_github": "在浏览器中打开 GitHub 错误反馈表单",
+    "qm.bug.done": "完成 — 返回菜单"
   }
 }

@@ -854,6 +854,13 @@
     "qm.audio.mute": "Mute Audio",
     "launcher.settings.original_hw": "Original Hardware",
     "launcher.settings.original_hw_tip": "Snap this game to authentic stock console visuals (1x resolution, Nearest textures, 1x AF, PS1 dither ON, 4:3 aspect, Beta OFF).",
-    "launcher.settings.original_hw_toast": "Applied authentic Original Hardware preset (1x, Nearest, 1x AF, 4:3, Beta OFF)."
+    "launcher.settings.original_hw_toast": "Applied authentic Original Hardware preset (1x, Nearest, 1x AF, 4:3, Beta OFF).",
+    "qm.bug.saved_title": "Bug Snapshot Saved!",
+    "qm.bug.failed_title": "Bug Snapshot Failed",
+    "qm.bug.saved_sub": "Saved your diagnostic report and clean screenshot to your Nocturne folder:",
+    "qm.bug.copied_note": "Report text copied to your clipboard — press Ctrl+V on GitHub Issues to paste it.",
+    "qm.bug.open_folder": "Open bug_reports Folder in Explorer",
+    "qm.bug.open_github": "Open GitHub Bug Report Form",
+    "qm.bug.done": "Done — Back to Menu"
   }
 }

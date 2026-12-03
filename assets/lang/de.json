@@ -854,6 +854,13 @@
     "qm.audio.mute": "Ton stummschalten",
     "launcher.settings.original_hw": "Original-Hardware",
     "launcher.settings.original_hw_tip": "Stellt authentische Original-Konsolengrafik ein (1x Auflösung, Nearest-Texturen, 1x AF, PS1-Dithering EIN, 4:3, Beta AUS).",
-    "launcher.settings.original_hw_toast": "Authentisches Original-Hardware-Preset angewendet (1x, Nearest, 1x AF, 4:3, Beta AUS)."
+    "launcher.settings.original_hw_toast": "Authentisches Original-Hardware-Preset angewendet (1x, Nearest, 1x AF, 4:3, Beta AUS).",
+    "qm.bug.saved_title": "Fehler-Schnappschuss gespeichert!",
+    "qm.bug.failed_title": "Fehler-Schnappschuss fehlgeschlagen",
+    "qm.bug.saved_sub": "Diagnosebericht und Screenshot im Nocturne-Ordner gespeichert:",
+    "qm.bug.copied_note": "Bericht in die Zwischenablage kopiert — auf GitHub Issues mit Strg+V einfügen.",
+    "qm.bug.open_folder": "Ordner bug_reports im Explorer öffnen",
+    "qm.bug.open_github": "GitHub-Fehlerbericht-Formular öffnen",
+    "qm.bug.done": "Fertig — Zurück zum Menü"
   }
 }

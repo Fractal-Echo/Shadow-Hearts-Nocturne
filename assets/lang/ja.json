@@ -854,6 +854,13 @@
     "qm.audio.mute": "ミュート",
     "launcher.settings.original_hw": "オリジナル実機設定",
     "launcher.settings.original_hw_tip": "実機本来の映像設定に戻します（1x解像度、Nearestテクスチャ、AF 1x、PS1ディザON、4:3、ベータOFF）。",
-    "launcher.settings.original_hw_toast": "オリジナル実機プリセットを適用しました（1x、Nearest、AF 1x、4:3、ベータOFF）。"
+    "launcher.settings.original_hw_toast": "オリジナル実機プリセットを適用しました（1x、Nearest、AF 1x、4:3、ベータOFF）。",
+    "qm.bug.saved_title": "バグスナップショットを保存しました！",
+    "qm.bug.failed_title": "バグスナップショット保存失敗",
+    "qm.bug.saved_sub": "診断レポートとスクリーンショットを Nocturne フォルダに保存しました：",
+    "qm.bug.copied_note": "レポートをクリップボードにコピー済み — GitHub Issues で Ctrl+V して貼り付けられます。",
+    "qm.bug.open_folder": "エクスプローラーで bug_reports フォルダを開く",
+    "qm.bug.open_github": "GitHub バグ報告フォームを開く",
+    "qm.bug.done": "完了 — メニューに戻る"
   }
 }

@@ -854,6 +854,13 @@
     "qm.audio.mute": "오디오 음소거",
     "launcher.settings.original_hw": "원본 콘솔 설정",
     "launcher.settings.original_hw_tip": "원본 콘솔 그대로의 화면으로 설정합니다 (1x 해상도, Nearest 텍스처, AF 1x, PS1 디더링 ON, 4:3, 베타 OFF).",
-    "launcher.settings.original_hw_toast": "원본 콘솔 프리셋을 적용했습니다 (1x, Nearest, AF 1x, 4:3, 베타 OFF)."
+    "launcher.settings.original_hw_toast": "원본 콘솔 프리셋을 적용했습니다 (1x, Nearest, AF 1x, 4:3, 베타 OFF).",
+    "qm.bug.saved_title": "버그 스냅샷이 저장되었습니다!",
+    "qm.bug.failed_title": "버그 스냅샷 저장 실패",
+    "qm.bug.saved_sub": "진단 보고서와 스크린샷이 Nocturne 폴더에 저장되었습니다:",
+    "qm.bug.copied_note": "보고서가 클립보드에 복사되었습니다 — GitHub Issues에서 Ctrl+V로 붙여넣으세요.",
+    "qm.bug.open_folder": "탐색기에서 bug_reports 폴더 열기",
+    "qm.bug.open_github": "GitHub 버그 제보 양식 열기",
+    "qm.bug.done": "완료 — 메뉴로 돌아가기"
   }
 }
