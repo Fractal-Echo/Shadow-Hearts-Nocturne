@@ -136,9 +136,140 @@ def test_staged_update_apply_and_cleanup() -> None:
         print("PASS: _apply_staged_extract swaps binaries & lang packs and rejects incomplete archives")
 
 
+def test_prebuilt_matches_target_docs_only() -> None:
+    import io
+    from unittest import mock
+
+    assert upd._is_engine_ignored_path("README.md")
+    assert upd._is_engine_ignored_path("docs/PLAYABILITY.md")
+    assert upd._is_engine_ignored_path("docs/notes.txt")
+    assert not upd._is_engine_ignored_path("scripts/nocturne_update.py")
+    assert not upd._is_engine_ignored_path("runtime/src/gs/gpu/gs.wgsl")
+    assert not upd._is_engine_ignored_path("assets/lang/en.json")
+
+    # Exact match must return True without network
+    with mock.patch.object(upd.urllib.request, "urlopen", side_effect=AssertionError("should not call network")):
+        assert upd._prebuilt_matches_target("abc1234", "ABC1234")
+
+    class _FakeResp:
+        def __init__(self, payload: dict) -> None:
+            self._raw = json.dumps(payload).encode("utf-8")
+
+        def read(self) -> bytes:
+            return self._raw
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    # Docs-only commits ahead of manifest -> accepted
+    with mock.patch.object(
+        upd.urllib.request,
+        "urlopen",
+        return_value=_FakeResp({"status": "ahead", "files": [{"filename": "README.md"}, {"filename": "docs/PLAYABILITY.md"}]}),
+    ):
+        assert upd._prebuilt_matches_target("38cdb24", "cda3b4f")
+
+    # Any code/asset/script file changed -> rejected
+    with mock.patch.object(
+        upd.urllib.request,
+        "urlopen",
+        return_value=_FakeResp({"status": "ahead", "files": [{"filename": "README.md"}, {"filename": "host/window.cpp"}]}),
+    ):
+        assert not upd._prebuilt_matches_target("38cdb24", "cda3b4f")
+
+    # Diverged / behind -> rejected
+    with mock.patch.object(
+        upd.urllib.request,
+        "urlopen",
+        return_value=_FakeResp({"status": "diverged", "files": [{"filename": "README.md"}]}),
+    ):
+        assert not upd._prebuilt_matches_target("38cdb24", "cda3b4f")
+
+    # Network failure -> safely rejected
+    with mock.patch.object(upd.urllib.request, "urlopen", side_effect=OSError("offline")):
+        assert not upd._prebuilt_matches_target("38cdb24", "cda3b4f")
+
+    print("PASS: _prebuilt_matches_target accepts docs-only ahead commits and rejects code/network mismatches")
+
+
+def test_run_stage_update_schema_and_abi_handoff() -> None:
+    import contextlib
+    import io
+    from unittest import mock
+
+    fake_remote = {
+        "channel": "nightly",
+        "sha": "02d1db6f3ca929135a765be460abdcdc5348820d",
+        "short_sha": "02d1db6",
+        "date": "2026-12-02",
+        "subject": "Test nightly commit",
+    }
+
+    with tempfile.TemporaryDirectory(prefix="nocturne_stage_run_") as td:
+        root = Path(td)
+        stage_dir = root / "stage"
+        install_dir = root / "install"
+        install_dir.mkdir(parents=True)
+
+        def _fake_stage_prebuilt(channel: str, target_sha: str, extract_dir: str, emit=None):
+            ex = Path(extract_dir)
+            (ex / "engine").mkdir(parents=True, exist_ok=True)
+            (ex / "Shadow Hearts Nocturne.exe").write_bytes(b"LAUNCHER")
+            (ex / "engine" / "nocturne_ps2.exe").write_bytes(b"PS2")
+            (ex / "engine" / "nocturne_psx.exe").write_bytes(b"PSX")
+            if emit:
+                emit(87, "extract", "Extracting verified binaries...")
+            return True, "ok"
+
+        buf = io.StringIO()
+        with (
+            mock.patch.object(upd.ui, "load_install_config", return_value={"update_channel": "nightly"}),
+            mock.patch.object(upd.ui, "resolve_install_dir", return_value=str(install_dir)),
+            mock.patch.object(upd, "detect_local_version", return_value={"channel": "nightly", "sha": "df28933", "short_sha": "df28933"}),
+            mock.patch.object(upd, "fetch_github_latest", return_value=fake_remote),
+            mock.patch.object(upd, "update_repo_source", return_value="zip"),
+            mock.patch.object(upd, "_stage_prebuilt_engine", side_effect=_fake_stage_prebuilt),
+            mock.patch.object(upd, "detect_installed_games", return_value=["koudelka"]),
+            mock.patch.object(upd, "plan_game_dll_updates", return_value=[("koudelka", "recompiler ABI updated")]),
+            contextlib.redirect_stdout(buf),
+        ):
+            rc = upd.run_stage_update("nightly", str(stage_dir))
+
+        out = buf.getvalue()
+        assert rc == 0, f"run_stage_update failed (rc={rc}): {out}"
+        assert "NOCTURNE_UPD|14|source|" in out and "02d1db6" in out, f"missing expected progress line: {out}"
+        assert "NOCTURNE_UPD|95|fallback|" in out, f"expected fallback line on ABI change: {out}"
+        meta = json.loads((stage_dir / "stage_meta.json").read_text(encoding="utf-8"))
+        assert meta["prebuilt_ok"] is True
+        assert meta["needs_console"] is True
+
+        # Verify run_self_update applies staged binaries AND passes --skip-engine to avoid double download
+        spawned: list[list[str]] = []
+        with (
+            mock.patch.object(upd, "_wait_for_pid_exit"),
+            mock.patch.object(upd.ui, "load_install_config", return_value={"update_channel": "nightly"}),
+            mock.patch.object(upd.ui, "resolve_install_dir", return_value=str(install_dir)),
+            mock.patch.object(upd, "detect_local_version", return_value={"channel": "nightly", "sha": "df28933", "short_sha": "df28933"}),
+            mock.patch.object(upd, "detect_installed_games", return_value=["koudelka"]),
+            mock.patch.object(upd.subprocess, "Popen", side_effect=lambda cmd, **kw: spawned.append(list(cmd))),
+        ):
+            rc2 = upd.run_self_update("nightly", wait_pid=0, relaunch=True, staged_dir=str(stage_dir))
+
+        assert rc2 == 0
+        assert (install_dir / "Shadow Hearts Nocturne.exe").read_bytes() == b"LAUNCHER"
+        assert (install_dir / "engine" / "nocturne_psx.exe").read_bytes() == b"PSX"
+        assert len(spawned) == 1 and "--skip-engine" in spawned[0], f"expected --skip-engine in fallback cmd: {spawned}"
+        print("PASS: run_stage_update schema & ABI handoff (--skip-engine) verified")
+
+
 if __name__ == "__main__":
     test_parse_semver()
     test_sync_bundled_mods_uses_slugs()
     test_sync_bundled_mods_prunes_staged_only()
     test_staged_update_apply_and_cleanup()
+    test_prebuilt_matches_target_docs_only()
+    test_run_stage_update_schema_and_abi_handoff()
     print("ALL NOCTURNE UPDATER TESTS PASSED!")

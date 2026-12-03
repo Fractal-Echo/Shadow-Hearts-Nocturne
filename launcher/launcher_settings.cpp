@@ -1121,6 +1121,15 @@ void LauncherApp::render_launcher_settings_modal(ID2D1RenderTarget *rt, float w,
                            if (global_cfg_.update_channel != next) {
                                global_cfg_.update_channel = next;
                                save_global_config(state_.paths.root_dir, global_cfg_);
+                               std::error_code ec;
+                               const std::filesystem::path sr = state_.paths.scripts_root.empty() ? state_.paths.root_dir : state_.paths.scripts_root;
+                               if (std::filesystem::is_regular_file(state_.paths.update_script, ec)) {
+                                   const std::filesystem::path py = sr / "tools" / "portable" / "python" / "python.exe";
+                                   const std::wstring py_exe = std::filesystem::is_regular_file(py, ec) ? py.wstring() : L"python.exe";
+                                   const std::wstring params = L"\"" + state_.paths.update_script.wstring() + L"\" --set-channel " +
+                                                               (next == "nightly" ? L"nightly" : L"main");
+                                   ShellExecuteW(nullptr, L"open", py_exe.c_str(), params.c_str(), sr.c_str(), SW_HIDE);
+                               }
                                start_update_check();
                            }
                        });

@@ -335,6 +335,47 @@ def _apply_staged_extract(extract_dir: str, install_dir: str) -> bool:
     return True
 
 
+def _is_engine_ignored_path(path: str) -> bool:
+    """Return True if `path` matches .github/workflows/release-engine.yml `paths-ignore`."""
+    norm = str(path or "").replace("\\", "/").lstrip("/")
+    if not norm:
+        return False
+    return norm.lower().endswith(".md") or norm.startswith("docs/")
+
+
+def _prebuilt_matches_target(manifest_sha: str, target_sha: str, timeout: float = 8.0) -> bool:
+    """Return True if the prebuilt engine at `manifest_sha` is binary-equivalent to `target_sha`.
+
+    Exact SHA match always succeeds immediately. When they differ (for example, after a
+    docs-only commit skipped by release-engine.yml `paths-ignore: ['**.md', 'docs/**']`),
+    query GitHub's Compare API and accept the prebuilt engine ONLY if `target_sha` is ahead
+    of `manifest_sha` and 100% of changed files are ignored docs/markdown paths.
+    """
+    msha = str(manifest_sha or "").strip().lower()
+    tsha = str(target_sha or "").strip().lower()
+    if not tsha or not msha or msha == tsha:
+        return True
+    url = f"https://api.github.com/repos/{REPO_SLUG}/compare/{msha}...{tsha}"
+    req = urllib.request.Request(
+        url,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "ShadowHeartsNocturne-Updater/1.0",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+    except Exception:
+        return False
+    if str(data.get("status") or "").lower() != "ahead":
+        return False
+    files = data.get("files")
+    if not isinstance(files, list) or not files:
+        return False
+    return all(_is_engine_ignored_path(str(f.get("filename") or "")) for f in files)
+
+
 def _stage_prebuilt_engine(
     channel: str,
     target_sha: str,
@@ -351,7 +392,7 @@ def _stage_prebuilt_engine(
     if not rel:
         return False, "No prebuilt engine release found; local build required."
     manifest_sha = str(rel["manifest"].get("commit") or "").strip().lower()
-    if target_sha and manifest_sha and manifest_sha != target_sha.lower():
+    if not _prebuilt_matches_target(manifest_sha, target_sha):
         return False, f"Prebuilt engine is at {manifest_sha[:7]} (latest is {target_sha[:7]}); local build required."
 
     os.makedirs(extract_dir, exist_ok=True)
@@ -420,7 +461,7 @@ def try_install_prebuilt_engine(channel: str, target_sha: str, install_dir: str,
     if not rel:
         return False
     manifest_sha = str(rel["manifest"].get("commit") or "").strip().lower()
-    if target_sha and manifest_sha and manifest_sha != target_sha.lower():
+    if not _prebuilt_matches_target(manifest_sha, target_sha):
         # Release build for this commit is still running on GitHub Actions; fall back cleanly to local build.
         if not quiet:
             print(ui.paint(
@@ -744,6 +785,7 @@ def run_interactive_updater(
     relaunch: bool = False,
     apply_engine: bool = False,
     launcher_exe: str | None = None,
+    skip_engine: bool = False,
 ) -> int:
     cfg = ui.load_install_config()
     local = detect_local_version(cfg)
@@ -830,19 +872,22 @@ def run_interactive_updater(
     if not ui.ensure_apps_closed(ui.ALL_NOCTURNE_EXES, interactive=not non_interactive, pause_on_cancel=True):
         return ui.EXIT_USER_CANCELLED
 
-    ui.print_section(f"[1/3] Updating source files to {channel} ({remote['short_sha']})...")
-    method = update_repo_source(channel)
-    print(f"  Source updated via {method} to {remote['short_sha']} (unchanged file timestamps preserved).")
+    if skip_engine and not force:
+        ui.print_section(f"[1/3] Source & shared engine ({channel} · {remote['short_sha']}) already verified & applied.")
+    else:
+        ui.print_section(f"[1/3] Updating source files to {channel} ({remote['short_sha']})...")
+        method = update_repo_source(channel)
+        print(f"  Source updated via {method} to {remote['short_sha']} (unchanged file timestamps preserved).")
 
-    ui.print_section(f"[2/3] Updating shared Nocturne Engine & Launcher ({channel})...")
-    used_prebuilt = False
-    if not force:
-        used_prebuilt = try_install_prebuilt_engine(channel, remote["sha"], install_dir, quiet=False)
-    if not used_prebuilt:
-        ui.build_and_stage_shared_engine(install_dir, jobs)
+        ui.print_section(f"[2/3] Updating shared Nocturne Engine & Launcher ({channel})...")
+        used_prebuilt = False
+        if not force:
+            used_prebuilt = try_install_prebuilt_engine(channel, remote["sha"], install_dir, quiet=False)
+        if not used_prebuilt:
+            ui.build_and_stage_shared_engine(install_dir, jobs)
 
     if installed_games:
-        sync_bundled_mods(install_dir, installed_games)
+        sync_bundled_mods(Path(install_dir), installed_games)
         rebuild_plan = plan_game_dll_updates(install_dir, installed_games, force=force)
         if rebuild_plan:
             game_map = {g["id"]: g["title"] for g in setup.GAMES}
@@ -962,6 +1007,7 @@ def run_self_update(
         channel = "main"
     install_dir = ui.resolve_install_dir()
 
+    engine_already_applied = False
     if staged_dir:
         meta_path = os.path.join(staged_dir, "stage_meta.json")
         try:
@@ -971,16 +1017,18 @@ def run_self_update(
                 channel = str(meta.get("channel") or channel)
                 remote = meta.get("remote") or {}
                 extract_dir = str(meta.get("extract_dir") or os.path.join(staged_dir, "extract"))
-                if meta.get("prebuilt_ok") and not meta.get("needs_console") and os.path.isdir(extract_dir):
+                if meta.get("prebuilt_ok") and os.path.isdir(extract_dir):
                     if _apply_staged_extract(extract_dir, install_dir):
+                        engine_already_applied = True
                         installed_games = detect_installed_games(install_dir)
-                        if installed_games:
-                            sync_bundled_mods(Path(install_dir), installed_games)
-                        stamp_installed_version(cfg, channel, remote if remote else None)
-                        shutil.rmtree(staged_dir, ignore_errors=True)
-                        if relaunch:
-                            _relaunch_launcher(install_dir, launcher_exe)
-                        return 0
+                        if not meta.get("needs_console"):
+                            if installed_games:
+                                sync_bundled_mods(Path(install_dir), installed_games)
+                            stamp_installed_version(cfg, channel, remote if remote else None)
+                            shutil.rmtree(staged_dir, ignore_errors=True)
+                            if relaunch:
+                                _relaunch_launcher(install_dir, launcher_exe)
+                            return 0
         except Exception:
             pass
         shutil.rmtree(staged_dir, ignore_errors=True)
@@ -1011,6 +1059,8 @@ def run_self_update(
         "--non-interactive",
         "--apply",
     ]
+    if engine_already_applied:
+        cmd.append("--skip-engine")
     if relaunch:
         cmd.append("--relaunch")
     if launcher_exe:
@@ -1035,6 +1085,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--stamp", action="store_true", help="Stamp current installed_commit/channel into install_config.json")
     ap.add_argument("--force", action="store_true", help="Rebuild even if already on the latest commit")
     ap.add_argument("--apply", action="store_true", help="Always build/stage engine & check game.dll ABI even if source HEAD matches remote")
+    ap.add_argument("--skip-engine", action="store_true", help="Skip re-downloading source & engine when already applied by --self-update")
     ap.add_argument("--non-interactive", action="store_true", help="Do not prompt interactively")
     ap.add_argument("--self-update", action="store_true", help="Silent 1-click launcher self-update (opens console only if compiling is needed)")
     ap.add_argument("--stage-update", action="store_true", help="Stage 1: download, verify, and extract update with live progress lines while Launcher stays open")
@@ -1105,6 +1156,7 @@ def main(argv: list[str] | None = None) -> int:
         relaunch=args.relaunch,
         apply_engine=args.apply,
         launcher_exe=args.launcher_exe,
+        skip_engine=args.skip_engine,
     )
 
 
