@@ -456,6 +456,36 @@ void test_pgxp_and_d3d11_hw_renderer() {
         check_eq("PAL run_frame executes ~677376 cycles",
                  (pal_dt >= psx::kCyclesPerFramePal - 64u && pal_dt <= psx::kCyclesPerFramePal + 64u) ? 1u : 0u, 1u);
     }
+
+    // 7. Issue #21 Regression: Koudelka PC defaults (Sharp-3D, 16x AF, 24-bit De-Dither ON) + setter clamping
+    {
+        psx::Gpu def_gpu;
+        check_eq("PS1 default filter_3d == 2 (Sharp-3D)", static_cast<std::uint32_t>(def_gpu.filter_3d), 2u);
+        check_eq("PS1 default sharp_3d == 1", def_gpu.sharp_3d ? 1u : 0u, 1u);
+        check_eq("PS1 default anisotropy == 16", static_cast<std::uint32_t>(def_gpu.anisotropy), 16u);
+        check_eq("PS1 default disable_dithering == 1", def_gpu.disable_dithering ? 1u : 0u, 1u);
+
+        def_gpu.set_anisotropy(0);
+        check_eq("set_anisotropy(0) clamps to 1", static_cast<std::uint32_t>(def_gpu.anisotropy), 1u);
+        def_gpu.set_anisotropy(3);
+        check_eq("set_anisotropy(3) clamps to 1", static_cast<std::uint32_t>(def_gpu.anisotropy), 1u);
+        def_gpu.set_anisotropy(4);
+        check_eq("set_anisotropy(4) == 4", static_cast<std::uint32_t>(def_gpu.anisotropy), 4u);
+        def_gpu.set_anisotropy(8);
+        check_eq("set_anisotropy(8) == 8", static_cast<std::uint32_t>(def_gpu.anisotropy), 8u);
+        def_gpu.set_anisotropy(32);
+        check_eq("set_anisotropy(32) clamps to 16", static_cast<std::uint32_t>(def_gpu.anisotropy), 16u);
+
+        def_gpu.set_filter_3d(-1);
+        check_eq("set_filter_3d(-1) clamps to 0", static_cast<std::uint32_t>(def_gpu.filter_3d), 0u);
+        check_eq("set_filter_3d(0) sets sharp_3d=false", def_gpu.sharp_3d ? 1u : 0u, 0u);
+        def_gpu.set_filter_3d(1);
+        check_eq("set_filter_3d(1) == 1", static_cast<std::uint32_t>(def_gpu.filter_3d), 1u);
+        check_eq("set_filter_3d(1) sets sharp_3d=false", def_gpu.sharp_3d ? 1u : 0u, 0u);
+        def_gpu.set_filter_3d(9);
+        check_eq("set_filter_3d(9) clamps to 2", static_cast<std::uint32_t>(def_gpu.filter_3d), 2u);
+        check_eq("set_filter_3d(2) sets sharp_3d=true", def_gpu.sharp_3d ? 1u : 0u, 1u);
+    }
 }
 
 }  // namespace
