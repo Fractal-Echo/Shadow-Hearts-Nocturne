@@ -85,8 +85,12 @@ bool CoopSession::start(const LaunchConfig &cfg, const std::string &game_root_di
 
     const std::uint16_t bind_port = cfg.is_host ? (cfg.local_port ? cfg.local_port : kDefaultGamePort) : 0;
     if (!transport_.open(bind_port, cfg.is_host)) {
-        std::fprintf(stderr, "[coop] failed to open UDP socket on port %u\n", bind_port);
-        return false;
+        if (bind_port == 0 || !transport_.open(0, cfg.is_host)) {
+            std::fprintf(stderr, "[coop] failed to open UDP socket on port %u\n", bind_port);
+            return false;
+        }
+        std::fprintf(stderr, "[coop] UDP port %u busy; fell back to ephemeral port %u\n",
+                     bind_port, transport_.local_port());
     }
 
     bool ok = false;
@@ -1753,6 +1757,19 @@ const HudBanner *CoopSession::active_banner() const {
 }
 
 // ---- CLI helpers ----
+
+int cli_arg_arity(std::string_view flag) {
+    if (flag == "--coop-host" || flag == "--coop-public") return 0;
+    if (flag == "--coop-join" || flag == "--coop-code" || flag == "--coop-relay" ||
+        flag == "--coop-code-file" || flag == "--coop-name" || flag == "--coop-campaign" ||
+        flag == "--coop-port" || flag == "--coop-slots" || flag == "--coop-auto-turn" ||
+        flag == "--coop-relay-combos" || flag == "--coop-pass-stick" || flag == "--coop-hud" ||
+        flag == "--coop-pings" || flag == "--coop-chat" || flag == "--coop-trophies" ||
+        flag == "--coop-mirror-mc" || flag == "--coop-note") {
+        return 1;
+    }
+    return -1;
+}
 
 void parse_coop_cli_args(int argc, char **argv, GameKind game, LaunchConfig &out) {
     out.settings.game = game;

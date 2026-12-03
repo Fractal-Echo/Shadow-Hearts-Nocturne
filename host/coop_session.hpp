@@ -8,6 +8,7 @@
 #include <functional>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -312,7 +313,10 @@ private:
     mutable std::uint32_t catchup_phase_ = 0u;
 };
 
-// Parse CLI flags (--coop-host, --coop-join, --coop-code, --coop-relay, --coop-name, --coop-campaign, --coop-port, --coop-slots)
+// Returns number of value arguments consumed by a --coop-* CLI flag (0 or 1), or -1 if not a co-op flag.
+int cli_arg_arity(std::string_view flag);
+
+// Parse CLI flags (--coop-host, --coop-join, --coop-code, --coop-relay, --coop-name, --coop-campaign, --coop-port, --coop-slots, --coop-public, --coop-note, etc.)
 void parse_coop_cli_args(int argc, char **argv, GameKind game, LaunchConfig &out);
 
 // Build CLI arguments for spawning a co-op game process from the Gothic Launcher

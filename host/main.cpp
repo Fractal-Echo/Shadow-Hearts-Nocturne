@@ -1150,11 +1150,8 @@ int main(int argc, char **argv) {
         else if (a == "--replay-continue") ps2::g_options.replay_continue = true;
         else if (a == "--rtc" && i + 1 < argc) ps2::g_options.rtc_epoch = std::strtoull(argv[++i], nullptr, 10);
         else if (a == "--quick-dir" && i + 1 < argc) ps2::g_options.quick_dir = argv[++i];
-        // Wave E: Co-op CLI flags (parsed via coop::parse_coop_cli_args below)
-        else if (a == "--coop-host") {}
-        else if ((a == "--coop-join" || a == "--coop-code" || a == "--coop-relay" ||
-                  a == "--coop-code-file" || a == "--coop-name" || a == "--coop-campaign" ||
-                  a == "--coop-port" || a == "--coop-slots" || a == "--coop-auto-turn") && i + 1 < argc) { ++i; }
+        // Wave E: Co-op CLI flags (single source of truth via coop::cli_arg_arity / parse_coop_cli_args)
+        else if (const int arity = coop::cli_arg_arity(a); arity >= 0 && i + arity < argc) { i += arity; }
         else return usage();
     }
 #ifdef PS2_WINDOW

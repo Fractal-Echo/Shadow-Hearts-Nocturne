@@ -42,6 +42,20 @@ void LauncherApp::bind_coop_transport_callbacks() {
         audio_.play(SoundCue::TabSwitch);
         show_toast(p.name + " joined as P" + std::to_string(unsigned(slot) + 1u));
     };
+    cb.on_peer_left = [this](std::uint8_t slot) {
+        if (!coop_hosting_ && slot == 0) {
+            coop_net_.close();
+            coop_in_lobby_ = false;
+            coop_hosting_ = false;
+            coop_ready_ = false;
+            coop_lobby_chat_.clear();
+            coop_chat_input_.clear();
+            if (coop_edit_field_ == 6) coop_edit_field_ = 0;
+            show_toast("Host closed the Co-op lobby.");
+        } else if (slot > 0) {
+            show_toast("Player " + std::to_string(unsigned(slot) + 1u) + " left the Co-op lobby.");
+        }
+    };
     cb.on_lobby_config = [this](const coop::LobbySettings &cfg) {
         const bool keep_pub = coop_settings_.is_public;
         const std::string keep_note = coop_settings_.room_note;
@@ -156,13 +170,16 @@ void LauncherApp::poll_coop_lobby() {
                     show_toast("Co-op synced! Partners joining room " + coop::format_room_code_pretty(code));
                 }
             }
-            if (coop_pending_live_code_.empty() && now - coop_pending_launch_start_ms_ > 20000) {
+            if (coop_pending_live_code_.empty() && !game_running_ && now - coop_pending_launch_start_ms_ > 400) {
                 std::error_code ec;
                 std::filesystem::remove(coop_pending_code_file_, ec);
                 coop_pending_relay_launch_ = false;
-                coop_net_.close();
-                coop_in_lobby_ = false;
-                coop_hosting_ = false;
+                show_toast("Co-op game exited before room sync - lobby kept open.");
+            } else if (coop_pending_live_code_.empty() && now - coop_pending_launch_start_ms_ > 20000) {
+                std::error_code ec;
+                std::filesystem::remove(coop_pending_code_file_, ec);
+                coop_pending_relay_launch_ = false;
+                show_toast("Co-op room sync timed out - lobby kept open.");
             }
         } else {
             if (coop_pending_resend_ms_ != 0 && now >= coop_pending_resend_ms_) {
@@ -611,10 +628,15 @@ void LauncherApp::render_coop_lobby(ID2D1RenderTarget *rt, D2D1_RECT_F area, con
                  [this]() {
                      if (game_running_ || coop_pending_relay_launch_) return;
                      save_global_config(state_.paths.root_dir, global_cfg_);
-                     const std::uint16_t game_port = coop::kDefaultGamePort;
                      const bool in_hosted_lobby = (coop_in_lobby_ && coop_hosting_);
                      const bool relay_mode = in_hosted_lobby ? coop_net_.using_relay()
                                                              : !global_cfg_.coop_relay_url.empty();
+                     // During Relay handoff the Launcher keeps its lobby socket open while waiting for the
+                     // game process to register a fresh Relay room code. Use a distinct UDP port so Windows
+                     // never routes the RelayRoomCreated reply back to the Launcher socket instead of the game.
+                     const std::uint16_t game_port = (in_hosted_lobby && relay_mode && coop_net_.local_port() == coop::kDefaultGamePort)
+                                                         ? static_cast<std::uint16_t>(coop::kDefaultGamePort + 1u)
+                                                         : coop::kDefaultGamePort;
                      coop::LaunchConfig lc;
                      lc.enabled = true;
                      lc.is_host = true;
