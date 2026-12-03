@@ -1224,3 +1224,10 @@ def build_and_stage_shared_engine(
         for fn in os.listdir(src_lang_dir):
             if fn.lower().endswith(".json"):
                 shutil.copy2(os.path.join(src_lang_dir, fn), os.path.join(dst_lang_dir, fn))
+
+    # Sync community credits roster (assets/credits.json) into standalone install directories
+    src_credits = os.path.join(repo_root, "assets", "credits.json")
+    dst_credits = os.path.join(install_dir, "assets", "credits.json")
+    if os.path.isfile(src_credits) and os.path.normcase(os.path.abspath(src_credits)) != os.path.normcase(os.path.abspath(dst_credits)):
+        os.makedirs(os.path.dirname(dst_credits), exist_ok=True)
+        shutil.copy2(src_credits, dst_credits)
