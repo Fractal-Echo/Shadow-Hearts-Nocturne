@@ -571,6 +571,7 @@ void LauncherApp::start_setup_build() {
         // so even a bare portable zip or standalone Shadow Hearts Nocturne.exe can build ISOs automatically.
         const bool need_build_kit =
             !std::filesystem::is_regular_file(sr / "scripts" / "portable.ps1", ec) ||
+            !std::filesystem::is_regular_file(sr / "scripts" / "fetch_lib.sh", ec) ||
             !std::filesystem::is_regular_file(sr / "CMakeLists.txt", ec) ||
             !std::filesystem::is_regular_file(sr / "scripts" / "sh2_build.py", ec) ||
             !std::filesystem::is_regular_file(sr / "cmake" / "lowopt.cmake", ec) ||

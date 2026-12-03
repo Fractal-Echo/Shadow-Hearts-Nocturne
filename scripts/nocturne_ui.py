@@ -966,6 +966,109 @@ def probe_game_dll_abi(dll_path: str, engine_kind: str) -> dict | None:
     return None
 
 
+def resolve_portable_sh(repo_root: str, env: dict[str, str] | None = None) -> str:
+    """Prefer bundled portable MinGit sh.exe over arbitrary system/WSL sh on Windows."""
+    if os.name == "nt":
+        cand = os.path.join(repo_root, "tools", "portable", "mingit", "usr", "bin", "sh.exe")
+        if os.path.isfile(cand):
+            return cand
+    search_path = (env or os.environ).get("PATH")
+    found = shutil.which("sh", path=search_path)
+    if found:
+        return found
+    return os.path.join(repo_root, "tools", "portable", "mingit", "usr", "bin", "sh.exe")
+
+
+def ensure_sdl2(repo_root: str) -> None:
+    """Ensure third_party/sdl2 (mingw x86_64) is present using pure Python (zero sh/curl/tar hazards)."""
+    import hashlib
+    import urllib.request
+    import zipfile
+
+    version = "2.32.10"
+    expected_sha = "f15cff5fca62ec9381a016ef1d42a95c638cd72d2f226ba5781c76fe43dbd1ac"
+    target = os.path.join(repo_root, "third_party", "sdl2")
+    sdl2_hdr = os.path.join(target, "include", "SDL2", "SDL.h")
+    sdl2_dll = os.path.join(target, "bin", "SDL2.dll")
+    if os.path.isfile(sdl2_hdr) and (os.name != "nt" or os.path.isfile(sdl2_dll)):
+        return
+
+    os.makedirs(target, exist_ok=True)
+    zip_name = f"SDL2-devel-{version}-mingw.zip"
+    url = f"https://github.com/libsdl-org/SDL/releases/download/release-{version}/{zip_name}"
+    hand_zip = os.path.join(repo_root, "downloads", zip_name)
+    tmp_zip = os.path.join(target, "sdl2.zip.tmp")
+
+    def _sha256_file(path: str) -> str:
+        h = hashlib.sha256()
+        with open(path, "rb") as f:
+            while True:
+                chunk = f.read(1 << 20)
+                if not chunk:
+                    break
+                h.update(chunk)
+        return h.hexdigest().lower()
+
+    zip_src: str | None = None
+    if os.path.isfile(hand_zip) and _sha256_file(hand_zip) == expected_sha:
+        print(f"  [SDL2] Using cached archive: {hand_zip}")
+        zip_src = hand_zip
+    else:
+        print(f"  [SDL2] Downloading SDL2 {version} into third_party/sdl2...")
+        last_err: Exception | None = None
+        for attempt in range(1, 4):
+            try:
+                req = urllib.request.Request(url, headers={"User-Agent": "ShadowHeartsNocturne/1.0"})
+                with urllib.request.urlopen(req, timeout=60) as resp, open(tmp_zip, "wb") as out:
+                    shutil.copyfileobj(resp, out, length=1 << 18)
+                got = _sha256_file(tmp_zip)
+                if got != expected_sha:
+                    try:
+                        os.remove(tmp_zip)
+                    except OSError:
+                        pass
+                    raise RuntimeError(f"SDL2 SHA-256 mismatch: got {got}, expected {expected_sha}")
+                zip_src = tmp_zip
+                break
+            except Exception as exc:
+                last_err = exc
+                try:
+                    if os.path.isfile(tmp_zip):
+                        os.remove(tmp_zip)
+                except OSError:
+                    pass
+                if attempt < 3:
+                    print(f"  [SDL2] Download attempt {attempt}/3 failed ({exc}); retrying...")
+                    time.sleep(2.0 * attempt)
+        if not zip_src:
+            raise RuntimeError(f"Failed to download SDL2 {version} from {url}: {last_err}")
+
+    prefix = f"SDL2-{version}/x86_64-w64-mingw32/"
+    try:
+        with zipfile.ZipFile(zip_src, "r") as zf:
+            for member in zf.infolist():
+                name = member.filename.replace("\\", "/")
+                if not name.startswith(prefix) or name.endswith("/"):
+                    continue
+                rel = name[len(prefix):]
+                if not rel or rel.startswith("/") or ".." in rel.split("/"):
+                    continue
+                dst = os.path.join(target, *rel.split("/"))
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                with zf.open(member, "r") as src_f, open(dst, "wb") as dst_f:
+                    shutil.copyfileobj(src_f, dst_f)
+    finally:
+        if zip_src == tmp_zip and os.path.isfile(tmp_zip):
+            try:
+                os.remove(tmp_zip)
+            except OSError:
+                pass
+
+    if not os.path.isfile(sdl2_hdr):
+        raise RuntimeError(f"SDL2 extraction completed but {sdl2_hdr} is missing.")
+    print(f"  [SDL2] Ready: SDL2 {version} in {target}")
+
+
 def build_and_stage_shared_engine(
     install_dir: str,
     jobs: int,
@@ -976,6 +1079,8 @@ def build_and_stage_shared_engine(
     repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     engine_build = os.path.join(repo_root, "build", "engine")
     want = list(targets or ["sh2launcher", "nocturne_ps2", "nocturne_psx", "nocturne_texconv"])
+    if "nocturne_ps2" in want or "nocturne_psx" in want:
+        ensure_sdl2(repo_root)
 
     run_env = dict(env or os.environ)
     portable = os.path.join(repo_root, "tools", "portable")
@@ -993,17 +1098,18 @@ def build_and_stage_shared_engine(
     cmake_exe = shutil.which("cmake", path=run_env["PATH"]) or "cmake"
     ninja_file = os.path.join(engine_build, "build.ninja")
     need_configure = not os.path.isfile(ninja_file)
-    if not need_configure and "nocturne_ps2" in want:
-        # If build/engine was first configured during a PS1-only install (before wgpu-native was fetched),
-        # re-configure now that wgpu-native is present so nocturne_ps2 links full Vulkan/DX12 GPU support.
-        wgpu_lib = os.path.join(repo_root, "third_party", "wgpu-native", "lib", "libwgpu_native.a")
-        if os.path.isfile(wgpu_lib):
-            try:
-                with open(ninja_file, "r", encoding="utf-8", errors="ignore") as nf:
-                    if "wgpu_native" not in nf.read():
-                        need_configure = True
-            except OSError:
+    if not need_configure and ("nocturne_ps2" in want or "nocturne_psx" in want):
+        try:
+            with open(ninja_file, "r", encoding="utf-8", errors="ignore") as nf:
+                ntxt = nf.read()
+            if "nocturne_ps2" in want:
+                wgpu_lib = os.path.join(repo_root, "third_party", "wgpu-native", "lib", "libwgpu_native.a")
+                if (os.path.isfile(wgpu_lib) and "wgpu_native" not in ntxt) or ("nocturne_ps2.exe" not in ntxt):
+                    need_configure = True
+            if "nocturne_psx" in want and "nocturne_psx.exe" not in ntxt:
                 need_configure = True
+        except OSError:
+            need_configure = True
     if need_configure:
         cmake_cmd = [
             cmake_exe, "-S", repo_root, "-B", engine_build, "-G", "Ninja",

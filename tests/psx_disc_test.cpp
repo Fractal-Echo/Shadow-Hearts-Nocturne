@@ -202,11 +202,45 @@ void test_4disc_manifest_commands_and_autoswap() {
     fs::remove_all(tmp_dir, ec);
 }
 
+void test_getid_region_by_boot_exe() {
+    auto query_getid_region = [](const std::string &boot_exe) -> char {
+        psx::System sys;
+        psx::Cdrom::DiscImage d;
+        d.disc_num = 1;
+        d.disc_id = "KOUDELKA_D1";
+        d.boot_exe = boot_exe;
+        d.total_sectors = 1000u;
+        sys.cdrom.add_disc(std::move(d));
+        sys.cdrom.set_active_disc_immediate(1);
+
+        // Send GetID (0x1A): IRQ3 ack, then IRQ2 8-byte response ending in "SCEA"/"SCEE"/"SCEI"
+        sys.cdrom.write_reg(sys, 0, 0);
+        sys.cdrom.write_reg(sys, 1, 0x1Au);
+        sys.cdrom.tick(sys, 20000u);
+        (void)sys.cdrom.read_reg(1);  // consume IRQ3 status byte
+        sys.cdrom.write_reg(sys, 0, 1);
+        sys.cdrom.write_reg(sys, 3, 0x1Fu);  // ack IRQ3
+        sys.cdrom.tick(sys, 200000u);        // wait for IRQ2
+        std::uint8_t resp[8]{};
+        for (int i = 0; i < 8; ++i) resp[i] = sys.cdrom.read_reg(1);
+        check_eq("GetID prefix S", resp[4], static_cast<std::uint32_t>('S'));
+        check_eq("GetID prefix C", resp[5], static_cast<std::uint32_t>('C'));
+        check_eq("GetID prefix E", resp[6], static_cast<std::uint32_t>('E'));
+        return static_cast<char>(resp[7]);
+    };
+
+    check_eq("GetID NTSC-U SLUS_010.51 -> SCEA", static_cast<std::uint32_t>(query_getid_region("SLUS_010.51")), static_cast<std::uint32_t>('A'));
+    check_eq("GetID PAL-DE SLES_028.99 -> SCEE", static_cast<std::uint32_t>(query_getid_region("SLES_028.99")), static_cast<std::uint32_t>('E'));
+    check_eq("GetID NTSC-J SLPS_024.60 -> SCEI", static_cast<std::uint32_t>(query_getid_region("SLPS_024.60")), static_cast<std::uint32_t>('I'));
+    check_eq("GetID empty fallback -> SCEA", static_cast<std::uint32_t>(query_getid_region("")), static_cast<std::uint32_t>('A'));
+}
+
 }  // namespace
 
 int main() {
     test_msf_lba_conversion();
     test_4disc_manifest_commands_and_autoswap();
+    test_getid_region_by_boot_exe();
 
     if (g_failures != 0) {
         std::fprintf(stderr, "psxdisctest FAILED (%d failure(s))\n", g_failures);

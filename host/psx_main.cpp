@@ -766,6 +766,24 @@ PsxMenuLayout compute_psx_menu_layout(int sw, int sh, int tab, int scroll_offset
     return L;
 }
 
+// Format active PS1 disc serial (e.g. "SLES_028.99" -> "SLES-02899"), falling back to NTSC-U Koudelka serials.
+static std::string format_psx_disc_serial(const psx::Cdrom &cdrom) {
+    const std::string raw = cdrom.active_boot_exe();
+    if (raw.size() >= 10) {
+        std::string out;
+        out.reserve(raw.size());
+        for (char c : raw) {
+            if (c == '_') out.push_back('-');
+            else if (c == '.') continue;
+            else if (c >= 'a' && c <= 'z') out.push_back(static_cast<char>(c - ('a' - 'A')));
+            else out.push_back(c);
+        }
+        if (!out.empty()) return out;
+    }
+    const int ad = cdrom.active_disc();
+    return ad == 1 ? "SLUS-01051" : (ad == 2 ? "SLUS-01100" : (ad == 3 ? "SLUS-01101" : "SLUS-01102"));
+}
+
 [[maybe_unused]] void draw_quick_menu_overlay(ui_draw::Surface &surf, int tab, int cursor, int scroll_offset,
                              int hover_tab, int hover_row, bool hover_close, int capturing_key_row,
                              const keymap::Config &cfg, const PsxVideoExtras &vex, const psx::System &sys,
@@ -1002,11 +1020,11 @@ PsxMenuLayout compute_psx_menu_layout(int sw, int sh, int tab, int scroll_offset
         }
     } else if (tab == 5) {
         const int ad = sys.cdrom.active_disc();
+        const std::string ser = format_psx_disc_serial(sys.cdrom);
         labels[0] = "Active Disc (1-4)";
         labels[1] = "Fast Disc Loading (16x Data)";
         labels[2] = nocturne::i18n::tr("qm.beta.toggle", "Experimental / Beta Features");
-        std::snprintf(buf, sizeof buf, "Disc %d (SLUS-01%s)", ad,
-                      ad == 1 ? "051" : (ad == 2 ? "100" : (ad == 3 ? "101" : "102")));
+        std::snprintf(buf, sizeof buf, "Disc %d (%s)", ad, ser.c_str());
         vals[0] = buf;
         vals[1] = sys.cdrom.fast_loading() ? "On (Auto 1x/2x XA/FMV)" : "Off (1x/2x PS1 CD)";
         vals[2] = beta_on
@@ -1246,8 +1264,9 @@ debug_hud::Snapshot build_psx_debug_hud_snapshot(
     snap.title = "Koudelka (PS1)";
     const int disc = std::clamp(sys.cdrom.active_disc(), 1, 4);
     const int disc_cnt = std::max(1, sys.cdrom.disc_count());
+    const std::string ser = format_psx_disc_serial(sys.cdrom);
     char sub[160];
-    std::snprintf(sub, sizeof(sub), "SLUS-0105%d  •  Disc %d/%d  •  Nocturne PS1 Static Recomp", disc, disc, disc_cnt);
+    std::snprintf(sub, sizeof(sub), "%s  •  Disc %d/%d  •  Nocturne PS1 Static Recomp", ser.c_str(), disc, disc_cnt);
     snap.subtitle = sub;
 
     snap.turbo_active = turbo_active;
@@ -2952,7 +2971,7 @@ int main(int argc, char **argv) {
                 snap.game_title = "Koudelka (PS1)";
                 snap.game_slug = "koudelka";
                 const int ad = sys.cdrom.active_disc();
-                snap.serial = ad == 1 ? "SLUS-01051" : (ad == 2 ? "SLUS-01100" : (ad == 3 ? "SLUS-01101" : "SLUS-01102"));
+                snap.serial = format_psx_disc_serial(sys.cdrom);
                 snap.disc_label = "Disc " + std::to_string(ad) + "/4";
                 const psx_ach::PartySnapshot psnap = psx_ach::inspect_ram(sys.mem.ram);
                 if (psnap.valid) {

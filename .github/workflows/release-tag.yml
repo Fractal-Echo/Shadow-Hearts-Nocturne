@@ -107,8 +107,10 @@ jobs:
           }
           Copy-Item "scripts/*.py" "$stage/scripts/" -Force
           if (Test-Path "scripts/portable.ps1") { Copy-Item "scripts/portable.ps1" "$stage/scripts/" -Force }
+          if (Test-Path "scripts/fetch_lib.sh") { Copy-Item "scripts/fetch_lib.sh" "$stage/scripts/" -Force }
           if (Test-Path "scripts/fetch_sdl2.sh") { Copy-Item "scripts/fetch_sdl2.sh" "$stage/scripts/" -Force }
           if (Test-Path "scripts/fetch_wgpu.sh") { Copy-Item "scripts/fetch_wgpu.sh" "$stage/scripts/" -Force }
+          if (Test-Path "scripts/fetch_dxc.sh") { Copy-Item "scripts/fetch_dxc.sh" "$stage/scripts/" -Force }
           if (Test-Path "CMakeLists.txt") { Copy-Item "CMakeLists.txt" "$stage/" -Force }
           if (Test-Path "cmake") { Copy-Item "cmake" "$stage/cmake" -Recurse -Force }
           if (Test-Path "sdk") { Copy-Item "sdk" "$stage/sdk" -Recurse -Force }

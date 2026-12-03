@@ -60,12 +60,10 @@ def run_ninja_with_progress(cmd: list[str], label: str) -> None:
 
 
 def ensure_third_party() -> None:
-    sdl2_hdr = os.path.join(ROOT, "third_party", "sdl2", "include", "SDL2", "SDL.h")
+    ui.ensure_sdl2(ROOT)
     wgpu_lib = os.path.join(ROOT, "third_party", "wgpu-native", "lib", "libwgpu_native.a")
     dxc_dll = os.path.join(ROOT, "third_party", "dxc", "dxcompiler.dll")
-    sh = shutil.which("sh") or os.path.join(ROOT, "tools", "portable", "mingit", "usr", "bin", "sh.exe")
-    if not os.path.isfile(sdl2_hdr):
-        ui.run_spinner_cmd([sh, os.path.join(SCRIPT_DIR, "fetch_sdl2.sh")], "SDL2 SDK", "Downloading SDL2 into third_party/sdl2...")
+    sh = ui.resolve_portable_sh(ROOT)
     if not os.path.isfile(wgpu_lib):
         ui.run_spinner_cmd([sh, os.path.join(SCRIPT_DIR, "fetch_wgpu.sh")], "wgpu-native", "Downloading wgpu-native into third_party/wgpu-native...")
     if os.name == "nt" and not os.path.isfile(dxc_dll):
@@ -268,7 +266,8 @@ def main() -> int:
 
     # Step 2: Ensure third-party SDKs, recompiler tools & runtime library
     ui.print_section("[2/5] Checking third-party SDKs, recompiler tools (eerecomp, vurecomp), and runtime...")
-    ensure_third_party()
+    if not args.game_dll_only:
+        ensure_third_party()
     ensure_tools_cmake()
     run_ninja_with_progress(["cmake", "--build", TOOLS_BUILD, "--target", "eerecomp", "vurecomp", "--", f"-j{args.jobs}"], "Tools")
     rt_dir = find_runtime_build_dir()

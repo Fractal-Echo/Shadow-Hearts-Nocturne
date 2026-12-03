@@ -376,6 +376,7 @@ bool Cdrom::load_manifest(const std::string &disc_files_root, std::string *err_o
             img.disc_id = cols[2];
             if (cols.size() >= 7) {
                 // koudelka_prepare.py format: DISC  disc_num  disc_id  boot_exe  total_sectors  meta_sectors  meta_rel_path
+                img.boot_exe = cols[3];
                 img.total_sectors = static_cast<std::uint32_t>(std::strtoul(cols[4].c_str(), nullptr, 10));
                 const std::uint32_t meta_secs = static_cast<std::uint32_t>(std::strtoul(cols[5].c_str(), nullptr, 10));
                 if (meta_secs > 0 && !cols[6].empty()) {
@@ -537,6 +538,29 @@ const Cdrom::DiscImage *Cdrom::find_disc(int disc_num) const noexcept {
         if (d.disc_num == disc_num) return &d;
     }
     return nullptr;
+}
+
+std::string Cdrom::active_boot_exe() const {
+    const DiscImage *disc = find_disc(active_disc_);
+    return disc ? disc->boot_exe : std::string{};
+}
+
+char Cdrom::active_region_letter() const noexcept {
+    const DiscImage *disc = find_disc(active_disc_);
+    if (!disc || disc->boot_exe.size() < 4) return 'A';
+    auto up = [](char c) noexcept -> char {
+        return (c >= 'a' && c <= 'z') ? static_cast<char>(c - ('a' - 'A')) : c;
+    };
+    const char c0 = up(disc->boot_exe[0]);
+    const char c1 = up(disc->boot_exe[1]);
+    const char c2 = up(disc->boot_exe[2]);
+    const char c3 = up(disc->boot_exe[3]);
+    if (c0 == 'S' && (c1 == 'L' || c1 == 'C')) {
+        if (c2 == 'E' && c3 == 'S') return 'E';  // PAL (SCEE)
+        if (c2 == 'P' && (c3 == 'S' || c3 == 'M')) return 'I';  // NTSC-J (SCEI)
+        if (c2 == 'U' && c3 == 'S') return 'A';  // NTSC-U (SCEA)
+    }
+    return 'A';
 }
 
 bool Cdrom::is_fast_data_lba(std::uint32_t lba) const noexcept {
@@ -1056,8 +1080,9 @@ void Cdrom::execute_command(System &sys, std::uint8_t cmd) {
         if (shell_open_cycles_ > 0 || !find_disc(active_disc_)) {
             queue_irq(5, {0x11u, 0x80u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u}, kSeekCompleteDelay);
         } else {
-            // Licensed NTSC-U Mode 2 Data disc: "SCEA"
-            queue_irq(2, {0x02u, 0x00u, 0x20u, 0x00u, 'S', 'C', 'E', 'A'}, kSeekCompleteDelay);
+            // Licensed Mode 2 Data disc: "SCEA" (NTSC-U), "SCEE" (PAL), or "SCEI" (NTSC-J)
+            const std::uint8_t region_ch = static_cast<std::uint8_t>(active_region_letter());
+            queue_irq(2, {0x02u, 0x00u, 0x20u, 0x00u, 'S', 'C', 'E', region_ch}, kSeekCompleteDelay);
         }
         break;
 

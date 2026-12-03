@@ -55,18 +55,7 @@ def portable_env() -> dict[str, str]:
 
 
 def ensure_sdl2(env: dict[str, str]) -> None:
-    sdl2_hdr = os.path.join(REPO_ROOT, "third_party", "sdl2", "include", "SDL2", "SDL.h")
-    if os.path.isfile(sdl2_hdr):
-        return
-    sh = shutil.which("sh", path=env.get("PATH")) or os.path.join(
-        REPO_ROOT, "tools", "portable", "mingit", "usr", "bin", "sh.exe"
-    )
-    ui.run_spinner_cmd(
-        [sh, os.path.join(SCRIPT_DIR, "fetch_sdl2.sh")],
-        "SDL2 SDK",
-        "Downloading SDL2 into third_party/sdl2...",
-        env=env,
-    )
+    ui.ensure_sdl2(REPO_ROOT)
 
 
 def maybe_delete_koudelka_sources(
@@ -149,7 +138,8 @@ def main(argv: list[str] | None = None) -> int:
     unpacked_discs: dict[int, dict] = {}
 
     env = portable_env()
-    ensure_sdl2(env)
+    if not args.game_dll_only:
+        ensure_sdl2(env)
     cmake_exe = os.path.join(REPO_ROOT, "tools", "portable", "cmake", "bin", "cmake.exe")
     ninja_exe = os.path.join(REPO_ROOT, "tools", "portable", "ninja", "ninja.exe")
     clang_exe = os.path.join(REPO_ROOT, "tools", "portable", "llvm-mingw", "bin", "clang++.exe")
@@ -180,7 +170,7 @@ def main(argv: list[str] | None = None) -> int:
                 discs = koudelka_prepare.find_koudelka_discs([choice] + search)
         if len(discs) < 4:
             missing = [d for d in (1, 2, 3, 4) if d not in discs]
-            print(f"[ERROR] Missing Koudelka Disc(s) {missing}. Place all 4 NTSC-U discs in one folder and retry.")
+            print(f"[ERROR] Missing Koudelka Disc(s) {missing}. Place all 4 discs (NTSC-U, PAL, or NTSC-J) in one folder and retry.")
             return 1
         chdunpack_exe = None
         if any(info.get("is_chd") or str(info.get("path", "")).lower().endswith(".chd") for info in discs.values()):

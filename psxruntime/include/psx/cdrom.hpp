@@ -39,7 +39,8 @@ public:
 
     struct DiscImage {
         int disc_num = 0;               // 1..4
-        std::string disc_id;            // e.g. SLUS_01051
+        std::string disc_id;            // e.g. KOUDELKA_D1
+        std::string boot_exe;           // e.g. SLUS_010.51, SLES_028.99, SLPS_024.60
         std::uint32_t total_sectors = 0;
         std::vector<Entry> entries;     // sorted by start_lba
     };
@@ -64,6 +65,8 @@ public:
     // Active disc (1-based: 1..4) and seamless 4-disc swap (simulates lid open -> close -> spinup).
     int active_disc() const noexcept { return active_disc_; }
     int disc_count() const noexcept { return static_cast<int>(discs_.size()); }
+    std::string active_boot_exe() const;
+    char active_region_letter() const noexcept;  // 'A' (NTSC-U), 'E' (PAL), 'I' (NTSC-J)
     bool set_active_disc_immediate(int disc_num);
     bool swap_disc(int disc_num);
     bool lid_open() const noexcept { return shell_open_cycles_ > 0; }

@@ -568,8 +568,18 @@ def unpack_discs(discs: dict[int, dict], out_game_dir: str, verify: bool = False
         with open(manifest_path, "w", encoding="utf-8", newline="\n") as mf:
             mf.write("\n".join(manifest_rows) + "\n")
 
+        boot1 = str(disc_infos.get("1", {}).get("boot_exe", "")).upper()
+        region_labels = {
+            "SLUS_010.51": "Koudelka (USA)",
+            "SLES_028.97": "Koudelka (PAL UK/EU)",
+            "SLES_028.98": "Koudelka (PAL FR)",
+            "SLES_028.99": "Koudelka (PAL DE)",
+            "SLES_029.00": "Koudelka (PAL IT)",
+            "SLES_029.01": "Koudelka (PAL ES)",
+            "SLPS_024.60": "Koudelka (Japan)",
+        }
         summary = {
-            "game": "Koudelka (USA)",
+            "game": region_labels.get(boot1, "Koudelka"),
             "platform": "PS1",
             "disc_count": len(discs),
             "discs": disc_infos,
