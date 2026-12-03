@@ -224,6 +224,7 @@ int g_aspect_mode = 0;       // 0 = 4:3 (stock), 1 = 16:9, 2 = Stretch, 3 = Auto
 bool g_true_widescreen = false; // Hor+ dynamic 3D camera projection & frustum expansion (opt-in)
 bool g_fmv_keep_43 = false;     // [BETA] Keep FMVs 4:3 while gameplay is widescreen (forced OFF when Beta OFF)
 int g_fmv_upscale = 0;          // [BETA] 0 = Off, 1 = Standard, 2 = Strong (real-time GPU IPU FMV enhancer)
+int g_fmv_upscale_env = -1;     // Optional PS2_FMV_UPSCALE runtime override (0..2; never written to keys.ini)
 std::atomic<bool> g_gameplay_60fps{false};  // [BETA] 60 FPS gameplay mode (From the New World live; FMV-safe)
 bool g_gameplay_60fps_was_on = false;       // Tracks whether SH3 frame divisor was modified so toggling OFF restores 2 (30 FPS)
 bool g_force_bilinear_3d = true;  // Force bilinear filtering on 3D triangles (default ON)
@@ -381,7 +382,7 @@ void apply_video_params(bool skip_present = false) {
     }
     vp.true_widescreen = g_true_widescreen;
     vp.fmv_keep_43 = beta_on && g_fmv_keep_43;
-    vp.fmv_upscale = beta_on ? std::clamp(g_fmv_upscale, 0, 2) : 0;
+    vp.fmv_upscale = (g_fmv_upscale_env >= 0) ? g_fmv_upscale_env : (beta_on ? std::clamp(g_fmv_upscale, 0, 2) : 0);
     vp.hud_anchor_mode = g_hud_anchor_mode;
     vp.deinterlace = g_deinterlace;
     vp.ssao = beta_on ? (static_cast<float>(g_ssao) / 100.0f) : 0.0f;
@@ -870,6 +871,11 @@ void load_keys() {
     g_true_widescreen = config.true_widescreen != 0;
     g_fmv_keep_43 = beta_on && (config.fmv_keep_43 != 0);
     g_fmv_upscale = beta_on ? std::clamp(config.fmv_upscale, 0, 2) : 0;
+    if (const std::string env_fmv = ps2::os::env("PS2_FMV_UPSCALE"); !env_fmv.empty()) {
+        if (env_fmv == "2" || env_fmv == "strong" || env_fmv == "high") g_fmv_upscale_env = 2;
+        else if (env_fmv == "1" || env_fmv == "standard" || env_fmv == "on") g_fmv_upscale_env = 1;
+        else g_fmv_upscale_env = 0;
+    }
     g_gameplay_60fps.store(beta_on && (config.gameplay_60fps != 0), std::memory_order_relaxed);
     g_force_bilinear_3d = (config.force_bilinear_3d != 0);
     g_ssaa_downsample = beta_on && (config.ssaa_downsample != 0);

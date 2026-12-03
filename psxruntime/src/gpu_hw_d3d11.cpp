@@ -332,8 +332,10 @@ float fsr_luma(float3 c) { return dot(c, float3(0.299f, 0.587f, 0.114f)); }
 
 float fsr_weight(float2 off, float2 f, float2 dir, float2 perp, float stretch, float inv_s) {
     float2 d = off - f;
-    float a = dot(d, dir) * inv_s;
-    float b = dot(d, perp) * stretch;
+    // dir is the edge gradient (across the edge): compress kernel across edges (stretch > 1)
+    // and elongate along the edge tangent perp (inv_s < 1) to smooth diagonal stair-stepping.
+    float a = dot(d, dir) * stretch;
+    float b = dot(d, perp) * inv_s;
     float d2 = min(a * a + b * b, 4.0f);
     float w = (0.4f * d2 - 1.0f);
     float t = max(0.0f, 1.0f - 0.25f * d2);
@@ -1988,7 +1990,8 @@ bool present_composite_impl(ID3D11Device *dev, ID3D11DeviceContext *ctx,
         ctx->PSSetShader(ps_pres, nullptr, 0);
         ID3D11ShaderResourceView *srvs[1] = {game_srv};
         ctx->PSSetShaderResources(0, 1, srvs);
-        ID3D11SamplerState *samps[1] = {p.linear_filter ? samp_lin : samp_pt};
+        const bool force_lin_fmv = (p.is_fmv_24bit && p.fmv_upscale > 0);
+        ID3D11SamplerState *samps[1] = {(p.linear_filter || force_lin_fmv) ? samp_lin : samp_pt};
         ctx->PSSetSamplers(0, 1, samps);
         ctx->Draw(3, 0);
     }

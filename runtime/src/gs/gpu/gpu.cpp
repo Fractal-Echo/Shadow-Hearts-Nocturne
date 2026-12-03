@@ -6237,13 +6237,23 @@ bool present(const DisplaySource &src) {
     const std::uint32_t fmv_enh = (ps2::fmv_active() && vp.fmv_upscale > 0)
         ? static_cast<std::uint32_t>(std::clamp(vp.fmv_upscale, 0, 2))
         : 0u;
-    const std::uint32_t eff_fsr = std::max(static_cast<std::uint32_t>(std::clamp(vp.fsr_upscale, 0, 2)), fmv_enh);
-    const float eff_cas = std::max(std::clamp(vp.cas_sharpen, 0.0f, 1.0f),
-                                   fmv_enh == 2u ? 0.60f : (fmv_enh == 1u ? 0.35f : 0.0f));
+    std::uint32_t fmv_w = 0u, fmv_h = 0u;
+    if (fmv_enh != 0u) {
+        const auto finfo = ps2::fmv_stream_info();
+        fmv_w = (finfo.width >= 64u && finfo.width <= 1023u)
+            ? finfo.width
+            : std::min<std::uint32_t>(src.width > 0 ? src.width : 640u, 1023u);
+        fmv_h = (finfo.height >= 64u && finfo.height <= 1023u)
+            ? finfo.height
+            : std::min<std::uint32_t>(src.height > 0 ? src.height : 448u, 1023u);
+    }
+    const std::uint32_t eff_fsr = static_cast<std::uint32_t>(std::clamp(vp.fsr_upscale, 0, 2));
+    const float eff_cas = std::clamp(vp.cas_sharpen, 0.0f, 1.0f);
     const std::uint32_t blit[36] = {
         out_w, out_h, current, previous, blend ? 1u : 0u,
         static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh),
-        ps2::video_options() | (vp.ssaa_downsample ? 8u : 0u) | (fmv_enh << 4u),
+        (ps2::video_options() & 7u) | (vp.ssaa_downsample ? 8u : 0u) |
+            (fmv_enh << 4u) | ((fmv_w & 1023u) << 6u) | ((fmv_h & 1023u) << 16u),
         f2u(vp.brightness), f2u(vp.contrast), f2u(vp.saturation), f2u(vp.gamma), f2u(vp.scanlines),
         f2u(vp.ssao), f2u(vp.bloom), f2u(vp.ssgi), f2u(vp.vignette), vp.filmic ? 1u : 0u,
         g_depth_w, g_depth_h, g_depth_valid ? 1u : 0u, use_hw_tex ? 1u : 0u, use_depth_tex ? 1u : 0u,
@@ -6816,12 +6826,22 @@ bool present_again() {
     const std::uint32_t fmv_enh = (ps2::fmv_active() && vp.fmv_upscale > 0)
         ? static_cast<std::uint32_t>(std::clamp(vp.fmv_upscale, 0, 2))
         : 0u;
-    const std::uint32_t eff_fsr = std::max(static_cast<std::uint32_t>(std::clamp(vp.fsr_upscale, 0, 2)), fmv_enh);
-    const float eff_cas = std::max(std::clamp(vp.cas_sharpen, 0.0f, 1.0f),
-                                   fmv_enh == 2u ? 0.60f : (fmv_enh == 1u ? 0.35f : 0.0f));
+    std::uint32_t fmv_w = 0u, fmv_h = 0u;
+    if (fmv_enh != 0u) {
+        const auto finfo = ps2::fmv_stream_info();
+        fmv_w = (finfo.width >= 64u && finfo.width <= 1023u)
+            ? finfo.width
+            : std::min<std::uint32_t>(g_last_width > 0 ? g_last_width : 640u, 1023u);
+        fmv_h = (finfo.height >= 64u && finfo.height <= 1023u)
+            ? finfo.height
+            : std::min<std::uint32_t>(g_last_height > 0 ? g_last_height : 448u, 1023u);
+    }
+    const std::uint32_t eff_fsr = static_cast<std::uint32_t>(std::clamp(vp.fsr_upscale, 0, 2));
+    const float eff_cas = std::clamp(vp.cas_sharpen, 0.0f, 1.0f);
     const std::uint32_t tail[post::kBlitWords - 5] = {
         static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh),
-        ps2::video_options() | (vp.ssaa_downsample ? 8u : 0u) | (fmv_enh << 4u),
+        (ps2::video_options() & 7u) | (vp.ssaa_downsample ? 8u : 0u) |
+            (fmv_enh << 4u) | ((fmv_w & 1023u) << 6u) | ((fmv_h & 1023u) << 16u),
         f2u(vp.brightness), f2u(vp.contrast), f2u(vp.saturation), f2u(vp.gamma), f2u(vp.scanlines),
         f2u(vp.ssao), f2u(vp.bloom), f2u(vp.ssgi), f2u(vp.vignette), vp.filmic ? 1u : 0u,
         g_depth_w, g_depth_h, g_depth_valid ? 1u : 0u,

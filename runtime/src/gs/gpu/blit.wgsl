@@ -617,43 +617,100 @@ fn lanczos2_scene(uv: vec2<f32>) -> vec3<f32> {
     return clamp(res, cmin, cmax);
 }
 
-// Real-Time PS2 IPU FMV Enhancer (MPEG-2 edge-preserving deblock + native-texel CAS)
-// Runs at native 640x448 IPU texel pitch even when GS internal scale is 4x-8x so it
-// smooths macroblock banding/mosquito noise and restores crisp film edges without ringing.
+// Real-Time PS2 IPU FMV Enhancer:
+// 1. 12-tap edge-directed anisotropic upscale (EASU) at true native MPEG-2 video pitch
+// 2. 8x8 DCT macroblock seam-aware edge-preserving bilateral deblocking
+// 3. Local min/max clamped RCAS detail sharpening (zero haloing)
 fn fmv_enhance(uv: vec2<f32>, mode: u32) -> vec3<f32> {
-    let step = max(vec2<f32>(1.0) / vec2<f32>(f32(max(blit.width, 1u)), f32(max(blit.height, 1u))),
-                   vec2<f32>(1.0 / 640.0, 1.0 / 448.0));
-    let c  = scene(uv);
-    let n  = scene(clamp(uv + vec2<f32>( 0.0, -step.y), vec2<f32>(0.0), vec2<f32>(1.0)));
-    let s  = scene(clamp(uv + vec2<f32>( 0.0,  step.y), vec2<f32>(0.0), vec2<f32>(1.0)));
-    let e  = scene(clamp(uv + vec2<f32>( step.x,  0.0), vec2<f32>(0.0), vec2<f32>(1.0)));
-    let w  = scene(clamp(uv + vec2<f32>(-step.x,  0.0), vec2<f32>(0.0), vec2<f32>(1.0)));
-    let ne = scene(clamp(uv + vec2<f32>( step.x, -step.y), vec2<f32>(0.0), vec2<f32>(1.0)));
-    let nw = scene(clamp(uv + vec2<f32>(-step.x, -step.y), vec2<f32>(0.0), vec2<f32>(1.0)));
-    let se = scene(clamp(uv + vec2<f32>( step.x,  step.y), vec2<f32>(0.0), vec2<f32>(1.0)));
-    let sw = scene(clamp(uv + vec2<f32>(-step.x,  step.y), vec2<f32>(0.0), vec2<f32>(1.0)));
+    let opt_w = (blit.options >> 6u) & 1023u;
+    let opt_h = (blit.options >> 16u) & 1023u;
+    let fb_dim = vec2<f32>(max(f32(blit.width), 1.0), max(f32(blit.height), 1.0));
+    let raw_vid = vec2<f32>(
+        select(640.0, f32(opt_w), opt_w >= 64u),
+        select(448.0, f32(opt_h), opt_h >= 64u)
+    );
+    let vid_dim = min(fb_dim, raw_vid);
+    let inv = vec2<f32>(1.0) / vid_dim;
+    let uv_min = 0.5 * inv;
+    let uv_max = vec2<f32>(1.0) - 0.5 * inv;
+    let strong = (mode == 2u);
 
-    // 1. Edge-preserving bilateral deblock: smooth low-contrast MPEG-2 block noise & banding
-    let sigma = select(0.055, 0.085, mode == 2u);
-    let inv_sig = 1.0 / (sigma * sigma);
-    let wn = exp(-dot(n - c, n - c) * inv_sig);
-    let ws = exp(-dot(s - c, s - c) * inv_sig);
-    let we = exp(-dot(e - c, e - c) * inv_sig);
-    let ww = exp(-dot(w - c, w - c) * inv_sig);
-    let wne = 0.5 * exp(-dot(ne - c, ne - c) * inv_sig);
-    let wnw = 0.5 * exp(-dot(nw - c, nw - c) * inv_sig);
-    let wse = 0.5 * exp(-dot(se - c, se - c) * inv_sig);
-    let wsw = 0.5 * exp(-dot(sw - c, sw - c) * inv_sig);
-    let wsum = 1.0 + wn + ws + we + ww + wne + wnw + wse + wsw;
-    let deblocked = (c + n * wn + s * ws + e * we + w * ww + ne * wne + nw * wnw + se * wse + sw * wsw) / wsum;
+    // 1. 12-tap directional EASU upscale at native video grid (smoothly reconstructs diagonal edges even in Pixel look)
+    let p = uv * vid_dim - vec2<f32>(0.5);
+    let fp = floor(p);
+    let f = p - fp;
+    let base = (fp + vec2<f32>(0.5)) * inv;
 
-    // 2. Contrast-adaptive edge sharpening at native IPU pitch (clamped to local min/max to prevent halos)
-    let mn = min(c, min(min(n, s), min(e, w)));
-    let mx = max(c, max(max(n, s), max(e, w)));
-    let amp = clamp(min(mn, vec3<f32>(1.0) - mx) / max(mx, vec3<f32>(0.001)), vec3<f32>(0.0), vec3<f32>(1.0));
-    let w_sharp = sqrt(amp) * select(-0.14, -0.20, mode == 2u);
-    let sharp = (deblocked + (n + s + e + w) * w_sharp) / max(vec3<f32>(1.0) + 4.0 * w_sharp, vec3<f32>(0.1));
-    return clamp(sharp, mn * 0.96, min(vec3<f32>(1.0), mx * 1.04));
+    let b  = scene_linear(clamp(base + vec2<f32>( 0.0, -1.0) * inv, uv_min, uv_max));
+    let c0 = scene_linear(clamp(base + vec2<f32>( 1.0, -1.0) * inv, uv_min, uv_max));
+    let e0 = scene_linear(clamp(base + vec2<f32>(-1.0,  0.0) * inv, uv_min, uv_max));
+    let f0 = scene_linear(clamp(base,                                uv_min, uv_max));
+    let g  = scene_linear(clamp(base + vec2<f32>( 1.0,  0.0) * inv, uv_min, uv_max));
+    let h  = scene_linear(clamp(base + vec2<f32>( 2.0,  0.0) * inv, uv_min, uv_max));
+    let i0 = scene_linear(clamp(base + vec2<f32>(-1.0,  1.0) * inv, uv_min, uv_max));
+    let j  = scene_linear(clamp(base + vec2<f32>( 0.0,  1.0) * inv, uv_min, uv_max));
+    let k  = scene_linear(clamp(base + vec2<f32>( 1.0,  1.0) * inv, uv_min, uv_max));
+    let l  = scene_linear(clamp(base + vec2<f32>( 2.0,  1.0) * inv, uv_min, uv_max));
+    let n0 = scene_linear(clamp(base + vec2<f32>( 0.0,  2.0) * inv, uv_min, uv_max));
+    let o  = scene_linear(clamp(base + vec2<f32>( 1.0,  2.0) * inv, uv_min, uv_max));
+
+    let gx = (luma(g) - luma(e0)) + (luma(k) - luma(i0)) + (luma(h) - luma(f0)) + (luma(l) - luma(j));
+    let gy = (luma(j) - luma(b))  + (luma(k) - luma(c0)) + (luma(n0) - luma(f0)) + (luma(o) - luma(g));
+    let glen = max(sqrt(gx * gx + gy * gy), 0.0001);
+    let dir = vec2<f32>(gx / glen, gy / glen);
+    let perp = vec2<f32>(-dir.y, dir.x);
+    let aniso = clamp(glen * 1.4, 0.0, 1.0);
+    let stretch = 1.0 + aniso * select(0.75, 1.05, strong);
+    let inv_stretch = 1.0 / stretch;
+
+    let wb  = fsr_tap_weight(vec2<f32>( 0.0, -1.0), f, dir, perp, stretch, inv_stretch);
+    let wc  = fsr_tap_weight(vec2<f32>( 1.0, -1.0), f, dir, perp, stretch, inv_stretch);
+    let we0 = fsr_tap_weight(vec2<f32>(-1.0,  0.0), f, dir, perp, stretch, inv_stretch);
+    let wf0 = fsr_tap_weight(vec2<f32>( 0.0,  0.0), f, dir, perp, stretch, inv_stretch);
+    let wg  = fsr_tap_weight(vec2<f32>( 1.0,  0.0), f, dir, perp, stretch, inv_stretch);
+    let wh  = fsr_tap_weight(vec2<f32>( 2.0,  0.0), f, dir, perp, stretch, inv_stretch);
+    let wi0 = fsr_tap_weight(vec2<f32>(-1.0,  1.0), f, dir, perp, stretch, inv_stretch);
+    let wj  = fsr_tap_weight(vec2<f32>( 0.0,  1.0), f, dir, perp, stretch, inv_stretch);
+    let wk  = fsr_tap_weight(vec2<f32>( 1.0,  1.0), f, dir, perp, stretch, inv_stretch);
+    let wl  = fsr_tap_weight(vec2<f32>( 2.0,  1.0), f, dir, perp, stretch, inv_stretch);
+    let wn0 = fsr_tap_weight(vec2<f32>( 0.0,  2.0), f, dir, perp, stretch, inv_stretch);
+    let wo  = fsr_tap_weight(vec2<f32>( 1.0,  2.0), f, dir, perp, stretch, inv_stretch);
+
+    let acc = b * wb + c0 * wc + e0 * we0 + f0 * wf0 + g * wg + h * wh +
+              i0 * wi0 + j * wj + k * wk + l * wl + n0 * wn0 + o * wo;
+    let wsum = wb + wc + we0 + wf0 + wg + wh + wi0 + wj + wk + wl + wn0 + wo;
+    let mn4 = min(min(f0, g), min(j, k));
+    let mx4 = max(max(f0, g), max(j, k));
+    let upscaled = clamp(acc / max(wsum, 0.0001), mn4, mx4);
+
+    // 2. 8x8 MPEG-2 DCT macroblock seam-aware edge-preserving bilateral deblocking
+    let tpos = uv * vid_dim;
+    let bx = fract(tpos.x * 0.125) * 8.0;
+    let by = fract(tpos.y * 0.125) * 8.0;
+    let seam_x = max(1.0 - smoothstep(0.0, 1.6, bx), smoothstep(6.4, 8.0, bx));
+    let seam_y = max(1.0 - smoothstep(0.0, 1.6, by), smoothstep(6.4, 8.0, by));
+    let seam = max(seam_x, seam_y);
+
+    let nb_n = scene_linear(clamp(uv + vec2<f32>( 0.0, -inv.y), uv_min, uv_max));
+    let nb_s = scene_linear(clamp(uv + vec2<f32>( 0.0,  inv.y), uv_min, uv_max));
+    let nb_w = scene_linear(clamp(uv + vec2<f32>(-inv.x,  0.0), uv_min, uv_max));
+    let nb_e = scene_linear(clamp(uv + vec2<f32>( inv.x,  0.0), uv_min, uv_max));
+
+    let sigma = select(0.085, 0.125, strong);
+    let inv_2s2 = 0.5 / (sigma * sigma);
+    let base_w = select(0.32, 0.50, strong) + seam * select(0.55, 0.75, strong);
+    let wn = exp(-dot(nb_n - upscaled, nb_n - upscaled) * inv_2s2) * base_w;
+    let ws = exp(-dot(nb_s - upscaled, nb_s - upscaled) * inv_2s2) * base_w;
+    let ww = exp(-dot(nb_w - upscaled, nb_w - upscaled) * inv_2s2) * base_w;
+    let we = exp(-dot(nb_e - upscaled, nb_e - upscaled) * inv_2s2) * base_w;
+    let deblocked = (upscaled + nb_n * wn + nb_s * ws + nb_w * ww + nb_e * we) / (1.0 + wn + ws + ww + we);
+
+    // 3. Post-deblock adaptive RCAS detail sharpening (clamped to local min/max for zero haloing)
+    let mn = min(deblocked, min(min(nb_n, nb_s), min(nb_w, nb_e)));
+    let mx = max(deblocked, max(max(nb_n, nb_s), max(nb_w, nb_e)));
+    let avg = (nb_n + nb_s + nb_w + nb_e) * 0.25;
+    let sharp_amt = select(0.28, 0.45, strong);
+    return clamp(deblocked + (deblocked - avg) * sharp_amt, mn, mx);
 }
 
 @fragment
@@ -682,12 +739,14 @@ fn fs(in: VertexOut) -> @location(0) vec4<f32> {
     } else {
         c = scene(uv);
     }
-    if (blit.aa_mode != 0u) {
-        // When super-res downsampling or Lanczos2 SSAA is active, blend FXAA gently so it does not discard SSAA filtering.
-        let fx = apply_fxaa(uv, c, blit.aa_mode);
-        c = select(fx, mix(c, fx, 0.35), is_downsampling || ((blit.options & 8u) != 0u));
-    } else if ((blit.options & 1u) != 0u) {
-        c = edge_aa(uv, c);
+    if (fmv_enh == 0u) {
+        if (blit.aa_mode != 0u) {
+            // When super-res downsampling or Lanczos2 SSAA is active, blend FXAA gently so it does not discard SSAA filtering.
+            let fx = apply_fxaa(uv, c, blit.aa_mode);
+            c = select(fx, mix(c, fx, 0.35), is_downsampling || ((blit.options & 8u) != 0u));
+        } else if ((blit.options & 1u) != 0u) {
+            c = edge_aa(uv, c);
+        }
     }
     let cas_amt = max(blit.cas_sharpen, select(0.0, select(0.35, 0.55, blit.fsr_upscale == 2u), blit.fsr_upscale != 0u));
     if (cas_amt > 0.001 && !used_sharp) {

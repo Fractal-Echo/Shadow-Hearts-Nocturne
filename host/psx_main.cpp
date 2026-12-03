@@ -1600,6 +1600,7 @@ int main(int argc, char **argv) {
     int cli_pgxp = -1;        // -1 = keys.ini default, 0 = off, 1 = on
     int cli_renderer = -1;    // -1 = keys.ini default, 0 = sw, 1 = hw (D3D11)
     int cli_filter_3d = -1;   // -1 = keys.ini default, 0 = nearest, 1 = bilinear, 2 = sharp
+    int cli_fmv_upscale = -1; // -1 = keys.ini default, 0 = off, 1 = standard, 2 = strong (runtime-only)
     int max_frames = 0;
     int telemetry_interval = 0;
     bool headless = false;
@@ -1639,6 +1640,11 @@ int main(int argc, char **argv) {
             if (std::strcmp(fv, "nearest") == 0 || std::strcmp(fv, "0") == 0) cli_filter_3d = 0;
             else if (std::strcmp(fv, "bilinear") == 0 || std::strcmp(fv, "1") == 0) cli_filter_3d = 1;
             else cli_filter_3d = 2;
+        } else if (std::strcmp(argv[i], "--fmv-upscale") == 0 && i + 1 < argc) {
+            const char *uv = argv[++i];
+            if (std::strcmp(uv, "strong") == 0 || std::strcmp(uv, "2") == 0 || std::strcmp(uv, "high") == 0) cli_fmv_upscale = 2;
+            else if (std::strcmp(uv, "standard") == 0 || std::strcmp(uv, "1") == 0 || std::strcmp(uv, "on") == 0) cli_fmv_upscale = 1;
+            else cli_fmv_upscale = 0;
         } else if (std::strcmp(argv[i], "--fullscreen") == 0) {
             cli_fullscreen = 1;
         } else if (std::strcmp(argv[i], "--window") == 0) {
@@ -1872,7 +1878,7 @@ int main(int argc, char **argv) {
     gpu.hdr_mode = (cfg.experimental_beta != 0) ? std::clamp(vex.hdr_mode, 0, 2) : 0;
     gpu.hdr_peak_nits = std::clamp(vex.hdr_peak_nits, 400, 1600);
     gpu.hdr_paper_white = std::clamp(vex.hdr_paper_white, 80, 400);
-    gpu.fmv_upscale = (cfg.experimental_beta != 0) ? std::clamp(vex.fmv_upscale, 0, 2) : 0;
+    gpu.fmv_upscale = (cli_fmv_upscale >= 0) ? cli_fmv_upscale : ((cfg.experimental_beta != 0) ? std::clamp(vex.fmv_upscale, 0, 2) : 0);
     gpu.bloom = std::clamp(vex.bloom, 0, 100) / 100.0f;
     gpu.fxaa = vex.fxaa;
     gpu.vignette = std::clamp(vex.vignette, 0, 75) / 100.0f;

@@ -152,5 +152,16 @@ int main() {
               "SH2 #30: PSMCT32/24/16 remain framebuffer color formats");
     }
 
+    // Real-Time FMV Enhancer regression: VideoParams::fmv_upscale defaults to 0 and round-trips 1/2 cleanly.
+    {
+        ps2::VideoParams fmv_vp;
+        check(fmv_vp.fmv_upscale == 0, "PS2 Real-Time FMV Enhancer defaults to Off (0)");
+        fmv_vp.fmv_upscale = 2;
+        ps2::set_video_params(fmv_vp);
+        check(ps2::video_params().fmv_upscale == 2, "PS2 Real-Time FMV Enhancer Strong (2) persists in VideoParams");
+        fmv_vp.fmv_upscale = 0;
+        ps2::set_video_params(fmv_vp);
+    }
+
     return g_failed ? 1 : 0;
 }

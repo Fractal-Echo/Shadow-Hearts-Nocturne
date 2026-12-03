@@ -485,6 +485,9 @@ void test_pgxp_and_d3d11_hw_renderer() {
         def_gpu.set_filter_3d(9);
         check_eq("set_filter_3d(9) clamps to 2", static_cast<std::uint32_t>(def_gpu.filter_3d), 2u);
         check_eq("set_filter_3d(2) sets sharp_3d=true", def_gpu.sharp_3d ? 1u : 0u, 1u);
+
+        // Real-Time FMV Enhancer defaults to Off (0)
+        check_eq("PS1 default fmv_upscale == 0 (Off)", static_cast<std::uint32_t>(def_gpu.fmv_upscale), 0u);
     }
 }
 
