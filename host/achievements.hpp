@@ -152,6 +152,9 @@ private:
 
     // Live delta trackers (persisted high-water marks + session delta detectors)
     bool ram_initialized_ = false;
+    std::uint32_t sh2_save_base_ = 0u;  // Cached SSH_SAVE base (NTSC-U: 0x00100100; dynamic on PAL/JP)
+    std::uint32_t sh3_save_base_ = 0u;  // Cached SH3CMNS base (NTSC-U: 0x00100000; dynamic on PAL/JP)
+    int save_scan_cooldown_ = 0;        // Throttle fallback RAM signature scan when not yet in gameplay
     float prev_playtime_sec_ = 0.0f;
     std::uint32_t prev_ring_attempts_ = 0;
     std::uint32_t prev_ring_successes_ = 0;

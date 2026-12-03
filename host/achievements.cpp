@@ -91,6 +91,56 @@ int tier_priority(Tier t) {
     }
 }
 
+constexpr std::uint32_t kSh2NtscSaveBase = 0x00100100u;
+constexpr std::uint32_t kSh2SaveSpan     = 0x00003000u;
+constexpr std::uint32_t kSh3NtscSaveBase = 0x00100000u;
+constexpr std::uint32_t kSh3SaveSpan     = 0x00004000u;
+
+bool verify_sh2_save_base(std::uint32_t base) noexcept {
+    if (base < 0x00100000u || (base & 3u) != 0u || base + kSh2SaveSpan > ps2::kRamSize) return false;
+    // "SSH_SAVE" @ +0x04, "BTL0" @ +0x20, "FLDa" @ +0x21EC, "MENU" @ +0x2C1C
+    return ps2::ld32(base + 0x0004u) == 0x5F485353u &&
+           ps2::ld32(base + 0x0008u) == 0x45564153u &&
+           ps2::ld32(base + 0x0020u) == 0x304C5442u &&
+           ps2::ld32(base + 0x21ECu) == 0x61444C46u &&
+           ps2::ld32(base + 0x2C1Cu) == 0x554E454Du;
+}
+
+std::uint32_t scan_sh2_save_base() noexcept {
+    const std::uint32_t limit = ps2::kRamSize - kSh2SaveSpan;
+    for (std::uint32_t a = 0x00100000u; a <= limit; a += 4u) {
+        std::uint32_t w0 = 0u;
+        std::memcpy(&w0, ps2::g_ram + a + 4u, 4u);
+        if (w0 == 0x5F485353u && verify_sh2_save_base(a)) return a;
+    }
+    return 0u;
+}
+
+bool verify_sh3_save_base(std::uint32_t base) noexcept {
+    if (base < 0x00100000u || (base & 3u) != 0u || base + kSh3SaveSpan > ps2::kRamSize) return false;
+    // "FLDa" @ +0x0100, "BTL " @ +0x0D40, "MENU" @ +0x3B50, "SH3CMNS\0" @ +0x001D
+    if (ps2::ld32(base + 0x0100u) != 0x61444C46u ||
+        ps2::ld32(base + 0x0D40u) != 0x204C5442u ||
+        ps2::ld32(base + 0x3B50u) != 0x554E454Du) {
+        return false;
+    }
+    static constexpr char kMagic[8] = {'S', 'H', '3', 'C', 'M', 'N', 'S', '\0'};
+    for (std::uint32_t i = 0; i < 8u; ++i) {
+        if (ps2::ld8(base + 0x001Du + i) != static_cast<std::uint8_t>(kMagic[i])) return false;
+    }
+    return true;
+}
+
+std::uint32_t scan_sh3_save_base() noexcept {
+    const std::uint32_t limit = ps2::kRamSize - kSh3SaveSpan;
+    for (std::uint32_t a = 0x00100000u; a <= limit; a += 4u) {
+        std::uint32_t w_flda = 0u;
+        std::memcpy(&w_flda, ps2::g_ram + a + 0x0100u, 4u);
+        if (w_flda == 0x61444C46u && verify_sh3_save_base(a)) return a;
+    }
+    return 0u;
+}
+
 }  // namespace
 
 const char *tier_name(Tier t) { return catalog_tier_name(t); }
@@ -109,6 +159,9 @@ void Manager::select_game(CatalogGame game) {
     if (game_ == game) return;
     flush();
     game_ = game;
+    sh2_save_base_ = 0u;
+    sh3_save_base_ = 0u;
+    save_scan_cooldown_ = 0;
     entries_.clear();
     id_to_index_.clear();
     last_prog_key_.clear();
@@ -340,33 +393,47 @@ void Manager::poll_ram(int active_disc) {
         poll_ram_sh3();
         return;
     }
-    // Verify active NTSC-U SLUS-21041 SSH_SAVE live block at 0x00100100 before reading any fields.
-    static constexpr char kMagic[8] = {'S', 'S', 'H', '_', 'S', 'A', 'V', 'E'};
-    for (int i = 0; i < 8; ++i)
-        if (ps2::ld8(0x00100104u + i) != static_cast<std::uint8_t>(kMagic[i])) return;
-    if (ps2::ld32(0x00100120u) != 0x304C5442u || ps2::ld32(0x00102D1Cu) != 0x554E454Du) return;
-    if (ps2::ld32(0x001022ECu) != 0x61444C46u) return;  // "FLDa"
+    // Locate active SSH_SAVE live block (NTSC-U fast path @ 0x00100100, cached or signature-scanned on PAL/JP).
+    std::uint32_t save_base = 0u;
+    if (verify_sh2_save_base(kSh2NtscSaveBase)) {
+        save_base = kSh2NtscSaveBase;
+    } else if (sh2_save_base_ != 0u && verify_sh2_save_base(sh2_save_base_)) {
+        save_base = sh2_save_base_;
+    } else {
+        if (save_scan_cooldown_ > 0) {
+            --save_scan_cooldown_;
+            return;
+        }
+        save_base = scan_sh2_save_base();
+        if (save_base != 0u) {
+            sh2_save_base_ = save_base;
+            std::fprintf(stderr, "[achievements] detected SH2 SSH_SAVE live block at 0x%08X\n", save_base);
+        } else {
+            save_scan_cooldown_ = 30;
+            return;
+        }
+    }
 
     // Guard against title screen / uninitialized cold-boot RAM: require active gameplay (playtime >= 1s & valid map ID).
-    const std::uint32_t pt_bits = ps2::ld32(0x00102300u);
+    const std::uint32_t pt_bits = ps2::ld32(save_base + 0x2200u);
     float playtime_sec = 0.0f;
     std::memcpy(&playtime_sec, &pt_bits, sizeof playtime_sec);
     if (!(playtime_sec >= 1.0f && playtime_sec < 1e8f)) return;
 
     char map_buf[17] = {};
-    for (int i = 0; i < 16; ++i) map_buf[i] = static_cast<char>(ps2::ld8(0x0010230Cu + i));
+    for (int i = 0; i < 16; ++i) map_buf[i] = static_cast<char>(ps2::ld8(save_base + 0x220Cu + static_cast<std::uint32_t>(i)));
     const std::string_view map_sv(map_buf);
     if (map_sv.size() < 2 || !(map_sv[0] >= 'A' && map_sv[0] <= 'Z' && map_sv[1] >= 'A' && map_sv[1] <= 'Z')) return;
 
     bool dirty_persist = false;
 
-    // 1. Gold / Cash (active wallet at 0x00102D30 + wallet_idx*4, cumulative at 0x00103018)
-    const std::uint32_t wallet_idx = ps2::ld8(0x00100132u) & 3u;
-    const std::uint32_t active_gold = ps2::ld32(0x00102D30u + wallet_idx * 4u);
-    const std::uint32_t cum_gold = ps2::ld32(0x00103018u);
+    // 1. Gold / Cash (active wallet at +0x2C30 + wallet_idx*4, cumulative at +0x2F18)
+    const std::uint32_t wallet_idx = ps2::ld8(save_base + 0x0032u) & 3u;
+    const std::uint32_t active_gold = ps2::ld32(save_base + 0x2C30u + wallet_idx * 4u);
+    const std::uint32_t cum_gold = ps2::ld32(save_base + 0x2F18u);
     const std::uint32_t best_gold = std::max(active_gold, cum_gold);
 
-    // 2. Party Characters (14 slots at 0x00100250, stride 0x90)
+    // 2. Party Characters (14 slots at +0x0150, stride 0x90)
     // Verified canonical char_id at +0x0E:
     //   0=Yuri, 1=Blanca, 2=Gepetto, 3=Lucia, 4=Anastasia, 5=Karin, 6=Joachim, 7=Kurando,
     //   8..13=Guests (11=Nicolai, 12=Lenny, 13=Veronica)
@@ -375,7 +442,7 @@ void Manager::poll_ram(int active_disc) {
     bool nicolai_active = false;
     bool any_critical_hp = false;
     for (int slot = 0; slot < 14; ++slot) {
-        const std::uint32_t base = 0x00100250u + static_cast<std::uint32_t>(slot) * 0x90u;
+        const std::uint32_t base = save_base + 0x0150u + static_cast<std::uint32_t>(slot) * 0x90u;
         const std::uint8_t char_id = ps2::ld8(base + 0x0Eu);
         const std::uint8_t lv = ps2::ld8(base + 0x0Fu);
         const std::uint8_t c0 = ps2::ld8(base + 0x16u);
@@ -416,11 +483,11 @@ void Manager::poll_ram(int active_disc) {
     }
 
     // 3. Battle & Judgment Ring Stats (BTL0)
-    const std::uint32_t battles_entered = ps2::ld32(0x001015ECu);
-    const std::uint32_t battles_won = ps2::ld32(0x001016E4u);
-    const std::uint32_t ring_attempts = ps2::ld32(0x001017C8u);
-    const std::uint32_t ring_successes = ps2::ld32(0x001017CCu);
-    const std::uint32_t ring_perfects = ps2::ld32(0x001017D0u);
+    const std::uint32_t battles_entered = ps2::ld32(save_base + 0x14ECu);
+    const std::uint32_t battles_won = ps2::ld32(save_base + 0x15E4u);
+    const std::uint32_t ring_attempts = ps2::ld32(save_base + 0x16C8u);
+    const std::uint32_t ring_successes = ps2::ld32(save_base + 0x16CCu);
+    const std::uint32_t ring_perfects = ps2::ld32(save_base + 0x16D0u);
     const std::uint32_t battles_fled = battles_entered >= battles_won ? (battles_entered - battles_won) : 0u;
 
     // 4. Region Tracking (FLDa @ 0x0010230C) - zero heap allocation on steady frames
@@ -596,12 +663,12 @@ void Manager::poll_ram(int active_disc) {
 
     // 6. Inventory / Crest count (non-zero item/crest buckets in BTL0+3260..3772) & Treasures
     int item_types_owned = 0;
-    for (std::uint32_t a = 0x00100DECu; a < 0x00100FECu; a += 4u) {
+    for (std::uint32_t a = save_base + 0x0CECu; a < save_base + 0x0EECu; a += 4u) {
         const std::uint32_t cnt = ps2::ld32(a);
         if (cnt > 0 && cnt <= 99) ++item_types_owned;
     }
     const int regions_visited = static_cast<int>(visited_regions_.size());
-    const int treasures_found = popcount_range(0x00102B90u, 128u);
+    const int treasures_found = popcount_range(save_base + 0x2A90u, 128u);
     const double ring_acc = ring_attempts > 0 ? (100.0 * static_cast<double>(ring_successes) / static_cast<double>(ring_attempts)) : 0.0;
     const std::uint64_t playtime_min = static_cast<std::uint64_t>(std::max(0, static_cast<int>(playtime_sec / 60.0f)));
     const std::uint64_t ring_acc_int = static_cast<std::uint64_t>(std::max(0, static_cast<int>(ring_acc)));
@@ -1283,56 +1350,73 @@ void Manager::poll_ram_sh1() {
 }
 
 void Manager::poll_ram_sh3() {
-    // 1. Verify active NTSC-U SLUS-21326 SH3CMNS + FLDa + BTL  + MENU live save block at 0x00100000.
-    static constexpr char kMagic[8] = {'S', 'H', '3', 'C', 'M', 'N', 'S', '\0'};
-    for (int i = 0; i < 8; ++i)
-        if (ps2::ld8(0x0010001Du + static_cast<std::uint32_t>(i)) != static_cast<std::uint8_t>(kMagic[i])) return;
-    if (ps2::ld32(0x00100100u) != 0x61444C46u || ps2::ld32(0x00100D40u) != 0x204C5442u ||
-        ps2::ld32(0x00103B50u) != 0x554E454Du) return;
+    // 1. Locate active SH3CMNS + FLDa + BTL  + MENU live save block (NTSC-U fast path @ 0x00100000,
+    //    cached or signature-scanned on PAL/JP).
+    std::uint32_t save_base = 0u;
+    if (verify_sh3_save_base(kSh3NtscSaveBase)) {
+        save_base = kSh3NtscSaveBase;
+    } else if (sh3_save_base_ != 0u && verify_sh3_save_base(sh3_save_base_)) {
+        save_base = sh3_save_base_;
+    } else {
+        if (save_scan_cooldown_ > 0) {
+            --save_scan_cooldown_;
+            return;
+        }
+        save_base = scan_sh3_save_base();
+        if (save_base != 0u) {
+            sh3_save_base_ = save_base;
+            std::fprintf(stderr, "[achievements] detected SH3 SH3CMNS live block at 0x%08X\n", save_base);
+        } else {
+            save_scan_cooldown_ = 30;
+            return;
+        }
+    }
 
     // Require active gameplay (playtime >= 1.0s and < 1000 hours).
-    const std::uint32_t playtime_ms = ps2::ld32(0x00100098u);
+    const std::uint32_t playtime_ms = ps2::ld32(save_base + 0x0098u);
     if (playtime_ms < 1000u || playtime_ms > 3600000000u) return;
     const float playtime_sec = static_cast<float>(playtime_ms) / 1000.0f;
 
-    // 2. Active Cash (BTL + 0x14 = 0x00100D54)
-    const std::uint32_t cash = ps2::ld32(0x00100D54u);
+    // 2. Active Cash (BTL + 0x14 = +0x0D54)
+    const std::uint32_t cash = ps2::ld32(save_base + 0x0D54u);
     if (cash > 999999999u) return;
 
     // 3. Party Roster & Character Stats:
-    //    7 party slots at 0x00100D70 (stride 0x84):
+    //    7 party slots at +0x0D70 (stride 0x84):
     //      0=Johnny, 1=Shania, 2=Natan, 3=Frank, 4=Mao, 5=Hilda, 6=Ricardo
     //      +0x03 = lv, +0x0A = name, +0x1C = hp_cur, +0x1E = hp_max
-    //    MENU team rosters (Team A @ 0x00103B60, Team B @ 0x00103B88, Team C @ 0x00103BB0,
-    //    Active Battle Team @ 0x00103C68 — 8 bytes each, 0..6 = char_id, 0xFF = empty).
+    //    MENU team rosters (Team A @ +0x3B60, Team B @ +0x3B88, Team C @ +0x3BB0,
+    //    Active Battle Team @ +0x3C68 — 8 bytes each, 0..6 = char_id, 0xFF = empty).
     std::array<bool, 7> recruited{};
-    static constexpr std::uint32_t kRosterAddrs[4] = {0x00103B60u, 0x00103B88u, 0x00103BB0u, 0x00103C68u};
-    for (std::uint32_t raddr : kRosterAddrs) {
+    const std::uint32_t roster_addrs[4] = {
+        save_base + 0x3B60u, save_base + 0x3B88u, save_base + 0x3BB0u, save_base + 0x3C68u
+    };
+    for (std::uint32_t raddr : roster_addrs) {
         for (std::uint32_t j = 0; j < 8u; ++j) {
             const std::uint8_t cid = ps2::ld8(raddr + j);
             if (cid < 7u) recruited[cid] = true;
         }
     }
 
-    // 4. Verified BattleRecord struct at 0x00102710 (current playthrough; cumulative mirror at 0x00102D10):
-    //    +0x00 (0x00102710): battles_entered
-    //    +0x08 (0x00102718): max_single_damage
-    //    +0x0C (0x0010271C): enemies_defeated
-    //    +0x18 (0x00102728): battles_fled (escapes)
-    //    +0x24 (0x00102734): battles_won (victories)
-    //    +0x54 (0x00102764): max_combo_hits
-    //    +0x68 (0x00102778 + i*0x90, i=0..6): per-character stats:
+    // 4. Verified BattleRecord struct at +0x2710 (current playthrough; cumulative mirror at +0x2D10):
+    //    +0x00 (+0x2710): battles_entered
+    //    +0x08 (+0x2718): max_single_damage
+    //    +0x0C (+0x271C): enemies_defeated
+    //    +0x18 (+0x2728): battles_fled (escapes)
+    //    +0x24 (+0x2734): battles_won (victories)
+    //    +0x54 (+0x2764): max_combo_hits
+    //    +0x68 (+0x2778 + i*0x90, i=0..6): per-character stats:
     //      +0x00 = battles_participated, +0x0C = ring_attempts, +0x18 = ring_successes, +0x1C = ring_perfects
-    const std::uint32_t battles_entered = ps2::ld32(0x00102710u);
-    const std::uint32_t max_single_damage = ps2::ld32(0x00102718u);
-    const std::uint32_t enemies_defeated = ps2::ld32(0x0010271Cu);
-    const std::uint32_t battles_fled = ps2::ld32(0x00102728u);
-    const std::uint32_t battles_won = ps2::ld32(0x00102734u);
-    const std::uint32_t max_combo_hits = ps2::ld32(0x00102764u);
+    const std::uint32_t battles_entered = ps2::ld32(save_base + 0x2710u);
+    const std::uint32_t max_single_damage = ps2::ld32(save_base + 0x2718u);
+    const std::uint32_t enemies_defeated = ps2::ld32(save_base + 0x271Cu);
+    const std::uint32_t battles_fled = ps2::ld32(save_base + 0x2728u);
+    const std::uint32_t battles_won = ps2::ld32(save_base + 0x2734u);
+    const std::uint32_t max_combo_hits = ps2::ld32(save_base + 0x2764u);
 
     std::uint32_t ring_attempts = 0, ring_successes = 0, ring_perfects = 0;
     for (int i = 0; i < 7; ++i) {
-        const std::uint32_t s2 = 0x00102778u + static_cast<std::uint32_t>(i) * 0x90u;
+        const std::uint32_t s2 = save_base + 0x2778u + static_cast<std::uint32_t>(i) * 0x90u;
         if (ps2::ld32(s2) > 0u) recruited[i] = true;
         ring_attempts += ps2::ld32(s2 + 0x0Cu);
         ring_successes += ps2::ld32(s2 + 0x18u);
@@ -1343,7 +1427,7 @@ void Manager::poll_ram_sh3() {
     std::array<int, 7> char_lv{};
     bool any_critical_hp = false;
     for (int i = 0; i < 7; ++i) {
-        const std::uint32_t base = 0x00100D70u + static_cast<std::uint32_t>(i) * 0x84u;
+        const std::uint32_t base = save_base + 0x0D70u + static_cast<std::uint32_t>(i) * 0x84u;
         const std::uint8_t lv = ps2::ld8(base + 0x03u);
         const std::uint8_t c0 = ps2::ld8(base + 0x0Au);
         if (c0 == 0u || lv == 0u || lv > 99u) continue;
@@ -1365,15 +1449,18 @@ void Manager::poll_ram_sh3() {
     bool dirty_persist = false;
 
     // 5. Live Stage Code Tracking (*(0x003C86E0) - 0x30 -> e.g. "GD_01_U", "NY_01_U")
+    //    Only probe the NTSC-U BSS stage pointer when running the NTSC-U save base (0x00100000).
     char stage_buf[17] = {};
-    const std::uint32_t stage_anchor = ps2::ld32(0x003C86E0u);
-    if (stage_anchor >= 0x00100030u && stage_anchor < ps2::kRamSize) {
-        const std::uint32_t stage_addr = stage_anchor - 0x30u;
-        for (int i = 0; i < 16; ++i) {
-            const char c = static_cast<char>(ps2::ld8(stage_addr + static_cast<std::uint32_t>(i)));
-            if (c == '\0') break;
-            if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_') stage_buf[i] = c;
-            else break;
+    if (save_base == kSh3NtscSaveBase) {
+        const std::uint32_t stage_anchor = ps2::ld32(0x003C86E0u);
+        if (stage_anchor >= 0x00100030u && stage_anchor < ps2::kRamSize) {
+            const std::uint32_t stage_addr = stage_anchor - 0x30u;
+            for (int i = 0; i < 16; ++i) {
+                const char c = static_cast<char>(ps2::ld8(stage_addr + static_cast<std::uint32_t>(i)));
+                if (c == '\0') break;
+                if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_') stage_buf[i] = c;
+                else break;
+            }
         }
     }
     const std::string_view stage_sv(stage_buf);

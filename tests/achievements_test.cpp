@@ -694,6 +694,100 @@ void test_sh3_catalog_and_ram_tracking() {
     check(is_unlocked(m, "sh3_curiosity_new_york"), "SH3 unlocks New York curiosity on NY_01_U");
 }
 
+void test_pal_jp_shifted_save_block_scanning() {
+    auto write_cstr = [](std::uint32_t addr, const char *s) {
+        for (std::uint32_t i = 0; ; ++i) {
+            ps2::st8(addr + i, static_cast<std::uint8_t>(s[i]));
+            if (s[i] == '\0') break;
+        }
+    };
+
+    // 1) SH2: Covenant PAL/JP shifted SSH_SAVE live block (NOT at NTSC-U 0x00100100)
+    {
+        std::memset(ps2::g_ram, 0, ps2::kRamSize);
+        constexpr std::uint32_t kPalSh2Base = 0x00184400u;
+        write_cstr(kPalSh2Base + 0x0004u, "SSH_SAVE");
+        ps2::st32(kPalSh2Base + 0x0020u, 0x304C5442u);  // "BTL0"
+        ps2::st32(kPalSh2Base + 0x21ECu, 0x61444C46u);  // "FLDa"
+        ps2::st32(kPalSh2Base + 0x2C1Cu, 0x554E454Du);  // "MENU"
+        const float pt = 7200.0f;
+        std::uint32_t pt_bits = 0u;
+        std::memcpy(&pt_bits, &pt, 4u);
+        ps2::st32(kPalSh2Base + 0x2200u, pt_bits);
+        write_cstr(kPalSh2Base + 0x220Cu, "PA_01_E");
+        ps2::st8(kPalSh2Base + 0x0032u, 0u);
+        ps2::st32(kPalSh2Base + 0x2C30u, 15000u);
+        ps2::st32(kPalSh2Base + 0x2F18u, 15000u);
+        // Yuri Lv 15 at party slot 0 (+0x0150)
+        const std::uint32_t yuri = kPalSh2Base + 0x0150u;
+        ps2::st8(yuri + 0x0Eu, 0u);
+        ps2::st8(yuri + 0x0Fu, 15u);
+        write_cstr(yuri + 0x16u, "Yuri");
+        ps2::st16(yuri + 0x28u, 300u);
+        ps2::st16(yuri + 0x2Au, 300u);
+        ps2::st32(kPalSh2Base + 0x14ECu, 12u);  // battles_entered
+        ps2::st32(kPalSh2Base + 0x15E4u, 10u);  // battles_won
+        ps2::st32(kPalSh2Base + 0x16C8u, 30u);  // ring_attempts
+        ps2::st32(kPalSh2Base + 0x16CCu, 28u);  // ring_successes
+        ps2::st32(kPalSh2Base + 0x16D0u, 6u);   // ring_perfects
+
+        achievements::Manager m(achievements::CatalogGame::Covenant);
+        m.poll_ram(1);
+        check(is_unlocked(m, "mark_first_blood"), "SH2 dynamic scan unlocks first Ring strike on shifted PAL/JP base");
+        check(is_unlocked(m, "mark_skirmisher"), "SH2 dynamic scan unlocks 10 wins on shifted PAL/JP base");
+        check(is_unlocked(m, "mark_seasoned_initiate"), "SH2 dynamic scan unlocks Lv 15 on shifted PAL/JP base");
+        check(is_unlocked(m, "mark_pocket_change"), "SH2 dynamic scan unlocks 10,000 Gold on shifted PAL/JP base");
+        check(is_unlocked(m, "curiosity_story_paris"), "SH2 dynamic scan tracks Paris region on shifted PAL/JP base");
+    }
+
+    // 2) SH3: From the New World PAL/JP shifted SH3CMNS live block (NOT at NTSC-U 0x00100000)
+    {
+        std::memset(ps2::g_ram, 0, ps2::kRamSize);
+        constexpr std::uint32_t kPalSh3Base = 0x00192800u;
+        write_cstr(kPalSh3Base + 0x001Du, "SH3CMNS");
+        ps2::st32(kPalSh3Base + 0x0098u, 180000u);      // 3 min playtime
+        ps2::st32(kPalSh3Base + 0x0100u, 0x61444C46u);  // "FLDa"
+        ps2::st32(kPalSh3Base + 0x0D40u, 0x204C5442u);  // "BTL "
+        ps2::st32(kPalSh3Base + 0x3B50u, 0x554E454Du);  // "MENU"
+        ps2::st32(kPalSh3Base + 0x0D54u, 25000u);       // Cash
+        for (std::uint32_t j = 0; j < 8u; ++j) {
+            ps2::st8(kPalSh3Base + 0x3B60u + j, 0xFFu);
+            ps2::st8(kPalSh3Base + 0x3B88u + j, 0xFFu);
+            ps2::st8(kPalSh3Base + 0x3BB0u + j, 0xFFu);
+            ps2::st8(kPalSh3Base + 0x3C68u + j, 0xFFu);
+        }
+        ps2::st8(kPalSh3Base + 0x3B60u, 0u);  // Johnny
+        ps2::st8(kPalSh3Base + 0x3B61u, 1u);  // Shania
+        write_cstr(kPalSh3Base + 0x0D70u + 0u * 0x84u + 0x0Au, "Johnny");
+        ps2::st8(kPalSh3Base + 0x0D70u + 0u * 0x84u + 0x03u, 16u);
+        ps2::st16(kPalSh3Base + 0x0D70u + 0u * 0x84u + 0x1Cu, 150u);
+        ps2::st16(kPalSh3Base + 0x0D70u + 0u * 0x84u + 0x1Eu, 150u);
+        write_cstr(kPalSh3Base + 0x0D70u + 1u * 0x84u + 0x0Au, "Shania");
+        ps2::st8(kPalSh3Base + 0x0D70u + 1u * 0x84u + 0x03u, 25u);
+        ps2::st16(kPalSh3Base + 0x0D70u + 1u * 0x84u + 0x1Cu, 180u);
+        ps2::st16(kPalSh3Base + 0x0D70u + 1u * 0x84u + 0x1Eu, 180u);
+        ps2::st32(kPalSh3Base + 0x2710u, 12u);     // battles_entered
+        ps2::st32(kPalSh3Base + 0x2718u, 12000u);  // max_single_damage
+        ps2::st32(kPalSh3Base + 0x271Cu, 50u);     // enemies_defeated
+        ps2::st32(kPalSh3Base + 0x2734u, 10u);     // battles_won
+        ps2::st32(kPalSh3Base + 0x2764u, 22u);     // max_combo_hits
+        ps2::st32(kPalSh3Base + 0x2778u + 0x0Cu, 30u);
+        ps2::st32(kPalSh3Base + 0x2778u + 0x18u, 29u);
+        ps2::st32(kPalSh3Base + 0x2778u + 0x1Cu, 6u);
+        // Ensure NTSC-U stage_anchor is NOT read when shifted
+        ps2::st32(0x003C86E0u, 0x005FF570u);
+        write_cstr(0x005FF540u, "NY_01_U");
+
+        achievements::Manager m(achievements::CatalogGame::FromTheNewWorld);
+        m.poll_ram(1);
+        check(is_unlocked(m, "sh3_mark_first_strike"), "SH3 dynamic scan unlocks first Ring strike on shifted PAL/JP base");
+        check(is_unlocked(m, "sh3_mark_battles_10"), "SH3 dynamic scan unlocks 10 victories on shifted PAL/JP base");
+        check(is_unlocked(m, "sh3_sigil_shania_25"), "SH3 dynamic scan unlocks Shania Lv 25 on shifted PAL/JP base");
+        check(is_unlocked(m, "sh3_crest_combo_20"), "SH3 dynamic scan unlocks 20-hit combo on shifted PAL/JP base");
+        check(!is_unlocked(m, "sh3_curiosity_new_york"), "SH3 dynamic scan does NOT read NTSC-U stage pointer on shifted base");
+    }
+}
+
 }  // namespace
 
 int main(int argc, char **argv) {
@@ -708,6 +802,7 @@ int main(int argc, char **argv) {
     test_gothic_quickmenu_pages_and_hitboxes(dump_dir);
     test_sh1_catalog_and_ram_tracking();
     test_sh3_catalog_and_ram_tracking();
+    test_pal_jp_shifted_save_block_scanning();
 
     if (g_fails == 0) {
         std::printf("ALL ACHIEVEMENTS & TROPHY GALLERY TESTS PASSED!\n");
