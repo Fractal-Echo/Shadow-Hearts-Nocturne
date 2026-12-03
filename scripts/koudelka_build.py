@@ -12,8 +12,10 @@
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import os
 import shutil
+import struct
 import sys
 import time
 
@@ -26,6 +28,7 @@ sys.path.insert(0, SCRIPT_DIR)
 import koudelka_prepare  # noqa: E402
 import nocturne_ui as ui  # noqa: E402
 
+# Default NTSC-U (SLUS_010.51) overlay load bases (used as safe fallback if auto-detection is inconclusive).
 OVERLAY_SPECS = [
     ("BATTLE.BIN", "0x800B6DF0"),
     ("CAPTURE.BIN", "0x800B6DF0"),
@@ -34,6 +37,159 @@ OVERLAY_SPECS = [
     ("GAMEEND.BIN", "0x800B6DF0"),
     ("MOVIE.BIN", "0x800B6DF0"),
 ]
+
+PRIMARY_SLOT_OVERLAYS = {"BATTLE.BIN", "CAPTURE.BIN", "FIELD.BIN", "GAMEEND.BIN", "MOVIE.BIN"}
+PSX_RAM_START = 0x80010000
+PSX_RAM_LIMIT = 0x801F8000
+
+
+def read_psx_exe_end(exe_path: str) -> int:
+    """Return the end virtual address (t_addr + t_size) from a PS-X EXE header, or 0 if invalid."""
+    if not exe_path or not os.path.isfile(exe_path):
+        return 0
+    try:
+        with open(exe_path, "rb") as f:
+            hdr = f.read(0x40)
+    except OSError:
+        return 0
+    if len(hdr) < 0x20 or hdr[:8] != b"PS-X EXE":
+        return 0
+    t_addr, t_size = struct.unpack_from("<II", hdr, 0x18)
+    if t_addr < PSX_RAM_START or t_size == 0 or (t_addr + t_size) >= PSX_RAM_LIMIT:
+        return 0
+    return (t_addr + t_size + 3) & ~3
+
+
+def detect_overlay_base_addr(
+    ovl_bytes: bytes,
+    min_base: int = PSX_RAM_START,
+    max_end: int = PSX_RAM_LIMIT,
+) -> tuple[int | None, dict]:
+    """Auto-detect a position-dependent PS1 MIPS overlay's load base address.
+
+    Votes on candidate bases B = T - P where T is an absolute internal `jal` target
+    in [min_base, max_end) and P is a local function prologue offset (`addiu $sp, $sp, -imm`
+    or post-`jr $ra` entry). Returns (base_addr, stats) or (None, stats) if inconclusive.
+    """
+    n_bytes = len(ovl_bytes) & ~3
+    if n_bytes < 64:
+        return None, {"votes": 0, "second": 0, "coverage": 0.0, "jals": 0}
+    max_base = max_end - n_bytes
+    lo_base = max(PSX_RAM_START, (min_base + 3) & ~3)
+    if lo_base > max_base:
+        return None, {"votes": 0, "second": 0, "coverage": 0.0, "jals": 0}
+
+    words = struct.unpack_from(f"<{n_bytes // 4}I", ovl_bytes, 0)
+    prologues: list[int] = []
+    jal_targets: set[int] = set()
+
+    n_words = len(words)
+    for idx, w in enumerate(words):
+        op = w >> 26
+        if op == 3:  # jal target
+            target = 0x80000000 | ((w & 0x03FFFFFF) << 2)
+            if lo_base <= target < max_end:
+                jal_targets.add(target)
+        # Function prologue: addiu $sp, $sp, -imm (0x27BD8000..0x27BDFFFF)
+        if (w & 0xFFFF8000) == 0x27BD8000:
+            prologues.append(idx * 4)
+        elif idx >= 2 and words[idx - 2] == 0x03E00008 and w != 0:
+            # Entry immediately after `jr $ra` + delay slot
+            prologues.append(idx * 4)
+
+    if len(jal_targets) < 4 or not prologues:
+        return None, {"votes": 0, "second": 0, "coverage": 0.0, "jals": len(jal_targets)}
+
+    votes: Counter[int] = Counter()
+    for t in jal_targets:
+        for p in prologues:
+            cand = t - p
+            if lo_base <= cand <= max_base:
+                votes[cand] += 1
+
+    if not votes:
+        return None, {"votes": 0, "second": 0, "coverage": 0.0, "jals": len(jal_targets)}
+
+    top = votes.most_common(2)
+    best_base, best_votes = top[0]
+    second_votes = top[1][1] if len(top) > 1 else 0
+    in_range = sum(1 for t in jal_targets if best_base <= t < best_base + n_bytes)
+    coverage = in_range / len(jal_targets)
+    stats = {
+        "votes": best_votes,
+        "second": second_votes,
+        "coverage": coverage,
+        "jals": len(jal_targets),
+    }
+
+    # Strict consensus guard: require >= 8 prologue hits, >= 2x runner-up, and >= 40% internal JAL coverage.
+    if best_votes >= 8 and best_votes >= second_votes * 2 and coverage >= 0.40:
+        return best_base, stats
+    return None, stats
+
+
+def resolve_overlay_specs(exe_path: str, ovl_dir: str) -> list[tuple[str, str, str]]:
+    """Resolve (overlay_name, hex_base_addr, note) for each Koudelka overlay on disk.
+
+    Auto-detects PAL / NTSC-J / NTSC-U overlay load bases from the MIPS binaries,
+    sharing a verified primary-slot base across BATTLE/CAPTURE/FIELD/GAMEEND/MOVIE.BIN,
+    and falling back safely to the NTSC-U defaults if detection is inconclusive.
+    """
+    exe_end = read_psx_exe_end(exe_path)
+    min_primary = exe_end if exe_end > PSX_RAM_START else PSX_RAM_START
+
+    detected: dict[str, tuple[int, dict]] = {}
+    sizes: dict[str, int] = {}
+
+    # Pass 1: primary-slot overlays (BATTLE, FIELD, CAPTURE, GAMEEND, MOVIE)
+    primary_votes: Counter[int] = Counter()
+    for ovl_name, _default_hex in OVERLAY_SPECS:
+        if ovl_name not in PRIMARY_SLOT_OVERLAYS:
+            continue
+        ovl_path = os.path.join(ovl_dir, ovl_name)
+        if not os.path.isfile(ovl_path):
+            continue
+        with open(ovl_path, "rb") as f:
+            raw = f.read()
+        sizes[ovl_name] = len(raw)
+        base, stats = detect_overlay_base_addr(raw, min_base=min_primary)
+        if base is not None:
+            detected[ovl_name] = (base, stats)
+            primary_votes[base] += stats["votes"]
+
+    shared_primary = primary_votes.most_common(1)[0][0] if primary_votes else None
+
+    # Pass 2: secondary-slot overlay (EFFECT.BIN loads after BATTLE.BIN)
+    for ovl_name, _default_hex in OVERLAY_SPECS:
+        if ovl_name in PRIMARY_SLOT_OVERLAYS:
+            continue
+        ovl_path = os.path.join(ovl_dir, ovl_name)
+        if not os.path.isfile(ovl_path):
+            continue
+        with open(ovl_path, "rb") as f:
+            raw = f.read()
+        sizes[ovl_name] = len(raw)
+        min_sec = min_primary
+        if shared_primary is not None and "BATTLE.BIN" in sizes:
+            min_sec = max(min_sec, (shared_primary + sizes["BATTLE.BIN"] + 3) & ~3)
+        base, stats = detect_overlay_base_addr(raw, min_base=min_sec)
+        if base is not None:
+            detected[ovl_name] = (base, stats)
+
+    resolved: list[tuple[str, str, str]] = []
+    for ovl_name, default_hex in OVERLAY_SPECS:
+        ovl_path = os.path.join(ovl_dir, ovl_name)
+        if not os.path.isfile(ovl_path):
+            continue
+        if ovl_name in detected:
+            base, st = detected[ovl_name]
+            note = f"auto-detected ({st['votes']} hits, {int(st['coverage'] * 100)}% JALs)"
+            resolved.append((ovl_name, f"0x{base:08X}", note))
+        elif ovl_name in PRIMARY_SLOT_OVERLAYS and shared_primary is not None:
+            resolved.append((ovl_name, f"0x{shared_primary:08X}", "shared primary-slot base"))
+        else:
+            resolved.append((ovl_name, default_hex, "NTSC-U fallback"))
+    return resolved
 
 
 def portable_env() -> dict[str, str]:
@@ -201,10 +357,10 @@ def main(argv: list[str] | None = None) -> int:
     psxrecomp_exe = os.path.join(BUILD_DIR, "psxrecomp.exe")
     recomp_cmd = [psxrecomp_exe, exe_path, "--out", GEN_DIR, "--units", "16"]
     ovl_dir = os.path.join(game_dir, "exe", "overlays")
-    for ovl_name, base_addr in OVERLAY_SPECS:
+    for ovl_name, base_addr, note in resolve_overlay_specs(exe_path, ovl_dir):
         ovl_path = os.path.join(ovl_dir, ovl_name)
-        if os.path.isfile(ovl_path):
-            recomp_cmd.extend(["--overlay", f"{ovl_path}:{base_addr}"])
+        print(f"  Overlay {ovl_name:<12} -> {base_addr} ({note})")
+        recomp_cmd.extend(["--overlay", f"{ovl_path}:{base_addr}"])
     ui.run_spinner_cmd(
         recomp_cmd,
         "Translate",

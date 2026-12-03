@@ -723,10 +723,14 @@ private:
         switch (i.op) {
         case Sll:
             if (i.word) set_w(rd, std::format("{} << {}", w(rt), sa));
-            else if (!relocatable_ && prefix_.empty() && options_.live_stamp == 0 && i.pc == 0x00202C94u &&
-                     image_.word(0x00202C90u) == 0x46007E86u && image_.word(0x00202C98u) == 0x00000000u &&
-                     image_.word(0x00202C9Cu) == 0x4613AD43u) {
-                // Shadow Hearts: Covenant (SLUS-21041/21044) live dynamic Hor+ 3D view-screen projection hook (ax *= (4/3)/A_target)
+            else if (!relocatable_ && prefix_.empty() && options_.live_stamp == 0 &&
+                     (i.pc == 0x00202C94u || i.pc == 0x00202CACu || i.pc == 0x00202D4Cu || i.pc == 0x00378D1Cu) &&
+                     image_.word(i.pc - 4u) == 0x46007E86u && image_.word(i.pc + 4u) == 0x00000000u &&
+                     image_.word(i.pc + 8u) == 0x4613AD43u) {
+                // Shadow Hearts: Covenant (NTSC-U SLUS-21041/21044 & NTSC-J DC SLPS-73214/73215 @ 0x00202C94,
+                // PAL SLES-82030/82031 @ 0x00202CAC) and From the New World (NTSC-U SLUS-21326 & NTSC-J
+                // SLPM-66071 @ 0x00202D4C, PAL SLES-54711 @ 0x00378D1C) live dynamic Hor+ 3D view-screen
+                // projection hook (ax *= (4/3)/A_target).
                 line("if (true_widescreen_active()) c.f[24] = fp::ee::mul(c.fcr31, c.f[24], true_widescreen_scale_bits());");
             } else if (!relocatable_ && prefix_.empty() && options_.live_stamp == 0 && i.pc == 0x00202E2Cu &&
                        image_.word(0x00202E28u) == 0x46007E86u && image_.word(0x00202E30u) == 0x00000000u &&
@@ -736,11 +740,6 @@ private:
                 // (pUnique__6CField == 0), while keeping 2D pre-rendered field backgrounds and 3D characters aligned 1:1.
                 line("if (true_widescreen_active() && (ld32(0x004D6CC8u) == 0u || ld32(0x004D6BBCu) != 0u || ld32(0x004D6C50u) != 0u)) "
                      "c.f[24] = fp::ee::mul(c.fcr31, c.f[24], true_widescreen_scale_bits());");
-            } else if (!relocatable_ && prefix_.empty() && options_.live_stamp == 0 && i.pc == 0x00202D4Cu &&
-                       image_.word(0x00202D48u) == 0x46007E86u && image_.word(0x00202D50u) == 0x00000000u &&
-                       image_.word(0x00202D54u) == 0x4613AD43u) {
-                // Shadow Hearts: From the New World (SLUS-21326) live dynamic Hor+ 3D view-screen projection hook (ax *= (4/3)/A_target)
-                line("if (true_widescreen_active()) c.f[24] = fp::ee::mul(c.fcr31, c.f[24], true_widescreen_scale_bits());");
             }
             break;
         case Srl: set_w(rd, std::format("{} >> {}", w(rt), sa)); break;
@@ -828,13 +827,13 @@ private:
         case Xori: set_d(rt, std::format("{} ^ {}", d(rs), uimm(i))); break;
         case Lui:
             if (!rt) break;
-            if (!relocatable_ && prefix_.empty() && options_.live_stamp == 0 && i.pc == 0x0022531Cu &&
-                i.word == 0x3C034000u && image_.word(0x00225318u) == 0xF8860000u && image_.word(0x00225320u) == 0x44830800u) {
-                // Shadow Hearts: Covenant (SLUS-21041/21044) live dynamic Hor+ frustum clip-matrix render-fix (2.0f * (4/3)/A_target)
-                line("c.r[3].sd[0] = static_cast<std::int32_t>(true_widescreen_clip_bits());");
-            } else if (!relocatable_ && prefix_.empty() && options_.live_stamp == 0 && i.pc == 0x002282CCu &&
-                       i.word == 0x3C034000u && image_.word(0x002282C8u) == 0xF8860000u && image_.word(0x002282D0u) == 0x44830800u) {
-                // Shadow Hearts: From the New World (SLUS-21326) live dynamic Hor+ frustum clip-matrix render-fix (2.0f * (4/3)/A_target)
+            if (!relocatable_ && prefix_.empty() && options_.live_stamp == 0 &&
+                (i.pc == 0x0022531Cu || i.pc == 0x002253BCu || i.pc == 0x002282CCu || i.pc == 0x00208B4Cu) &&
+                i.word == 0x3C034000u && image_.word(i.pc - 4u) == 0xF8860000u && image_.word(i.pc + 4u) == 0x44830800u) {
+                // Shadow Hearts: Covenant (NTSC-U SLUS-21041/21044 & PAL SLES-82030/82031 @ 0x0022531C,
+                // NTSC-J DC SLPS-73214/73215 @ 0x002253BC) and From the New World (NTSC-U SLUS-21326 &
+                // NTSC-J SLPM-66071 @ 0x002282CC, PAL SLES-54711 @ 0x00208B4C) live dynamic Hor+ frustum
+                // clip-matrix render-fix (2.0f * (4/3)/A_target).
                 line("c.r[3].sd[0] = static_cast<std::int32_t>(true_widescreen_clip_bits());");
             } else if (!relocatable_ && prefix_.empty() && options_.live_stamp == 0 && i.pc == 0x00335C84u &&
                        i.word == 0x3C023D08u) {
