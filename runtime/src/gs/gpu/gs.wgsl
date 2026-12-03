@@ -939,7 +939,15 @@ fn sample(s: Setup, uin: f32, vin: f32, k: u32) -> u32 {
         }
     }
     if (!has(s, F_BILINEAR) && !crisp_aa_sprite) {
-        return fetch(s, i32(floor(uin)), i32(floor(vin)), k);
+        var ix = i32(floor(uin));
+        var iy = i32(floor(vin));
+        if (sprite_clamp_u) {
+            ix = clamp(ix, sprite_u_lo, sprite_u_hi);
+        }
+        if (sprite_clamp_v) {
+            iy = clamp(iy, sprite_v_lo, sprite_v_hi);
+        }
+        return fetch(s, ix, iy, k);
     }
     if (SCALE > 1u && upscaled_source) {
         return sample_upscaled(s, uin, vin);
@@ -1617,7 +1625,7 @@ fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
             t.w = bary1(t0.w, t1.w, t2.w, w1, w2);
             let tri_hd_override = s.dec != 0xFFFFFFFFu && ((s.dec >> 28u) & 7u) > 0u;
             let tri_2d_clamp = SCALE > 1u && has(s, F_TME) && (rect || has(s, F_FST)) && !tri_hd_override && !upscaled_source && !mip_levels(s);
-            if (tri_2d_clamp && (has(s, F_BILINEAR) || SHARP == 3u)) {
+            if (tri_2d_clamp) {
                 var u0 = t0.x;
                 var u1 = t1.x;
                 var u2 = t2.x;
@@ -1722,7 +1730,7 @@ fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
             // (including 480i interlaced 2:1 glyphs and scaled headers/banners), clamped to the sprite's own texel rect.
             let sprite_2d_eligible = SCALE > 1u && has(s, F_TME) && !is_hd_override && !upscaled_source && !rt_copy && !mip_levels(s);
             crisp_aa_sprite = SHARP == 3u && sprite_2d_eligible;
-            let want_sprite_clamp = sprite_2d_eligible && (has(s, F_BILINEAR) || crisp_aa_sprite);
+            let want_sprite_clamp = sprite_2d_eligible;
             if (want_sprite_clamp) {
                 var ua = a.x;
                 var ub = b.x;

@@ -68,7 +68,8 @@ struct Values {
     bool true_widescreen = true;   // Hor+ 3D camera projection & frustum expansion for widescreen/ultrawide
     bool fmv_keep_43 = false;      // [BETA] Keep FMVs 4:3 while gameplay is widescreen
     int fmv_upscale = 0;           // [BETA] 0=Off, 1=Standard, 2=Strong (Real-Time GPU FMV Enhancer)
-    bool gameplay_60fps = false;   // [BETA] 60 FPS gameplay mode (From the New World live; FMV-safe)
+    bool gameplay_60fps = false;   // [BETA] 60 FPS gameplay mode (Covenant & From the New World; FMV-safe)
+    bool supports_60fps = true;    // False on SH1 (hides 60 FPS Gameplay toggle where unsupported)
     int hud_anchor_mode = 2;       // 0 = Off (Stretched), 1 = Ultrawide Only (21:9/32:9), 2 = All Widescreen (16:10+)
     int anisotropy = 16;           // 1 = Off, 4 = 4x, 8 = 8x, 16 = 16x
     bool force_bilinear_3d = true;  // Forced bilinear filtering on 3D triangles (default ON)
@@ -326,6 +327,7 @@ private:
     bool direct_picker_ = false;  // opened straight into save_states via F5/F8 (Esc closes menu)
     SettingsTab tab_ = SettingsTab::graphics;
     bool beta_on_ = false;
+    bool supports_60fps_ = true;
     int selected_ = 0;
     int top_ = 0;
     int main_selected_ = 0;

@@ -3288,7 +3288,7 @@ void submit(WGPUTextureView present_view = nullptr) {
         const bool draw_hd_fmv = g_fmv.on && g_fmv.group && g_fmv.pipeline && g_fmv.width > 0 && g_fmv.height > 0;
         if (!draw_hd_fmv) {
             float vx = 0.0f, vy = 0.0f, vw = w, vh = h;
-            if (vp.aspect_mode != 2 && h > 0.0f) {
+            if ((vp.aspect_mode != 2 || (vp.fmv_keep_43 && ps2::fmv_active())) && h > 0.0f) {
                 const float aspect = ps2::effective_present_aspect(vp, w / h);
                 vw = std::min(w, h * aspect);
                 vh = vw / aspect;
@@ -3308,7 +3308,7 @@ void submit(WGPUTextureView present_view = nullptr) {
             const float nat_ar = (raw_ar >= 1.05f && raw_ar <= 1.48f) ? (4.0f / 3.0f) : raw_ar;
             const float fmv_aspect = vp.fmv_keep_43 ? (4.0f / 3.0f) : nat_ar;
             float fw = w, fh = h, fx = 0.0f, fy = 0.0f;
-            if (vp.aspect_mode != 2) {
+            if (vp.aspect_mode != 2 || vp.fmv_keep_43) {
                 fw = std::min(w, h * fmv_aspect);
                 fh = fw / fmv_aspect;
                 fx = (w - fw) * 0.5f;
@@ -6182,7 +6182,7 @@ bool present(const DisplaySource &src) {
     g_scene_z_valid = false;
     const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
     float vw = sw, vh = sh;
-    if (vp.aspect_mode != 2 && sh > 0.0f) {
+    if ((vp.aspect_mode != 2 || (vp.fmv_keep_43 && ps2::fmv_active())) && sh > 0.0f) {
         const float aspect = ps2::effective_present_aspect(vp, sw / sh);
         vw = std::min(sw, sh * aspect);
         vh = vw / aspect;
@@ -6801,7 +6801,7 @@ bool present_again() {
     sync_live_present_and_sampler_prefs(vp);
     const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
     float vw = sw, vh = sh;
-    if (vp.aspect_mode != 2 && sh > 0.0f) {
+    if ((vp.aspect_mode != 2 || (vp.fmv_keep_43 && ps2::fmv_active())) && sh > 0.0f) {
         const float aspect = ps2::effective_present_aspect(vp, sw / sh);
         vw = std::min(sw, sh * aspect);
         vh = vw / aspect;

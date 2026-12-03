@@ -582,11 +582,11 @@ float effective_hud_pillar_scale(const VideoParams &params, float fallback_windo
 }
 
 float effective_present_aspect(const VideoParams &params, float fallback_window_aspect) {
-    if (params.aspect_mode == 2) {
-        return effective_target_aspect(params, fallback_window_aspect);
-    }
     if (params.fmv_keep_43 && fmv_active()) {
         return 4.0f / 3.0f;
+    }
+    if (params.aspect_mode == 2) {
+        return effective_target_aspect(params, fallback_window_aspect);
     }
     // In Shadow Hearts 1 2D pre-rendered field rooms, when True Hor+ Widescreen is active (non-Stretch),
     // present the full native 640x448 frame cleanly at 4:3 with hardware black pillarboxes so 3D field
@@ -615,7 +615,7 @@ void set_video_params(const VideoParams &params) {
         g_video_filter_gen.fetch_add(1u, std::memory_order_release);
     }
     g_photo_hide_hud.store(params.photo_mode && params.photo_hide_hud, std::memory_order_relaxed);
-    g_fmv_keep_43_active.store(params.fmv_keep_43 && params.aspect_mode != 2, std::memory_order_relaxed);
+    g_fmv_keep_43_active.store(params.fmv_keep_43, std::memory_order_relaxed);
     g_deinterlace_active.store(params.deinterlace, std::memory_order_relaxed);
     const float hud_scale = effective_hud_pillar_scale(params, params.window_aspect);
     g_hud_pillar_scale_bits.store(std::bit_cast<std::uint32_t>(hud_scale), std::memory_order_relaxed);

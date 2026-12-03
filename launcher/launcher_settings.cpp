@@ -467,14 +467,16 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                                  nocturne::i18n::tr("launcher.settings.fmv_upscale_tip",
                                                     "Real-time GPU video enhancer for built-in FMVs: 8x8 macroblock deblocking + edge-directed upscale + adaptive detail sharpening (Off by default)."));
                 cy += 56.0f;
-                draw_toggle_row(rt, "set_gameplay_60fps", rx + 6, cy, cw - 12,
-                                "[BETA] " + nocturne::i18n::tr("launcher.settings.gameplay_60fps", "60 FPS Gameplay"),
-                                nocturne::i18n::tr("launcher.settings.gameplay_60fps_sub", "Unlocks 60 FPS field/battle gameplay (Covenant & From the New World; FMV-safe)"),
-                                state_.settings.gameplay_60fps, pal, [this](bool v) { state_.settings.gameplay_60fps = v; persist_settings(); });
-                register_tooltip(D2D1::RectF(rx + 6, cy, rx + cw - 6, cy + 44.0f),
-                                 nocturne::i18n::tr("launcher.settings.gameplay_60fps_tip",
-                                                    "[BETA] Unlocks 60 FPS field/battle gameplay in Covenant & From the New World (auto-reverts to 30 FPS during FMVs; rebuild Covenant game.dll once to activate hooks)."));
-                cy += 48.0f;
+                if (active_game_ == GameId::Covenant || active_game_ == GameId::FromTheNewWorld) {
+                    draw_toggle_row(rt, "set_gameplay_60fps", rx + 6, cy, cw - 12,
+                                    "[BETA] " + nocturne::i18n::tr("launcher.settings.gameplay_60fps", "60 FPS Gameplay"),
+                                    nocturne::i18n::tr("launcher.settings.gameplay_60fps_sub", "Unlocks 60 FPS field/battle gameplay (Covenant & From the New World; FMV-safe)"),
+                                    state_.settings.gameplay_60fps, pal, [this](bool v) { state_.settings.gameplay_60fps = v; persist_settings(); });
+                    register_tooltip(D2D1::RectF(rx + 6, cy, rx + cw - 6, cy + 44.0f),
+                                     nocturne::i18n::tr("launcher.settings.gameplay_60fps_tip",
+                                                        "[BETA] Unlocks 60 FPS field/battle gameplay in Covenant & From the New World (auto-reverts to 30 FPS during FMVs; rebuild Covenant game.dll once to activate hooks)."));
+                    cy += 48.0f;
+                }
                 draw_toggle_row(rt, "set_ssaa_downsample", rx + 6, cy, cw - 12,
                                 "[BETA] " + nocturne::i18n::tr("launcher.settings.ssaa_downsample", "Lanczos-2 SSAA Downsampling"),
                                 nocturne::i18n::tr("launcher.settings.ssaa_downsample_sub", "16-tap anti-ringing super-res downsample (ideal at 4x-8x scale)"),

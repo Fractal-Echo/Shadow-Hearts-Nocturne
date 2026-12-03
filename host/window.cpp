@@ -2007,6 +2007,8 @@ void menu_paint(bool show_again) {
         v.fmv_keep_43 = g_fmv_keep_43;
     v.fmv_upscale = g_fmv_upscale;
         v.gameplay_60fps = g_gameplay_60fps.load(std::memory_order_relaxed);
+        v.supports_60fps = (nocturne::active_ps2_game() == nocturne::Ps2GameProfile::Sh2 ||
+                            nocturne::active_ps2_game() == nocturne::Ps2GameProfile::Sh3);
         v.hud_anchor_mode = g_hud_anchor_mode;
         v.anisotropy = g_anisotropy;
         v.force_bilinear_3d = g_force_bilinear_3d;
