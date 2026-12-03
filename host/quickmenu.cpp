@@ -70,33 +70,33 @@ constexpr Command kCtlCmds[kCtlEntries] = {
     Command::none
 };
 
-// PS1 (Koudelka) Settings Tabs — strictly PS1-specific + shared controls (zero PS2 settings)
-constexpr int kPs1GfxEntries = 20;
+// PS1 (Koudelka) Settings Tabs — aligned 1:1 with PS2 tab structure & shared ordering
+constexpr int kPs1GfxEntries = 17;
 constexpr Command kPs1GfxCmds[kPs1GfxEntries] = {
     Command::experimental_beta,
-    Command::ps1_renderer, Command::ps1_scale, Command::ps1_pgxp, Command::ps1_filter_3d, Command::anisotropy,
-    Command::aspect, Command::fullscreen, Command::ps1_vsync, Command::sharp_2d,
-    Command::fmv_upscale, Command::fmv_deblock, Command::fmv_sharpness, Command::fmv_split_preview, Command::ps1_hdr_mode, Command::ps1_hdr_peak, Command::ps1_hdr_paper,
+    Command::ps1_renderer, Command::ps1_scale, Command::ps1_vsync,
+    Command::aspect, Command::fmv_upscale, Command::fmv_deblock, Command::fmv_sharpness, Command::fmv_split_preview, Command::fullscreen,
+    Command::ps1_pgxp, Command::ps1_hdr_mode, Command::ps1_hdr_peak, Command::ps1_hdr_paper,
     Command::perf_hud, Command::reset_graphics, Command::none
 };
 
-constexpr int kPs1PostFxEntries = 11;
+constexpr int kPs1PostFxEntries = 14;
 constexpr Command kPs1PostFxCmds[kPs1PostFxEntries] = {
-    Command::ps1_visual_preset, Command::ps1_dedither,
+    Command::ps1_visual_preset, Command::sharp_2d, Command::ps1_filter_3d, Command::anisotropy, Command::ps1_dedither,
     Command::fsr_upscale, Command::cas_sharpen, Command::aa_mode,
-    Command::brightness, Command::contrast, Command::bloom, Command::vignette, Command::scanlines,
+    Command::brightness, Command::contrast, Command::scanlines, Command::bloom, Command::vignette,
     Command::none
 };
 
 constexpr int kPs1AudEntries = 7;
 constexpr Command kPs1AudCmds[kPs1AudEntries] = {
     Command::master_volume, Command::volume_boost, Command::mute,
-    Command::bgm_volume, Command::sfx_volume, Command::audio_stretch, Command::none
+    Command::audio_stretch, Command::bgm_volume, Command::sfx_volume, Command::none
 };
 
 constexpr int kPs1CtlEntries = 7;
 constexpr Command kPs1CtlCmds[kPs1CtlEntries] = {
-    Command::switch_disc, Command::fast_disc, Command::turbo_speed,
+    Command::fast_disc, Command::switch_disc, Command::turbo_speed,
     Command::ps1_pad_modern, Command::change_keys, Command::ps1_flush_memcard, Command::none
 };
 
@@ -514,10 +514,10 @@ SettingRowInfo describe_setting_row(SettingsTab tab, int i, const Values &v, boo
             return r;
         case Command::sharp_2d: {
             if (is_ps1) {
-                r.label = "Upscale Filter (2D / Output)";
+                r.label = "2D Text & UI Sharpness";
                 r.kind = WidgetKind::selector;
                 r.value = (v.sharp_now <= 0) ? "Smooth (Linear)" : "Crisp (Nearest)";
-                r.help = "Controls 2D background and output scaling filter (Smooth Linear vs Crisp Nearest).";
+                r.help = "Controls 2D background, menu, and output scaling sharpness (Smooth Linear vs Crisp Nearest).";
                 return r;
             }
             static const char *const kNames[] = {"Soft", "Sharp", "Sharpest", "HD Crisp-AA"};

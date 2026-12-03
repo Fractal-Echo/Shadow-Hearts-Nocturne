@@ -129,9 +129,7 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
          is_ps1
              ? nocturne::i18n::tr("launcher.tooltip.tab_graphics_ps1", "PS1 D3D11 Hardware/Software renderer, PGXP, internal scale, filters, and presets.")
              : nocturne::i18n::tr("launcher.tooltip.tab_graphics", "Resolution scale, widescreen Hor+, Vulkan/DX12 backend, VSync, and PS2 presets.")},
-        {"set_subtab_1", is_ps1
-             ? nocturne::i18n::tr("launcher.settings.tab_image_ps1", "Image & Color")
-             : nocturne::i18n::tr("launcher.settings.tab_postfx", "Post-FX & Upscaling"),
+        {"set_subtab_1", nocturne::i18n::tr("launcher.settings.tab_postfx", "Post-FX & Upscaling"),
          is_ps1
              ? nocturne::i18n::tr("launcher.tooltip.tab_image_ps1", "Brightness, contrast, gamma, saturation, vignette, film grain, and CRT mask.")
              : nocturne::i18n::tr("launcher.tooltip.tab_postfx", "AMD FSR 1.0, CAS sharpening, FXAA, SSAO, Bloom, SSGI, color & CRT filters.")},
@@ -174,8 +172,8 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
     const float rx = view.left + cw + col_gap;
 
     const bool fmv_sliders = beta_on && state_.settings.fmv_upscale > 0;
-    const float content_h = (settings_subtab_ == 0) ? (is_ps1 ? 540.0f : (beta_on ? (fmv_sliders ? 990.0f : 890.0f) : 640.0f))
-                          : (settings_subtab_ == 1) ? (is_ps1 ? (beta_on ? 470.0f : 440.0f) : 680.0f)
+    const float content_h = (settings_subtab_ == 0) ? (is_ps1 ? (beta_on ? (fmv_sliders ? 650.0f : 550.0f) : 460.0f) : (beta_on ? (fmv_sliders ? 990.0f : 890.0f) : 640.0f))
+                          : (settings_subtab_ == 1) ? (is_ps1 ? (beta_on ? 470.0f : 360.0f) : 680.0f)
                           : (settings_subtab_ == 2) ? 420.0f
                           : (is_ps1 ? 260.0f : 440.0f);
     settings_max_scroll_ = std::max(0.0f, content_h - view_h);
@@ -351,7 +349,7 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                         state_.settings.perf_hud, pal, [this](bool v) { state_.settings.perf_hud = v; persist_settings(); });
 
         // Right column: strictly PS1 or strictly PS2 GPU panel
-        panel(rx, by, cw, is_ps1 ? (beta_on ? 452.0f : 396.0f) : (beta_on ? (fmv_sliders ? 926.0f : 830.0f) : 574.0f),
+        panel(rx, by, cw, is_ps1 ? (beta_on ? (fmv_sliders ? 542.0f : 442.0f) : 334.0f) : (beta_on ? (fmv_sliders ? 926.0f : 830.0f) : 574.0f),
               is_ps1
                   ? nocturne::i18n::tr("launcher.settings.kdl_hdr", "KOUDELKA PS1 GPU REMASTER")
                   : nocturne::i18n::tr("launcher.settings.ps2_hdr", "PS2 GS & PRESENTATION TUNING"));
@@ -369,14 +367,6 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                                 "[BETA] " + nocturne::i18n::tr("launcher.settings.kdl_pgxp", "PGXP Geometry Precision"),
                                 nocturne::i18n::tr("launcher.settings.kdl_pgxp_sub", "Sub-pixel vertex snapping eliminates PS1 polygon wobble"),
                                 state_.settings.pgxp, pal, [this](bool v) { state_.settings.pgxp = v; persist_settings(); });
-                cy += 48.0f;
-                draw_toggle_row(rt, "set_kdl_pad_modern", rx + 6, cy, cw - 12,
-                                "[BETA] " + nocturne::i18n::tr("launcher.settings.kdl_pad_modern", "Modernized Gamepad Layout"),
-                                nocturne::i18n::tr("launcher.settings.kdl_pad_modern_sub", "Swaps A/Cross & B/Circle (A/Cross = Confirm/Action, B/Circle = Cancel/Run)"),
-                                state_.settings.kdl_pad_modern, pal, [this](bool v) { state_.settings.kdl_pad_modern = v; persist_settings(); });
-                register_tooltip(D2D1::RectF(rx + 6, cy, rx + cw - 6, cy + 44.0f),
-                                 nocturne::i18n::tr("launcher.settings.kdl_pad_modern_tip",
-                                                    "[BETA] Optional modern Western controller layout for Koudelka: swaps A/B so bottom button (A/Cross) confirms & interacts and right button (B/Circle) cancels."));
                 cy += 48.0f;
             }
             draw_segmented_row(rt, "set_kdl_f3d", rx + 6, cy, cw - 12,
@@ -409,6 +399,48 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                             nocturne::i18n::tr("launcher.settings.kdl_dedither", "24-Bit Smooth De-Dither"),
                             nocturne::i18n::tr("launcher.settings.kdl_dedither_sub", "Removes PS1 15-bit checkerboard dithering for smooth gradients"),
                             state_.settings.dedither, pal, [this](bool v) { state_.settings.dedither = v; persist_settings(); });
+            if (beta_on) {
+                cy += 48.0f;
+                draw_segmented_row(rt, "set_kdl_fmv_up", rx + 6, cy, cw - 12,
+                                   "[BETA] " + nocturne::i18n::tr("launcher.settings.fmv_upscale", "Real-Time FMV Enhancer"),
+                                   {nocturne::i18n::tr("launcher.common.off", "Off"),
+                                    nocturne::i18n::tr("launcher.settings.fmv_standard", "Standard"),
+                                    nocturne::i18n::tr("launcher.settings.fmv_strong", "Strong"),
+                                    nocturne::i18n::tr("launcher.settings.fmv_cinema", "Cinema (2-Pass)")},
+                                   std::clamp(state_.settings.fmv_upscale, 0, 3), pal, [this](int idx) {
+                                       state_.settings.fmv_upscale = std::clamp(idx, 0, 3);
+                                       persist_settings("FMV Enhancer updated");
+                                   });
+                register_tooltip(D2D1::RectF(rx + 6, cy, rx + cw - 6, cy + 50.0f),
+                                 nocturne::i18n::tr("launcher.settings.fmv_upscale_tip",
+                                                    "Real-time GPU video enhancer for built-in FMVs: 8x8 macroblock deblocking + edge-directed upscale + adaptive detail sharpening (Off by default)."));
+                if (state_.settings.fmv_upscale > 0) {
+                    cy += 56.0f;
+                    draw_slider_row(rt, "set_fmv_deblock", rx + 6, cy, cw - 12,
+                                    "[BETA] " + nocturne::i18n::tr("launcher.settings.fmv_deblock", "FMV Deblock Strength"),
+                                    std::to_string(std::clamp(state_.settings.fmv_deblock, 0, 100)) + "%",
+                                    static_cast<float>(std::clamp(state_.settings.fmv_deblock, 0, 100)) / 100.0f, pal,
+                                    [this](float t) {
+                                        state_.settings.fmv_deblock = std::clamp(static_cast<int>(t * 20.0f + 0.5f) * 5, 0, 100);
+                                        persist_settings();
+                                    });
+                    register_tooltip(D2D1::RectF(rx + 6, cy, rx + cw - 6, cy + 44.0f),
+                                     nocturne::i18n::tr("launcher.settings.fmv_deblock_tip",
+                                                        "Controls how strongly 8x8 MPEG-2 / MDEC compression blocks and mosquito noise are smoothed during FMVs (0% = off, 50% = balanced, 100% = maximum)."));
+                    cy += 48.0f;
+                    draw_slider_row(rt, "set_fmv_sharpness", rx + 6, cy, cw - 12,
+                                    "[BETA] " + nocturne::i18n::tr("launcher.settings.fmv_sharpness", "FMV Detail Sharpness"),
+                                    std::to_string(std::clamp(state_.settings.fmv_sharpness, 0, 100)) + "%",
+                                    static_cast<float>(std::clamp(state_.settings.fmv_sharpness, 0, 100)) / 100.0f, pal,
+                                    [this](float t) {
+                                        state_.settings.fmv_sharpness = std::clamp(static_cast<int>(t * 20.0f + 0.5f) * 5, 0, 100);
+                                        persist_settings();
+                                    });
+                    register_tooltip(D2D1::RectF(rx + 6, cy, rx + cw - 6, cy + 44.0f),
+                                     nocturne::i18n::tr("launcher.settings.fmv_sharpness_tip",
+                                                        "Controls zero-halo contrast-adaptive edge sharpening during FMVs (0% = soft cinema, 50% = balanced, 100% = crisp detail)."));
+                }
+            }
         } else {
             draw_segmented_row(rt, "set_hud_anchor", rx + 6, cy, cw - 12,
                                nocturne::i18n::tr("launcher.settings.hud_anchor", "2D HUD & Judgment Ring Pillar-Anchor"),
@@ -536,8 +568,20 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
     } else if (settings_subtab_ == 1) {
         // ---- TAB 1: POST-FX & IMAGE ----
         if (is_ps1) {
-            panel(lx, top_y, cw, fmv_sliders ? 451.0f : 355.0f, nocturne::i18n::tr("launcher.settings.ps1_color_hdr", "PS1 IMAGE & COLOR GRADING"));
+            panel(lx, top_y, cw, 304.0f, nocturne::i18n::tr("launcher.settings.ps1_color_hdr", "PS1 IMAGE & COLOR GRADING"));
             float cy = top_y + 34.0f;
+            {
+                const int s2d_i = (state_.settings.sharp_2d == "soft") ? 0 : 1;
+                draw_segmented_row(rt, "set_kdl_s2d", lx + 6, cy, cw - 12,
+                                   nocturne::i18n::tr("launcher.settings.sharp_2d", "2D Text & UI Filtering"),
+                                   {"Smooth", "Crisp"}, s2d_i, pal, [this](int idx) {
+                                       state_.settings.sharp_2d = (idx == 0) ? "soft" : "sharp";
+                                       persist_settings();
+                                   });
+                register_tooltip(D2D1::RectF(lx + 6, cy, lx + cw - 6, cy + 50.0f),
+                                 nocturne::i18n::tr("launcher.settings.sharp_2d", "2D Text & UI Filtering") + " (Smooth Linear vs Crisp Nearest)");
+            }
+            cy += 56.0f;
             char brt_buf[16];
             std::snprintf(brt_buf, sizeof(brt_buf), "%+d", state_.settings.brightness);
             draw_slider_row(rt, "set_bright", lx + 6, cy, cw - 12, nocturne::i18n::tr("launcher.settings.brightness", "Brightness"),
@@ -557,48 +601,6 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
             draw_slider_row(rt, "set_sat", lx + 6, cy, cw - 12, nocturne::i18n::tr("launcher.settings.saturation", "Color Saturation"),
                             std::to_string(state_.settings.saturation) + "%", static_cast<float>(state_.settings.saturation) / 200.0f, pal,
                             [this](float t) { state_.settings.saturation = std::clamp(static_cast<int>(t * 40.0f + 0.5f) * 5, 0, 200); persist_settings(); });
-            cy += 56.0f;
-            if (beta_on) {
-                draw_segmented_row(rt, "set_kdl_fmv_up", lx + 6, cy, cw - 12,
-                                   "[BETA] " + nocturne::i18n::tr("launcher.settings.fmv_upscale", "Real-Time FMV Enhancer"),
-                                   {nocturne::i18n::tr("launcher.common.off", "Off"),
-                                    nocturne::i18n::tr("launcher.settings.fmv_standard", "Standard"),
-                                    nocturne::i18n::tr("launcher.settings.fmv_strong", "Strong"),
-                                    nocturne::i18n::tr("launcher.settings.fmv_cinema", "Cinema (2-Pass)")},
-                                   std::clamp(state_.settings.fmv_upscale, 0, 3), pal, [this](int idx) {
-                                       state_.settings.fmv_upscale = std::clamp(idx, 0, 3);
-                                       persist_settings("FMV Enhancer updated");
-                                   });
-                register_tooltip(D2D1::RectF(lx + 6, cy, lx + cw - 6, cy + 50.0f),
-                                 nocturne::i18n::tr("launcher.settings.fmv_upscale_tip",
-                                                    "Real-time GPU video enhancer for built-in FMVs: 8x8 macroblock deblocking + edge-directed upscale + adaptive detail sharpening (Off by default)."));
-                if (state_.settings.fmv_upscale > 0) {
-                    cy += 56.0f;
-                    draw_slider_row(rt, "set_fmv_deblock", lx + 6, cy, cw - 12,
-                                    "[BETA] " + nocturne::i18n::tr("launcher.settings.fmv_deblock", "FMV Deblock Strength"),
-                                    std::to_string(std::clamp(state_.settings.fmv_deblock, 0, 100)) + "%",
-                                    static_cast<float>(std::clamp(state_.settings.fmv_deblock, 0, 100)) / 100.0f, pal,
-                                    [this](float t) {
-                                        state_.settings.fmv_deblock = std::clamp(static_cast<int>(t * 20.0f + 0.5f) * 5, 0, 100);
-                                        persist_settings();
-                                    });
-                    register_tooltip(D2D1::RectF(lx + 6, cy, lx + cw - 6, cy + 44.0f),
-                                     nocturne::i18n::tr("launcher.settings.fmv_deblock_tip",
-                                                        "Controls how strongly 8x8 MPEG-2 / MDEC compression blocks and mosquito noise are smoothed during FMVs (0% = off, 50% = balanced, 100% = maximum)."));
-                    cy += 48.0f;
-                    draw_slider_row(rt, "set_fmv_sharpness", lx + 6, cy, cw - 12,
-                                    "[BETA] " + nocturne::i18n::tr("launcher.settings.fmv_sharpness", "FMV Detail Sharpness"),
-                                    std::to_string(std::clamp(state_.settings.fmv_sharpness, 0, 100)) + "%",
-                                    static_cast<float>(std::clamp(state_.settings.fmv_sharpness, 0, 100)) / 100.0f, pal,
-                                    [this](float t) {
-                                        state_.settings.fmv_sharpness = std::clamp(static_cast<int>(t * 20.0f + 0.5f) * 5, 0, 100);
-                                        persist_settings();
-                                    });
-                    register_tooltip(D2D1::RectF(lx + 6, cy, lx + cw - 6, cy + 44.0f),
-                                     nocturne::i18n::tr("launcher.settings.fmv_sharpness_tip",
-                                                        "Controls zero-halo contrast-adaptive edge sharpening during FMVs (0% = soft cinema, 50% = balanced, 100% = crisp detail)."));
-                }
-            }
 
             panel(rx, top_y, cw, beta_on ? 240.0f : 110.0f, nocturne::i18n::tr("launcher.settings.ps1_fx_hdr", "ATMOSPHERE & CRT"));
             cy = top_y + 34.0f;
@@ -766,7 +768,7 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
         }
     } else if (settings_subtab_ == 2) {
         // ---- TAB 2: GAMEPLAY & AUDIO (Per-Game only; Launcher settings live in the Soul Chronicle Gear modal!) ----
-        panel(lx, top_y, cw, is_ps1 ? 260.0f : 310.0f,
+        panel(lx, top_y, cw, is_ps1 ? (beta_on ? 286.0f : 186.0f) : 310.0f,
               nocturne::i18n::tr("launcher.settings.game_behav_hdr", "TURBO, AUTOSAVE & DISC BEHAVIOR"));
         float cy = top_y + 34.0f;
         draw_toggle_row(rt, "set_fast", lx + 6, cy, cw - 12,
@@ -802,6 +804,15 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                                 nocturne::i18n::tr("launcher.settings.turbo_ring_sub", "Suspend fast-forward during Judgment Rings and restore afterward"),
                                 state_.settings.turbo_ring_pause, pal, [this](bool v) { state_.settings.turbo_ring_pause = v; persist_settings(); });
                 cy += 46.0f;
+            } else {
+                draw_toggle_row(rt, "set_kdl_pad_modern", lx + 6, cy, cw - 12,
+                                "[BETA] " + nocturne::i18n::tr("launcher.settings.kdl_pad_modern", "Modernized Gamepad Layout"),
+                                nocturne::i18n::tr("launcher.settings.kdl_pad_modern_sub", "Swaps A/Cross & B/Circle (A/Cross = Confirm/Action, B/Circle = Cancel/Run)"),
+                                state_.settings.kdl_pad_modern, pal, [this](bool v) { state_.settings.kdl_pad_modern = v; persist_settings(); });
+                register_tooltip(D2D1::RectF(lx + 6, cy, lx + cw - 6, cy + 44.0f),
+                                 nocturne::i18n::tr("launcher.settings.kdl_pad_modern_tip",
+                                                    "[BETA] Optional modern Western controller layout for Koudelka: swaps A/B so bottom button (A/Cross) confirms & interacts and right button (B/Circle) cancels."));
+                cy += 48.0f;
             }
         }
         draw_toggle_row(rt, "set_power_save", lx + 6, cy, cw - 12,
