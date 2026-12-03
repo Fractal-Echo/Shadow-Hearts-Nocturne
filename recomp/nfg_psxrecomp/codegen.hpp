@@ -7,7 +7,7 @@
 #include <utility>
 #include <vector>
 
-namespace psxrecomp {
+namespace nfg_psxrecomp {
 
 struct CodegenOptions {
     std::string out_dir;
@@ -24,4 +24,4 @@ bool emit_cpp_project(const std::vector<ModulePair> &modules,
 std::string emit_function_cpp(const PsxBinary &bin, const Function &fn,
                               const std::unordered_set<std::uint32_t> &known_fns);
 
-}  // namespace psxrecomp
+}  // namespace nfg_psxrecomp

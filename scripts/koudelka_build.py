@@ -4,10 +4,10 @@
 1. Prepares the ISO-free deduplicated 4-disc virtual folder under
    <install_dir>/games/koudelka/disc_files/ (preserving bit-exact Mode 2 Form 2 XA/STR streams)
    and extracts the PS-X EXE (SLUS_010.51) + 6 code overlays.
-2. Builds psxrecomp and statically translates SLUS_010.51 + all 6 overlays
+2. Builds nfg_psxrecomp and statically translates SLUS_010.51 + all 6 overlays
    (4,669 functions / 255,300 MIPS R3000A + GTE instructions) into 16 C++20 units.
-3. Compiles psxrun + psxruntime + sh2launcher with a live progress bar
-   and stages <install_dir>/games/koudelka/Koudelka.exe + Shadow Hearts Nocturne.exe.
+3. Compiles psxrun + nfg_psxruntime + nocturne_launcher with a live progress bar
+   and stages <install_dir>/games/koudelka/game.dll + engine/nfg_psx.exe + Shadow Hearts Nocturne.exe.
 """
 from __future__ import annotations
 
@@ -284,7 +284,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if not args.skip_app_check:
         if not ui.ensure_apps_closed(
-            ["Shadow Hearts Nocturne.exe", "sh2launcher.exe", "nocturne_psx.exe", "Koudelka.exe"],
+            ["Shadow Hearts Nocturne.exe", "nocturne_launcher.exe", "sh2launcher.exe", "nfg_psx.exe", "nocturne_psx.exe", "Koudelka.exe"],
             interactive=interactive,
         ):
             return ui.EXIT_USER_CANCELLED
@@ -339,22 +339,22 @@ def main(argv: list[str] | None = None) -> int:
         koudelka_prepare.unpack_discs(discs, game_dir, verify=do_verify, chdunpack_exe=chdunpack_exe)
         unpacked_discs = discs
 
-    ui.print_section("[2/4] Building psxrecomp & translating SLUS_010.51 + 6 Koudelka overlays -> C++20...")
+    ui.print_section("[2/4] Building nfg_psxrecomp & translating SLUS_010.51 + 6 Koudelka overlays -> C++20...")
     # Configure without PSX_GENERATED first so a fresh install with an empty generated/koudelka/
-    # folder can build psxrecomp before psxgame has any .cpp units to compile.
+    # folder can build nfg_psxrecomp before psxgame has any .cpp units to compile.
     ui.run_spinner_cmd(
         cmake_common + ["-DPSX_GENERATED="],
         "CMake (Tools)",
-        "Configuring psxrecomp build...",
+        "Configuring nfg_psxrecomp build...",
         env=env,
     )
     ui.run_ninja_with_progress(
-        [ninja_exe, "-C", BUILD_DIR, "-j", str(args.jobs), "psxrecomp"],
-        "psxrecomp",
+        [ninja_exe, "-C", BUILD_DIR, "-j", str(args.jobs), "nfg_psxrecomp"],
+        "nfg_psxrecomp",
         env=env,
     )
 
-    psxrecomp_exe = os.path.join(BUILD_DIR, "psxrecomp.exe")
+    psxrecomp_exe = os.path.join(BUILD_DIR, "nfg_psxrecomp.exe")
     recomp_cmd = [psxrecomp_exe, exe_path, "--out", GEN_DIR, "--units", "16"]
     ovl_dir = os.path.join(game_dir, "exe", "overlays")
     for ovl_name, base_addr, note in resolve_overlay_specs(exe_path, ovl_dir):
@@ -398,7 +398,7 @@ def main(argv: list[str] | None = None) -> int:
         pass
 
     if not args.game_dll_only:
-        ui.build_and_stage_shared_engine(install_dir, args.jobs, targets=["sh2launcher", "nocturne_psx"], env=env)
+        ui.build_and_stage_shared_engine(install_dir, args.jobs, targets=["nocturne_launcher", "nfg_psx"], env=env)
 
     # Clean up legacy per-game EXE after successful game.dll migration
     legacy_exe = os.path.join(game_dir, "Koudelka.exe")

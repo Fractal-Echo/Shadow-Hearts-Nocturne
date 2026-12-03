@@ -339,17 +339,25 @@ def _apply_staged_extract(extract_dir: str, install_dir: str) -> bool:
     os.makedirs(os.path.join(install_dir, "engine"), exist_ok=True)
     expected = [
         ("Shadow Hearts Nocturne.exe", os.path.join(install_dir, "Shadow Hearts Nocturne.exe")),
-        (os.path.join("engine", "nocturne_ps2.exe"), os.path.join(install_dir, "engine", "nocturne_ps2.exe")),
-        (os.path.join("engine", "nocturne_psx.exe"), os.path.join(install_dir, "engine", "nocturne_psx.exe")),
+        (os.path.join("engine", "nfg_ps2.exe"), os.path.join(install_dir, "engine", "nfg_ps2.exe")),
+        (os.path.join("engine", "nfg_psx.exe"), os.path.join(install_dir, "engine", "nfg_psx.exe")),
     ]
     for rel_src, _dst in expected:
         if not os.path.isfile(os.path.join(extract_dir, rel_src)):
             return False
     for rel_src, dst in expected:
         _atomic_replace_with_retry(os.path.join(extract_dir, rel_src), dst)
-    opt_texconv = os.path.join(extract_dir, "engine", "nocturne_texconv.exe")
+    opt_texconv = os.path.join(extract_dir, "engine", "nfg_texconv.exe")
     if os.path.isfile(opt_texconv):
-        _atomic_replace_with_retry(opt_texconv, os.path.join(install_dir, "engine", "nocturne_texconv.exe"))
+        _atomic_replace_with_retry(opt_texconv, os.path.join(install_dir, "engine", "nfg_texconv.exe"))
+    # Clean up pre-rebrand legacy engine binaries so stale EXEs do not linger
+    for legacy_exe in ("nocturne_ps2.exe", "nocturne_psx.exe", "nocturne_texconv.exe"):
+        legacy_path = os.path.join(install_dir, "engine", legacy_exe)
+        if os.path.isfile(legacy_path):
+            try:
+                os.remove(legacy_path)
+            except OSError:
+                pass
     for fn in os.listdir(extract_dir):
         if fn.lower().endswith(".dll"):
             ui.copy_dll_if_needed(os.path.join(extract_dir, fn), os.path.join(install_dir, fn))
@@ -486,8 +494,8 @@ def _stage_prebuilt_engine(
 
     for rel_src in (
         "Shadow Hearts Nocturne.exe",
-        os.path.join("engine", "nocturne_ps2.exe"),
-        os.path.join("engine", "nocturne_psx.exe"),
+        os.path.join("engine", "nfg_ps2.exe"),
+        os.path.join("engine", "nfg_psx.exe"),
     ):
         if not os.path.isfile(os.path.join(extract_dir, rel_src)):
             return False, f"Engine archive missing {rel_src}"
@@ -495,7 +503,7 @@ def _stage_prebuilt_engine(
 
 
 def try_install_prebuilt_engine(channel: str, target_sha: str, install_dir: str, quiet: bool = False) -> bool:
-    """Download & stage prebuilt Shadow Hearts Nocturne.exe + engine/nocturne_ps2.exe + engine/nocturne_psx.exe."""
+    """Download & stage prebuilt Shadow Hearts Nocturne.exe + engine/nfg_ps2.exe + engine/nfg_psx.exe."""
     rel = fetch_prebuilt_engine_release(channel)
     if not rel:
         return False
@@ -680,8 +688,8 @@ def plan_game_dll_updates(
 ) -> list[tuple[str, str]]:
     """Return [(game_id, reason), ...] for installed games whose game.dll needs (re)building."""
     eng_base = engine_root or install_dir
-    ps2_eng = os.path.join(eng_base, "engine", "nocturne_ps2.exe")
-    psx_eng = os.path.join(eng_base, "engine", "nocturne_psx.exe")
+    ps2_eng = os.path.join(eng_base, "engine", "nfg_ps2.exe")
+    psx_eng = os.path.join(eng_base, "engine", "nfg_psx.exe")
     ps2_abi = ui.probe_engine_abi(ps2_eng, install_dir=eng_base)
     psx_abi = ui.probe_engine_abi(psx_eng, install_dir=eng_base)
 

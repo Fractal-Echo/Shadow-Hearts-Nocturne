@@ -134,9 +134,9 @@ try {
 
     # 5. Texture converter test
     if (Test-Path "tests/texconv_test.py") {
-        $texConv = Join-Path $BuildDir "nocturne_texconv.exe"
+        $texConv = Join-Path $BuildDir "nfg_texconv.exe"
         if (-not (Test-Path $texConv)) {
-            Write-Error "Missing $texConv — build nocturne_texconv before running verify_all.ps1."
+            Write-Error "Missing $texConv - build nfg_texconv before running verify_all.ps1."
             exit 1
         }
         Invoke-Step "Python test: tests/texconv_test.py" {

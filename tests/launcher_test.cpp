@@ -2127,8 +2127,8 @@ void test_dev_branch_and_build_stamp_audit() {
         << R"({"update_channel":"NfgOdin","installed_commit":"abc1234deadbeef","installed_date":"2026-12-03"})";
     const std::string ok_stamp = "PADDING_BYTES_NOCTURNE_BUILD_STAMP|branch=NfgOdin|commit=abc1234|END_TAIL";
     std::ofstream(tmp / "Shadow Hearts Nocturne.exe", std::ios::binary) << ok_stamp;
-    std::ofstream(tmp / "engine" / "nocturne_ps2.exe", std::ios::binary) << ok_stamp;
-    std::ofstream(tmp / "engine" / "nocturne_psx.exe", std::ios::binary) << ok_stamp;
+    std::ofstream(tmp / "engine" / "nfg_ps2.exe", std::ios::binary) << ok_stamp;
+    std::ofstream(tmp / "engine" / "nfg_psx.exe", std::ios::binary) << ok_stamp;
     std::ofstream(tmp / "games" / "koudelka" / "game.dll", std::ios::binary) << "GAME_DLL";
 
     const auto rep_ok = nocturne::build_stamp::audit_install(tmp);
@@ -2140,11 +2140,11 @@ void test_dev_branch_and_build_stamp_audit() {
           "format_markdown_section stamps UNSUPPORTED DEV BRANCH banner and per-file table");
 
     // Now corrupt one binary with an older commit from main -> MISMATCH detected!
-    std::ofstream(tmp / "engine" / "nocturne_ps2.exe", std::ios::binary)
+    std::ofstream(tmp / "engine" / "nfg_ps2.exe", std::ios::binary)
         << "NOCTURNE_BUILD_STAMP|branch=main|commit=9999999|END";
     const auto rep_bad = nocturne::build_stamp::audit_install(tmp);
     check(rep_bad.any_mismatch && rep_bad.mismatch_count == 1,
-          "audit_install flags exact 1 mismatch when nocturne_ps2.exe is from another branch/commit");
+          "audit_install flags exact 1 mismatch when nfg_ps2.exe is from another branch/commit");
     const std::string md_bad = nocturne::build_stamp::format_markdown_section(rep_bad);
     check(md_bad.find("MISMATCH (branch & commit)") != std::string::npos,
           "format_markdown_section reports MISMATCH (branch & commit) for stale engine binary");

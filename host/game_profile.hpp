@@ -1,6 +1,6 @@
 #pragma once
 
-// Runtime active PS2 game profile for the shared engine (engine/nocturne_ps2.exe).
+// Runtime active PS2 game profile for the shared engine (engine/nfg_ps2.exe).
 // Replaces compile-time PS2_GAME_SH1 / PS2_GAME_SH3 macros so a single PS2 engine
 // binary serves Shadow Hearts (1913), Covenant (1915), and From the New World (1929).
 

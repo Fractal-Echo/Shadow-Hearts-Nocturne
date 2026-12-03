@@ -7,7 +7,7 @@ into a ready-to-toggle Nocturne texture pack inside games/<slug>/texture_packs/<
 Workflow:
   1. Ensures the game's original reference PKB textures are extracted once into
      games/<slug>/dumps/pkb_textures/ (reusing existing dumps if already extracted).
-  2. Runs the native multi-threaded C++20 converter (`engine/nocturne_texconv.exe`),
+  2. Runs the native multi-threaded C++20 converter (`engine/nfg_texconv.exe`),
      which decodes RGBA8/BGRA8/BC1/BC2/BC3/BC4/BC5/BC7 .dds and .png files, matches
      them against the game's original PKB textures (with aspect-ratio + Y-flip checks),
      and losslessly copies matched .dds/.png files with Nocturne's exact hash filenames.
@@ -44,9 +44,9 @@ def sanitize_pack_name(name: str) -> str:
 
 def find_texconv_exe(install_dir: Path) -> Path | None:
     candidates = [
-        install_dir / "engine" / "nocturne_texconv.exe",
-        REPO_ROOT / "engine" / "nocturne_texconv.exe",
-        REPO_ROOT / "build" / "engine" / "nocturne_texconv.exe",
+        install_dir / "engine" / "nfg_texconv.exe",
+        REPO_ROOT / "engine" / "nfg_texconv.exe",
+        REPO_ROOT / "build" / "engine" / "nfg_texconv.exe",
     ]
     for c in candidates:
         if c.is_file():
@@ -110,7 +110,7 @@ def convert_pcsx2_pack(
 
     texconv = find_texconv_exe(install_dir)
     if not texconv:
-        return False, "Native converter binary (engine/nocturne_texconv.exe) not found. Please rebuild/update the shared engine."
+        return False, "Native converter binary (engine/nfg_texconv.exe) not found. Please rebuild/update the shared engine."
 
     out_name = sanitize_pack_name(pack_name or input_dir.name)
     out_dir = install_dir / "games" / game_slug / "texture_packs" / out_name

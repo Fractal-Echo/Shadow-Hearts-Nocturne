@@ -34,7 +34,7 @@ sys.path.insert(0, SCRIPT_DIR)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import nocturne_ui as ui  # noqa: E402
 import xdelta_patch  # noqa: E402
-from ps2_disc_toolkit.cli import extract_disc, verify_disc  # noqa: E402
+from nfg_disc_toolkit.cli import extract_disc, verify_disc  # noqa: E402
 
 
 def configure_install_dir(install_dir: str) -> None:
@@ -250,7 +250,7 @@ def main() -> int:
 
     if not args.skip_app_check:
         if not ui.ensure_apps_closed(
-            ["Shadow Hearts Nocturne.exe", "sh2launcher.exe", "nocturne_ps2.exe", "SH1.exe"],
+            ["Shadow Hearts Nocturne.exe", "nocturne_launcher.exe", "sh2launcher.exe", "nfg_ps2.exe", "nocturne_ps2.exe", "SH1.exe"],
             interactive=interactive,
         ):
             return ui.EXIT_USER_CANCELLED
@@ -300,7 +300,7 @@ def main() -> int:
         "SH1 Game DLL",
     )
 
-    # Step 5: Stage games/sh1/game.dll + shared engine (nocturne_ps2.exe & Shadow Hearts Nocturne.exe)
+    # Step 5: Stage games/sh1/game.dll + shared engine (nfg_ps2.exe & Shadow Hearts Nocturne.exe)
     ui.print_section(f"[5/5] Staging games/sh1/game.dll -> {install_dir}...")
     src_dll = os.path.join(NATIVE_BUILD, "game.dll")
     dst_dll = os.path.join(GAME_DIR, "game.dll")
@@ -315,7 +315,7 @@ def main() -> int:
     except Exception:
         pass
     if not args.game_dll_only:
-        ui.build_and_stage_shared_engine(install_dir, args.jobs, targets=["sh2launcher", "nocturne_ps2"])
+        ui.build_and_stage_shared_engine(install_dir, args.jobs, targets=["nocturne_launcher", "nfg_ps2"])
     # Clean up legacy per-game EXE after successful game.dll migration
     if os.path.isfile(FINAL_EXE) and os.path.isfile(dst_dll):
         try:

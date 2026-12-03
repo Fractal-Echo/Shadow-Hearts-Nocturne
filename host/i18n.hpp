@@ -1,8 +1,8 @@
 #pragma once
 
 // Shadow Hearts: Nocturne — Shared Lightweight UTF-8 Localization Engine.
-// Header-only, zero external dependencies; shared by sh2launcher (DirectWrite)
-// and nocturne_ps2 / nocturne_psx (ui_draw TrueType).
+// Header-only, zero external dependencies; shared by nocturne_launcher (DirectWrite)
+// and nfg_ps2 / nfg_psx (ui_draw TrueType).
 //
 // Language packs live in `<install_root>/assets/lang/<code>.json`:
 //   {

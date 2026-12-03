@@ -680,7 +680,7 @@ def launch_game_dev_mode(install_dir: str, game_slug: str) -> dict:
         return {"ok": False, "error": f"Unknown game slug: {game_slug}"}
     gdir = os.path.join(install_dir, "games", game_slug)
     dll_path = os.path.join(gdir, "game.dll")
-    eng_name = "nocturne_psx.exe" if game_slug == "koudelka" else "nocturne_ps2.exe"
+    eng_name = "nfg_psx.exe" if game_slug == "koudelka" else "nfg_ps2.exe"
     eng_path = os.path.join(install_dir, "engine", eng_name)
     if not os.path.isfile(eng_path):
         cand_eng = os.path.join(install_dir, "build", "engine", eng_name)
@@ -971,7 +971,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
   <div id="tab-texconv" class="tab-pane">
     <div class="card">
       <h3>PCSX2 (.dds / .png) &rarr; Nocturne HD Texture Pack Converter</h3>
-      <p style="color:var(--dim);margin-top:0">Converts PCSX2 HD texture packs (supports uncompressed RGBA8/BGRA8 + BC1/DXT1, BC2/DXT3, BC3/DXT5, BC4, BC5 &amp; BC7 <code>.dds</code>) into Nocturne's hash format inside <code>games/&lt;game&gt;/texture_packs/</code> using the native multi-threaded <code>nocturne_texconv.exe</code> engine.</p>
+      <p style="color:var(--dim);margin-top:0">Converts PCSX2 HD texture packs (supports uncompressed RGBA8/BGRA8 + BC1/DXT1, BC2/DXT3, BC3/DXT5, BC4, BC5 &amp; BC7 <code>.dds</code>) into Nocturne's hash format inside <code>games/&lt;game&gt;/texture_packs/</code> using the native multi-threaded <code>nfg_texconv.exe</code> engine.</p>
       <div class="row"><label>Source PCSX2 Pack Folder</label><input id="tcInput" type="text" placeholder="C:\Path\To\PCSX2_HD_Pack"></div>
       <div class="row"><label>Output Pack Name (optional)</label><input id="tcName" type="text" placeholder="(defaults to source folder name)"></div>
       <div class="row"><label>Match Threshold (MAE)</label><input id="tcThresh" type="number" step="0.5" value="18.0"></div>

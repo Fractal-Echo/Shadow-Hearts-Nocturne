@@ -19,7 +19,7 @@
 #include <dxgi1_4.h>
 #endif
 
-// Place once in the main translation unit of each Windows executable (nocturne_ps2, nocturne_psx).
+// Place once in the main translation unit of each Windows executable (nfg_ps2, nfg_psx).
 #ifdef _WIN32
 #define NOCTURNE_EXPORT_HIGH_PERF_GPU()                                              \
     extern "C" {                                                                     \

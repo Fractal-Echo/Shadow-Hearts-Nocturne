@@ -1,7 +1,7 @@
 #pragma once
 
 // Compile-time build stamp & on-disk binary version/mismatch auditor shared by
-// Shadow Hearts Nocturne.exe, nocturne_ps2.exe, nocturne_psx.exe, and tests.
+// Shadow Hearts Nocturne.exe, nfg_ps2.exe, nfg_psx.exe, nfg_texconv.exe, and tests.
 
 #include <algorithm>
 #include <cctype>
@@ -310,9 +310,9 @@ inline AuditReport audit_install(const std::filesystem::path &hint_dir) {
     };
     static constexpr Target kTargets[] = {
         {"Launcher", "Shadow Hearts Nocturne.exe", false, false},
-        {"PS2 Engine", "engine/nocturne_ps2.exe", false, false},
-        {"PS1 Engine (Koudelka)", "engine/nocturne_psx.exe", false, false},
-        {"Texture Converter", "engine/nocturne_texconv.exe", true, false},
+        {"NFG PS2 Engine", "engine/nfg_ps2.exe", false, false},
+        {"NFG PS1 Engine (Koudelka)", "engine/nfg_psx.exe", false, false},
+        {"NFG TexConv", "engine/nfg_texconv.exe", true, false},
         {"Koudelka Module", "games/koudelka/game.dll", true, true},
         {"SH1 Module", "games/sh1/game.dll", true, true},
         {"SH2 Covenant Module", "games/sh2-covenant/game.dll", true, true},

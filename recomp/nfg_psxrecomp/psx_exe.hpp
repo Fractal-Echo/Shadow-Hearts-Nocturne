@@ -4,7 +4,7 @@
 #include <string>
 #include <vector>
 
-namespace psxrecomp {
+namespace nfg_psxrecomp {
 
 struct PsxBinary {
     std::string name;
@@ -33,4 +33,4 @@ struct PsxBinary {
 bool load_psx_exe(const std::string &path, PsxBinary &out, std::string &err);
 bool load_raw_overlay(const std::string &path, std::uint32_t base_addr, PsxBinary &out, std::string &err);
 
-}  // namespace psxrecomp
+}  // namespace nfg_psxrecomp

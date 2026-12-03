@@ -61,7 +61,7 @@ enum class PacketType : std::uint8_t {
 
     LanBeacon = 0x50,
 
-    // Signaling & Relay server (matches tools/coop_relay/coop_relay.py)
+    // NFG TurnSync Signaling & Relay server (matches tools/nfg_coop_relay/coop_relay.py)
     RelayCreateRoom = 0x80,
     RelayRoomCreated = 0x81,
     RelayJoinRoom = 0x82,

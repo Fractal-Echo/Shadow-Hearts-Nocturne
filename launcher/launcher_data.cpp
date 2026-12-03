@@ -347,7 +347,7 @@ LauncherPaths resolve_paths(const std::filesystem::path &root_dir, GameId game) 
 
     p.game_dir = p.root_dir / "games" / prof.slug;
     p.game_dll = p.game_dir / "game.dll";
-    const char *eng_name = (game == GameId::Koudelka) ? "nocturne_psx.exe" : "nocturne_ps2.exe";
+    const char *eng_name = (game == GameId::Koudelka) ? "nfg_psx.exe" : "nfg_ps2.exe";
     p.engine_exe = p.root_dir / "engine" / eng_name;
     if (!std::filesystem::is_regular_file(p.engine_exe, ec)) {
         const std::filesystem::path eng_fb = p.scripts_root / "build" / "engine" / eng_name;

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regression test for engine/nocturne_texconv.exe (PCSX2 .dds/.png -> Nocturne pack converter)."""
+"""Regression test for engine/nfg_texconv.exe (PCSX2 .dds/.png -> Nocturne pack converter)."""
 
 from __future__ import annotations
 
@@ -52,7 +52,7 @@ def make_gradient(w: int, h: int, flip_y: bool = False) -> bytes:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--texconv", required=True, help="Path to nocturne_texconv.exe")
+    ap.add_argument("--texconv", required=True, help="Path to nfg_texconv.exe")
     args = ap.parse_args()
     exe = Path(args.texconv)
     assert exe.is_file(), f"Missing {exe}"

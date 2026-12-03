@@ -23,10 +23,10 @@ import time
 
 if __package__ in (None, ''):
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    from ps2_disc_toolkit.bundler import bundle_game_targets
-    from ps2_disc_toolkit.containers import open_container, SECTOR_SIZE
-    from ps2_disc_toolkit.iso9660 import IsoFileSystem, FileEntry, is_inside_directory, parse_system_cnf
-    from ps2_disc_toolkit.profiles import (
+    from nfg_disc_toolkit.bundler import bundle_game_targets
+    from nfg_disc_toolkit.containers import open_container, SECTOR_SIZE
+    from nfg_disc_toolkit.iso9660 import IsoFileSystem, FileEntry, is_inside_directory, parse_system_cnf
+    from nfg_disc_toolkit.profiles import (
         load_profile,
         match_profile,
         collect_non_file_gaps,

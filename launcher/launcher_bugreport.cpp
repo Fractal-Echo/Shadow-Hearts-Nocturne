@@ -523,8 +523,8 @@ BugReportResult collect_bug_report_sync(
         return std::to_string(bytes / 1024ull) + " KB (" + format_file_time_utc(p) + ")";
     };
     stats_md << "- **Engine Binaries:** Launcher=" << bin_stat(root_dir / "Shadow Hearts Nocturne.exe")
-             << " | PS2=" << bin_stat(root_dir / "engine" / "nocturne_ps2.exe")
-             << " | PSX=" << bin_stat(root_dir / "engine" / "nocturne_psx.exe") << "\n\n"
+             << " | PS2=" << bin_stat(root_dir / "engine" / "nfg_ps2.exe")
+             << " | PSX=" << bin_stat(root_dir / "engine" / "nfg_psx.exe") << "\n\n"
              << nocturne::build_stamp::format_markdown_section(build_audit)
              << "### Installed Games & Disc Serials\n"
              << "| Game | Installed | Serial | Extra / Mods | Key Settings |\n"

@@ -4061,7 +4061,7 @@ int main(int argc, char **argv) {
                         const fs::path rep_path = rep_dir / (std::string("koudelka_f9_") + stamp + ".txt");
                         std::ofstream rf(rep_path, std::ios::binary | std::ios::trunc);
                         if (rf.is_open()) {
-                            rf << "Problem report of nocturne_psx (Koudelka — pressed F9)\n"
+                            rf << "Problem report of nfg_psx (Koudelka - pressed F9)\n"
                                << "Timestamp: " << stamp << "\n"
                                << "Frame: " << kdl_total_frames << "  FPS: " << static_cast<int>(fps_smooth + 0.5)
                                << "  ActiveDisc: " << sys.cdrom.active_disc() << "\n"

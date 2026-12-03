@@ -1562,7 +1562,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                 print("  Please enter 1 or 2.")
 
     if not args.skip_app_check:
-        if not ui.ensure_apps_closed(["nocturne_ps2.exe", "SH2C.exe"], interactive=interactive):
+        if not ui.ensure_apps_closed(["nfg_ps2.exe", "nocturne_ps2.exe", "SH2C.exe"], interactive=interactive):
             return _finish(ui.EXIT_USER_CANCELLED)
 
     # 3. Apply virtual-disc upgrade
@@ -1593,11 +1593,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         if res.returncode != 0:
             print(ui.paint(f"  [ERROR] game.dll rebuild failed (exit code {res.returncode}).", ui.Style.CRIMSON))
             return _finish(res.returncode)
-        # Ensure engine/nocturne_ps2.exe is synced to the same ABI as the freshly built game.dll
+        # Ensure engine/nfg_ps2.exe is synced to the same ABI as the freshly built game.dll
         # (no-op in ~0.1s when already up to date), and auto-rebuild any sibling PS2 game.dll
         # (SH1 / SH3) if the shared engine ABI bumped.
-        ui.build_and_stage_shared_engine(install_dir, max(1, min(args.jobs, 2)), targets=["nocturne_ps2"])
-        ps2_eng = os.path.join(install_dir, "engine", "nocturne_ps2.exe")
+        ui.build_and_stage_shared_engine(install_dir, max(1, min(args.jobs, 2)), targets=["nfg_ps2"])
+        ps2_eng = os.path.join(install_dir, "engine", "nfg_ps2.exe")
         eng_abi = ui.probe_engine_abi(ps2_eng, install_dir=install_dir)
         if eng_abi:
             for slug, script_name in (("sh1", "sh1_build.py"), ("sh3-ftnw", "sh3_build.py")):

@@ -10,7 +10,7 @@
 
 namespace psx {
 
-// Inline helpers called by psxrecomp-generated C++20 code.
+// Inline helpers called by nfg_psxrecomp-generated C++20 code.
 
 inline std::uint32_t load_lwl(System &sys, std::uint32_t addr, std::uint32_t cur) {
     const std::uint32_t word = sys.mem.read32(sys, addr & ~3u);

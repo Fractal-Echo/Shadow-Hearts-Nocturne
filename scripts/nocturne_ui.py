@@ -470,7 +470,10 @@ def run_ninja_with_progress(
 
 ALL_NOCTURNE_EXES = [
     "Shadow Hearts Nocturne.exe",
+    "nocturne_launcher.exe",
     "sh2launcher.exe",
+    "nfg_ps2.exe",
+    "nfg_psx.exe",
     "nocturne_ps2.exe",
     "nocturne_psx.exe",
     "Koudelka.exe",
@@ -481,7 +484,10 @@ ALL_NOCTURNE_EXES = [
 
 EXE_LABELS = {
     "Shadow Hearts Nocturne.exe": "Shadow Hearts Nocturne Launcher",
+    "nocturne_launcher.exe": "Shadow Hearts Nocturne Launcher",
     "sh2launcher.exe": "Shadow Hearts Nocturne Launcher",
+    "nfg_ps2.exe": "NFG PS2 Engine",
+    "nfg_psx.exe": "NFG PS1 Engine (Koudelka)",
     "nocturne_ps2.exe": "Shadow Hearts PS2 Engine",
     "nocturne_psx.exe": "Koudelka PS1 Engine",
     "Koudelka.exe": "Koudelka (PS1)",
@@ -915,7 +921,7 @@ def any_game_installed(install_dir: str) -> bool:
 
 
 def probe_engine_abi(exe_path: str, install_dir: str | None = None) -> dict | None:
-    """Query `nocturne_ps2.exe --print-abi` or `nocturne_psx.exe --print-abi` -> {engine, abi, layout}."""
+    """Query `nfg_ps2.exe --print-abi` or `nfg_psx.exe --print-abi` -> {engine, abi, layout}."""
     if not os.path.isfile(exe_path):
         return None
     env = os.environ.copy()
@@ -1114,8 +1120,8 @@ def build_and_stage_shared_engine(
         print(paint("  [clean] Removing previous build/engine cache for a fresh compile...", Style.YELLOW))
         shutil.rmtree(engine_build, ignore_errors=True)
     ensure_local_build_toolchain(repo_root)
-    want = list(targets or ["sh2launcher", "nocturne_ps2", "nocturne_psx", "nocturne_texconv"])
-    if "nocturne_ps2" in want or "nocturne_psx" in want:
+    want = list(targets or ["nocturne_launcher", "nfg_ps2", "nfg_psx", "nfg_texconv"])
+    if "nfg_ps2" in want or "nfg_psx" in want:
         ensure_sdl2(repo_root)
 
     run_env = dict(env or os.environ)
@@ -1134,15 +1140,17 @@ def build_and_stage_shared_engine(
     cmake_exe = shutil.which("cmake", path=run_env["PATH"]) or "cmake"
     ninja_file = os.path.join(engine_build, "build.ninja")
     need_configure = not os.path.isfile(ninja_file)
-    if not need_configure and ("nocturne_ps2" in want or "nocturne_psx" in want):
+    if not need_configure and ("nfg_ps2" in want or "nfg_psx" in want or "nocturne_launcher" in want):
         try:
             with open(ninja_file, "r", encoding="utf-8", errors="ignore") as nf:
                 ntxt = nf.read()
-            if "nocturne_ps2" in want:
+            if "nfg_ps2" in want:
                 wgpu_lib = os.path.join(repo_root, "third_party", "wgpu-native", "lib", "libwgpu_native.a")
-                if (os.path.isfile(wgpu_lib) and "wgpu_native" not in ntxt) or ("nocturne_ps2.exe" not in ntxt):
+                if (os.path.isfile(wgpu_lib) and "wgpu_native" not in ntxt) or ("nfg_ps2.exe" not in ntxt):
                     need_configure = True
-            if "nocturne_psx" in want and "nocturne_psx.exe" not in ntxt:
+            if "nfg_psx" in want and "nfg_psx.exe" not in ntxt:
+                need_configure = True
+            if "nocturne_launcher" in want and "nocturne_launcher.exe" not in ntxt:
                 need_configure = True
         except OSError:
             need_configure = True
@@ -1181,10 +1189,10 @@ def build_and_stage_shared_engine(
     os.makedirs(eng_dir, exist_ok=True)
 
     staging_map = {
-        "sh2launcher": (os.path.join(engine_build, "sh2launcher.exe"), os.path.join(install_dir, "Shadow Hearts Nocturne.exe")),
-        "nocturne_ps2": (os.path.join(engine_build, "nocturne_ps2.exe"), os.path.join(eng_dir, "nocturne_ps2.exe")),
-        "nocturne_psx": (os.path.join(engine_build, "nocturne_psx.exe"), os.path.join(eng_dir, "nocturne_psx.exe")),
-        "nocturne_texconv": (os.path.join(engine_build, "nocturne_texconv.exe"), os.path.join(eng_dir, "nocturne_texconv.exe")),
+        "nocturne_launcher": (os.path.join(engine_build, "nocturne_launcher.exe"), os.path.join(install_dir, "Shadow Hearts Nocturne.exe")),
+        "nfg_ps2": (os.path.join(engine_build, "nfg_ps2.exe"), os.path.join(eng_dir, "nfg_ps2.exe")),
+        "nfg_psx": (os.path.join(engine_build, "nfg_psx.exe"), os.path.join(eng_dir, "nfg_psx.exe")),
+        "nfg_texconv": (os.path.join(engine_build, "nfg_texconv.exe"), os.path.join(eng_dir, "nfg_texconv.exe")),
     }
     for tgt in want:
         pair = staging_map.get(tgt)
@@ -1206,13 +1214,22 @@ def build_and_stage_shared_engine(
                             os.remove(tmp_dst)
                         except OSError:
                             pass
-                        if tgt == "sh2launcher" and os.path.isfile(dst):
+                        if tgt == "nocturne_launcher" and os.path.isfile(dst):
                             print(f"  [Note] {os.path.basename(dst)} is currently running; skipped live overwrite (close Launcher to stage latest exe).")
                             break
                         raise
                     time.sleep(0.25)
             if staged:
                 print(f"  Staged {os.path.basename(dst)} -> {dst}")
+
+    # Clean up legacy pre-rebrand engine binary names so stale EXEs do not linger beside nfg_*.exe
+    for legacy_exe in ("nocturne_ps2.exe", "nocturne_psx.exe", "nocturne_texconv.exe"):
+        legacy_path = os.path.join(eng_dir, legacy_exe)
+        if os.path.isfile(legacy_path):
+            try:
+                os.remove(legacy_path)
+            except OSError:
+                pass
 
     stage_shared_runtime_dlls(install_dir, build_dir=engine_build)
 

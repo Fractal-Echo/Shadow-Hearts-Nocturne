@@ -178,7 +178,7 @@ int main(int argc, char **argv) {
     }
 
     if (input_dir.empty() || output_dir.empty()) {
-        std::fprintf(stderr, "Usage: nocturne_texconv --input <pack_dir> [--ref <pkb_ref_dir>] --output <out_dir> [--threshold 18.0] [--jobs N] [--json]\n");
+        std::fprintf(stderr, "Usage: nfg_texconv --input <pack_dir> [--ref <pkb_ref_dir>] --output <out_dir> [--threshold 18.0] [--jobs N] [--json]\n");
         return 2;
     }
 

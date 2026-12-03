@@ -36,7 +36,7 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 import nocturne_ui as ui  # noqa: E402
 import sh2_prepare_overlays  # noqa: E402
 import xdelta_patch  # noqa: E402
-from ps2_disc_toolkit.cli import extract_disc, verify_disc  # noqa: E402
+from nfg_disc_toolkit.cli import extract_disc, verify_disc  # noqa: E402
 
 
 def configure_install_dir(install_dir: str) -> None:
@@ -454,8 +454,8 @@ def check_exes_not_locked(game_dll_only: bool = False) -> None:
         else (
             os.path.join(NATIVE_BUILD, "game.dll"),
             os.path.join(GAME_DIR, "game.dll"),
-            os.path.join(ROOT, "build", "engine", "nocturne_ps2.exe"),
-            os.path.join(INSTALL_DIR, "engine", "nocturne_ps2.exe"),
+            os.path.join(ROOT, "build", "engine", "nfg_ps2.exe"),
+            os.path.join(INSTALL_DIR, "engine", "nfg_ps2.exe"),
             FINAL_EXE,
             LAUNCHER_EXE,
         )
@@ -517,7 +517,7 @@ def main() -> int:
 
     if not args.skip_app_check:
         if not ui.ensure_apps_closed(
-            ["Shadow Hearts Nocturne.exe", "sh2launcher.exe", "nocturne_ps2.exe", "SH2C.exe"],
+            ["Shadow Hearts Nocturne.exe", "nocturne_launcher.exe", "sh2launcher.exe", "nfg_ps2.exe", "nocturne_ps2.exe", "SH2C.exe"],
             interactive=interactive,
         ):
             return ui.EXIT_USER_CANCELLED
@@ -602,7 +602,7 @@ def main() -> int:
     except Exception:
         pass
     if not args.game_dll_only:
-        ui.build_and_stage_shared_engine(install_dir, args.jobs, targets=["sh2launcher", "nocturne_ps2"])
+        ui.build_and_stage_shared_engine(install_dir, args.jobs, targets=["nocturne_launcher", "nfg_ps2"])
     # Clean up legacy per-game EXE after successful game.dll migration
     if os.path.isfile(FINAL_EXE) and os.path.isfile(dst_dll):
         try:

@@ -3,7 +3,7 @@
 #include <cstring>
 #include <fstream>
 
-namespace psxrecomp {
+namespace nfg_psxrecomp {
 
 namespace {
 
@@ -84,4 +84,4 @@ bool load_raw_overlay(const std::string &path, std::uint32_t base_addr, PsxBinar
     return true;
 }
 
-}  // namespace psxrecomp
+}  // namespace nfg_psxrecomp

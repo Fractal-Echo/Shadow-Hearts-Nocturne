@@ -95,8 +95,8 @@ void test_load_delay_unaligned_and_div() {
     check_eq("SWL/SWR + LWL/LWR unaligned round-trip", sys.cpu.r[17], 0xAABBCCDDu);
     check_eq("DIV INT32_MIN / -1 LO", sys.cpu.r[18], 0x80000000u);
 
-    // Also run psxrecomp analyzer + codegen on this binary and verify load-delay variable `_ld` is emitted!
-    psxrecomp::PsxBinary bin;
+    // Also run nfg_psxrecomp analyzer + codegen on this binary and verify load-delay variable `_ld` is emitted!
+    nfg_psxrecomp::PsxBinary bin;
     bin.name = "test.exe";
     bin.entry_pc = 0x80010000u;
     bin.load_addr = 0x80010000u;
@@ -104,12 +104,12 @@ void test_load_delay_unaligned_and_div() {
     bin.bytes.resize(bin.text_size);
     std::memcpy(bin.bytes.data(), code.data(), bin.text_size);
 
-    const auto analysis = psxrecomp::analyze_binary(bin);
-    check_eq("psxrecomp discovered entry function", static_cast<std::uint32_t>(analysis.functions.size()), 1u);
+    const auto analysis = nfg_psxrecomp::analyze_binary(bin);
+    check_eq("nfg_psxrecomp discovered entry function", static_cast<std::uint32_t>(analysis.functions.size()), 1u);
     if (!analysis.functions.empty()) {
-        const std::string cpp = psxrecomp::emit_function_cpp(bin, analysis.functions[0], analysis.function_starts);
+        const std::string cpp = nfg_psxrecomp::emit_function_cpp(bin, analysis.functions[0], analysis.function_starts);
         if (cpp.find("_ld = c.r[2]") == std::string::npos) {
-            std::fprintf(stderr, "[FAIL] psxrecomp codegen did not emit load-delay preservation _ld for $v0:\n%s\n", cpp.c_str());
+            std::fprintf(stderr, "[FAIL] nfg_psxrecomp codegen did not emit load-delay preservation _ld for $v0:\n%s\n", cpp.c_str());
             ++g_failures;
         }
     }
@@ -366,9 +366,9 @@ int main() {
     test_bios_events_memcard_and_otc_dma();
 
     if (g_failures != 0) {
-        std::fprintf(stderr, "psxrecomptest FAILED (%d failure(s))\n", g_failures);
+        std::fprintf(stderr, "nfg_psxrecomp_test FAILED (%d failure(s))\n", g_failures);
         return 1;
     }
-    std::printf("psxrecomptest PASSED (load-delay, LWL/LWR/SWL/SWR, DIV edge cases, DMA6 OTC, BIOS events verified)\n");
+    std::printf("nfg_psxrecomp_test PASSED (load-delay, LWL/LWR/SWL/SWR, DIV edge cases, DMA6 OTC, BIOS events verified)\n");
     return 0;
 }

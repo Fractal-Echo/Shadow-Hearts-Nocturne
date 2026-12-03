@@ -871,7 +871,7 @@ int main(int argc, char **argv) {
         argv = utf8_argv.data();
     }
 #endif
-    // A game packed into this very file (tools/ps2_disc_toolkit bundle) starts with no program: the disc comes from
+    // A game packed into this very file (tools/nfg_disc_toolkit bundle) starts with no program: the disc comes from
     // the file itself and the saves go beside it. Any option after the name still works (--frames, --window, ...).
     ps2::disc::SelfBundleInfo bundle_info;
     const bool use_self_bundle = (argc < 2 || argv[1][0] == '-') && ps2::disc::detect_self_bundle(&bundle_info);

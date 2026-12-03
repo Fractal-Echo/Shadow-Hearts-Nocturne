@@ -113,25 +113,32 @@ def test_staged_update_apply_and_cleanup() -> None:
         (extract / "assets" / "lang").mkdir(parents=True)
         (extract / "scripts").mkdir(parents=True)
         (extract / "Shadow Hearts Nocturne.exe").write_bytes(b"NEW_LAUNCHER_BIN")
-        (extract / "engine" / "nocturne_ps2.exe").write_bytes(b"NEW_PS2_BIN")
-        (extract / "engine" / "nocturne_psx.exe").write_bytes(b"NEW_PSX_BIN")
-        (extract / "engine" / "nocturne_texconv.exe").write_bytes(b"NEW_TEXCONV_BIN")
+        (extract / "engine" / "nfg_ps2.exe").write_bytes(b"NEW_PS2_BIN")
+        (extract / "engine" / "nfg_psx.exe").write_bytes(b"NEW_PSX_BIN")
+        (extract / "engine" / "nfg_texconv.exe").write_bytes(b"NEW_TEXCONV_BIN")
         (extract / "assets" / "lang" / "en.json").write_text('{"ok": true}\n', encoding="utf-8")
         (extract / "assets" / "credits.json").write_text('{"entries": []}\n', encoding="utf-8")
         (extract / "scripts" / "nocturne_update.py").write_text('# updated\n', encoding="utf-8")
 
+        # Seed legacy pre-rebrand executables to confirm they are pruned cleanly
+        (install / "engine").mkdir(parents=True, exist_ok=True)
+        (install / "engine" / "nocturne_ps2.exe").write_bytes(b"OLD_PS2")
+        (install / "engine" / "nocturne_psx.exe").write_bytes(b"OLD_PSX")
+
         ok = upd._apply_staged_extract(str(extract), str(install))
         assert ok, "_apply_staged_extract returned False on valid staged directory"
         assert (install / "Shadow Hearts Nocturne.exe").read_bytes() == b"NEW_LAUNCHER_BIN"
-        assert (install / "engine" / "nocturne_ps2.exe").read_bytes() == b"NEW_PS2_BIN"
-        assert (install / "engine" / "nocturne_psx.exe").read_bytes() == b"NEW_PSX_BIN"
-        assert (install / "engine" / "nocturne_texconv.exe").read_bytes() == b"NEW_TEXCONV_BIN"
+        assert (install / "engine" / "nfg_ps2.exe").read_bytes() == b"NEW_PS2_BIN"
+        assert (install / "engine" / "nfg_psx.exe").read_bytes() == b"NEW_PSX_BIN"
+        assert (install / "engine" / "nfg_texconv.exe").read_bytes() == b"NEW_TEXCONV_BIN"
+        assert not (install / "engine" / "nocturne_ps2.exe").exists(), "stale legacy nocturne_ps2.exe was not pruned"
+        assert not (install / "engine" / "nocturne_psx.exe").exists(), "stale legacy nocturne_psx.exe was not pruned"
         assert (install / "assets" / "lang" / "en.json").read_text(encoding="utf-8") == '{"ok": true}\n'
         assert (install / "assets" / "credits.json").read_text(encoding="utf-8") == '{"entries": []}\n'
         assert (install / "scripts" / "nocturne_update.py").read_text(encoding="utf-8") == '# updated\n'
 
         # Missing required binary must cleanly return False
-        (extract / "engine" / "nocturne_psx.exe").unlink()
+        (extract / "engine" / "nfg_psx.exe").unlink()
         assert not upd._apply_staged_extract(str(extract), str(install))
         print("PASS: _apply_staged_extract swaps binaries & lang packs and rejects incomplete archives")
 
@@ -218,8 +225,8 @@ def test_run_stage_update_schema_and_abi_handoff() -> None:
             ex = Path(extract_dir)
             (ex / "engine").mkdir(parents=True, exist_ok=True)
             (ex / "Shadow Hearts Nocturne.exe").write_bytes(b"LAUNCHER")
-            (ex / "engine" / "nocturne_ps2.exe").write_bytes(b"PS2")
-            (ex / "engine" / "nocturne_psx.exe").write_bytes(b"PSX")
+            (ex / "engine" / "nfg_ps2.exe").write_bytes(b"PS2")
+            (ex / "engine" / "nfg_psx.exe").write_bytes(b"PSX")
             if emit:
                 emit(87, "extract", "Extracting verified binaries...")
             return True, "ok"
@@ -260,7 +267,7 @@ def test_run_stage_update_schema_and_abi_handoff() -> None:
 
         assert rc2 == 0
         assert (install_dir / "Shadow Hearts Nocturne.exe").read_bytes() == b"LAUNCHER"
-        assert (install_dir / "engine" / "nocturne_psx.exe").read_bytes() == b"PSX"
+        assert (install_dir / "engine" / "nfg_psx.exe").read_bytes() == b"PSX"
         assert len(spawned) == 1 and "--skip-engine" in spawned[0], f"expected --skip-engine in fallback cmd: {spawned}"
         print("PASS: run_stage_update schema & ABI handoff (--skip-engine) verified")
 

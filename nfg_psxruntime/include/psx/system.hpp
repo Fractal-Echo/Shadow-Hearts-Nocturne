@@ -53,7 +53,7 @@ public:
     virtual void tick(std::uint32_t cycles) { (void)cycles; }
 };
 
-// AOT compiled function descriptor emitted by psxrecomp.
+// AOT compiled function descriptor emitted by nfg_psxrecomp.
 using AotFn = void (*)(System &sys);
 
 struct AotEntry {
@@ -93,7 +93,7 @@ public:
     bool load_psx_exe(const std::string &path, std::string *err_out = nullptr);
     bool load_psx_exe_bytes(const std::uint8_t *data, std::size_t size, std::string *err_out = nullptr);
 
-    // Register AOT-compiled functions from psxrecomp.
+    // Register AOT-compiled functions from nfg_psxrecomp.
     void clear_aot();
     void register_aot(const AotEntry *entries, std::size_t count);
     AotFn lookup_aot(std::uint32_t vaddr);

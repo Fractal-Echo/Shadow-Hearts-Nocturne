@@ -196,7 +196,7 @@ def check_game_not_running() -> None:
         os.path.join(NATIVE_BUILD, "ps2run.exe"),
         FINAL_EXE,
         os.path.join(GAME_DIR, "game.dll"),
-        os.path.join(ROOT, "engine", "nocturne_ps2.exe"),
+        os.path.join(ROOT, "engine", "nfg_ps2.exe"),
     )
     for exe in candidates:
         if not os.path.isfile(exe):

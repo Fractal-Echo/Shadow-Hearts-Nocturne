@@ -108,7 +108,7 @@ void test_room_codes_and_cli() {
 
     // Tokenize emitted CLI args and verify cli_arg_arity() accepts 100% of flags (prevents PS2 main.cpp usage() crash)
     {
-        std::vector<std::string> toks = {"nocturne_ps2.exe"};
+        std::vector<std::string> toks = {"nfg_ps2.exe"};
         std::size_t p = 0;
         while (p < cli.size()) {
             while (p < cli.size() && cli[p] == ' ') ++p;

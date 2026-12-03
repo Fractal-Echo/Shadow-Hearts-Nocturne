@@ -8,7 +8,7 @@
 #include <unordered_set>
 #include <vector>
 
-namespace psxrecomp {
+namespace nfg_psxrecomp {
 
 struct Function {
     std::string tag;        // empty for main EXE, "ovl0_", "ovl1_", etc. for overlays
@@ -31,4 +31,4 @@ bool is_load_instruction(std::uint32_t w, std::uint32_t &dst_reg) noexcept;
 
 AnalysisResult analyze_binary(const PsxBinary &bin, const std::string &tag = "");
 
-}  // namespace psxrecomp
+}  // namespace nfg_psxrecomp

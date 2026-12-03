@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <queue>
 
-namespace psxrecomp {
+namespace nfg_psxrecomp {
 
 namespace {
 
@@ -320,4 +320,4 @@ AnalysisResult analyze_binary(const PsxBinary &bin, const std::string &tag) {
     return res;
 }
 
-}  // namespace psxrecomp
+}  // namespace nfg_psxrecomp

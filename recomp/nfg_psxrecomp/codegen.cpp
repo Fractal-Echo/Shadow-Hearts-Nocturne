@@ -5,7 +5,7 @@
 #include <fstream>
 #include <sstream>
 
-namespace psxrecomp {
+namespace nfg_psxrecomp {
 
 namespace {
 
@@ -604,4 +604,4 @@ bool emit_cpp_project(const std::vector<ModulePair> &modules,
     return true;
 }
 
-}  // namespace psxrecomp
+}  // namespace nfg_psxrecomp

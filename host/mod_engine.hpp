@@ -886,7 +886,7 @@ using LuaScript = Lua54Script;
 }  // namespace detail
 #else
 namespace detail {
-// Metadata-only stub for targets that do not execute Lua scripts (e.g. sh2launcher).
+// Metadata-only stub for targets that do not execute Lua scripts (e.g. nocturne_launcher).
 struct LuaScript {
     std::string mod_name;
     std::string mod_folder;

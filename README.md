@@ -22,21 +22,40 @@
 
 <br>
 
-*Built with C++20 static recompilation ([`recomp/`](recomp/) — `psxrecomp`, `eerecomp`, `vurecomp`) and custom native PS1/PS2 runtimes ([`psxruntime/`](psxruntime/), [`runtime/`](runtime/)). Each game's retail executable is statically recompiled locally on your PC into a native `game.dll`.*
+*Built with C++20 static recompilation ([`recomp/nfg_psxrecomp/`](recomp/nfg_psxrecomp/) `NFG-PSXRecomp` + `eerecomp` / `vurecomp`) and native PS1/PS2 runtimes ([`nfg_psxruntime/`](nfg_psxruntime/) `NFG-PSXRuntime` + extended [`runtime/`](runtime/)). Each game's retail executable is statically recompiled locally on your PC into a native `game.dll`.*
 
-[**Honest Status & Transparency**](#transparency--honest-playability-status) · [**Playability Tracker**](PLAYABILITY.md) · [**Quick Start**](#quick-start-5-minutes-to-play) · [**What's New**](#whats-new-in-nightly-vs-main) · [**Stable (`main`)**](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/tree/main) · [**Credits**](#-credits-notable-mentions--how-to-get-featured) · [**Reddit (`r/ShadowHeartsNocturne`)**](https://www.reddit.com/r/ShadowHeartsNocturne/) · [**FAQ**](#troubleshooting--faq)
+[**Plain Truth & Honest Status**](#plain-truth-up-front-what-this-is--where-it-actually-stands) · [**Playability Tracker**](PLAYABILITY.md) · [**Quick Start**](#quick-start-5-minutes-to-play) · [**What's New**](#whats-new-in-nightly-vs-main) · [**Stable (`main`)**](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/tree/main) · [**Credits**](#-credits-notable-mentions--how-to-get-featured) · [**Reddit (`r/ShadowHeartsNocturne`)**](https://www.reddit.com/r/ShadowHeartsNocturne/) · [**FAQ**](#troubleshooting--faq)
 
 </div>
 
 ---
 
-## Transparency & Honest Playability Status
+## Plain Truth Up Front (What This Is & Where It Actually Stands)
 
-Before downloading or judging this repository, here are the plain facts:
+Before downloading, auditing, or judging this repository, here is the honest story:
 
-1. **This is NOT a PCSX2 or DuckStation wrapper.** Every line of the PS1/PS2 static recompilers ([`recomp/psxrecomp/`](recomp/psxrecomp/), [`recomp/eerecomp/`](recomp/eerecomp/), [`recomp/vurecomp/`](recomp/vurecomp/)) and custom hardware runtimes ([`psxruntime/`](psxruntime/), [`runtime/`](runtime/)) is MIT-licensed C++20 right here in this repository. Your retail discs are lifted ahead-of-time into C++ and compiled locally into `games\<slug>\game.dll`. *(Mentions of PCSX2/DuckStation below refer only to optional importers for converting your existing memory cards or texture packs.)*
-2. **This is an AI-assisted fan project.** AI coding tools have been used heavily to help bridge knowledge gaps across PS1/PS2 hardware, shaders, and Win32/Direct2D tooling. Everything is open-source so anyone can inspect, audit, fork, or criticize the code directly.
-3. **Active Beta — none of the 4 games are certified "100% bug-free start-to-finish" yet.** Current development priority is strictly **start-to-finish playability, visual/audio accuracy, and stability**. All experimental extras (Co-op, HD Packs, PGXP, HDR, heavy Post-FX, Cheats, Soul Tarot, Gameplay Mods) are **disabled and hidden by default** behind the opt-in `Experimental / Beta Features` toggle.
+### 1. How This Started & Why It Is Still Active Beta
+This started as a personal learning and passion project built locally on a PC and put on GitHub so two brothers (**The NFG Bros: NfgOdin & NfgAnarchy**) could share code back and forth. Community interest picked up much faster than we expected. We tagged `v1.0.0` early simply because all four games booted and ran, not because they were finished or stress-tested start-to-finish. That was on us.
+
+Right now, **every game and feature in this repo is Active Beta** and still needs real playthrough testing and stress testing. We want to build a real community around *Koudelka* and the *Shadow Hearts* trilogy, so honest bug reports (`F1 -> Capture Bug Snapshot`), playthrough feedback, and community mods/texture packs are welcome.
+
+### 2. What Nocturne Actually Is (Static Recompilation + Custom Runtime + Native Hooks)
+- **NOT a PCSX2 or DuckStation wrapper.** Every line of the recompilers and hardware runtimes is open-source MIT C++20 right here in this repo. Your own retail discs are statically recompiled locally on your PC into native Windows x86-64 modules (`games\<slug>\game.dll`). *(Mentions of PCSX2/DuckStation below refer only to optional importers for converting your existing memory cards or texture packs.)*
+- **NOT a from-scratch C++ source decompilation rewrite** (like *Ship of Harkinian*). The games' original gameplay logic (battle math, AI, event scripts) stays statically recompiled inside your locally built `game.dll`. We pair that with native Windows hardware runtimes, modern GPU/audio backends, and clean-room native hooks (Hor+ widescreen, 16x AF, virtual disc overrides, `.glb` swaps, Co-op, trophies, and a 4-layer Mod Engine).
+- **100% Legal BYOD Model:** Zero copyrighted game files, BIOS dumps, disc images, retail textures/audio/scripts, or prebuilt `game.dll` binaries are stored or distributed here.
+
+### 3. Clear Credit & Lineage (What NFG Built vs. Upstream)
+- **PS1 / *Koudelka* (`NFG-PSXRecomp` + `NFG-PSXRuntime`):** Built **100% from scratch** inside this repository by The NFG Bros ([`recomp/nfg_psxrecomp/`](recomp/nfg_psxrecomp/), [`nfg_psxruntime/`](nfg_psxruntime/)). It is **not** based on `RetroPortingToolKit/psxrecomp` or any external PS1 recompiler.
+- **PS2 / *Shadow Hearts 1, Covenant, From the New World*:** Built on the MIT-licensed [`exoteric33/ps2-native-recomp`](https://github.com/exoteric33/ps2-native-recomp) foundation (`eerecomp`, `vurecomp`, `chdunpack`, and the core PS2 EE/IOP/VU/GS [`runtime/`](runtime/)), then heavily extended by NFG for the Shadow Hearts trilogy (dynamic `MWo3`/`.CPX` overlays, Hor+ widescreen & HUD Pillar-Anchor, 2D field alignment, deinterlacing, analytical 16x AF, Post-FX, PAL 50 Hz, and multi-disc swap).
+- **Launcher, Tooling, Co-op & Modding (100% NFG):** Native Win32/Direct2D Gothic Launcher, portable Setup Wizard, Quick Updater, unified PS1/PS2 `F1` Quick Menu, 10-language UI, 1-click Bug Reporter, **NFG TurnSync** Co-op netcode/relay ([`tools/nfg_coop_relay/`](tools/nfg_coop_relay/)), Nocturne Mod Engine/SDK/Mod Studio, **NFG Disc Toolkit** ([`tools/nfg_disc_toolkit/`](tools/nfg_disc_toolkit/)), **NFG TexConv** ([`tools/nfg_texconv.cpp`](tools/nfg_texconv.cpp)), and the clean-room *Covenant* Director's Cut Upgrader.
+- **AI-Assisted Development:** AI coding tools are used alongside human coding/engineering to bridge PS1/PS2 hardware, shaders, and Win32 tooling. All source code is open and auditable under the MIT License, shared freely for the community.
+
+### 4. Target Platform & Honest Playability Status
+- **Target Platform:** Windows 10/11 64-bit desktops and laptops (AMD, Intel, NVIDIA). Linux / Steam Deck and handheld PCs are **not tested or officially supported yet**.
+- **Active Beta (0 / 26 milestones signed off in [`PLAYABILITY.md`](PLAYABILITY.md)):** None of the 4 games are certified "100% bug-free start-to-finish" yet. Current priority is strictly **start-to-finish playability, visual/audio accuracy, and stability**. All experimental extras (Co-op, Mod Engine, HD Packs, PGXP, HDR, heavy Post-FX, 60 FPS, Cheats, Soul Tarot, `.glb` swaps) are **disabled and hidden by default** behind the opt-in `Experimental / Beta Features` toggle.
+
+> [!NOTE]
+> **Upgrading from v1.0.0 / Older Builds (One-Time Fresh ZIP Notice):** Engine executables were rebranded under the NFG prefix (`engine\nfg_psx.exe`, `engine\nfg_ps2.exe`, `engine\nfg_texconv.exe`). Older Quick Updaters look for the previous filenames, so download the latest ZIP once from GitHub and unzip it over your folder (or copy your `games\` folder into it). **All saves, memory cards, save states, settings, mods, and compiled `game.dll` files stay 100% safe.**
 
 | Title | Platform | Current Honest Status | What We Need Most |
 |---|---|---|---|
@@ -71,7 +90,7 @@ See [**`PLAYABILITY.md`**](PLAYABILITY.md) for the milestone-by-milestone start-
 - **Ultrawide, Deinterlacing, Battle Transitions & Save-State Fixes (#20, #22, #28, #30):** Fixed SH1 2D field-room pillarboxing even with default `hud_anchor = Off`, fixed SH2 ultrawide `PSMT8H`/`PSMT4HL`/`PSMT4HH` flickering text & pillar-anchored `SCISSOR` bounds, fixed SH1 8K 2D water seams & save-state deinterlace sync, fixed Koudelka battle transitions (tile-accurate 15-bit RTT + `CopyVram` STP bit 15) & automatic PAL 50 Hz timing (`SLES-02897`–`32901`), unified PS1/PS2 `F1` Quick Menu, and added custom Quick Save/Load hotkey capture.
 - **PAL + NTSC-J Region Support & Optional `xdelta3` Patcher (#28, #29):** Recognizes NTSC-U, PAL, and Japanese (`SLPS`/`SLPM`, including standalone JP SH2 Director's Cut & fan-translated ISOs) serials across all 4 games with automatic 50 Hz PAL timing (`--ntsc` override), dynamic `MWo3`/`.CPX` overlays, and `--patch` / `--patch1` / `--patch2` `xdelta3` patching.
 - **Hardened Quick Updater & Memory Card Suite (#31):** Fixed the `df28933` Quick Update `'short'` error, added docs-only prebuilt release matching, zero double-download ABI handoff, a 1-click **Console Updater** fallback button in the Quick Update error dialog, 7-second memory card recovery boot toasts, and a 1-click **Open Backups** shortcut in Launcher → Saves.
-- **Optional Beta Tooling (#5, #25, #26, #27):** Fixed `.DDS` PCSX2 converter (`nocturne_texconv`) filename sizing & `DDSD_PITCH` decoding (#25), `[BETA]` FMV-safe **60 FPS Gameplay** for *From the New World* & *Covenant* (#27), Koudelka SDR-safe **Native scRGB HDR** (#5), drop-in `.pnach` / GameShark `.txt` cheat engine (#26), **10-language** UI localization (`assets/lang/`, 856 keys), Co-op netcode updates, and 8-tab Nocturne Mod Studio (`Launch Mod Studio.cmd`).
+- **Optional Beta Tooling (#5, #25, #26, #27):** Fixed `.DDS` PCSX2 converter (`nfg_texconv`) filename sizing & `DDSD_PITCH` decoding (#25), `[BETA]` FMV-safe **60 FPS Gameplay** for *From the New World* & *Covenant* (#27), Koudelka SDR-safe **Native scRGB HDR** (#5), drop-in `.pnach` / GameShark `.txt` cheat engine (#26), **10-language** UI localization (`assets/lang/`, 856 keys), NFG TurnSync Co-op netcode updates, and 8-tab Nocturne Mod Studio (`Launch Mod Studio.cmd`).
 
 </details>
 
@@ -87,7 +106,7 @@ See [**`PLAYABILITY.md`**](PLAYABILITY.md) for the milestone-by-milestone start-
   - [🕯 Koudelka (PS1) Native Engine, Visual Remaster & `.glb` 3D Model Swaps](#-koudelka-ps1-native-engine-visual-remaster--glb-3d-model-swaps)
   - [🎨 Shadow Hearts I / II / III (PS2) Native Engine, True Hor+ & Wave G Post-FX](#-shadow-hearts-i--ii--iii-ps2-native-engine-true-hor--wave-g-post-fx)
   - [⚔ Shadow Hearts: Covenant — Clean-Room Director's Cut Upgrader (Beta)](#-shadow-hearts-covenant--clean-room-directors-cut-upgrader-beta)
-  - [👥 Online & LAN Turn-Authority Co-op Multiplayer *(Beta)*](#-online--lan-turn-authority-co-op-multiplayer-beta)
+  - [👥 NFG TurnSync: Online & LAN Turn-Authority Co-op Multiplayer *(Beta)*](#-nfg-turnsync-online--lan-turn-authority-co-op-multiplayer-beta)
   - [🧩 4-Layer Gameplay Mod Engine, Bundled Mods & Mod SDK](#-4-layer-gameplay-mod-engine-bundled-mods--mod-sdk)
   - [🎯 Judgment Ring Dojo, `F1` Quick Menu, Save States & 310 Trophies](#-judgment-ring-dojo-f1-quick-menu-save-states--310-trophies)
 - [System Requirements](#system-requirements)
@@ -119,7 +138,7 @@ See [**`PLAYABILITY.md`**](PLAYABILITY.md) for the milestone-by-milestone start-
 
 | # | Chronicle | Platform & Supported Serial(s) | Discs | Local Game Module | Key Features & Enhancements *(Active Beta)* |
 |---|---|---|---|---|---|
-| **0** | **Koudelka** *(1898)* | PS1 NTSC-U `SLUS-01051` / `01100` / `01101` / `01102` · PAL 50 Hz `SLES-02897`–`32901` · NTSC-J `SLPS-02460`–`02463` *(PAL/JP overlays WIP)* | 4 | `games\koudelka\game.dll` | Native R3000A + GTE static recomp, D3D11 Hardware GPU (`1×`–`8×`) & CPU Software (`1×`–`4×`), Automatic PAL 50 Hz pacing, **16× 3D Anisotropic + Sharp-3D Filtering**, PGXP Subpixel + Persp UV *(Beta)*, Native scRGB HDR *(Beta)*, 5 Visual Presets (FXAA, Gothic Bloom, Vignette, AMD CAS, AMD FSR 1.0, 1898 Candlelight, 24-bit De-Dither), **Layer 1d `.glb` 3D Skinned Model Swaps**, SPU1 Hardware Reverb + 4-tap ADPCM, **50-Trophy Gallery**, Collectible Card drops & `[Square]` NPC Duels, `PSXSTAT3` save states, 4-disc auto-swap, **Online/LAN Co-op (up to 3P, Beta)** |
+| **0** | **Koudelka** *(1898)* | PS1 NTSC-U `SLUS-01051` / `01100` / `01101` / `01102` · PAL 50 Hz `SLES-02897`–`32901` · NTSC-J `SLPS-02460`–`02463` *(PAL/JP overlays WIP)* | 4 | `games\koudelka\game.dll` | Native R3000A + GTE static recomp (`NFG-PSXRecomp` / `NFG-PSXRuntime`), D3D11 Hardware GPU (`1x`-`8x`) & CPU Software (`1x`-`4x`), Automatic PAL 50 Hz pacing, **16x 3D Anisotropic + Sharp-3D Filtering**, PGXP Subpixel + Persp UV *(Beta)*, Native scRGB HDR *(Beta)*, 5 Visual Presets (FXAA, Gothic Bloom, Vignette, AMD CAS, AMD FSR 1.0, 1898 Candlelight, 24-bit De-Dither), **Layer 1d `.glb` 3D Skinned Model Swaps**, SPU1 Hardware Reverb + 4-tap ADPCM, **50-Trophy Gallery**, Collectible Card drops & `[Square]` NPC Duels, `PSXSTAT3` save states, 4-disc auto-swap, **NFG TurnSync Online/LAN Co-op (2P live-tested, 3P option untested, Beta)** |
 | **I** | **Shadow Hearts** *(1913)* | PS2 NTSC-U `SLUS-20347` · PAL `SLES-50677` / `50822` · NTSC-J `SLPS-25041` / `73418` *(+ `--patch` xdelta3)* | 1 | `games\sh1\game.dll` | Native AOT static recomp, Auto-PAL 50 Hz (`--ntsc`), True Hor+ Widescreen (`16:10` / `16:9` / `21:9` / `32:9` / `Auto`) with 1:1 2D field alignment protection, Forced Bilinear 3D + 16× 3D AF, low-latency Judgment Ring pipeline, **75-Trophy Gallery**, Area Autosave + LZ4 Save States, Offline `.PKB` Texture (`~1,000+` PNGs) & FMV (`19` cutscenes) Extractor, 1-Click VU1 Baker, Co-op *(up to 4P, Beta — untested)* |
 | **II** | **Shadow Hearts: Covenant** *(1915)* | PS2 NTSC-U `SLUS-21041` (D1) / `SLUS-21044` (D2) · PAL `SLES-82030`/`82031` · NTSC-J `SLPS-25334`/`25335` & DC `SLPS-73214`/`73215`, `SLPM-73214`/`73215`/`65888` *(+ `--patch1`/`--patch2` xdelta3)* | 2 | `games\sh2-covenant\game.dll` | Native AOT static recomp (dynamic `MWo3` overlays), Auto-PAL 50 Hz, Disc 1 ↔ Disc 2 auto-swap with NTFS hardlink deduplication, **Clean-Room Director's Cut Permanent Upgrader (Regular & UnDub + English `.MSC` translation engine)**, True Hor+ Widescreen + HUD Pillar-Anchor, `[BETA]` 60 FPS Gameplay, Live Ring HUD & Strict Ring Mode, **110-Trophy Gallery**, Area Autosave + LZ4 Save States, Offline `.PKB` Extractor (~5,650 PNGs + 40 FMVs), Co-op *(up to 4P, Beta — untested)* |
 | **III** | **Shadow Hearts: From the New World** *(1929)* | PS2 NTSC-U `SLUS-21326` · PAL `SLES-54711` · NTSC-J `SLPM-66070`/`66071` *(+ `--patch` xdelta3)* | 1 | `games\sh3-ftnw\game.dll` | Native AOT static recomp (dynamic `.CPX` overlays), Auto-PAL 50 Hz, True Hor+ Widescreen + HUD Pillar-Anchor, `[BETA]` 60 FPS Gameplay, Live Ring HUD & Strict Ring Mode, **75-Trophy Gallery**, Area Autosave + LZ4 Save States, Offline `.PKB` Texture & FMV Extractor, `1×`–`12×` Launcher / custom internal scale + Depth Post-FX, Co-op *(up to 4P, Beta — untested)* |
@@ -133,8 +152,8 @@ See [**`PLAYABILITY.md`**](PLAYABILITY.md) for the milestone-by-milestone start-
 ```mermaid
 flowchart LR
     L["Shadow Hearts Nocturne.exe<br/>(1890s Gothic Direct2D Hub)"]
-    PS1["engine/nocturne_psx.exe<br/>(Shared PS1 Runtime + D3D11 + Co-op)"]
-    PS2["engine/nocturne_ps2.exe<br/>(Shared PS2 Runtime + wgpu + Co-op)"]
+    PS1["engine/nfg_psx.exe<br/>(NFG-PSXRuntime + D3D11 + TurnSync)"]
+    PS2["engine/nfg_ps2.exe<br/>(NFG PS2 Runner + wgpu + TurnSync)"]
     K["games/koudelka/game.dll<br/>(Built once from your PS1 discs)"]
     S1["games/sh1/game.dll<br/>(Built once from your SH1 disc)"]
     S2["games/sh2-covenant/game.dll<br/>(Built once from your SH2 discs)"]
@@ -149,7 +168,7 @@ flowchart LR
 ```
 
 - **Compile each game once:** Your discs are unpacked into fast SSD folders and statically recompiled into `games\<slug>\game.dll` on your own machine.
-- **Fast Quick Updates:** Clicking **Quick Update** in the Launcher downloads SHA-256-verified shared engine binaries (`Shadow Hearts Nocturne.exe`, `engine\nocturne_ps2.exe`, `engine\nocturne_psx.exe`), upgrades official bundled mods (preserving your `settings.json`), and restarts—typically in a few seconds without recompiling your games.
+- **Fast Quick Updates:** Clicking **Quick Update** in the Launcher downloads SHA-256-verified shared engine binaries (`Shadow Hearts Nocturne.exe`, `engine\nfg_ps2.exe`, `engine\nfg_psx.exe`, `engine\nfg_texconv.exe`), upgrades official bundled mods (preserving your `settings.json`), and restarts in a few seconds without recompiling your games.
 - **Automatic ABI safety:** Every `game.dll` exports an ABI version + struct layout fingerprint. Whenever an engine update changes the recompiler ABI (for example, the PS2 ABI v2 update for True Hor+ ultrawide projection), the updater detects it automatically and rebuilds only the affected `game.dll` while keeping your saves, settings, mods, and unpacked discs intact.
 
 ---
@@ -184,13 +203,14 @@ flowchart LR
 - **Clean-Room Content & Dungeon Hooks:** Preserves a pristine `.us_orig` baseline for clean Regular ↔ UnDub switching, imports 155 DC-exclusive files (Nahash Temple, Sea of Woods, Deeper Neam Ruins, Dog Shrine, Ring Soul Quizzes, DC opening `DEMO.LSD`, Disc 2 `N125.LSD` with grafted US subtitles, and the 11th "Beautiful Fool" costume), wires US dungeon entry hooks, and incrementally rebuilds `FIELD.BIN` into `game.dll`.
 - **Hash-Keyed English `.MSC` Script Translation Engine:** Stores zero copyrighted game text in the repository—automatically translates and 40×3-wraps DC-exclusive `.MSC` scripts on your PC (with local caching, optional curated packs in `assets/dc_translations/`, and an offline US-font ASCII sanitizer fallback).
 
-### 👥 Online & LAN Turn-Authority Co-op Multiplayer *(Beta)*
+### 👥 NFG TurnSync: Online & LAN Turn-Authority Co-op Multiplayer *(Beta)*
 <!-- Screenshot slot: Co-op Lobby / In-Game Turn Handoff HUD -->
 > [!NOTE]
-> **Honest Beta Status:** Expect some bugs, though we feel Co-op is in a good place to be considered **"stable enough"** for real playthroughs on ***Koudelka***.
-> **Important:** **We have only live-tested multiplayer on *Koudelka* so far—we haven't gotten around to testing Co-op on the *Shadow Hearts* PS2 trilogy (SH1 / SH2 / SH3) yet!** Please expect untested rough edges on SH1/SH2/SH3 and open a GitHub Issue with your `F10` telemetry if you test them.
+> **Honest Beta Status:**
+> - ***Koudelka* (PS1):** Supports up to 3 players in code. **Live-tested with 2 players** (playable for real sessions with occasional beta rough edges). **3-player mode has NOT been live-tested yet.**
+> - ***Shadow Hearts 1, Covenant, From the New World* (PS2):** Supports up to 4 players in code, **NOT live-tested yet.** Expect untested rough edges on PS2 and press `F10` in-game to capture live telemetry if you test them.
 
-Play through *Koudelka* (up to 3 players) or *Shadow Hearts I / II / III* (up to 4 players) together over the internet or LAN:
+Play through *Koudelka* (2P live-tested; 3P option untested) or *Shadow Hearts I / II / III* (up to 4P in code; untested live) together over the internet or LAN:
 - **Exact Frame-Locked Sync & 0 ms Local Input Authority:** The active player always has **0 ms local input latency** (essential for Judgment Ring timing), while Koudelka spectators run exact `sys.frame_count` lockstep (`pop_exact` + 2× catch-up) designed to keep damage rolls, crits, misses, and enemy formations synchronized across screens.
 - **Automatic Turn & Scene Handoffs:**
   - **Koudelka:** Auto-passes control on **Battle Turns** (`Koudelka` / `Edward` / `James`) and **Level-Up Bonus Points**, and syncs Battle Start, Battle Win → Field, Cutscenes / FMVs, and Field Room transfers.
@@ -198,7 +218,7 @@ Play through *Koudelka* (up to 3 players) or *Shadow Hearts I / II / III* (up to
 - **Resilient Paced Netcode:**
   - Background-threaded **Delta-LZ0** state compression (minimizes frame hitches during handoffs).
   - Paced in-flight UDP window (`~48–52 KB` cap; `~6 Mbps` direct / `~3.4 Mbps` relay) to help reduce residential router bufferbloat.
-  - Automatic **Direct UDP hole-punching** with fallback to the public **Nocturne Relay** (`137.131.24.235:47191`, or host your own via `tools/coop_relay/coop_relay.py`).
+  - Automatic **Direct UDP hole-punching** with fallback to the public **NFG TurnSync Relay** (`137.131.24.235:47191`, or host your own via `tools/nfg_coop_relay/coop_relay.py`).
   - **Anti-Deadlock Safeguards:** Reliable `AuthorityAck` retries, 2.5s silent-peer auto-nudge watchdog, and **Host `F6 ×2` instant force-reclaim**.
   - **Isolated Co-op Campaigns & Shared Trophies:** Saves live under `games\<slug>\coop_saves\<campaign>\` with atomic memory card mirroring (kept separate from your solo saves), plus automatic partner trophy sharing.
   - **Toggleable `F10` Live Debug Telemetry:** Press `F10` anytime for real-time FPS, RTT, Direct vs. Relay status, retransmit %, jitter buffer depth, and event history (`%TEMP%\nocturne_coop_live.txt`, deleted immediately when toggled OFF).
@@ -302,7 +322,7 @@ Click any tutorial below to expand it (all Table of Contents links jump directly
    - **Stable (`main`):** More thoroughly tested Beta releases.
    - **Nightly (`nightly`):** Latest Beta features, fixes, and experiments.
 4. Click **Quick Update — Restarts Launcher**:
-   - Downloads SHA-256-verified shared engine binaries (`Shadow Hearts Nocturne.exe`, `engine\nocturne_ps2.exe`, `engine\nocturne_psx.exe`), upgrades official bundled mods (preserving your `settings.json`), checks `game.dll` ABI compatibility, and restarts.
+   - Downloads SHA-256-verified shared engine binaries (`Shadow Hearts Nocturne.exe`, `engine\nfg_ps2.exe`, `engine\nfg_psx.exe`, `engine\nfg_texconv.exe`), upgrades official bundled mods (preserving your `settings.json`), checks `game.dll` ABI compatibility, and restarts.
    - When an update bumps the recompiler ABI (such as PS2 ABI v2 for True Hor+ ultrawide), a progress console automatically opens to rebuild only the affected `game.dll` module(s) while preserving your saves, keys, and mods.
 
 ### From Command Line
@@ -428,7 +448,7 @@ Shadow Hearts: Nocturne includes a **4-Layer Gameplay Mod Engine** across PS2 an
 1. Open **`Shadow Hearts Nocturne.exe`**, select your game, and open the **Co-op Lobby** tab.
 2. Enter your **Player Name** and a **Campaign Name** (Co-op saves live in `games\<slug>\coop_saves\<campaign>\`, kept separate from your solo saves).
 3. Assign party character slots (`P1–P3` for Koudelka; `P1–P4` for Shadow Hearts).
-4. Click **Host Room** — a 6-character **Room Code** is generated via the public Nocturne Relay (`137.131.24.235:47191`, or clear the Relay field for LAN-only / point to your own `tools/coop_relay/coop_relay.py`).
+4. Click **Host Room** to generate a 6-character **Room Code** via the public NFG TurnSync Relay (`137.131.24.235:47191`, or clear the Relay field for LAN-only / point to your own `tools/nfg_coop_relay/coop_relay.py`).
 5. Share the Room Code with your friends. Once everyone is connected and ready, click **Launch Together**!
 
 ### Joining a Friend's Session
@@ -580,7 +600,7 @@ Supported retail disc dumps (**NTSC-U**, **PAL**, and **NTSC-J**):
 <summary><b>Co-op won't connect or screens drift out of sync</b></summary>
 
 1. Verify all players are on the **exact same update commit** (**Launcher → Tools → Updates → Quick Update**).
-2. Allow `Shadow Hearts Nocturne.exe`, `engine\nocturne_ps2.exe`, and `engine\nocturne_psx.exe` through **Windows Defender Firewall**.
+2. Allow `Shadow Hearts Nocturne.exe`, `engine\nfg_ps2.exe`, and `engine\nfg_psx.exe` through **Windows Defender Firewall**.
 3. Confirm both players use the same **Relay URL** in the Co-op Lobby (default: `137.131.24.235:47191`, or clear it for LAN-only).
 4. In-game, press **`F6 ×2`** on Host to force-reclaim control anytime, or trigger **Resync** from `F1` / reload a save state with `Shift + Numpad 0–9`.
 5. Remember: Co-op is in **Beta** and has only been live-tested on **Koudelka** so far—press **`F10`** and attach `%TEMP%\nocturne_coop_live.txt` to a GitHub Issue if you hit a desync!
@@ -620,9 +640,9 @@ ShadowHeartsNocturne\
 ├── assets\lang\                    # Dynamic UTF-8 JSON UI language packs (10 languages: en, es, it, fr, de, pt-BR, ja, ru, ko, zh-CN)
 ├── library\                        # Your Grimoire Archives PDFs & CBZs (Manga/Guides/Novels)
 ├── engine\
-│   ├── nocturne_ps2.exe            # Shared PS2 engine (runs SH1, SH2, SH3)
-│   ├── nocturne_psx.exe            # Shared PS1 engine (runs Koudelka)
-│   └── nocturne_texconv.exe        # Native multi-threaded PCSX2 .dds/.png texture pack converter
+│   ├── nfg_ps2.exe                 # NFG Shared PS2 Runner (runs SH1, SH2, SH3)
+│   ├── nfg_psx.exe                 # NFG Shared PS1 Engine (runs Koudelka)
+│   └── nfg_texconv.exe             # NFG TexConv multi-threaded PCSX2 .dds/.png converter
 └── games\
     ├── shared\mods\                # Cross-game bundled & community mods (CrimsonFlow, QoL, etc.)
     ├── koudelka\
@@ -655,16 +675,16 @@ Automated CI (`.github/workflows/ci.yml`) builds **26 CTest C++ targets** (runni
 # 2. Configure & build the shared engine + launcher (zero game discs required!)
 cmake -S . -B build/engine -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++ `
   -DPS2_WGPU_DIR="$PWD/third_party/wgpu-native" -DCMAKE_PREFIX_PATH="$PWD/third_party/sdl2"
-ninja -j 1 -C build/engine sh2launcher nocturne_ps2 nocturne_psx nocturne_texconv
+ninja -j 1 -C build/engine nocturne_launcher nfg_ps2 nfg_psx nfg_texconv
 
 # 3. Build all 26 disc-free C++ regression suites
 ninja -j 2 -C build/engine `
-  eerecomp vurecomp psxrecomp chdunpack ps2runtime psxruntime `
+  eerecomp vurecomp nfg_psxrecomp chdunpack ps2runtime nfg_psxruntime `
   ps2thbasetest ps2sifcmdtest ps2savetest ps2discinputtest ps2iopboundstest `
   ps2vuregtest ps2queuestresstest ps2vucleanuptest ps2decodecachetest `
   ps2drawsetuptest ps2tilelisttest ps2trustedtest ps2pacetest ps2displaylinestest `
-  psxgtetest psxrecomptest psxdisctest psxgpusputest ps2launchertest ps2cooptest `
-  ps2widescreentest mod_engine_test ps2hotkeystest ps2i18ntest ps2gamedlltest ps2memcardtest
+  nfg_psxgte_test nfg_psxrecomp_test nfg_psxdisc_test nfg_psxgpuspu_test nocturne_launcher_test nfg_coop_test `
+  nocturne_widescreen_test mod_engine_test nocturne_hotkeys_test nocturne_i18n_test nocturne_gamedll_test nocturne_memcard_test
 
 # 4. Run the full 1-command verification gate (CI parity, 10-language strict i18n, CTest & all Python suites)
 powershell -ExecutionPolicy Bypass -File scripts/verify_all.ps1
@@ -739,6 +759,6 @@ Want to talk about **Shadow Hearts: Nocturne**, share your **mods or HD texture/
 
 ## Credits & License
 
-- Built on **MIT-licensed** static recompilation foundations (`psxrecomp` + customized `ps2-native-recomp`), **SDL2**, **wgpu-native**, **Direct2D / DirectWrite / D3D11**, **Lua 5.4**, **cgltf**, **stb_image**, and **LZ4**.
+- Built with NFG's custom MIT-licensed PS1 static recompiler & runtime (`NFG-PSXRecomp` + `NFG-PSXRuntime`) and the MIT-licensed [`exoteric33/ps2-native-recomp`](https://github.com/exoteric33/ps2-native-recomp) PS2 static recompilation foundation (`eerecomp`, `vurecomp`, `chdunpack`, `ps2runtime`), alongside **SDL2**, **wgpu-native**, **Direct2D / DirectWrite / D3D11**, **Lua 5.4**, **cgltf**, **stb_image**, and **LZ4**.
 - *Koudelka*, *Shadow Hearts*, *Shadow Hearts: Covenant*, and *Shadow Hearts: From the New World* are trademarks of their respective copyright holders (Sacnoth / Nautilus / Aruze / Midway / XSEED). This project is an independent, clean-room technical preservation effort and contains **zero** copyrighted game assets.
 - Everything in this repository is free and open-source under the [MIT License](LICENSE). If you'd like to voluntarily chip in toward Co-op relay hosting or dev time, an optional [PayPal tip jar](https://www.paypal.com/donate/?hosted_button_id=JDKMLHCTTYAGE) is available (strictly voluntary — buys no builds, features, or perks).

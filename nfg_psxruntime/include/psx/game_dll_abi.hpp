@@ -1,11 +1,11 @@
 #pragma once
 
-// ABI between the shared PS1 engine executable (engine/nocturne_psx.exe) and a
+// ABI between the shared PS1 engine executable (engine/nfg_psx.exe) and a
 // locally-compiled PS1 game DLL (games/koudelka/game.dll).
 //
 // game.dll contains ONLY the statically recompiled R3000A + GTE units for
 // Koudelka (built once from the user's own discs). It has zero static linkage
-// to psxruntime or SDL2 — every runtime call forwards through PsxGameHost.
+// to nfg_psxruntime or SDL2 - every runtime call forwards through PsxGameHost.
 
 #include "psx/system.hpp"
 

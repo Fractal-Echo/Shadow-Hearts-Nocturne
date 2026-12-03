@@ -13,7 +13,7 @@ Welcome to the official **4-Layer Mod Engine & SDK Guide** for **Shadow Hearts: 
 Regular players install `.nocturne-mod` packages from the Launcher and toggle them in-game via `F1 → MODS`.
 Developers and modders who clone/download this repository get the **Nocturne Mod Studio & SDK (Beta)** standalone desktop workbench:
 
-1. Double-click **`Nocturne Mod Studio.cmd`** in the repository root.
+1. Double-click **`Launch Mod Studio.cmd`** in the repository root.
 2. Pick your target game (`sh1`, `sh2-covenant`, `sh3-ftnw`, or `koudelka`) and load a **Starter Preset** or start blank.
 3. Press **`Ctrl+S`** (or click **Save & Install**) to write your mod directly into `games/<slug>/mods/<YourMod>/`.
 4. Click **Launch Game (`--mod-dev`)** to test with live developer tools enabled:

@@ -56,11 +56,11 @@ jobs:
             -DCMAKE_MAKE_PROGRAM="$REPO/tools/portable/ninja/ninja.exe" `
             -DCMAKE_CXX_COMPILER="$REPO/tools/portable/llvm-mingw/bin/clang++.exe"
           & "$REPO/tools/portable/ninja/ninja.exe" -j 2 -C build/ci `
-            eerecomp vurecomp psxrecomp chdunpack ps2runtime psxruntime sh2launcher nocturne_texconv `
+            eerecomp vurecomp nfg_psxrecomp chdunpack ps2runtime nfg_psxruntime nocturne_launcher nfg_texconv `
             ps2thbasetest ps2sifcmdtest ps2savetest ps2discinputtest ps2iopboundstest `
             ps2vuregtest ps2queuestresstest ps2vucleanuptest ps2decodecachetest `
             ps2drawsetuptest ps2tilelisttest ps2trustedtest ps2pacetest ps2displaylinestest `
-            psxgtetest psxrecomptest psxdisctest psxgpusputest ps2launchertest ps2cooptest ps2widescreentest mod_engine_test ps2hotkeystest ps2i18ntest ps2gamedlltest ps2memcardtest
+            nfg_psxgte_test nfg_psxrecomp_test nfg_psxdisc_test nfg_psxgpuspu_test nocturne_launcher_test nfg_coop_test nocturne_widescreen_test mod_engine_test nocturne_hotkeys_test nocturne_i18n_test nocturne_gamedll_test nocturne_memcard_test
 
       - name: Run Windows CTest & Python regression suites
         shell: pwsh
@@ -86,7 +86,7 @@ jobs:
             }
           }
           if (Test-Path "tests/texconv_test.py") {
-            & $PY tests/texconv_test.py --texconv build/ci/nocturne_texconv.exe
+            & $PY tests/texconv_test.py --texconv build/ci/nfg_texconv.exe
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
           & $PY scripts/check_lang.py --strict

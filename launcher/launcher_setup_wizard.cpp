@@ -614,7 +614,7 @@ void LauncherApp::start_setup_build() {
                 L"  if (($sw.ElapsedMilliseconds - $lastMs) -ge 250) { $lastMs=$sw.ElapsedMilliseconds; $pct=[int]($idx*100/[math]::Max(1,$cnt)); Write-Output ('@@PROG:EX:' + $pct + '|Extracting build kit: ' + $pct + '% (' + $idx + '/' + $cnt + ' files)'); } "
                 L"} } finally { $za.Dispose(); } "
                 L"$inner=(Get-ChildItem -Directory $tmp | Select-Object -First 1).FullName; "
-                L"$items=@('CMakeLists.txt','LICENSE','cmake','scripts','runtime','psxruntime','recomp','host','launcher','assets','docs','tools','third_party','tests'); "
+                L"$items=@('CMakeLists.txt','LICENSE','cmake','scripts','runtime','nfg_psxruntime','recomp','host','launcher','assets','docs','tools','third_party','tests'); "
                 L"$ci=0; foreach ($item in $items) { "
                 L"  $ci++; $s=Join-Path $inner $item; "
                 L"  Write-Output ('@@PROG:CP:' + [int]($ci*100/$items.Count) + '|Staging build kit: ' + $item + '...'); "
@@ -725,7 +725,7 @@ void LauncherApp::start_setup_build() {
                 }
                 cmd += L" --install-dir \"" + safe_win_arg_path(install_dir) + L"\" --non-interactive --skip-app-check --jobs 2";
                 // Skip rebuilding the shared engine when prebuilt engine EXEs are already staged
-                const std::filesystem::path need_eng = install_dir / "engine" / (gidx == 0 ? "nocturne_psx.exe" : "nocturne_ps2.exe");
+                const std::filesystem::path need_eng = install_dir / "engine" / (gidx == 0 ? "nfg_psx.exe" : "nfg_ps2.exe");
                 if (std::filesystem::is_regular_file(need_eng, ec)) {
                     cmd += L" --game-dll-only";
                 }
@@ -756,7 +756,7 @@ void LauncherApp::start_setup_build() {
                     if (low.find("extract") != std::string::npos || low.find("unpack") != std::string::npos) {
                         game_sub = std::max(game_sub, std::min(0.18f, game_sub + 0.02f));
                         set_live_progress(base_p + step_span * game_sub, line);
-                    } else if (low.find("recompil") != std::string::npos || low.find("psxrecomp") != std::string::npos ||
+                    } else if (low.find("recompil") != std::string::npos || low.find("nfg_psxrecomp") != std::string::npos || low.find("psxrecomp") != std::string::npos ||
                                low.find("eerecomp") != std::string::npos) {
                         game_sub = std::max(game_sub, std::min(0.24f, game_sub + 0.02f));
                         set_live_progress(base_p + step_span * game_sub, line);
