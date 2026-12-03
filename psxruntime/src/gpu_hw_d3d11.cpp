@@ -1460,6 +1460,17 @@ bool GpuHwBackend::copy_vram_rect(std::uint16_t *vram_1x, int sx, int sy, int dx
 
     const int half = s / 2;
     const auto *base_ptr = static_cast<const std::uint8_t *>(mapped.pData);
+    // Snapshot source PS1 STP/mask bit 15 from 1x CPU VRAM before writing (safe even for overlapping rects).
+    std::vector<std::uint16_t> src_stp(static_cast<std::size_t>(w) * static_cast<std::size_t>(h));
+    for (int y = 0; y < h; ++y) {
+        const int sy_row = (sy + y) & (Gpu::kVramHeight - 1);
+        const std::uint16_t *srow = vram_1x + static_cast<std::size_t>(sy_row) * Gpu::kVramWidth;
+        for (int x = 0; x < w; ++x) {
+            const int sx_col = (sx + x) & (Gpu::kVramWidth - 1);
+            src_stp[static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x)] =
+                srow[sx_col] & 0x8000u;
+        }
+    }
     for (int y = 0; y < h; ++y) {
         const auto *row_ptr = base_ptr + static_cast<std::size_t>(y * s + half) * mapped.RowPitch;
         const int ty = (dy + y) & (Gpu::kVramHeight - 1);
@@ -1471,8 +1482,11 @@ bool GpuHwBackend::copy_vram_rect(std::uint16_t *vram_1x, int sx, int sy, int dx
             const std::uint16_t r5 = static_cast<std::uint16_t>(px[0] >> 3);
             const std::uint16_t g5 = static_cast<std::uint16_t>(px[1] >> 3);
             const std::uint16_t b5 = static_cast<std::uint16_t>(px[2] >> 3);
-            // Match sync_rt_rect_to_vram: opaque RT pixels have alpha=255 (bit 15 = 0 unless semi-transparent alpha ~128)
-            const std::uint16_t stp = (px[3] >= 64u && px[3] < 200u) ? 0x8000u : 0u;
+            // Preserve true PS1 STP/mask bit 15 from source 1x VRAM (LoadImage, GP0(E6), opaque black 0x8000)
+            // OR'd with semi-transparent RT alpha (~128) and CopyVram mask_or.
+            const std::uint16_t stp =
+                src_stp[static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x)] |
+                ((px[3] >= 64u && px[3] < 200u) ? 0x8000u : 0u);
             dst_row[tx] = static_cast<std::uint16_t>(r5 | (g5 << 5) | (b5 << 10) | stp | mask_or);
         }
     }
@@ -1494,7 +1508,9 @@ bool GpuHwBackend::copy_vram_rect(std::uint16_t *vram_1x, int sx, int sy, int dx
         impl_->ctx->CopySubresourceRegion(impl_->rt_tex.Get(), 0,
                                           static_cast<UINT>(dx * s), static_cast<UINT>(dy * s), 0,
                                           impl_->copy_staging_tex.Get(), 0, &stg_box);
-        impl_->mark_rt_drawn(dx, dy, dx + w - 1, dy + h - 1);
+        // vram_1x(dx, dy) and rt_tex(dx, dy) are now synchronized with exact PS1 STP + mask_or;
+        // clear rt_drawn so the next textured draw sampling (dx, dy) won't stall and overwrite mask_or.
+        impl_->clear_rt_drawn(dx, dy, w, h);
     } else {
         blit_vram_rect_to_rt(vram_1x, dx, dy, w, h);
     }
@@ -1550,9 +1566,10 @@ void GpuHwBackend::sync_rt_rect_to_vram(std::uint16_t *vram_1x, int sx, int sy, 
             const std::uint16_t r5 = static_cast<std::uint16_t>(px[0] >> 3);
             const std::uint16_t g5 = static_cast<std::uint16_t>(px[1] >> 3);
             const std::uint16_t b5 = static_cast<std::uint16_t>(px[2] >> 3);
-            // Opaque RT pixels have alpha=255 (bit 15 = 0 unless semi-transparent alpha ~128);
-            // avoid falsely setting PS1 STP/mask bit 15 on 100% of opaque/cleared pixels.
-            const std::uint16_t stp = (px[3] >= 64u && px[3] < 200u) ? 0x8000u : 0u;
+            // Preserve the true PS1 STP/mask bit 15 already tracked in 1x CPU VRAM (LoadImage, GP0(E6)
+            // force_set_mask, opaque black 0x8000), OR'd with semi-transparent RT alpha (~128).
+            const std::uint16_t existing_stp = dst_row[tx] & 0x8000u;
+            const std::uint16_t stp = existing_stp | ((px[3] >= 64u && px[3] < 200u) ? 0x8000u : 0u);
             dst_row[tx] = static_cast<std::uint16_t>(r5 | (g5 << 5) | (b5 << 10) | stp);
         }
     }
@@ -1588,7 +1605,8 @@ void GpuHwBackend::draw_triangle(const HwVertex &v0, const HwVertex &v1, const H
                 const int px = static_cast<int>(v0.texpage_x);
                 const int py = static_cast<int>(v0.texpage_y);
                 const int pw = std::min(256, Gpu::kVramWidth - px);
-                const int ph = std::min(256, Gpu::kVramHeight - py);
+                // Keep y=0..239 buffer sync from bleeding 16 scanlines into double-buffer 2 at y=240..255
+                const int ph = (py == 0 && v_max < 240) ? 240 : std::min(256, Gpu::kVramHeight - py);
                 sync_rt_rect_to_vram(vram_1x, px, py, pw, ph);
             }
         }

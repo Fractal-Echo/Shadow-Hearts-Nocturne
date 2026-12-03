@@ -423,6 +423,36 @@ void test_pgxp_and_d3d11_hw_renderer() {
         check_eq("D3D11 15-bit RTT synced live red >= 28", ((rtt_synced & 0x1Fu) >= 28u) ? 1u : 0u, 1u);
         check_eq("D3D11 15-bit RTT not stale blue", (((rtt_synced >> 10) & 0x1Fu) <= 2u) ? 1u : 0u, 1u);
         check_eq("D3D11 15-bit RTT preserved adjacent CPU sprite pixel", gpu.vram[192], 0x9ABCu);
+
+        // 5b. Issue #20 Comment 5 Regression: GP0(E6) force_set_mask=1 + CopyVram from an rt_drawn
+        //     framebuffer followed by a 15-bit direct semi-transparent draw sampling the copy must
+        //     preserve STP bit 15 (0x8000) instead of re-marking rt_drawn and wiping mask_or!
+        gpu.write_gp0(0xE3000000u);
+        gpu.write_gp0(0xE4000000u | (63u << 10) | 63u);
+        gpu.write_gp0(0xE6000001u);  // force_set_mask = 1 (set STP bit 15 on writes)
+        gpu.write_gp0(0x2000FF00u);  // Green triangle into (0,0)-(63,63) on HW + 1x VRAM with bit 15
+        gpu.write_gp0(0x00000000u);
+        gpu.write_gp0(0x00000040u);
+        gpu.write_gp0(0x00400000u);
+        // CopyVram (0,0) -> (512,0) 32x32 with mask_or = 0x8000
+        gpu.write_gp0(0x80000000u);
+        gpu.write_gp0(0x00000000u);
+        gpu.write_gp0(0x00000200u);  // dx=512, dy=0
+        gpu.write_gp0((32u << 16) | 32u);
+        gpu.write_gp0(0xE6000000u);  // force_set_mask = 0
+        // Sample (512,0) as 15-bit direct semi-transparent textured triangle (GP0 0x27, tpage x=512 -> page 8, depth=2 -> 0x0108)
+        gpu.write_gp0(0xE3000000u | 320u);
+        gpu.write_gp0(0xE4000000u | (63u << 10) | 383u);
+        gpu.write_gp0(0x27808080u);
+        gpu.write_gp0(0x00000140u);
+        gpu.write_gp0(0x00000000u);
+        gpu.write_gp0(0x00000160u);
+        gpu.write_gp0(0x01080020u);  // tpage=0x0108 (x=512, y=0, 15-bit direct)
+        gpu.write_gp0(0x00200140u);
+        gpu.write_gp0(0x00002000u);
+        const std::uint16_t mask_copied = gpu.vram[8 * psx::Gpu::kVramWidth + (512 + 8)];
+        check_eq("D3D11 CopyVram + 15-bit semi draw preserves STP bit 15", (mask_copied & 0x8000u) ? 1u : 0u, 1u);
+        check_eq("D3D11 CopyVram + 15-bit semi draw preserves live green >= 28", (((mask_copied >> 5) & 0x1Fu) >= 28u) ? 1u : 0u, 1u);
     }
 
     // 6. Issue #28 Regression: GP1(08) PAL bit (bit 3 = 0x08) toggles 50 Hz PAL timing
