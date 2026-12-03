@@ -1069,15 +1069,51 @@ def ensure_sdl2(repo_root: str) -> None:
     print(f"  [SDL2] Ready: SDL2 {version} in {target}")
 
 
+def ensure_local_build_toolchain(repo_root: str) -> None:
+    """Ensure portable Clang/CMake/Ninja and third_party/wgpu-native exist before local engine compiles."""
+    if os.name != "nt":
+        return
+    portable = os.path.join(repo_root, "tools", "portable")
+    clang_exe = os.path.join(portable, "llvm-mingw", "bin", "clang++.exe")
+    cmake_exe = os.path.join(portable, "cmake", "bin", "cmake.exe")
+    ninja_exe = os.path.join(portable, "ninja", "ninja.exe")
+    wgpu_lib = os.path.join(repo_root, "third_party", "wgpu-native", "lib", "libwgpu_native.a")
+    have_clang = os.path.isfile(clang_exe) or bool(shutil.which("clang++"))
+    have_cmake = os.path.isfile(cmake_exe) or bool(shutil.which("cmake"))
+    have_ninja = os.path.isfile(ninja_exe) or bool(shutil.which("ninja"))
+    have_wgpu = os.path.isfile(wgpu_lib)
+    if have_clang and have_cmake and have_ninja and have_wgpu:
+        return
+    portable_ps1 = os.path.join(repo_root, "scripts", "portable.ps1")
+    if not os.path.isfile(portable_ps1):
+        return
+    print(paint(
+        "  [toolchain] First-time local build: bootstrapping portable Clang/CMake/Ninja & wgpu-native...",
+        Style.CYAN,
+    ))
+    subprocess.run(
+        ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", portable_ps1],
+        cwd=repo_root,
+        check=True,
+    )
+
+
 def build_and_stage_shared_engine(
     install_dir: str,
     jobs: int,
     targets: list[str] | None = None,
     env: dict[str, str] | None = None,
+    build_branch: str | None = None,
+    build_commit: str | None = None,
+    clean_build: bool = False,
 ) -> None:
     """Configure & incrementally build the shared engine (build/engine) and stage EXEs into install_dir."""
     repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     engine_build = os.path.join(repo_root, "build", "engine")
+    if clean_build and os.path.isdir(engine_build):
+        print(paint("  [clean] Removing previous build/engine cache for a fresh compile...", Style.YELLOW))
+        shutil.rmtree(engine_build, ignore_errors=True)
+    ensure_local_build_toolchain(repo_root)
     want = list(targets or ["sh2launcher", "nocturne_ps2", "nocturne_psx", "nocturne_texconv"])
     if "nocturne_ps2" in want or "nocturne_psx" in want:
         ensure_sdl2(repo_root)
@@ -1110,6 +1146,17 @@ def build_and_stage_shared_engine(
                 need_configure = True
         except OSError:
             need_configure = True
+    if not need_configure and (build_branch or build_commit):
+        cache_path = os.path.join(engine_build, "CMakeCache.txt")
+        try:
+            with open(cache_path, "r", encoding="utf-8", errors="ignore") as cf:
+                ctxt = cf.read()
+            if build_branch and f"NOCTURNE_BUILD_BRANCH:STRING={build_branch}" not in ctxt:
+                need_configure = True
+            if build_commit and f"NOCTURNE_BUILD_COMMIT:STRING={build_commit[:7]}" not in ctxt:
+                need_configure = True
+        except OSError:
+            need_configure = True
     if need_configure:
         cmake_cmd = [
             cmake_exe, "-S", repo_root, "-B", engine_build, "-G", "Ninja",
@@ -1118,6 +1165,10 @@ def build_and_stage_shared_engine(
             f"-DPS2_WGPU_DIR={os.path.join(repo_root, 'third_party', 'wgpu-native')}",
             f"-DCMAKE_PREFIX_PATH={os.path.join(repo_root, 'third_party', 'sdl2')}",
         ]
+        if build_branch:
+            cmake_cmd.append(f"-DNOCTURNE_BUILD_BRANCH={build_branch}")
+        if build_commit:
+            cmake_cmd.append(f"-DNOCTURNE_BUILD_COMMIT={build_commit[:7]}")
         run_spinner_cmd(cmake_cmd, "CMake (Engine)", "Configuring shared Nocturne engine...", env=run_env)
 
     # Cap parallel jobs for large host/launcher TUs on Windows to prevent Clang pagefile OOM (0x5AF)

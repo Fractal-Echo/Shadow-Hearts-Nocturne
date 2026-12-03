@@ -265,6 +265,89 @@ def test_run_stage_update_schema_and_abi_handoff() -> None:
         print("PASS: run_stage_update schema & ABI handoff (--skip-engine) verified")
 
 
+def test_dev_channels_soft_clean_and_clean_build() -> None:
+    # Exact-case canonicalization & dev-channel detection
+    assert upd.canonical_channel("nfgodin") == "NfgOdin"
+    assert upd.canonical_channel("NfgAnarchy") == "NfgAnarchy"
+    assert upd.canonical_channel("NIGHTLY") == "nightly"
+    assert upd.canonical_channel("unknown") == "main"
+    assert upd.is_dev_channel("NfgOdin") is True
+    assert upd.is_dev_channel("NfgAnarchy") is True
+    assert upd.is_dev_channel("nightly") is False
+    assert upd.is_dev_channel("main") is False
+
+    # Dev branches must never query GitHub Actions prebuilt releases
+    assert upd.fetch_prebuilt_engine_release("NfgOdin") is None
+    assert upd.fetch_prebuilt_engine_release("NfgAnarchy") is None
+
+    # Soft-clean manifest removes stale source files while protecting user data
+    with tempfile.TemporaryDirectory(prefix="nocturne_softclean_") as td:
+        root = Path(td)
+        (root / "host").mkdir(parents=True)
+        (root / "games" / "koudelka").mkdir(parents=True)
+        stale_src = root / "host" / "old_dev_only.cpp"
+        kept_src = root / "host" / "shared.cpp"
+        save_file = root / "games" / "koudelka" / "memcard.mcr"
+        ini_file = root / "launcher.ini"
+        stale_src.write_text("// old\n", encoding="utf-8")
+        kept_src.write_text("// keep\n", encoding="utf-8")
+        save_file.write_bytes(b"MC_DATA")
+        ini_file.write_text("update_channel=NfgOdin\n", encoding="utf-8")
+
+        # Initial manifest from previous branch
+        upd._soft_clean_stale_synced_files(str(root), {"host/old_dev_only.cpp", "host/shared.cpp", "games/koudelka/memcard.mcr", "launcher.ini"})
+        # Switch to new branch without old_dev_only.cpp
+        removed = upd._soft_clean_stale_synced_files(str(root), {"host/shared.cpp"})
+        assert removed == 1, f"expected 1 stale source file removed, got {removed}"
+        assert not stale_src.exists(), "stale dev source file should be removed by soft clean"
+        assert kept_src.exists(), "shared source file should remain"
+        assert save_file.exists(), "protected user save file must never be removed"
+        assert ini_file.exists(), "protected launcher.ini must never be removed"
+
+    # Dev channel run_stage_update forces local build console + propagates --clean-build
+    import io
+    from contextlib import redirect_stdout
+    from unittest import mock
+
+    with tempfile.TemporaryDirectory(prefix="nocturne_devstage_") as td:
+        root = Path(td)
+        stage_dir = root / "stage"
+        install_dir = root / "install"
+        install_dir.mkdir(parents=True)
+        buf = io.StringIO()
+        with (
+            mock.patch.object(upd.ui, "load_install_config", return_value={"update_channel": "NfgOdin"}),
+            mock.patch.object(upd.ui, "resolve_install_dir", return_value=str(install_dir)),
+            mock.patch.object(upd, "detect_local_version", return_value={"channel": "NfgOdin", "sha": "1111111", "short_sha": "1111111"}),
+            mock.patch.object(upd, "fetch_github_latest", return_value={"channel": "NfgOdin", "sha": "2222222deadbeef", "short_sha": "2222222", "date": "2026-12-03", "subject": "WIP dev"}),
+            mock.patch.object(upd, "update_repo_source", return_value="zip"),
+            mock.patch.object(upd, "detect_installed_games", return_value=[]),
+            redirect_stdout(buf),
+        ):
+            rc = upd.run_stage_update("NfgOdin", stage_dir=str(stage_dir), clean_build=True)
+        assert rc == 0, f"dev run_stage_update failed: {buf.getvalue()}"
+        meta = json.loads((stage_dir / "stage_meta.json").read_text(encoding="utf-8"))
+        assert meta["channel"] == "NfgOdin"
+        assert meta["prebuilt_ok"] is False
+        assert meta["needs_console"] is True
+        assert meta["clean_build"] is True
+
+        spawned: list[list[str]] = []
+        with (
+            mock.patch.object(upd, "_wait_for_pid_exit"),
+            mock.patch.object(upd.ui, "load_install_config", return_value={"update_channel": "NfgOdin"}),
+            mock.patch.object(upd.ui, "resolve_install_dir", return_value=str(install_dir)),
+            mock.patch.object(upd, "detect_local_version", return_value={"channel": "NfgOdin", "sha": "1111111", "short_sha": "1111111"}),
+            mock.patch.object(upd.subprocess, "Popen", side_effect=lambda cmd, **kw: spawned.append(list(cmd))),
+        ):
+            rc2 = upd.run_self_update("NfgOdin", wait_pid=0, relaunch=True, staged_dir=str(stage_dir))
+        assert rc2 == 0
+        assert len(spawned) == 1
+        assert "--channel" in spawned[0] and "NfgOdin" in spawned[0]
+        assert "--clean-build" in spawned[0], f"expected --clean-build in spawned cmd: {spawned[0]}"
+        print("PASS: dev channels, soft-clean protection, and --clean-build propagation verified")
+
+
 if __name__ == "__main__":
     test_parse_semver()
     test_sync_bundled_mods_uses_slugs()
@@ -272,4 +355,5 @@ if __name__ == "__main__":
     test_staged_update_apply_and_cleanup()
     test_prebuilt_matches_target_docs_only()
     test_run_stage_update_schema_and_abi_handoff()
+    test_dev_channels_soft_clean_and_clean_build()
     print("ALL NOCTURNE UPDATER TESTS PASSED!")

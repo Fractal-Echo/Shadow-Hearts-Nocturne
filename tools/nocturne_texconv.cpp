@@ -156,7 +156,10 @@ bool valid_hd_scale(std::uint32_t src_w, std::uint32_t src_h, std::uint32_t ref_
 
 }  // namespace
 
+#include "../host/build_stamp.hpp"
+
 int main(int argc, char **argv) {
+    (void)nocturne::build_stamp::embedded_marker();
     fs::path input_dir;
     fs::path ref_dir;
     fs::path output_dir;

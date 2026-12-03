@@ -29,7 +29,36 @@ import zipfile
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(SCRIPT_DIR)
 REPO_SLUG = "NfgOdin/Shadow-Hearts-Nocturne"
-VALID_CHANNELS = ("main", "nightly")
+VALID_CHANNELS = ("main", "nightly", "NfgOdin", "NfgAnarchy")
+DEV_CHANNELS = ("NfgOdin", "NfgAnarchy")
+_CHANNEL_MAP = {c.lower(): c for c in VALID_CHANNELS}
+_SYNC_MANIFEST_NAME = ".nocturne_sync_manifest.json"
+_PROTECTED_TOP_ENTRIES = {
+    "games", "tools", "third_party", "build", "generated", "bug_reports",
+    "screenshots", "saves", "backups", "mods", "dumps", "isos", "cache",
+    ".git", ".agents", "install_config.json", "launcher.ini", "keys.ini",
+    "achievements.json", "cards_collection.json",
+}
+
+
+def canonical_channel(raw: str | None) -> str:
+    """Normalize a channel name to its exact GitHub branch casing (default 'main')."""
+    key = str(raw or "").strip().lower()
+    return _CHANNEL_MAP.get(key, "main")
+
+
+def is_dev_channel(channel: str | None) -> bool:
+    """Return True for unsupported local-build developer testing branches."""
+    return canonical_channel(channel) in DEV_CHANNELS
+
+
+def _channel_arg(raw: str) -> str:
+    key = str(raw or "").strip().lower()
+    if key not in _CHANNEL_MAP:
+        raise argparse.ArgumentTypeError(
+            f"invalid channel '{raw}' (choose from {', '.join(VALID_CHANNELS)})"
+        )
+    return _CHANNEL_MAP[key]
 
 sys.path.insert(0, SCRIPT_DIR)
 import nocturne_setup as setup  # noqa: E402
@@ -64,9 +93,13 @@ def detect_local_version(cfg: dict) -> dict:
     git_date = _git_cmd(["show", "-s", "--format=%cs", "HEAD"])
     git_subj = _git_cmd(["show", "-s", "--format=%s", "HEAD"])
 
-    channel = str(cfg.get("update_channel") or "").strip().lower()
-    if channel not in VALID_CHANNELS:
-        channel = git_branch.lower() if git_branch.lower() in VALID_CHANNELS else "main"
+    raw_ch = str(cfg.get("update_channel") or "").strip().lower()
+    if raw_ch in _CHANNEL_MAP:
+        channel = _CHANNEL_MAP[raw_ch]
+    elif git_branch.lower() in _CHANNEL_MAP:
+        channel = _CHANNEL_MAP[git_branch.lower()]
+    else:
+        channel = "main"
 
     sha = git_sha or str(cfg.get("installed_commit") or "").strip()
     date = git_date or str(cfg.get("installed_date") or "").strip()
@@ -83,9 +116,10 @@ def detect_local_version(cfg: dict) -> dict:
 
 
 def fetch_github_latest(channel: str, timeout: float = 10.0) -> dict:
-    """Query GitHub API for the latest commit on `channel` ('main' or 'nightly')."""
-    if channel not in VALID_CHANNELS:
+    """Query GitHub API for the latest commit on `channel` ('main', 'nightly', 'NfgOdin', or 'NfgAnarchy')."""
+    if str(channel or "").strip().lower() not in _CHANNEL_MAP:
         raise ValueError(f"Unsupported channel: {channel}")
+    channel = canonical_channel(channel)
     url = f"https://api.github.com/repos/{REPO_SLUG}/commits/{channel}"
     req = urllib.request.Request(
         url,
@@ -260,7 +294,12 @@ def _relaunch_launcher(install_dir: str, launcher_exe_override: str | None = Non
 
 
 def fetch_prebuilt_engine_release(channel: str, timeout: float = 10.0) -> dict | None:
-    """Query GitHub Releases for rolling `engine-<channel>` prebuilt Windows binaries."""
+    """Query GitHub Releases for rolling `engine-<channel>` prebuilt Windows binaries.
+    Dev channels (NfgOdin, NfgAnarchy) intentionally never use GitHub Actions releases and build locally.
+    """
+    channel = canonical_channel(channel)
+    if is_dev_channel(channel):
+        return None
     tag = f"engine-{channel}"
     url = f"https://api.github.com/repos/{REPO_SLUG}/releases/tags/{tag}"
     req = urllib.request.Request(
@@ -691,8 +730,53 @@ def _download_zip_with_progress(url: str, dst_path: str) -> None:
             sp.finish(ok=True, summary=f"{done / 1e6:.1f} MB downloaded")
 
 
+def _is_protected_rel_path(rel_posix: str) -> bool:
+    norm = rel_posix.replace("\\", "/").lstrip("/")
+    if not norm or norm.startswith("..") or "/../" in f"/{norm}/":
+        return True
+    top = norm.split("/", 1)[0].lower()
+    return top in _PROTECTED_TOP_ENTRIES
+
+
+def _soft_clean_stale_synced_files(repo_root: str, new_rel_files: set[str]) -> int:
+    """Remove tracked source files left behind from a previous branch's ZIP sync (soft clean).
+    Never touches games/, saves, keys.ini, mods, tools/, third_party/, build/, or user configs.
+    """
+    manifest_path = os.path.join(repo_root, _SYNC_MANIFEST_NAME)
+    prev_files: list[str] = []
+    if os.path.isfile(manifest_path):
+        try:
+            with open(manifest_path, "r", encoding="utf-8") as mf:
+                data = json.load(mf)
+            if isinstance(data, dict) and isinstance(data.get("files"), list):
+                prev_files = [str(p) for p in data["files"]]
+        except Exception:
+            prev_files = []
+
+    removed = 0
+    for old_rel in prev_files:
+        norm = old_rel.replace("\\", "/").lstrip("/")
+        if norm in new_rel_files or _is_protected_rel_path(norm):
+            continue
+        target = os.path.join(repo_root, norm.replace("/", os.sep))
+        if os.path.isfile(target):
+            try:
+                os.remove(target)
+                removed += 1
+            except OSError:
+                pass
+
+    try:
+        with open(manifest_path, "w", encoding="utf-8") as mf:
+            json.dump({"files": sorted(new_rel_files)}, mf, indent=2)
+    except OSError:
+        pass
+    return removed
+
+
 def update_repo_source(channel: str) -> str:
     """Update local source files to latest `channel` commit. Returns method used ('git' or 'zip')."""
+    channel = canonical_channel(channel)
     # Try clean fast-forward git update if this is a git clone with clean tracked files
     if os.path.isdir(os.path.join(REPO_ROOT, ".git")):
         git_exe = shutil.which("git") or os.path.join(REPO_ROOT, "tools", "portable", "mingit", "cmd", "git.exe")
@@ -718,6 +802,7 @@ def update_repo_source(channel: str) -> str:
 
     # Standalone ZIP / bootstrapper sync (preserves games/, tools/portable/, third_party/, build/, generated/, saves, keys.ini)
     zip_url = f"https://github.com/{REPO_SLUG}/archive/refs/heads/{channel}.zip"
+    new_rel_files: set[str] = set()
     with tempfile.TemporaryDirectory(prefix="nocturne_upd_") as td:
         zip_path = os.path.join(td, "repo.zip")
         extract_dir = os.path.join(td, "extract")
@@ -735,7 +820,14 @@ def update_repo_source(channel: str) -> str:
                 dst_dir = REPO_ROOT if rel == "." else os.path.join(REPO_ROOT, rel)
                 os.makedirs(dst_dir, exist_ok=True)
                 for fn in files:
+                    rel_file = fn if rel == "." else os.path.join(rel, fn)
+                    rel_posix = rel_file.replace("\\", "/")
+                    if not _is_protected_rel_path(rel_posix):
+                        new_rel_files.add(rel_posix)
                     _copy_if_changed(os.path.join(root, fn), os.path.join(dst_dir, fn))
+    removed = _soft_clean_stale_synced_files(REPO_ROOT, new_rel_files)
+    if removed > 0:
+        print(ui.paint(f"  [soft clean] Removed {removed} stale source file(s) from previous branch (saves & games untouched).", ui.Style.CYAN))
     return "zip"
 
 
@@ -757,8 +849,14 @@ def stamp_installed_version(cfg: dict, channel: str, remote: dict | None = None)
 
 
 def print_status_card(cmp: dict) -> None:
-    ch_label = "Nightly (Opt-In)" if cmp["channel"] == "nightly" else "Stable (main)"
-    print(f"  Release Channel  : {ui.paint(ch_label, ui.Style.BOLD, ui.Style.CYAN)}")
+    ch = canonical_channel(cmp.get("channel"))
+    if ch == "nightly":
+        ch_label = "Nightly (Opt-In)"
+    elif is_dev_channel(ch):
+        ch_label = f"DEV BRANCH: {ch} (UNSUPPORTED / Local Build)"
+    else:
+        ch_label = "Stable (main)"
+    print(f"  Release Channel  : {ui.paint(ch_label, ui.Style.BOLD, ui.Style.YELLOW if is_dev_channel(ch) else ui.Style.CYAN)}")
     loc_line = cmp["local_short"]
     if cmp["local_date"]:
         loc_line += f" ({cmp['local_date']})"
@@ -786,12 +884,11 @@ def run_interactive_updater(
     apply_engine: bool = False,
     launcher_exe: str | None = None,
     skip_engine: bool = False,
+    clean_build: bool = False,
 ) -> int:
     cfg = ui.load_install_config()
     local = detect_local_version(cfg)
-    channel = (channel_override or local["channel"]).strip().lower()
-    if channel not in VALID_CHANNELS:
-        channel = "main"
+    channel = canonical_channel(channel_override or local["channel"])
 
     install_dir = ui.resolve_install_dir()
     jobs = int(cfg.get("jobs") or ui.recommended_compile_jobs()[0])
@@ -881,10 +978,16 @@ def run_interactive_updater(
 
         ui.print_section(f"[2/3] Updating shared Nocturne Engine & Launcher ({channel})...")
         used_prebuilt = False
-        if not force:
+        if not force and not clean_build and not is_dev_channel(channel):
             used_prebuilt = try_install_prebuilt_engine(channel, remote["sha"], install_dir, quiet=False)
         if not used_prebuilt:
-            ui.build_and_stage_shared_engine(install_dir, jobs)
+            ui.build_and_stage_shared_engine(
+                install_dir,
+                jobs,
+                build_branch=channel,
+                build_commit=remote.get("short_sha") or str(remote.get("sha") or "")[:7],
+                clean_build=clean_build,
+            )
 
     if installed_games:
         sync_bundled_mods(Path(install_dir), installed_games)
@@ -931,7 +1034,7 @@ def run_interactive_updater(
     return 0
 
 
-def run_stage_update(channel_override: str | None, stage_dir: str) -> int:
+def run_stage_update(channel_override: str | None, stage_dir: str, clean_build: bool = False) -> int:
     """Stage 1 of the in-Launcher Quick Update flow (runs while Launcher stays open).
     Downloads, SHA-256 verifies, and extracts engine binaries into `stage_dir`, streaming
     structured `NOCTURNE_UPD|<pct>|<stage>|<detail>` progress lines to stdout.
@@ -942,9 +1045,7 @@ def run_stage_update(channel_override: str | None, stage_dir: str) -> int:
 
     cfg = ui.load_install_config()
     local = detect_local_version(cfg)
-    channel = (channel_override or local["channel"]).strip().lower()
-    if channel not in VALID_CHANNELS:
-        channel = "main"
+    channel = canonical_channel(channel_override or local["channel"])
     install_dir = ui.resolve_install_dir()
 
     os.makedirs(stage_dir, exist_ok=True)
@@ -958,7 +1059,14 @@ def run_stage_update(channel_override: str | None, stage_dir: str) -> int:
         emit(14, "source", f"Syncing repository scripts & assets ({short_sha})...")
         update_repo_source(channel)
 
-        prebuilt_ok, note = _stage_prebuilt_engine(channel, remote["sha"], extract_dir, emit=emit)
+        if is_dev_channel(channel):
+            prebuilt_ok = False
+            note = f"Dev branch ({channel}) builds locally on your PC (no GitHub Actions binaries)."
+        elif clean_build:
+            prebuilt_ok = False
+            note = "Clean build requested; local compile will run."
+        else:
+            prebuilt_ok, note = _stage_prebuilt_engine(channel, remote["sha"], extract_dir, emit=emit)
         installed_games = detect_installed_games(install_dir)
         needs_game_build = (
             plan_game_dll_updates(install_dir, installed_games, force=False, engine_root=extract_dir)
@@ -971,6 +1079,7 @@ def run_stage_update(channel_override: str | None, stage_dir: str) -> int:
             "remote": remote,
             "prebuilt_ok": bool(prebuilt_ok),
             "needs_console": bool((not prebuilt_ok) or bool(needs_game_build)),
+            "clean_build": bool(clean_build),
             "extract_dir": extract_dir,
             "note": note,
         }
@@ -978,7 +1087,10 @@ def run_stage_update(channel_override: str | None, stage_dir: str) -> int:
             json.dump(meta, mf, indent=2)
 
         if meta["needs_console"]:
-            emit(95, "fallback", "Local compile / ABI rebuild needed — opening build console...")
+            if is_dev_channel(channel):
+                emit(95, "fallback", f"Dev branch ({channel}) ready — opening local build console...")
+            else:
+                emit(95, "fallback", "Local compile / ABI rebuild needed — opening build console...")
         else:
             emit(95, "ready", f"Verified {short_sha}! Applying files & restarting Launcher...")
         return 0
@@ -993,6 +1105,7 @@ def run_self_update(
     relaunch: bool,
     launcher_exe: str | None = None,
     staged_dir: str | None = None,
+    clean_build: bool = False,
 ) -> int:
     """Fast headless self-update invoked by Shadow Hearts Nocturne.exe.
     When `staged_dir` is provided, Stage 1 already downloaded & verified the update while the
@@ -1002,9 +1115,7 @@ def run_self_update(
     _wait_for_pid_exit(wait_pid, timeout_s=12.0)
     cfg = ui.load_install_config()
     local = detect_local_version(cfg)
-    channel = (channel_override or local["channel"]).strip().lower()
-    if channel not in VALID_CHANNELS:
-        channel = "main"
+    channel = canonical_channel(channel_override or local["channel"])
     install_dir = ui.resolve_install_dir()
 
     engine_already_applied = False
@@ -1014,7 +1125,8 @@ def run_self_update(
             if os.path.isfile(meta_path):
                 with open(meta_path, "r", encoding="utf-8") as mf:
                     meta = json.load(mf)
-                channel = str(meta.get("channel") or channel)
+                channel = canonical_channel(str(meta.get("channel") or channel))
+                clean_build = bool(clean_build or meta.get("clean_build"))
                 remote = meta.get("remote") or {}
                 extract_dir = str(meta.get("extract_dir") or os.path.join(staged_dir, "extract"))
                 if meta.get("prebuilt_ok") and os.path.isdir(extract_dir):
@@ -1036,7 +1148,11 @@ def run_self_update(
         try:
             remote = fetch_github_latest(channel)
             update_repo_source(channel)
-            prebuilt_ok = try_install_prebuilt_engine(channel, remote["sha"], install_dir, quiet=True)
+            prebuilt_ok = (
+                False
+                if (clean_build or is_dev_channel(channel))
+                else try_install_prebuilt_engine(channel, remote["sha"], install_dir, quiet=True)
+            )
             installed_games = detect_installed_games(install_dir)
             needs_game_build = plan_game_dll_updates(install_dir, installed_games, force=False) if prebuilt_ok else [("engine", "local build")]
 
@@ -1059,6 +1175,8 @@ def run_self_update(
         "--non-interactive",
         "--apply",
     ]
+    if clean_build:
+        cmd.append("--clean-build")
     if engine_already_applied:
         cmd.append("--skip-engine")
     if relaunch:
@@ -1080,10 +1198,11 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Check for & install Shadow Hearts: Nocturne updates from GitHub.")
     ap.add_argument("--check", action="store_true", help="Only check for updates without modifying files")
     ap.add_argument("--json", action="store_true", help="Output check result as JSON (for Launcher integration)")
-    ap.add_argument("--channel", choices=VALID_CHANNELS, default=None, help="Release channel (main or nightly)")
-    ap.add_argument("--set-channel", choices=VALID_CHANNELS, default=None, help="Persist preferred release channel and exit")
+    ap.add_argument("--channel", type=_channel_arg, default=None, help="Release channel (main, nightly, NfgOdin, or NfgAnarchy)")
+    ap.add_argument("--set-channel", type=_channel_arg, default=None, help="Persist preferred release channel and exit")
     ap.add_argument("--stamp", action="store_true", help="Stamp current installed_commit/channel into install_config.json")
     ap.add_argument("--force", action="store_true", help="Rebuild even if already on the latest commit")
+    ap.add_argument("--clean-build", action="store_true", help="Wipe build/engine cache before compiling locally (opt-in clean rebuild)")
     ap.add_argument("--apply", action="store_true", help="Always build/stage engine & check game.dll ABI even if source HEAD matches remote")
     ap.add_argument("--skip-engine", action="store_true", help="Skip re-downloading source & engine when already applied by --self-update")
     ap.add_argument("--non-interactive", action="store_true", help="Do not prompt interactively")
@@ -1138,7 +1257,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.stage_update:
         sdir = args.stage_dir or tempfile.mkdtemp(prefix="nocturne_upd_stage_")
-        return run_stage_update(args.channel, stage_dir=sdir)
+        return run_stage_update(args.channel, stage_dir=sdir, clean_build=args.clean_build)
 
     if args.self_update:
         return run_self_update(
@@ -1147,6 +1266,7 @@ def main(argv: list[str] | None = None) -> int:
             relaunch=args.relaunch,
             launcher_exe=args.launcher_exe,
             staged_dir=args.staged_dir,
+            clean_build=args.clean_build,
         )
 
     return run_interactive_updater(
@@ -1157,6 +1277,7 @@ def main(argv: list[str] | None = None) -> int:
         apply_engine=args.apply,
         launcher_exe=args.launcher_exe,
         skip_engine=args.skip_engine,
+        clean_build=args.clean_build,
     )
 
 

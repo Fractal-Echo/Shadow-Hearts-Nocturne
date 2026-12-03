@@ -5,6 +5,7 @@
 #include "psx/state.hpp"
 #include "psx/system.hpp"
 
+#include "build_stamp.hpp"
 #include "card_album.hpp"
 #include "ingame_bug_snapshot.hpp"
 #include "npc_duel_prompt.hpp"
@@ -1254,6 +1255,15 @@ static std::string format_psx_disc_serial(const psx::Cdrom &cdrom) {
               footer, (!toast_msg.empty() || capturing_key_row >= 0) ? rgba(248, 214, 128) : rgba(158, 150, 170));
 }
 
+const nocturne::build_stamp::HudBuildInfo &psx_hud_build_info() {
+    static const nocturne::build_stamp::HudBuildInfo s_info = []() {
+        (void)nocturne::build_stamp::embedded_marker();
+        std::error_code ec;
+        return nocturne::build_stamp::compute_hud_build_info(std::filesystem::current_path(ec));
+    }();
+    return s_info;
+}
+
 debug_hud::Snapshot build_psx_debug_hud_snapshot(
     int win_w, int win_h, double fps_smooth, double cpu_pct, double ram_mb, std::uint64_t total_frames,
     bool turbo_active, int turbo_mul, const keymap::Config &cfg, const PsxVideoExtras &vex,
@@ -1261,12 +1271,13 @@ debug_hud::Snapshot build_psx_debug_hud_snapshot(
     const ps2sound::SoundPipe &sound_pipe, const mod_engine::Engine &mod_eng, const coop::CoopSession &coop,
     SDL_GameController *controller, const debug_hud::FrameTimeHistory &hist) {
     debug_hud::Snapshot snap;
+    const auto &binfo = psx_hud_build_info();
     snap.title = "Koudelka (PS1)";
     const int disc = std::clamp(sys.cdrom.active_disc(), 1, 4);
     const int disc_cnt = std::max(1, sys.cdrom.disc_count());
     const std::string ser = format_psx_disc_serial(sys.cdrom);
-    char sub[160];
-    std::snprintf(sub, sizeof(sub), "%s  •  Disc %d/%d  •  Nocturne PS1 Static Recomp", ser.c_str(), disc, disc_cnt);
+    char sub[220];
+    std::snprintf(sub, sizeof(sub), "%s  •  Disc %d/%d  •  %s", ser.c_str(), disc, disc_cnt, binfo.compact_tag.c_str());
     snap.subtitle = sub;
 
     snap.turbo_active = turbo_active;
@@ -1300,6 +1311,9 @@ debug_hud::Snapshot build_psx_debug_hud_snapshot(
 
         std::snprintf(buf, sizeof(buf), "frame #%llu  •  R3000A 33.87 MHz", static_cast<unsigned long long>(total_frames));
         sec.rows.push_back({"Emulation", buf, debug_hud::Tone::Muted});
+        const debug_hud::Tone b_tone = binfo.mismatch ? debug_hud::Tone::Bad
+                                     : (binfo.is_dev ? debug_hud::Tone::Warn : debug_hud::Tone::Good);
+        sec.rows.push_back({"Build / Files", binfo.full_value, b_tone});
 
         snap.left_sections.push_back(std::move(sec));
     }
@@ -1472,20 +1486,23 @@ void draw_hud_and_toast(ui_draw::Surface &surf, bool show_hud, double fps, bool 
                         const std::string &coop_diag = {}) {
     using namespace ui_draw;
     if (show_hud || turbo) {
-        char hud[256];
+        const auto &binfo = psx_hud_build_info();
+        char hud[320];
         if (turbo) {
             const std::string tlabel = (turbo_mul == 15) ? "1.5x" : (std::to_string(turbo_mul) + "x");
-            std::snprintf(hud, sizeof(hud), ">> TURBO %s  •  %.1f FPS  •  DISC %d  •  %dx",
-                          tlabel.c_str(), fps, active_disc, scale);
+            std::snprintf(hud, sizeof(hud), ">> TURBO %s  •  %.1f FPS  •  DISC %d  •  %dx  •  %s",
+                          tlabel.c_str(), fps, active_disc, scale, binfo.compact_tag.c_str());
         } else if (!coop_diag.empty()) {
-            std::snprintf(hud, sizeof(hud), "%.1f FPS  •  %s", fps, coop_diag.c_str());
+            std::snprintf(hud, sizeof(hud), "%.1f FPS  •  %s  •  %s", fps, coop_diag.c_str(), binfo.compact_tag.c_str());
         } else {
-            std::snprintf(hud, sizeof(hud), "%.1f FPS (%.2f ms)  •  DISC %d/4  •  %dx",
-                          fps, fps > 0.1 ? (1000.0 / fps) : 0.0, active_disc, scale);
+            std::snprintf(hud, sizeof(hud), "%.1f FPS (%.2f ms)  •  DISC %d/4  •  %dx  •  %s",
+                          fps, fps > 0.1 ? (1000.0 / fps) : 0.0, active_disc, scale, binfo.compact_tag.c_str());
         }
+        const std::uint32_t pill_bdr = binfo.mismatch ? rgba(235, 86, 86, 235)
+                                     : (turbo || binfo.is_dev ? rgba(235, 185, 85, 235) : rgba(165, 130, 80, 190));
         draw_pill(surf, 12, 10, 24, FontStyle::Sans, 12, true, hud,
                   rgba(16, 12, 20, 215),
-                  turbo ? rgba(235, 185, 85, 235) : rgba(165, 130, 80, 190),
+                  pill_bdr,
                   turbo ? rgba(255, 225, 140) : rgba(235, 225, 210));
     }
 

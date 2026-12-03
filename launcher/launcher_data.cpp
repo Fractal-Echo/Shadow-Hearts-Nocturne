@@ -1,4 +1,5 @@
 #include "launcher_data.hpp"
+#include "../host/build_stamp.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -476,9 +477,8 @@ GlobalLauncherConfig load_global_config(const std::filesystem::path &root_dir) {
             else if (k == "launcher_maximized") cfg.launcher_maximized = parse_bool(v, cfg.launcher_maximized);
             else if (k == "last_game") cfg.last_game = game_id_from_slug(v);
             else if (k == "update_channel") {
-                const std::string low = to_lower(v);
-                if (low == "main" || low == "nightly") {
-                    cfg.update_channel = low;
+                if (nocturne::build_stamp::is_valid_channel(v)) {
+                    cfg.update_channel = nocturne::build_stamp::canonical_channel(v);
                     channel_set = true;
                 }
             } else if (k == "source_repo" && !v.empty()) {
@@ -510,8 +510,9 @@ GlobalLauncherConfig load_global_config(const std::filesystem::path &root_dir) {
     if (!channel_set) {
         std::string ic = read_text_file(root_dir / "install_config.json");
         if (ic.empty() && probe_root != root_dir) ic = read_text_file(probe_root / "install_config.json");
-        if (ic.find("\"update_channel\"") != std::string::npos && ic.find("\"nightly\"") != std::string::npos) {
-            cfg.update_channel = "nightly";
+        const std::string ic_ch = nocturne::build_stamp::json_string_field(ic, "update_channel");
+        if (!ic_ch.empty() && nocturne::build_stamp::is_valid_channel(ic_ch)) {
+            cfg.update_channel = nocturne::build_stamp::canonical_channel(ic_ch);
             channel_set = true;
         }
     }
@@ -520,6 +521,10 @@ GlobalLauncherConfig load_global_config(const std::filesystem::path &root_dir) {
         if (head.empty() && probe_root != root_dir) head = read_text_file(probe_root / ".git" / "HEAD");
         if (head.find("refs/heads/nightly") != std::string::npos) {
             cfg.update_channel = "nightly";
+        } else if (head.find("refs/heads/NfgOdin") != std::string::npos) {
+            cfg.update_channel = "NfgOdin";
+        } else if (head.find("refs/heads/NfgAnarchy") != std::string::npos) {
+            cfg.update_channel = "NfgAnarchy";
         }
     }
     return cfg;
@@ -537,7 +542,7 @@ bool save_global_config(const std::filesystem::path &root_dir, const GlobalLaunc
     text = upsert_ini_setting(text, "library_hide_unshelved", cfg.library_hide_unshelved ? "on" : "off");
     text = upsert_ini_setting(text, "launcher_maximized", cfg.launcher_maximized ? "on" : "off");
     text = upsert_ini_setting(text, "last_game", game_profile(cfg.last_game).slug);
-    text = upsert_ini_setting(text, "update_channel", (cfg.update_channel == "nightly") ? "nightly" : "main");
+    text = upsert_ini_setting(text, "update_channel", nocturne::build_stamp::canonical_channel(cfg.update_channel));
     if (!cfg.source_repo.empty()) {
         text = upsert_ini_setting(text, "source_repo", cfg.source_repo);
     }

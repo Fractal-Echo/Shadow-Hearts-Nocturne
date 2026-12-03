@@ -1,4 +1,5 @@
 #include "launcher_internal.hpp"
+#include "../host/build_stamp.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -1272,18 +1273,59 @@ void LauncherApp::render_titlebar(ID2D1RenderTarget *rt, float w, const Palette 
         }
         draw_github_icon(rt, D2D1::RectF(gr.left + 6.0f, gr.top + 3.0f, gr.right - 6.0f, gr.bottom - 3.0f),
                          hov ? col_rgba(255, 250, 236) : pal.accent);
-        const bool is_nightly = (global_cfg_.update_channel == "nightly");
-        hits_.push_back({"tb_github", gr, [this, is_nightly]() {
+        const std::string cur_ch = nocturne::build_stamp::canonical_channel(global_cfg_.update_channel);
+        hits_.push_back({"tb_github", gr, [this, cur_ch]() {
             audio_.play(SoundCue::Click);
-            const wchar_t *url = is_nightly
-                ? L"https://github.com/NfgOdin/Shadow-Hearts-Nocturne/tree/nightly"
-                : L"https://github.com/NfgOdin/Shadow-Hearts-Nocturne";
-            ShellExecuteW(nullptr, L"open", url, nullptr, nullptr, SW_SHOWNORMAL);
+            const std::wstring url = (cur_ch == "main")
+                ? L"https://github.com/NfgOdin/Shadow-Hearts-Nocturne"
+                : (L"https://github.com/NfgOdin/Shadow-Hearts-Nocturne/tree/" + utf8_to_wide(cur_ch));
+            ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         }, nullptr, false});
-        register_tooltip(gr, is_nightly
-            ? nocturne::i18n::tr("launcher.tooltip.github_nightly", "Open Shadow Hearts: Nocturne on GitHub (Nightly branch).")
-            : nocturne::i18n::tr("launcher.tooltip.github_main", "Open Shadow Hearts: Nocturne on GitHub (Main page)."));
+        register_tooltip(gr, nocturne::build_stamp::is_dev_channel(cur_ch)
+            ? nocturne::i18n::tr_fmt("launcher.tooltip.github_dev", "Open Shadow Hearts: Nocturne on GitHub ({0} DEV branch).", {cur_ch})
+            : (cur_ch == "nightly"
+                ? nocturne::i18n::tr("launcher.tooltip.github_nightly", "Open Shadow Hearts: Nocturne on GitHub (Nightly branch).")
+                : nocturne::i18n::tr("launcher.tooltip.github_main", "Open Shadow Hearts: Nocturne on GitHub (Main page).")));
         rx -= 8.0f;
+    }
+    // Persistent DEV Branch / File Mismatch warning pill in the Launcher titlebar
+    {
+        const std::string cur_ch = nocturne::build_stamp::canonical_channel(global_cfg_.update_channel);
+        const bool is_dev_cfg = nocturne::build_stamp::is_dev_channel(cur_ch);
+        const bool is_dev_bin = nocturne::build_stamp::is_dev_channel(nocturne::build_stamp::current_branch());
+        if (is_dev_cfg || is_dev_bin || build_audit_mismatch_) {
+            const std::string badge_txt = !build_header_badge_.empty()
+                ? build_header_badge_
+                : ((is_dev_cfg ? "DEV: " : "") + cur_ch);
+            const float bw = std::clamp(static_cast<float>(badge_txt.size()) * 7.2f + 22.0f, 128.0f, 250.0f);
+            rx -= bw;
+            const D2D1_RECT_F br{rx, 8.0f, rx + bw, kTitlebarH - 8.0f};
+            const bool hov = (hovered_id_ == "tb_dev_badge");
+            const D2D1_COLOR_F bg_col = build_audit_mismatch_
+                ? (hov ? col_rgba(145, 34, 34, 0.96f) : col_rgba(110, 22, 24, 0.90f))
+                : (hov ? col_rgba(135, 82, 18, 0.96f) : col_rgba(98, 58, 14, 0.88f));
+            const D2D1_COLOR_F bdr_col = build_audit_mismatch_ ? col_rgba(235, 86, 86) : pal.warn;
+            if (ID2D1SolidColorBrush *b = solid_brush(rt, bg_col)) {
+                rt->FillRoundedRectangle(D2D1::RoundedRect(br, 6.0f, 6.0f), b);
+            }
+            if (ID2D1SolidColorBrush *b = solid_brush(rt, bdr_col)) {
+                rt->DrawRoundedRectangle(D2D1::RoundedRect(br, 6.0f, 6.0f), b, 1.2f);
+            }
+            draw_text(rt, badge_txt, fmt_pill_, br, col_rgba(255, 244, 214),
+                      DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true);
+            hits_.push_back({"tb_dev_badge", br, [this]() {
+                audio_.play(SoundCue::TabSwitch);
+                launcher_settings_open_ = false;
+                updates_page_active_ = true;
+                page_ = Page::Settings;
+            }, nullptr, false});
+            register_tooltip(br, build_audit_mismatch_
+                ? nocturne::i18n::tr("launcher.tooltip.dev_mismatch",
+                    "File version mismatch detected between Launcher and engine binaries. Click to open Updates and rebuild or restore Stable/Nightly.")
+                : nocturne::i18n::tr_fmt("launcher.tooltip.dev_badge",
+                    "Active DEV branch ({0}) - untested local build with zero support. Click to open Updates or switch back to Stable/Nightly.", {cur_ch}));
+            rx -= 8.0f;
+        }
     }
     // Official Reddit Community Icon Button (r/ShadowHeartsNocturne)
     {
@@ -1685,7 +1727,7 @@ void LauncherApp::start_update_check() {
         std::lock_guard<std::mutex> lk(update_mu_);
         if (update_info_.checking) return;
         update_info_.checking = true;
-        update_info_.channel = (global_cfg_.update_channel == "nightly") ? "nightly" : "main";
+        update_info_.channel = nocturne::build_stamp::canonical_channel(global_cfg_.update_channel);
         update_info_.error.clear();
     }
     if (update_thread_.joinable()) {
@@ -1693,7 +1735,7 @@ void LauncherApp::start_update_check() {
     }
     const std::filesystem::path root_dir = state_.paths.scripts_root.empty() ? state_.paths.root_dir : state_.paths.scripts_root;
     const std::filesystem::path script = state_.paths.update_script;
-    const std::string channel = (global_cfg_.update_channel == "nightly") ? "nightly" : "main";
+    const std::string channel = nocturne::build_stamp::canonical_channel(global_cfg_.update_channel);
     HWND target_hwnd = hwnd_;
 
     update_thread_ = std::thread([this, root_dir, script, channel, target_hwnd]() {
@@ -1709,7 +1751,7 @@ void LauncherApp::start_update_check() {
         } else {
             const std::filesystem::path portable_py = root_dir / "tools" / "portable" / "python" / "python.exe";
             const std::wstring py_exe = std::filesystem::is_regular_file(portable_py, ec) ? portable_py.wstring() : L"python.exe";
-            const std::wstring wch = (channel == "nightly") ? L"nightly" : L"main";
+            const std::wstring wch = utf8_to_wide(channel);
             std::wstring cmd = L"\"" + py_exe + L"\" \"" + script.wstring() + L"\" --check --json --channel " + wch;
 
             SECURITY_ATTRIBUTES sa{};
@@ -2022,6 +2064,7 @@ void LauncherApp::render_frame(ID2D1RenderTarget *rt, float w, float h) {
     render_focus_ring(rt, pal);
     render_status_toast(rt, w, h, pal);
     render_launcher_settings_modal(rt, w, h, pal);
+    render_dev_branch_modal(rt, w, h, pal);
     render_quick_update_modal(rt, w, h, pal);
     render_bug_report_modal(rt, w, h, pal);
     render_credits_rules_modal(rt, w, h, pal);
@@ -2746,7 +2789,11 @@ void LauncherApp::poll_gamepad() {
                 dirty = true;
             }
         } else if (pressed & GP_B) {
-            if (lang_popup_open_) {
+            if (dev_branch_modal_step_ > 0) {
+                dev_branch_modal_step_ = 0;
+                dev_branch_pending_.clear();
+                audio_.play(SoundCue::Click);
+            } else if (lang_popup_open_) {
                 lang_popup_open_ = false;
                 audio_.play(SoundCue::Click);
             } else if (launcher_settings_open_) {
@@ -3426,7 +3473,12 @@ LRESULT LauncherApp::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         if (wp == VK_ESCAPE) {
-            gamepad_back();
+            if (dev_branch_modal_step_ > 0) {
+                dev_branch_modal_step_ = 0;
+                dev_branch_pending_.clear();
+            } else {
+                gamepad_back();
+            }
             InvalidateRect(hwnd, nullptr, FALSE);
         } else if (wp == VK_UP) {
             gamepad_navigate(0, -1);
@@ -3558,6 +3610,12 @@ int LauncherApp::run(HINSTANCE hinst, int show_cmd) {
     ShowWindow(hwnd, eff_show);
     UpdateWindow(hwnd);
     SetForegroundWindow(hwnd);
+    (void)nocturne::build_stamp::embedded_marker();
+    {
+        const auto hud_info = nocturne::build_stamp::compute_hud_build_info(state_.paths.root_dir);
+        build_header_badge_ = hud_info.compact_tag;
+        build_audit_mismatch_ = hud_info.mismatch;
+    }
     start_anim_timer();
     start_update_check();
 

@@ -13,6 +13,48 @@ endif()
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# Compile-time build stamp (branch + short commit SHA) embedded in Launcher & Engine binaries.
+# Can be explicitly passed via -DNOCTURNE_BUILD_BRANCH=... -DNOCTURNE_BUILD_COMMIT=... for ZIP-synced builds.
+set(NOCTURNE_BUILD_BRANCH "" CACHE STRING "Build branch/channel embedded into binaries")
+set(NOCTURNE_BUILD_COMMIT "" CACHE STRING "Build short commit SHA embedded into binaries")
+if(NOT NOCTURNE_BUILD_BRANCH OR NOT NOCTURNE_BUILD_COMMIT)
+    find_package(Git QUIET)
+    if(GIT_FOUND AND EXISTS "${CMAKE_SOURCE_DIR}/.git")
+        if(NOT NOCTURNE_BUILD_BRANCH)
+            execute_process(
+                COMMAND "${GIT_EXECUTABLE}" rev-parse --abbrev-ref HEAD
+                WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+                OUTPUT_VARIABLE _nocturne_git_branch
+                OUTPUT_STRIP_TRAILING_WHITESPACE
+                ERROR_QUIET)
+            if(_nocturne_git_branch AND NOT _nocturne_git_branch STREQUAL "HEAD")
+                set(NOCTURNE_BUILD_BRANCH "${_nocturne_git_branch}")
+            endif()
+        endif()
+        if(NOT NOCTURNE_BUILD_COMMIT)
+            execute_process(
+                COMMAND "${GIT_EXECUTABLE}" rev-parse --short=7 HEAD
+                WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+                OUTPUT_VARIABLE _nocturne_git_commit
+                OUTPUT_STRIP_TRAILING_WHITESPACE
+                ERROR_QUIET)
+            if(_nocturne_git_commit)
+                set(NOCTURNE_BUILD_COMMIT "${_nocturne_git_commit}")
+            endif()
+        endif()
+    endif()
+endif()
+if(NOT NOCTURNE_BUILD_BRANCH)
+    set(NOCTURNE_BUILD_BRANCH "unknown")
+endif()
+if(NOT NOCTURNE_BUILD_COMMIT)
+    set(NOCTURNE_BUILD_COMMIT "unknown")
+endif()
+add_compile_definitions(
+    NOCTURNE_BUILD_BRANCH="${NOCTURNE_BUILD_BRANCH}"
+    NOCTURNE_BUILD_COMMIT="${NOCTURNE_BUILD_COMMIT}"
+)
+
 if(IS_DIRECTORY "${CMAKE_SOURCE_DIR}/tests")
     set(NOCTURNE_HAS_TESTS ON)
 else()

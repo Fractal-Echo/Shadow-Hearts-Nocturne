@@ -237,6 +237,9 @@ private:
     void open_in_explorer(const std::filesystem::path &path);
     void start_update_check();
     void start_quick_update();
+    void apply_update_channel(const std::string &next_channel, bool show_feedback = true);
+    void request_dev_branch_switch(const std::string &branch);
+    void render_dev_branch_modal(ID2D1RenderTarget *rt, float w, float h, const Palette &pal);
     void render_quick_update_modal(ID2D1RenderTarget *rt, float w, float h, const Palette &pal);
     void open_bug_report_modal();
     void start_bug_report_collect(bool auto_open_github);
@@ -390,6 +393,13 @@ private:
     std::string quick_upd_stage_;
     std::string quick_upd_detail_;
     std::string quick_upd_error_;
+
+    // [BETA] Dev Branch double-confirmation modal & local build clean option
+    int dev_branch_modal_step_ = 0;      // 0 = closed, 1 = caution warning, 2 = final "are you really sure?"
+    std::string dev_branch_pending_;     // "NfgOdin" or "NfgAnarchy"
+    bool clean_build_on_update_ = false; // Opt-in: wipe build/engine before local compile
+    bool build_audit_mismatch_ = false;
+    std::string build_header_badge_;
 
     // 1-Click Bug Report & Diagnostic Collector Modal state
     std::mutex bug_mu_;

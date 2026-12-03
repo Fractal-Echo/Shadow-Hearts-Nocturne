@@ -3,6 +3,7 @@
 #include "big_stack_thread.hpp"
 #include "coop_overlay.hpp"
 #include "coop_session.hpp"
+#include "build_stamp.hpp"
 #include "debug_hud.hpp"
 #include "fmv_player.hpp"
 #include "hires_sleep.hpp"
@@ -1761,8 +1762,18 @@ std::uint64_t estimate_scale_vram(int scale) {
 #endif
 }
 
+const nocturne::build_stamp::HudBuildInfo &ps2_hud_build_info() {
+    static const nocturne::build_stamp::HudBuildInfo s_info = []() {
+        (void)nocturne::build_stamp::embedded_marker();
+        std::error_code ec;
+        return nocturne::build_stamp::compute_hud_build_info(std::filesystem::current_path(ec));
+    }();
+    return s_info;
+}
+
 debug_hud::Snapshot build_ps2_debug_hud_snapshot(int win_w, int win_h) {
     debug_hud::Snapshot snap;
+    const auto &binfo = ps2_hud_build_info();
     const auto prof = nocturne::active_ps2_game();
     snap.title = std::string(nocturne::active_ps2_game_title()) + " (PS2)";
     const int d_cur = std::max(1, ps2::disc::active_disc() + 1);
@@ -1770,8 +1781,8 @@ debug_hud::Snapshot build_ps2_debug_hud_snapshot(int win_w, int win_h) {
     const char *serial = (prof == nocturne::Ps2GameProfile::Sh1) ? "SLUS-20347"
                        : (prof == nocturne::Ps2GameProfile::Sh3) ? "SLUS-21326"
                                                                  : (d_cur == 2 ? "SLUS-21044" : "SLUS-21041");
-    char sub_buf[160];
-    std::snprintf(sub_buf, sizeof(sub_buf), "%s  •  Disc %d/%d  •  Nocturne PS2 Static Recomp", serial, d_cur, d_cnt);
+    char sub_buf[220];
+    std::snprintf(sub_buf, sizeof(sub_buf), "%s  •  Disc %d/%d  •  %s", serial, d_cur, d_cnt, binfo.compact_tag.c_str());
     snap.subtitle = sub_buf;
 
     const bool turbo_now = turbo_active_now();
@@ -1820,6 +1831,9 @@ debug_hud::Snapshot build_ps2_debug_hud_snapshot(int win_w, int win_h) {
         std::snprintf(buf, sizeof(buf), "%.0f MB resident  •  frame #%llu",
                       g_dbg_ram_mb, static_cast<unsigned long long>(g_dbg_total_frames));
         sec.rows.push_back({"Memory / Frame", buf, debug_hud::Tone::Normal});
+        const debug_hud::Tone b_tone = binfo.mismatch ? debug_hud::Tone::Bad
+                                     : (binfo.is_dev ? debug_hud::Tone::Warn : debug_hud::Tone::Good);
+        sec.rows.push_back({"Build / Files", binfo.full_value, b_tone});
 
         snap.left_sections.push_back(std::move(sec));
     }
@@ -5540,6 +5554,13 @@ void show_speed() {
                     std::strncat(hbuf, "  |  ", sizeof(hbuf) - std::strlen(hbuf) - 1);
                 }
                 std::strncat(hbuf, rbuf, sizeof(hbuf) - std::strlen(hbuf) - 1);
+            }
+        }
+        if (hbuf[0] != '\0') {
+            const auto &binfo = ps2_hud_build_info();
+            if (!binfo.compact_tag.empty()) {
+                std::strncat(hbuf, "  |  ", sizeof(hbuf) - std::strlen(hbuf) - 1);
+                std::strncat(hbuf, binfo.compact_tag.c_str(), sizeof(hbuf) - std::strlen(hbuf) - 1);
             }
         }
         g_hud_text = hbuf;

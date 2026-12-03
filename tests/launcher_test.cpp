@@ -1,3 +1,4 @@
+#include "build_stamp.hpp"
 #include "launcher_app.hpp"
 #include "launcher_bugreport.hpp"
 #include "launcher_data.hpp"
@@ -2099,6 +2100,58 @@ void test_credits_roster_parse_and_sort() {
           "GitHub profile without custom avatar_url retains exact legacy GitHub avatar URL and cache filename");
 }
 
+void test_dev_branch_and_build_stamp_audit() {
+    check(nocturne::build_stamp::canonical_channel("nfgodin") == "NfgOdin", "canonical_channel normalizes NfgOdin");
+    check(nocturne::build_stamp::canonical_channel("nfganarchy") == "NfgAnarchy", "canonical_channel normalizes NfgAnarchy");
+    check(nocturne::build_stamp::is_dev_channel("NfgOdin") && nocturne::build_stamp::is_dev_channel("NfgAnarchy"),
+          "is_dev_channel identifies NfgOdin and NfgAnarchy");
+    check(!nocturne::build_stamp::is_dev_channel("main") && !nocturne::build_stamp::is_dev_channel("nightly"),
+          "is_dev_channel returns false for main and nightly");
+
+    std::error_code ec;
+    const std::filesystem::path tmp = std::filesystem::temp_directory_path(ec) / "nocturne_build_stamp_test";
+    std::filesystem::remove_all(tmp, ec);
+    std::filesystem::create_directories(tmp / "engine", ec);
+    std::filesystem::create_directories(tmp / "games" / "koudelka", ec);
+
+    // Verify GlobalLauncherConfig persists exact-case dev branch names
+    launcher::GlobalLauncherConfig gcfg;
+    gcfg.update_channel = "NfgOdin";
+    gcfg.experimental_beta = true;
+    check(launcher::save_global_config(tmp, gcfg), "save_global_config writes dev branch NfgOdin");
+    const auto gload = launcher::load_global_config(tmp);
+    check(gload.update_channel == "NfgOdin", "load_global_config preserves exact-case NfgOdin");
+
+    // Matching stamped binaries -> OK (0 mismatches)
+    std::ofstream(tmp / "install_config.json")
+        << R"({"update_channel":"NfgOdin","installed_commit":"abc1234deadbeef","installed_date":"2026-12-03"})";
+    const std::string ok_stamp = "PADDING_BYTES_NOCTURNE_BUILD_STAMP|branch=NfgOdin|commit=abc1234|END_TAIL";
+    std::ofstream(tmp / "Shadow Hearts Nocturne.exe", std::ios::binary) << ok_stamp;
+    std::ofstream(tmp / "engine" / "nocturne_ps2.exe", std::ios::binary) << ok_stamp;
+    std::ofstream(tmp / "engine" / "nocturne_psx.exe", std::ios::binary) << ok_stamp;
+    std::ofstream(tmp / "games" / "koudelka" / "game.dll", std::ios::binary) << "GAME_DLL";
+
+    const auto rep_ok = nocturne::build_stamp::audit_install(tmp);
+    check(rep_ok.is_dev && rep_ok.checked_count == 3 && rep_ok.mismatch_count == 0,
+          "audit_install passes when all 3 engine binaries match expected branch & commit");
+    const std::string md_ok = nocturne::build_stamp::format_markdown_section(rep_ok);
+    check(md_ok.find("[UNSUPPORTED DEV BRANCH]") != std::string::npos &&
+          md_ok.find("`NfgOdin @ abc1234`") != std::string::npos,
+          "format_markdown_section stamps UNSUPPORTED DEV BRANCH banner and per-file table");
+
+    // Now corrupt one binary with an older commit from main -> MISMATCH detected!
+    std::ofstream(tmp / "engine" / "nocturne_ps2.exe", std::ios::binary)
+        << "NOCTURNE_BUILD_STAMP|branch=main|commit=9999999|END";
+    const auto rep_bad = nocturne::build_stamp::audit_install(tmp);
+    check(rep_bad.any_mismatch && rep_bad.mismatch_count == 1,
+          "audit_install flags exact 1 mismatch when nocturne_ps2.exe is from another branch/commit");
+    const std::string md_bad = nocturne::build_stamp::format_markdown_section(rep_bad);
+    check(md_bad.find("MISMATCH (branch & commit)") != std::string::npos,
+          "format_markdown_section reports MISMATCH (branch & commit) for stale engine binary");
+
+    std::filesystem::remove_all(tmp, ec);
+}
+
 }  // namespace
 
 int main(int argc, char **argv) {
@@ -2119,6 +2172,7 @@ int main(int argc, char **argv) {
     test_bug_reporter_collector_and_redaction();
     test_emulator_memcard_importer();
     test_credits_roster_parse_and_sort();
+    test_dev_branch_and_build_stamp_audit();
     test_headless_d2d_renders(dump_dir);
 
     if (SUCCEEDED(hr)) CoUninitialize();

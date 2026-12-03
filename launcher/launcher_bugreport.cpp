@@ -1,5 +1,6 @@
 #include "launcher_bugreport.hpp"
 #include "launcher_internal.hpp"
+#include "../host/build_stamp.hpp"
 #include "../host/i18n.hpp"
 
 #include <algorithm>
@@ -484,10 +485,13 @@ BugReportResult collect_bug_report_sync(
         inst_commit = json_str_val(ver_json, "commit");
         if (inst_date.empty()) inst_date = json_str_val(ver_json, "updated_at");
     }
-    const std::string chan = update_channel.empty() ? "main" : update_channel;
+    const std::string chan = nocturne::build_stamp::canonical_channel(update_channel);
+    const auto build_audit = nocturne::build_stamp::audit_install(root_dir);
 
-    std::string short_commit = inst_commit.size() >= 7 ? inst_commit.substr(0, 7) : (inst_commit.empty() ? "local" : inst_commit);
-    res.system_line = hw.os_str + " • " + hw.gpu_str + " • " + hw.display_str + " • " + chan + " (" + short_commit + ")";
+    std::string short_commit = inst_commit.size() >= 7 ? inst_commit.substr(0, 7) : (inst_commit.empty() ? nocturne::build_stamp::current_commit() : inst_commit);
+    res.system_line = hw.os_str + " • " + hw.gpu_str + " • " + hw.display_str + " • " +
+                      (build_audit.is_dev ? "[DEV] " : "") + chan + " (" + short_commit + ")" +
+                      (build_audit.any_mismatch ? " [MISMATCH]" : "");
 
     struct GameRow {
         const char *name;
@@ -521,6 +525,7 @@ BugReportResult collect_bug_report_sync(
     stats_md << "- **Engine Binaries:** Launcher=" << bin_stat(root_dir / "Shadow Hearts Nocturne.exe")
              << " | PS2=" << bin_stat(root_dir / "engine" / "nocturne_ps2.exe")
              << " | PSX=" << bin_stat(root_dir / "engine" / "nocturne_psx.exe") << "\n\n"
+             << nocturne::build_stamp::format_markdown_section(build_audit)
              << "### Installed Games & Disc Serials\n"
              << "| Game | Installed | Serial | Extra / Mods | Key Settings |\n"
              << "|---|---|---|---|---|\n";

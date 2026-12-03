@@ -4,6 +4,8 @@
 // and PS1 Koudelka (psx_main.cpp). Writes a privacy-scrubbed Markdown stat sheet into
 // <nocturne_root>/bug_reports/ingame_<slug>_<YYYYMMDD_HHMMSS>.md alongside an optional PNG.
 
+#include "build_stamp.hpp"
+
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -110,11 +112,13 @@ inline bool write_snapshot_markdown(const std::filesystem::path &bug_reports_dir
     if (ec) return false;
 
     const std::filesystem::path md_path = bug_reports_dir / (stem + ".md");
+    const auto build_audit = nocturne::build_stamp::audit_install(bug_reports_dir.parent_path());
     std::ostringstream md;
     md << "# Shadow Hearts: Nocturne — In-Game Bug Snapshot\n\n"
        << "> Generated directly from the in-game `F1` Quick Menu. Attach this file"
        << (info.screenshot_filename.empty() ? "" : (" and `" + info.screenshot_filename + "`"))
        << " to a [GitHub Issue](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/issues/new?template=bug_report.yml).\n\n"
+       << nocturne::build_stamp::format_markdown_section(build_audit)
        << "## Session & Game State\n"
        << "- **Title:** " << (info.game_title.empty() ? info.game_slug : info.game_title) << "\n"
        << "- **Serial / Disc:** " << (info.serial.empty() ? "Unknown" : info.serial)

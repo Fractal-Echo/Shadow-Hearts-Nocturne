@@ -1,4 +1,5 @@
 #include "launcher_internal.hpp"
+#include "../host/build_stamp.hpp"
 
 #include <cstdio>
 
@@ -1052,7 +1053,7 @@ void LauncherApp::render_launcher_settings_modal(ID2D1RenderTarget *rt, float w,
     }
 
     const float mw = std::min(560.0f, w - 80.0f);
-    const float mh = std::min(574.0f, h - kTitlebarH - 36.0f);
+    const float mh = std::min(global_cfg_.experimental_beta ? 634.0f : 574.0f, h - kTitlebarH - 28.0f);
     const D2D1_RECT_F box{(w - mw) * 0.5f, kTitlebarH + (h - kTitlebarH - mh) * 0.5f,
                           (w + mw) * 0.5f, kTitlebarH + (h - kTitlebarH + mh) * 0.5f};
 
@@ -1179,30 +1180,42 @@ void LauncherApp::render_launcher_settings_modal(ID2D1RenderTarget *rt, float w,
                        });
     cy += 58.0f;
 
-    // 7. Release Channel (Stable vs Nightly)
-    const bool is_nightly = (global_cfg_.update_channel == "nightly");
+    // 7. Release Channel (Stable vs Nightly; plus [BETA] Dev Branch when Beta Mode is ON)
+    const std::string cur_ch = nocturne::build_stamp::canonical_channel(global_cfg_.update_channel);
+    const bool is_nightly = (cur_ch == "nightly");
+    const bool is_dev = nocturne::build_stamp::is_dev_channel(cur_ch);
     draw_segmented_row(rt, "upd_chan", ix, cy, iw,
                        nocturne::i18n::tr("launcher.updates.channel_label", "Update Channel"),
                        {nocturne::i18n::tr("launcher.updates.stable", "Stable (main)"),
                         nocturne::i18n::tr("launcher.updates.nightly", "Nightly (Opt-In)")},
-                       is_nightly ? 1 : 0, pal, [this](int idx) {
+                       is_dev ? -1 : (is_nightly ? 1 : 0), pal, [this](int idx) {
                            const std::string next = (idx == 1) ? "nightly" : "main";
-                           if (global_cfg_.update_channel != next) {
-                               global_cfg_.update_channel = next;
-                               save_global_config(state_.paths.root_dir, global_cfg_);
-                               std::error_code ec;
-                               const std::filesystem::path sr = state_.paths.scripts_root.empty() ? state_.paths.root_dir : state_.paths.scripts_root;
-                               if (std::filesystem::is_regular_file(state_.paths.update_script, ec)) {
-                                   const std::filesystem::path py = sr / "tools" / "portable" / "python" / "python.exe";
-                                   const std::wstring py_exe = std::filesystem::is_regular_file(py, ec) ? py.wstring() : L"python.exe";
-                                   const std::wstring params = L"\"" + state_.paths.update_script.wstring() + L"\" --set-channel " +
-                                                               (next == "nightly" ? L"nightly" : L"main");
-                                   ShellExecuteW(nullptr, L"open", py_exe.c_str(), params.c_str(), sr.c_str(), SW_HIDE);
-                               }
-                               start_update_check();
-                           }
+                           apply_update_channel(next, true);
                        });
+    register_tooltip(D2D1::RectF(ix, cy, ix + iw, cy + 44.0f),
+                     nocturne::i18n::tr("launcher.updates.channel_tip",
+                         "Switch between Stable (main) and Nightly prebuilt releases anytime. Switching back from a dev branch restores prebuilt binaries."));
     cy += 58.0f;
+
+    if (global_cfg_.experimental_beta) {
+        const int dev_idx = (cur_ch == "NfgOdin") ? 1 : ((cur_ch == "NfgAnarchy") ? 2 : 0);
+        draw_segmented_row(rt, "upd_dev_chan", ix, cy, iw,
+                           nocturne::i18n::tr("launcher.updates.dev_branch_label", "[BETA] Dev Branch (Local Build)"),
+                           {nocturne::i18n::tr("launcher.updates.dev_off", "Off"), "NfgOdin", "NfgAnarchy"},
+                           dev_idx, pal, [this](int idx) {
+                               if (idx == 0) {
+                                   if (nocturne::build_stamp::is_dev_channel(global_cfg_.update_channel)) {
+                                       apply_update_channel("nightly", true);
+                                   }
+                               } else {
+                                   request_dev_branch_switch(idx == 1 ? "NfgOdin" : "NfgAnarchy");
+                               }
+                           });
+        register_tooltip(D2D1::RectF(ix, cy, ix + iw, cy + 44.0f),
+                         nocturne::i18n::tr("launcher.updates.dev_branch_tip",
+                             "[BETA] Opt into an untested developer branch (NfgOdin or NfgAnarchy). Compiles locally on your PC, breaks often, and receives zero support."));
+        cy += 58.0f;
+    }
 
     // 8. Experimental / Beta Features Master Gate ("Use at your own risk")
     draw_toggle_row(rt, "lset_experimental_beta", ix, cy, iw,
@@ -1211,6 +1224,9 @@ void LauncherApp::render_launcher_settings_modal(ID2D1RenderTarget *rt, float w,
                     global_cfg_.experimental_beta, pal, [this](bool v) {
                         global_cfg_.experimental_beta = v;
                         state_.settings.experimental_beta = v;
+                        if (!v && nocturne::build_stamp::is_dev_channel(global_cfg_.update_channel)) {
+                            apply_update_channel("main", false);
+                        }
                         save_global_config(state_.paths.root_dir, global_cfg_);
                         if (page_ != Page::Trilogy) persist_settings();
                         if (!v && (page_ == Page::Tools || page_ == Page::Coop)) {
@@ -1224,6 +1240,130 @@ void LauncherApp::render_launcher_settings_modal(ID2D1RenderTarget *rt, float w,
                      global_cfg_.experimental_beta
                          ? nocturne::i18n::tr("launcher.beta.tip_on", "Experimental / Beta Mode is ON — Use at your own risk. Click to return to Greenlit safe mode (hides & disables beta features at runtime while keeping saved preferences).")
                          : nocturne::i18n::tr("launcher.beta.tip_off", "Experimental / Beta Mode is OFF (Safe Greenlit Mode). Click to unlock [BETA] features (PGXP, HDR, FMV Enhancer, heavy Post-FX, HD Packs, Turbo, Co-op, Mods)."));
+}
+
+void LauncherApp::apply_update_channel(const std::string &next_channel, bool show_feedback) {
+    const std::string next = nocturne::build_stamp::canonical_channel(next_channel);
+    if (global_cfg_.update_channel == next) return;
+    global_cfg_.update_channel = next;
+    save_global_config(state_.paths.root_dir, global_cfg_);
+    std::error_code ec;
+    const std::filesystem::path sr = state_.paths.scripts_root.empty() ? state_.paths.root_dir : state_.paths.scripts_root;
+    if (std::filesystem::is_regular_file(state_.paths.update_script, ec)) {
+        const std::filesystem::path py = sr / "tools" / "portable" / "python" / "python.exe";
+        const std::wstring py_exe = std::filesystem::is_regular_file(py, ec) ? py.wstring() : L"python.exe";
+        const std::wstring wch = utf8_to_wide(next);
+        const std::wstring params = L"\"" + state_.paths.update_script.wstring() + L"\" --set-channel " + wch;
+        ShellExecuteW(nullptr, L"open", py_exe.c_str(), params.c_str(), sr.c_str(), SW_HIDE);
+    }
+    if (show_feedback) {
+        if (nocturne::build_stamp::is_dev_channel(next)) {
+            show_toast(nocturne::i18n::tr_fmt("launcher.updates.dev_switched_toast",
+                "Switched to DEV branch ({0}) - local build required, no support. Checking GitHub...", {next}));
+        } else if (next == "nightly") {
+            show_toast(nocturne::i18n::tr("launcher.updates.nightly_switched_toast", "Switched to Nightly (Opt-In) - checking GitHub..."));
+        } else {
+            show_toast(nocturne::i18n::tr("launcher.updates.main_switched_toast", "Switched to Stable (main) - checking GitHub..."));
+        }
+    }
+    start_update_check();
+}
+
+void LauncherApp::request_dev_branch_switch(const std::string &branch) {
+    if (!global_cfg_.experimental_beta) return;
+    const std::string canon = nocturne::build_stamp::canonical_channel(branch);
+    if (!nocturne::build_stamp::is_dev_channel(canon)) return;
+    if (global_cfg_.update_channel == canon) return;
+    dev_branch_pending_ = canon;
+    dev_branch_modal_step_ = 1;
+}
+
+void LauncherApp::render_dev_branch_modal(ID2D1RenderTarget *rt, float w, float h, const Palette &pal) {
+    if (dev_branch_modal_step_ <= 0 || dev_branch_pending_.empty()) return;
+
+    if (ID2D1SolidColorBrush *scrim = solid_brush(rt, col_rgba(4, 4, 10, 0.84f))) {
+        rt->FillRectangle(D2D1::RectF(0, kTitlebarH, w, h), scrim);
+    }
+
+    const float mw = std::min(580.0f, w - 72.0f);
+    const float mh = (dev_branch_modal_step_ == 1) ? 350.0f : 270.0f;
+    const D2D1_RECT_F box{(w - mw) * 0.5f, kTitlebarH + (h - kTitlebarH - mh) * 0.5f,
+                          (w + mw) * 0.5f, kTitlebarH + (h - kTitlebarH + mh) * 0.5f};
+
+    // Strict Direct2D modal isolation: clear underlying hits & tooltips before registering modal controls
+    hits_.clear();
+    hover_tooltip_text_.clear();
+    hover_credit_active_ = false;
+    has_clip_rect_ = false;
+    hits_.push_back({"devm_backdrop", D2D1::RectF(0, kTitlebarH, w, h), [this]() {
+        dev_branch_modal_step_ = 0;
+        dev_branch_pending_.clear();
+    }, nullptr, false});
+
+    if (ID2D1SolidColorBrush *bg = solid_brush(rt, col_rgba(18, 12, 20, 0.99f))) {
+        rt->FillRoundedRectangle(D2D1::RoundedRect(box, 12.0f, 12.0f), bg);
+    }
+    if (ID2D1SolidColorBrush *bdr = solid_brush(rt, pal.warn)) {
+        rt->DrawRoundedRectangle(D2D1::RoundedRect(box, 12.0f, 12.0f), bdr, 1.8f);
+    }
+    hits_.push_back({"devm_guard", box, []() {}, nullptr, false});
+
+    const std::string hdr = (dev_branch_modal_step_ == 1)
+        ? nocturne::i18n::tr_fmt("launcher.updates.dev_warn1_title", "WARNING: Developer Testing Branch ({0})", {dev_branch_pending_})
+        : nocturne::i18n::tr_fmt("launcher.updates.dev_warn2_title", "Are You Really Sure? ({0})", {dev_branch_pending_});
+    draw_text(rt, hdr, fmt_h1_,
+              D2D1::RectF(box.left + 22.0f, box.top + 18.0f, box.right - 22.0f, box.top + 50.0f), pal.warn);
+
+    const std::string body = (dev_branch_modal_step_ == 1)
+        ? nocturne::i18n::tr_fmt("launcher.updates.dev_warn1_body",
+            "You are about to opt into the '{0}' developer testing branch.\n\n"
+            "- Expect features to break often and constant untested commits.\n"
+            "- Updates compile locally on your PC (no GitHub Actions binaries; first switch may download the portable compiler toolchain and take several minutes).\n"
+            "- Switching branches automatically soft-cleans stale source files (your saves, games, keys.ini, and mods are preserved).\n"
+            "- You can switch back to Stable (main) or Nightly anytime for a fast prebuilt restore.",
+            {dev_branch_pending_})
+        : nocturne::i18n::tr_fmt("launcher.updates.dev_warn2_body",
+            "Final confirmation for '{0}':\n\n"
+            "There is NO support for developer testing branches. This is strictly if you want to preview work in progress.\n\n"
+            "Proceed and switch your Update Channel to '{0}'?",
+            {dev_branch_pending_});
+
+    draw_text(rt, body, fmt_body_,
+              D2D1::RectF(box.left + 22.0f, box.top + 58.0f, box.right - 22.0f, box.bottom - 72.0f),
+              pal.text, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_NEAR, false);
+
+    const float btn_y = box.bottom - 56.0f;
+    const float btn_w = (mw - 60.0f) * 0.5f;
+    const D2D1_RECT_F r_cancel{box.left + 22.0f, btn_y, box.left + 22.0f + btn_w, btn_y + 38.0f};
+    const D2D1_RECT_F r_accept{box.right - 22.0f - btn_w, btn_y, box.right - 22.0f, btn_y + 38.0f};
+
+    draw_button(rt, "devm_cancel", r_cancel,
+                nocturne::i18n::tr("launcher.updates.dev_cancel", "Cancel (Stay Safe)"),
+                pal.card_hover, pal.border_hi, pal.text, false, [this]() {
+                    audio_.play(SoundCue::Click);
+                    dev_branch_modal_step_ = 0;
+                    dev_branch_pending_.clear();
+                });
+    register_tooltip(r_cancel, nocturne::i18n::tr("launcher.updates.dev_cancel_tip", "Cancel and keep your current release channel."));
+
+    const std::string accept_lbl = (dev_branch_modal_step_ == 1)
+        ? nocturne::i18n::tr("launcher.updates.dev_continue", "I Understand, Continue")
+        : nocturne::i18n::tr_fmt("launcher.updates.dev_confirm", "Yes, Opt Into {0}", {dev_branch_pending_});
+    draw_button(rt, "devm_accept", r_accept, accept_lbl,
+                with_a(pal.accent_crimson, 0.78f), pal.warn, pal.text, true, [this]() {
+                    audio_.play(SoundCue::Click);
+                    if (dev_branch_modal_step_ == 1) {
+                        dev_branch_modal_step_ = 2;
+                    } else {
+                        const std::string chosen = dev_branch_pending_;
+                        dev_branch_modal_step_ = 0;
+                        dev_branch_pending_.clear();
+                        apply_update_channel(chosen, true);
+                    }
+                });
+    register_tooltip(r_accept, (dev_branch_modal_step_ == 1)
+        ? nocturne::i18n::tr("launcher.updates.dev_continue_tip", "Proceed to the final confirmation prompt.")
+        : nocturne::i18n::tr("launcher.updates.dev_confirm_tip", "Confirm opting into this unsupported developer branch (local compile required)."));
 }
 
 void LauncherApp::render_updates_view(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Palette &pal) {
@@ -1240,10 +1380,12 @@ void LauncherApp::render_updates_view(ID2D1RenderTarget *rt, D2D1_RECT_F area, c
         std::lock_guard<std::mutex> lk(update_mu_);
         uinfo = update_info_;
     }
-    const bool is_nightly = (global_cfg_.update_channel == "nightly");
+    const std::string cur_ch = nocturne::build_stamp::canonical_channel(global_cfg_.update_channel);
+    const bool is_nightly = (cur_ch == "nightly");
+    const bool is_dev = nocturne::build_stamp::is_dev_channel(cur_ch);
 
     const float y = y0 + 46.0f;
-    const float panel_h = std::max(360.0f, area.bottom - y - 22.0f);
+    const float panel_h = std::max(380.0f, area.bottom - y - 22.0f);
     const float left_w = std::floor((w - 16.0f) * 0.56f);
     const float right_x = x + left_w + 16.0f;
     const float right_w = w - left_w - 16.0f;
@@ -1252,8 +1394,8 @@ void LauncherApp::render_updates_view(ID2D1RenderTarget *rt, D2D1_RECT_F area, c
     if (ID2D1SolidColorBrush *b = solid_brush(rt, pal.card_bg)) {
         rt->FillRoundedRectangle(D2D1::RoundedRect(uc, 11, 11), b);
     }
-    if (ID2D1SolidColorBrush *b = solid_brush(rt, with_a(pal.border, 0.55f))) {
-        rt->DrawRoundedRectangle(D2D1::RoundedRect(uc, 11, 11), b, 1.0f);
+    if (ID2D1SolidColorBrush *b = solid_brush(rt, with_a(is_dev ? pal.warn : pal.border, is_dev ? 0.85f : 0.55f))) {
+        rt->DrawRoundedRectangle(D2D1::RoundedRect(uc, 11, 11), b, is_dev ? 1.5f : 1.0f);
     }
     draw_text(rt, nocturne::i18n::tr("launcher.updates.channel_hdr", "RELEASE CHANNEL & GITHUB BUILD STATUS"),
               fmt_pill_, D2D1::RectF(uc.left + 16, uc.top + 14, uc.right - 16, uc.top + 30), pal.accent);
@@ -1263,29 +1405,43 @@ void LauncherApp::render_updates_view(ID2D1RenderTarget *rt, D2D1_RECT_F area, c
                        nocturne::i18n::tr("launcher.updates.channel_label", "Update Channel"),
                        {nocturne::i18n::tr("launcher.updates.stable", "Stable (main)"),
                         nocturne::i18n::tr("launcher.updates.nightly", "Nightly (Opt-In)")},
-                       is_nightly ? 1 : 0, pal, [this](int idx) {
+                       is_dev ? -1 : (is_nightly ? 1 : 0), pal, [this](int idx) {
                            const std::string next = (idx == 1) ? "nightly" : "main";
-                           if (global_cfg_.update_channel != next) {
-                               global_cfg_.update_channel = next;
-                               save_global_config(state_.paths.root_dir, global_cfg_);
-                               std::error_code ec;
-                               const std::filesystem::path sr = state_.paths.scripts_root.empty() ? state_.paths.root_dir : state_.paths.scripts_root;
-                               if (std::filesystem::is_regular_file(state_.paths.update_script, ec)) {
-                                   const std::filesystem::path py = sr / "tools" / "portable" / "python" / "python.exe";
-                                   const std::wstring py_exe = std::filesystem::is_regular_file(py, ec) ? py.wstring() : L"python.exe";
-                                   const std::wstring params = L"\"" + state_.paths.update_script.wstring() + L"\" --set-channel " +
-                                                               (next == "nightly" ? L"nightly" : L"main");
-                                   ShellExecuteW(nullptr, L"open", py_exe.c_str(), params.c_str(), sr.c_str(), SW_HIDE);
-                               }
-                               show_toast(next == "nightly" ? "Opted into Nightly — checking GitHub..." : "Switched to Stable (main) — checking GitHub...");
-                               start_update_check();
-                           }
+                           apply_update_channel(next, true);
                        });
-    uy += 62.0f;
-    draw_text(rt, is_nightly
-                      ? nocturne::i18n::tr("launcher.updates.nightly_desc", "Nightly receives the latest Koudelka, SH1/SH3, and Launcher updates as soon as they pass CI.")
-                      : nocturne::i18n::tr("launcher.updates.stable_desc", "Stable tracks verified main-branch releases. Opt into Nightly anytime for early fixes."),
-              fmt_small_, D2D1::RectF(uc.left + 18, uy, uc.right - 18, uy + 28), pal.text_dim,
+    register_tooltip(D2D1::RectF(uc.left + 12, uy, uc.right - 12, uy + 44.0f),
+                     nocturne::i18n::tr("launcher.updates.channel_tip",
+                         "Switch between Stable (main) and Nightly prebuilt releases anytime. Switching back from a dev branch restores prebuilt binaries."));
+    uy += 56.0f;
+
+    if (global_cfg_.experimental_beta) {
+        const int dev_idx = (cur_ch == "NfgOdin") ? 1 : ((cur_ch == "NfgAnarchy") ? 2 : 0);
+        draw_segmented_row(rt, "upd_dev_chan", uc.left + 12, uy, left_w - 24,
+                           nocturne::i18n::tr("launcher.updates.dev_branch_label", "[BETA] Dev Branch (Local Build)"),
+                           {nocturne::i18n::tr("launcher.updates.dev_off", "Off"), "NfgOdin", "NfgAnarchy"},
+                           dev_idx, pal, [this](int idx) {
+                               if (idx == 0) {
+                                   if (nocturne::build_stamp::is_dev_channel(global_cfg_.update_channel)) {
+                                       apply_update_channel("nightly", true);
+                                   }
+                               } else {
+                                   request_dev_branch_switch(idx == 1 ? "NfgOdin" : "NfgAnarchy");
+                               }
+                           });
+        register_tooltip(D2D1::RectF(uc.left + 12, uy, uc.right - 12, uy + 44.0f),
+                         nocturne::i18n::tr("launcher.updates.dev_branch_tip",
+                             "[BETA] Opt into an untested developer branch (NfgOdin or NfgAnarchy). Compiles locally on your PC, breaks often, and receives zero support."));
+        uy += 56.0f;
+    }
+
+    const std::string ch_desc = is_dev
+        ? nocturne::i18n::tr_fmt("launcher.updates.dev_desc",
+            "DEV BRANCH ({0}): Untested WIP builds compiled locally on your PC. Expect breakage; no support. Switch to Stable or Nightly anytime.", {cur_ch})
+        : (is_nightly
+            ? nocturne::i18n::tr("launcher.updates.nightly_desc", "Nightly receives the latest Koudelka, SH1/SH3, and Launcher updates as soon as they pass CI.")
+            : nocturne::i18n::tr("launcher.updates.stable_desc", "Stable tracks verified main-branch releases. Opt into Nightly anytime for early fixes."));
+    draw_text(rt, ch_desc,
+              fmt_small_, D2D1::RectF(uc.left + 18, uy, uc.right - 18, uy + 32), is_dev ? pal.warn : pal.text_dim,
               DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_NEAR, false);
     uy += 38.0f;
 
@@ -1378,12 +1534,26 @@ void LauncherApp::render_updates_view(ID2D1RenderTarget *rt, D2D1_RECT_F area, c
                     audio_.play(SoundCue::TabSwitch);
                     open_setup_wizard(-1);
                 });
+    ay += 52.0f;
+
+    if (global_cfg_.experimental_beta) {
+        draw_toggle_row(rt, "upd_clean_build", ac.left + 16, ay, bw,
+                        nocturne::i18n::tr("launcher.updates.clean_build_label", "Clean Build Cache on Update (Opt-In)"),
+                        nocturne::i18n::tr("launcher.updates.clean_build_sub", "Wipes build/engine before local compile (saves, games & mods stay untouched)"),
+                        clean_build_on_update_, pal, [this](bool v) {
+                            clean_build_on_update_ = v;
+                        });
+        register_tooltip(D2D1::RectF(ac.left + 16, ay, ac.left + 16 + bw, ay + 44.0f),
+                         nocturne::i18n::tr("launcher.updates.clean_build_tip",
+                             "Branch switches automatically soft-clean stale source files. Enable this opt-in to also wipe build/engine for a completely fresh local compile (preserves saves, games, keys.ini, and mods)."));
+    }
 }
 
 void LauncherApp::start_quick_update() {
     std::error_code ec;
-    const std::string ch = (global_cfg_.update_channel == "nightly") ? "nightly" : "main";
-    const std::wstring wch = (ch == "nightly") ? L"nightly" : L"main";
+    const std::string ch = nocturne::build_stamp::canonical_channel(global_cfg_.update_channel);
+    const std::wstring wch = utf8_to_wide(ch);
+    const bool clean_build = clean_build_on_update_;
     const std::filesystem::path sr = state_.paths.scripts_root.empty() ? state_.paths.root_dir : state_.paths.scripts_root;
 
     if (!std::filesystem::is_regular_file(state_.paths.update_script, ec)) {
@@ -1427,7 +1597,7 @@ void LauncherApp::start_quick_update() {
         std::filesystem::temp_directory_path(ec) / ("nocturne_upd_stage_" + std::to_string(my_pid));
     HWND target_hwnd = hwnd_;
 
-    quick_upd_thread_ = std::thread([this, sr, py_exe, script, wch, self_exe, my_pid, stage_dir, target_hwnd]() {
+    quick_upd_thread_ = std::thread([this, sr, py_exe, script, wch, clean_build, self_exe, my_pid, stage_dir, target_hwnd]() {
         std::error_code tec;
         std::filesystem::remove_all(stage_dir, tec);
         std::filesystem::create_directories(stage_dir, tec);
@@ -1448,6 +1618,7 @@ void LauncherApp::start_quick_update() {
 
         std::wstring cmd = L"\"" + py_exe + L"\" -X utf8 -u \"" + script.wstring() +
                            L"\" --stage-update --channel " + wch +
+                           (clean_build ? L" --clean-build" : L"") +
                            L" --stage-dir \"" + stage_dir.wstring() + L"\"";
         STARTUPINFOW si{};
         si.cb = sizeof(si);
@@ -1553,6 +1724,7 @@ void LauncherApp::start_quick_update() {
         Sleep(180);
         std::wstring swap_params = L"-X utf8 \"" + script.wstring() +
                                    L"\" --self-update --relaunch --channel " + wch +
+                                   (clean_build ? L" --clean-build" : L"") +
                                    L" --staged-dir \"" + stage_dir.wstring() + L"\"" +
                                    L" --wait-pid " + std::to_wstring(my_pid);
         if (!self_exe.empty()) {
