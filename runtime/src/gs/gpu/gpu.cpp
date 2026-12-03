@@ -4951,16 +4951,17 @@ void draw(const State &st, const Vertex *v, int count) {
         const std::uint32_t ztst = (setup[7] >> 8) & 3u;
         const bool zwrite_flag = zte_flag && (ztst >= 2u) && !(flags & 32u);
         bool has_perspective_q = false;
-        if ((flags & 2u) && zte_flag && ztst >= 2u && prim != 6 && !fst) {
+        if ((flags & 2u) && prim != 6 && !fst) {
             for (int i = 0; i < count; ++i) {
-                if (v[i].q > 0.0f && std::fabs(v[i].q - 1.0f) > 1e-3f) {
+                if (std::isfinite(v[i].q) && v[i].q > 1e-6f && std::fabs(v[i].q - 1.0f) > 1e-3f) {
                     has_perspective_q = true;
                     break;
                 }
             }
         }
         const bool is_3d_depth = zwrite_flag || has_perspective_q;
-        if (!is_3d_depth || prim == 6 || fst) {
+        const bool is_3d_sprite = (prim == 6) && !fst && zwrite_flag;
+        if (!is_3d_depth || (prim == 6 && !is_3d_sprite) || fst) {
             float rminx = sx(v[0]), rmaxx = rminx, rminy = sy(v[0]), rmaxy = rminy;
             for (int i = 1; i < count; ++i) {
                 const float px = sx(v[i]), py = sy(v[i]);
@@ -4987,25 +4988,46 @@ void draw(const State &st, const Vertex *v, int count) {
                      (prim == 6 && rminy <= 2.0f && rmaxy >= 220.0f && (rmaxx - rminx) >= 31.0f));
                 if (!is_fullscreen_fill) {
                     if (hide_hud) return;
-                    const float center_vx = static_cast<float>(ofx) + (fb_w * 0.5f) * 16.0f;
-                    for (int i = 0; i < count; ++i) {
-                        v_hud_scaled[i] = v[i];
-                        const float dx = static_cast<float>(v[i].x) - center_vx;
-                        const long scaled_x = std::lround(center_vx + dx * hud_scale);
-                        v_hud_scaled[i].x = static_cast<std::uint32_t>(std::clamp<long>(scaled_x, 0L, 0xFFFFL));
+                    // Shadow Hearts 1 battle target-selection arrows (prim=3, untextured, near-plane z=0xFFFF0)
+                    // are already projected through the Hor+ 3D view-screen matrix. Scaling them around screen
+                    // center would double-scale their X offset off the enemy; scale their width locally around
+                    // their world-projected tip instead so they stay both dead-center on the target and unstretched.
+                    const bool is_sh1_world_target_marker =
+                        ps2::sh1_battle_active() && prim == 3u && !(flags & 2u) && !fst && count == 3 &&
+                        v[0].z == 0xFFFF0u && v[1].z == 0xFFFF0u && v[2].z == 0xFFFF0u;
+                    if (is_sh1_world_target_marker) {
+                        const float min_vx = static_cast<float>(std::min({v[0].x, v[1].x, v[2].x}));
+                        const float max_vx = static_cast<float>(std::max({v[0].x, v[1].x, v[2].x}));
+                        const float anchor_vx = (v[0].x == v[1].x) ? static_cast<float>(v[1].x)
+                                                                   : (min_vx + max_vx) * 0.5f;
+                        for (int i = 0; i < count; ++i) {
+                            v_hud_scaled[i] = v[i];
+                            const float dx = static_cast<float>(v[i].x) - anchor_vx;
+                            const long scaled_x = std::lround(anchor_vx + dx * hud_scale);
+                            v_hud_scaled[i].x = static_cast<std::uint32_t>(std::clamp<long>(scaled_x, 0L, 0xFFFFL));
+                        }
+                        v = v_hud_scaled;
+                    } else {
+                        const float center_vx = static_cast<float>(ofx) + (fb_w * 0.5f) * 16.0f;
+                        for (int i = 0; i < count; ++i) {
+                            v_hud_scaled[i] = v[i];
+                            const float dx = static_cast<float>(v[i].x) - center_vx;
+                            const long scaled_x = std::lround(center_vx + dx * hud_scale);
+                            v_hud_scaled[i].x = static_cast<std::uint32_t>(std::clamp<long>(scaled_x, 0L, 0xFFFFL));
+                        }
+                        if (count == 2 && v[0].x != v[1].x && v_hud_scaled[0].x == v_hud_scaled[1].x) {
+                            v_hud_scaled[1].x += (v[1].x > v[0].x) ? 16 : -16;
+                        }
+                        // Scale sub-screen horizontal SCISSOR bounds in lockstep so off-center scissored
+                        // UI/text widgets aren't clipped when their vertices are pillar-anchored inward.
+                        if (scax0 > 0 || scax1 < static_cast<int>(fb_w) - 1) {
+                            const float cx = fb_w * 0.5f;
+                            eff_scax0 = std::clamp<int>(static_cast<int>(std::floor(cx + (static_cast<float>(scax0) - cx) * hud_scale)), 0, 2047);
+                            eff_scax1 = std::clamp<int>(static_cast<int>(std::ceil(cx + (static_cast<float>(scax1 + 1) - cx) * hud_scale)) - 1, eff_scax0, 2047);
+                            eff_scissor_x = static_cast<std::uint32_t>(eff_scax0) | (static_cast<std::uint32_t>(eff_scax1) << 16);
+                        }
+                        v = v_hud_scaled;
                     }
-                    if (count == 2 && v[0].x != v[1].x && v_hud_scaled[0].x == v_hud_scaled[1].x) {
-                        v_hud_scaled[1].x += (v[1].x > v[0].x) ? 16 : -16;
-                    }
-                    // Scale sub-screen horizontal SCISSOR bounds in lockstep so off-center scissored
-                    // UI/text widgets aren't clipped when their vertices are pillar-anchored inward.
-                    if (scax0 > 0 || scax1 < static_cast<int>(fb_w) - 1) {
-                        const float cx = fb_w * 0.5f;
-                        eff_scax0 = std::clamp<int>(static_cast<int>(std::floor(cx + (static_cast<float>(scax0) - cx) * hud_scale)), 0, 2047);
-                        eff_scax1 = std::clamp<int>(static_cast<int>(std::ceil(cx + (static_cast<float>(scax1 + 1) - cx) * hud_scale)) - 1, eff_scax0, 2047);
-                        eff_scissor_x = static_cast<std::uint32_t>(eff_scax0) | (static_cast<std::uint32_t>(eff_scax1) << 16);
-                    }
-                    v = v_hud_scaled;
                 }
             }
         }

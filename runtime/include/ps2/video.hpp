@@ -76,6 +76,7 @@ void bind_game_dll_60fps_flag(volatile std::uint8_t *flag);
 bool photo_hide_hud_active();
 float hud_pillar_scale();
 bool sh1_2d_field_active();
+bool sh1_battle_active();
 bool deinterlace_active();
 std::int32_t lod_bias_fixed();
 bool force_bilinear_3d_active();

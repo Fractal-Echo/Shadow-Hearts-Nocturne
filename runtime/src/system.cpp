@@ -126,18 +126,22 @@ std::mutex g_video_params_mutex;
 VideoParams g_video_params;
 std::atomic<bool> g_fmv_active{false};
 std::atomic<bool> g_sh1_2d_field_active{false};
+std::atomic<bool> g_sh1_battle_active{false};
 
 void refresh_sh1_2d_field_state() {
     if (load<std::uint32_t>(g_ram + 0x00202E28u) == 0x46007E86u &&
         load<std::uint32_t>(g_ram + 0x00202E34u) == 0x4613AD43u) {
-        // Shadow Hearts (SLUS-20347) 2D pre-rendered field room detection (matches recomp/codegen.cpp):
-        // pUnique__6CField (0x004D6CC8) != 0, btl__7CBattle (0x004D6BBC) == 0, sys__8C3DEvent (0x004D6C50) == 0.
+        // Shadow Hearts (SLUS-20347) 2D pre-rendered field room & 3D battle detection (matches recomp/codegen.cpp):
+        // pUnique__6CField (0x004D6CC8), btl__7CBattle (0x004D6BBC), sys__8C3DEvent (0x004D6C50).
+        const bool in_battle = (load<std::uint32_t>(g_ram + 0x004D6BBCu) != 0u);
         const bool in_2d_field = (load<std::uint32_t>(g_ram + 0x004D6CC8u) != 0u) &&
-                                 (load<std::uint32_t>(g_ram + 0x004D6BBCu) == 0u) &&
+                                 !in_battle &&
                                  (load<std::uint32_t>(g_ram + 0x004D6C50u) == 0u);
         g_sh1_2d_field_active.store(in_2d_field, std::memory_order_relaxed);
+        g_sh1_battle_active.store(in_battle, std::memory_order_relaxed);
     } else {
         g_sh1_2d_field_active.store(false, std::memory_order_relaxed);
+        g_sh1_battle_active.store(false, std::memory_order_relaxed);
     }
 }
 std::uint64_t g_last_ipu_cmds = 0;
@@ -645,6 +649,10 @@ bool sh1_2d_field_active() {
     return g_sh1_2d_field_active.load(std::memory_order_relaxed);
 }
 
+bool sh1_battle_active() {
+    return g_sh1_battle_active.load(std::memory_order_relaxed);
+}
+
 bool deinterlace_active() {
     return g_deinterlace_active.load(std::memory_order_relaxed);
 }
@@ -1016,6 +1024,7 @@ void boot(std::uint32_t entry, const std::vector<std::string> &args) {
     g_fmv_hold_frames = 0;
     g_fmv_active.store(false, std::memory_order_relaxed);
     g_sh1_2d_field_active.store(false, std::memory_order_relaxed);
+    g_sh1_battle_active.store(false, std::memory_order_relaxed);
     hw::reset();
     kernel::reset();
     if (!g_options.disc_path.empty() && (!g_options.disc_program || !disc::is_open()) && !disc::open(g_options.disc_path))

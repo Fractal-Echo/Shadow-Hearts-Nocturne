@@ -125,6 +125,7 @@ int main() {
             std::memcpy(ps2::g_ram + 0x004D6C50u, &zero,  4);
             ps2::set_video_params(sh1_vp);
             check(ps2::sh1_2d_field_active(), "SH1 2D field: detected");
+            check(!ps2::sh1_battle_active(), "SH1 2D field: battle flag inactive");
             check(std::fabs(ps2::effective_present_aspect(sh1_vp) - (21.0f / 9.0f)) < 1e-5f,
                   "SH1 2D field (21:9, hud_anchor=0): honors chosen 21:9 aspect ratio");
             sh1_vp.hud_anchor_mode = 1;  // Ultrawide Only
@@ -134,12 +135,28 @@ int main() {
             sh1_vp.aspect_mode = 2;  // Stretch opt-in
             check(std::fabs(ps2::effective_present_aspect(sh1_vp, 21.0f / 9.0f) - (21.0f / 9.0f)) < 1e-5f,
                   "SH1 2D field (Stretch): honors Stretch opt-in");
+
+            // Issue #22 Comment 4 regression: SH1 3D battle detection (btl__7CBattle != 0)
+            // must mark sh1_battle_active() so world-projected z=0xFFFF0 target arrows stay
+            // anchored to their 3D target while expanding the 3D battle viewport to full 21:9.
+            sh1_vp.aspect_mode = 5;  // 21:9
+            sh1_vp.hud_anchor_mode = 1;
+            std::memcpy(ps2::g_ram + 0x004D6BBCu, &one, 4);
+            ps2::set_video_params(sh1_vp);
+            check(!ps2::sh1_2d_field_active(), "SH1 3D battle: 2D field flag inactive");
+            check(ps2::sh1_battle_active(), "SH1 3D battle: battle flag active");
+            check(std::fabs(ps2::effective_present_aspect(sh1_vp) - (21.0f / 9.0f)) < 1e-5f,
+                  "SH1 3D battle (21:9, hud_anchor=1): expands to full 21:9");
+            check(std::fabs(ps2::hud_pillar_scale() - ((4.0f / 3.0f) / (21.0f / 9.0f))) < 1e-5f,
+                  "SH1 3D battle (21:9, hud_anchor=1): HUD pillar scale active (4/7)");
+
             std::memcpy(ps2::g_ram + 0x00202E28u, &old_sig0, 4);
             std::memcpy(ps2::g_ram + 0x00202E34u, &old_sig1, 4);
             std::memcpy(ps2::g_ram + 0x004D6CC8u, &old_uniq, 4);
             std::memcpy(ps2::g_ram + 0x004D6BBCu, &old_btl,  4);
             std::memcpy(ps2::g_ram + 0x004D6C50u, &old_ev,   4);
             ps2::set_video_params(vp);
+            check(!ps2::sh1_battle_active(), "Non-SH1 title: battle flag inactive");
         }
     }
 
