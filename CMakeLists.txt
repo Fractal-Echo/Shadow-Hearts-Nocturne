@@ -333,7 +333,8 @@ if(EMSCRIPTEN OR EXISTS "${PS2_WGPU_DIR}/lib/libwgpu_native.a")
         DEPENDS runtime/src/gs/gpu/blit.wgsl cmake/embed.cmake)
     # The experimental hardware drawing path (hwdraw*, hwcache*, hwstat*): off unless PS2_GPU_HW=1 is set. The browser build
     # compiles the three files as empty stubs and embeds none of its shaders.
-    set(PS2_HW_SOURCES runtime/src/gs/gpu/hwdraw.cpp runtime/src/gs/gpu/hwstat.cpp runtime/src/gs/gpu/hwcache.cpp)
+    # NFG-HWGS (nfg_hwgs*): standalone [BETA] hardware GS path off unless NFG_HWGS=1 is set.
+    set(PS2_HW_SOURCES runtime/src/gs/gpu/hwdraw.cpp runtime/src/gs/gpu/hwstat.cpp runtime/src/gs/gpu/hwcache.cpp runtime/src/gs/gpu/nfg_hwgs.cpp)
     if(NOT EMSCRIPTEN)
         set(PS2_HW_WGSL "${CMAKE_BINARY_DIR}/hw_wgsl.cpp")
         add_custom_command(OUTPUT "${PS2_HW_WGSL}"
@@ -347,7 +348,11 @@ if(EMSCRIPTEN OR EXISTS "${PS2_WGPU_DIR}/lib/libwgpu_native.a")
         add_custom_command(OUTPUT "${PS2_HW_SYNC_WGSL}"
             COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_SOURCE_DIR}/runtime/src/gs/gpu/hwdraw_sync.wgsl -DOUT=${PS2_HW_SYNC_WGSL} -DNAME=kHwSyncShader -P ${CMAKE_SOURCE_DIR}/cmake/embed.cmake
             DEPENDS runtime/src/gs/gpu/hwdraw_sync.wgsl cmake/embed.cmake)
-        list(APPEND PS2_HW_SOURCES "${PS2_HW_WGSL}" "${PS2_HW_SYNC_WGSL}" "${PS2_CACHE_WGSL}")
+        set(PS2_NFG_HWGS_WGSL "${CMAKE_BINARY_DIR}/nfg_hwgs_wgsl.cpp")
+        add_custom_command(OUTPUT "${PS2_NFG_HWGS_WGSL}"
+            COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_SOURCE_DIR}/runtime/src/gs/gpu/nfg_hwgs.wgsl -DOUT=${PS2_NFG_HWGS_WGSL} -DNAME=kNfgHwgsShader -P ${CMAKE_SOURCE_DIR}/cmake/embed.cmake
+            DEPENDS runtime/src/gs/gpu/nfg_hwgs.wgsl cmake/embed.cmake)
+        list(APPEND PS2_HW_SOURCES "${PS2_HW_WGSL}" "${PS2_HW_SYNC_WGSL}" "${PS2_CACHE_WGSL}" "${PS2_NFG_HWGS_WGSL}")
     endif()
     if(NOT PS2_PREBUILT)
         target_sources(ps2runtime PRIVATE runtime/src/gs/gpu/gpu.cpp runtime/src/gs/gpu/tex_pack.cpp runtime/src/gs/gpu/tiles.cpp "${PS2_GS_WGSL}" "${PS2_BLIT_WGSL}" ${PS2_HW_SOURCES})
@@ -1135,6 +1140,14 @@ if(NOT EMSCRIPTEN)
         target_include_directories(nfg_memcard_test PRIVATE launcher)
         target_compile_options(nfg_memcard_test PRIVATE -Wall -Wextra)
         add_test(NAME nfg_memcard_test COMMAND nfg_memcard_test)
+
+        add_executable(nfg_hwgs_test EXCLUDE_FROM_ALL
+            tests/nfg_hwgs_test.cpp
+            runtime/src/gs/gpu/nfg_hwgs.cpp
+            runtime/src/os.cpp)
+        target_include_directories(nfg_hwgs_test PRIVATE runtime/src/gs/gpu runtime/include)
+        target_compile_options(nfg_hwgs_test PRIVATE -Wall -Wextra)
+        add_test(NAME nfg_hwgs_test COMMAND nfg_hwgs_test)
     endif()
 
     # Enable ThinLTO on core runtime & engine targets only (keeps ps2_game_dll / psx_game_dll fast & low-RAM to link)

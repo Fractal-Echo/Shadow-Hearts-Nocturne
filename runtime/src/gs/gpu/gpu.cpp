@@ -1,5 +1,6 @@
 #include "gpu.hpp"
 #include "hwdraw.hpp"
+#include "nfg_hwgs.hpp"
 #include "overlay.hpp"
 #include "setup.hpp"
 #include "tex_pack.hpp"
@@ -2459,6 +2460,18 @@ void flush_batch() {
             return;
         }
         hw::live_painter(lb);
+    }
+    if (nfg_hwgs::active() && !b.setups.empty()) {
+        const Range fb = region(b.fbp, b.fbw, b.fpsm, b.minx, b.miny, b.maxx, b.maxy);
+        bool overlaps_fb = false;
+        for (const Range &tr : g_batch_reads) {
+            if (tr.overlaps(fb.lo, fb.hi)) {
+                overlaps_fb = true;
+                break;
+            }
+        }
+        const auto cls = nfg_hwgs::classify_setup(b.setups.data(), b.prims[1] & kKindMask, overlaps_fb);
+        nfg_hwgs::record_batch(cls, prims);
     }
     // The tile lists (tiles.cpp): which tiles every shape touches, and the table and lists the raster program reads. On a threaded run the helper builds them
     // while this thread goes on with the batch, and finish_tiles fills in what they are for (the numbers in the parameter record and the command) when they are
@@ -4948,6 +4961,10 @@ bool init(Mode m) {
             g_live = hw::live_init(hc);
         }
     }
+    if (nfg_hwgs::enabled() && !g_live && !g_bench.configured) {
+        nfg_hwgs::Context nhc{g_device, g_queue, g_vram, g_tables, g_clut, g_scale, nfg_hwgs::requested_msaa()};
+        nfg_hwgs::init(nhc);
+    }
     g_mode = m;
     g_current_mode = m;
     return true;
@@ -5782,6 +5799,10 @@ void write_state(const std::vector<std::uint32_t> &vram, std::uint32_t scale, co
 void stats() {
     if (g_mode == Mode::off) return;
     if (g_live) hw::live_stats();
+    if (nfg_hwgs::active()) {
+        nfg_hwgs::report();
+        nfg_hwgs::shutdown();
+    }
     if (tiles::owner()) finish_tiles(true);  // the lists of the batches that were flushed but not submitted yet count in the fingerprint below; not from the emulation thread,
                                              // which calls this at the end of a run while the window thread may still be placing jobs (a crash at the end, 2026-11-11)
     tiles::report();
