@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 namespace {
 
@@ -118,6 +119,50 @@ int main() {
           "Stats shape counts match");
     check(s.fallback_by_reason[static_cast<std::size_t>(FallbackReason::SelfReadColor)] == 100,
           "Fallback reason counter matches");
+
+    // 8. Pure CPU vertex unpacker (triangle + sprite records)
+    {
+        auto f2bits = [](float f) {
+            std::uint32_t bits = 0;
+            std::memcpy(&bits, &f, sizeof(bits));
+            return bits;
+        };
+        auto st = make_setup();
+        st[23] = 0x00FFFFFFu;  // Z24 max
+
+        std::array<std::uint32_t, 56> prims{};
+        // Prim 0: Triangle (kind=0)
+        prims[0] = 0u;
+        prims[1] = 0u;
+        prims[4] = f2bits(10.0f); prims[5] = f2bits(20.0f);
+        prims[6] = f2bits(30.0f); prims[7] = f2bits(40.0f);
+        prims[8] = f2bits(50.0f); prims[9] = f2bits(60.0f);
+        prims[11] = 0x0080FF00u;  // fog: 0, 255, 128
+        prims[12] = 0x800000FFu;  // v0 RGBA = (255,0,0,128)
+        prims[13] = 0x8000FF00u;  // v1 RGBA = (0,255,0,128)
+        prims[14] = 0x80FF0000u;  // v2 RGBA = (0,0,255,128)
+        prims[15] = f2bits(16.0f); prims[16] = f2bits(32.0f); prims[17] = f2bits(1.0f);
+        prims[24] = 0x00FFFFFFu;  // z0 = max -> 1.0f
+
+        // Prim 1: Sprite (kind=1)
+        const std::size_t off = 28u;
+        prims[off + 0] = 0u;
+        prims[off + 1] = 1u;
+        prims[off + 4] = f2bits(100.0f); prims[off + 5] = f2bits(200.0f);
+        prims[off + 6] = f2bits(64.0f);  prims[off + 7] = f2bits(32.0f);
+        prims[off + 13] = 0x80FFFFFFu;  // sprite color from v1
+        prims[off + 15] = f2bits(0.0f);  prims[off + 16] = f2bits(0.0f);  prims[off + 17] = f2bits(1.0f);
+        prims[off + 18] = f2bits(64.0f); prims[off + 19] = f2bits(32.0f); prims[off + 20] = f2bits(1.0f);
+        prims[off + 24] = 0x00800000u;
+
+        std::vector<HwgsVertex> verts;
+        const std::size_t added = unpack_batch_vertices(prims.data(), 2u, st.data(), 40u, verts);
+        check(added == 9u && verts.size() == 9u, "Triangle (3) + Sprite (6) unpacks 9 vertices");
+        check(verts[0].x == 10.0f && verts[0].y == 20.0f && verts[0].z > 0.999f, "Triangle v0 xy/z matches");
+        check(verts[0].r > 0.99f && verts[0].a > 0.99f && verts[0].fog == 0.0f, "Triangle v0 color/fog matches");
+        check(verts[3].x == 100.0f && verts[4].x == 164.0f && verts[5].y == 232.0f, "Sprite corners unpack cleanly");
+        check(verts[8].s == 0.0f && verts[8].t == 32.0f, "Sprite UV interpolates across quad corners");
+    }
 
     if (g_fails == 0) {
         std::printf("nfg_hwgs_test: ALL PASSED\n");

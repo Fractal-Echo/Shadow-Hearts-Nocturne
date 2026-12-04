@@ -2472,6 +2472,9 @@ void flush_batch() {
         }
         const auto cls = nfg_hwgs::classify_setup(b.setups.data(), b.prims[1] & kKindMask, overlaps_fb);
         nfg_hwgs::record_batch(cls, prims);
+        if (cls.route != nfg_hwgs::Route::PainterFallback) {
+            nfg_hwgs::enqueue_batch(cls, b.prims.data(), prims, b.setups.data(), kSetupWords, b.fbp, b.fbw, b.maxx, b.maxy);
+        }
     }
     // The tile lists (tiles.cpp): which tiles every shape touches, and the table and lists the raster program reads. On a threaded run the helper builds them
     // while this thread goes on with the batch, and finish_tiles fills in what they are for (the numbers in the parameter record and the command) when they are
@@ -3290,6 +3293,9 @@ void submit(WGPUTextureView present_view = nullptr) {
         wt::Scope s(wt::kEndPass);
         wgpuComputePassEncoderEnd(pass);
         wgpuComputePassEncoderRelease(pass);
+    }
+    if (nfg_hwgs::active()) {
+        nfg_hwgs::encode_pending(enc);
     }
     if (g_blit_hw.copy_color_pending && g_blit_hw.color_tex[g_blit_hw.copy_color_slot]) {
         WGPUTexelCopyBufferInfo csrc = WGPU_TEXEL_COPY_BUFFER_INFO_INIT;
