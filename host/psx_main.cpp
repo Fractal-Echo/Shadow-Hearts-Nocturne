@@ -923,24 +923,35 @@ int main(int argc, char **argv) {
     } audio_cb_ctx{&sound_pipe, &kdl_chimes};
 
     SDL_AudioSpec want = {}, have = {};
-    want.freq = ps2sound::kRate;
-    want.format = AUDIO_S16LSB;
-    want.channels = 2;
-    want.samples = 1024;
-    want.userdata = &audio_cb_ctx;
-    want.callback = [](void *ud, Uint8 *stream, int len) {
-        auto *ctx = static_cast<PsxAudioCbCtx *>(ud);
-        auto *pcm = reinterpret_cast<std::int16_t *>(stream);
-        const std::size_t frames = static_cast<std::size_t>(len) / (2 * sizeof(std::int16_t));
-        ctx->pipe->render(pcm, frames, steady_seconds());
-        ctx->chimes->mix(pcm, frames);
+    auto open_psx_audio = [&](bool low_lat) -> SDL_AudioDeviceID {
+        want = {};
+        want.freq = ps2sound::kRate;
+        want.format = AUDIO_S16LSB;
+        want.channels = 2;
+        want.samples = low_lat ? 256 : 1024;
+        want.userdata = &audio_cb_ctx;
+        want.callback = [](void *ud, Uint8 *stream, int len) {
+            auto *ctx = static_cast<PsxAudioCbCtx *>(ud);
+            auto *pcm = reinterpret_cast<std::int16_t *>(stream);
+            const std::size_t frames = static_cast<std::size_t>(len) / (2 * sizeof(std::int16_t));
+            ctx->pipe->render(pcm, frames, steady_seconds());
+            ctx->chimes->mix(pcm, frames);
+        };
+        SDL_AudioDeviceID dev = SDL_OpenAudioDevice(
+            cfg.audio_device.empty() ? nullptr : cfg.audio_device.c_str(),
+            0, &want, &have, 0);
+        if (dev != 0) SDL_PauseAudioDevice(dev, 0);
+        return dev;
     };
-    const SDL_AudioDeviceID audio_dev = SDL_OpenAudioDevice(
-        cfg.audio_device.empty() ? nullptr : cfg.audio_device.c_str(),
-        0, &want, &have, 0);
-    if (audio_dev != 0) {
-        SDL_PauseAudioDevice(audio_dev, 0);
-    }
+    SDL_AudioDeviceID audio_dev = open_psx_audio(cfg.experimental_beta != 0 && cfg.low_latency != 0);
+    auto reopen_psx_audio = [&](bool low_lat) {
+        if (audio_dev != 0) {
+            SDL_CloseAudioDevice(audio_dev);
+            audio_dev = 0;
+        }
+        sound_pipe.flush();
+        audio_dev = open_psx_audio(low_lat);
+    };
 
     SDL_GameController *controller = nullptr;
     for (int i = 0; i < SDL_NumJoysticks(); ++i) {
@@ -1539,14 +1550,19 @@ int main(int argc, char **argv) {
                 persist_keys();
                 show_toast(cfg.fast_disc ? "Fast Disc Loading (24x Data): ON" : "Fast Disc Loading: OFF (1x/2x PS1)");
             } else if (row == 2) {
+                const bool prev_low_lat = (cfg.experimental_beta != 0 && cfg.low_latency != 0);
                 cfg.experimental_beta = cfg.experimental_beta ? 0 : 1;
                 const bool now_beta = (cfg.experimental_beta != 0);
+                const bool new_low_lat = now_beta && (cfg.low_latency != 0);
                 keys_text = keymap::with_setting(keys_text, "experimental_beta", now_beta ? "on" : "off");
                 persist_keys();
                 gpu.set_pgxp_enabled((cli_pgxp == 1) ? true : (now_beta && vex.pgxp));
                 sys.set_cpu_clock_mul(now_beta ? cpu_mul_from_idx(vex.kdl_cpu_clock) : 1u);
                 gpu.hdr_mode = now_beta ? std::clamp(vex.hdr_mode, 0, 2) : 0;
                 gpu.fmv_upscale = now_beta ? std::clamp(vex.fmv_upscale, 0, 3) : 0;
+                if (new_low_lat != prev_low_lat) {
+                    reopen_psx_audio(new_low_lat);
+                }
                 if (!now_beta) {
                     turbo_toggle = false;
                     gpu.model_swap_koudelka = nullptr;
@@ -1587,6 +1603,12 @@ int main(int argc, char **argv) {
                 keys_text = keymap::with_setting(keys_text, "turbo_loads", cfg.turbo_loads ? "on" : "off");
                 persist_keys();
                 show_toast(cfg.turbo_loads ? "[BETA] Turbo Load Screens: ON" : "[BETA] Turbo Load Screens: OFF");
+            } else if (beta_on && row == 7) {
+                cfg.low_latency = cfg.low_latency ? 0 : 1;
+                reopen_psx_audio(cfg.low_latency != 0);
+                keys_text = keymap::with_setting(keys_text, "low_latency", cfg.low_latency ? "on" : "off");
+                persist_keys();
+                show_toast(cfg.low_latency ? "[BETA] Low-Latency / Ring Pro: ON" : "[BETA] Low-Latency / Ring Pro: OFF");
             }
         } else if (tab == 6) {  // GAMEPLAY MODS & PER-MOD SETTINGS
             if (mod_settings_idx >= 0 && mod_settings_idx < static_cast<int>(kdl_installed_mods.size())) {
@@ -1879,6 +1901,7 @@ int main(int argc, char **argv) {
         v.disc_count = 4;
         v.turbo_speed = cfg.turbo_speed;
         v.turbo_loads = (cfg.turbo_loads != 0);
+        v.low_latency = (cfg.low_latency != 0);
         v.ps1_pad_modern = vex.kdl_pad_modern;
         v.coop_active = coop_session.active();
         v.coop_is_host = coop_session.is_host();
@@ -2261,9 +2284,12 @@ int main(int argc, char **argv) {
             keys_text = keymap::with_setting(keys_text, "perf_hud", debug_hud::mode_config_value(cfg.perf_hud));
             persist_keys();
             break;
-        case C::reset_graphics:
+        case C::reset_graphics: {
+            const bool prev_low_lat = (cfg.experimental_beta != 0 && cfg.low_latency != 0);
             cfg.experimental_beta = 0;
             cfg.turbo_loads = 0;
+            cfg.low_latency = 0;
+            if (prev_low_lat) reopen_psx_audio(false);
             cfg.brightness = 0; cfg.contrast = 100; cfg.scanlines = 0;
             cfg.anisotropy = 16; cfg.dedither = 1;
             cfg.visual_preset = 0; cfg.fsr_upscale = 0; cfg.cas_sharpen = 0; cfg.aa_mode = 0;
@@ -2283,6 +2309,7 @@ int main(int argc, char **argv) {
             gpu.fsr_upscale = false; gpu.cas_sharpening = false; gpu.fxaa = false;
             keys_text = keymap::with_setting(keys_text, "experimental_beta", "off");
             keys_text = keymap::with_setting(keys_text, "turbo_loads", "off");
+            keys_text = keymap::with_setting(keys_text, "low_latency", "off");
             keys_text = keymap::with_setting(keys_text, "filter_3d", "sharp");
             keys_text = keymap::with_setting(keys_text, "anisotropy", "16");
             keys_text = keymap::with_setting(keys_text, "dedither", "on");
@@ -2307,6 +2334,7 @@ int main(int argc, char **argv) {
             persist_keys();
             show_toast("Reset Koudelka Visuals & Beta to Defaults");
             break;
+        }
         case C::ps1_visual_preset:
             gpu.visual_preset = (gpu.visual_preset + (dir < 0 ? 4 : 1)) % 5;
             keys_text = keymap::with_setting(keys_text, "visual_preset", std::to_string(gpu.visual_preset));
@@ -2385,6 +2413,7 @@ int main(int argc, char **argv) {
         case C::fast_disc:     step_menu_item(5, 1, dir); break;
         case C::turbo_speed:   step_menu_item(5, 4, dir); break;
         case C::turbo_loads:   step_menu_item(5, 6, dir); break;
+        case C::low_latency:   step_menu_item(5, 7, dir); break;
         case C::ps1_pad_modern:step_menu_item(5, 5, dir); break;
         case C::ps1_flush_memcard: activate_menu_item(2, 5); break;
         case C::coop_pass_control:
@@ -2976,6 +3005,11 @@ int main(int argc, char **argv) {
             }
         }
 
+        const bool psx_low_lat = (cfg.experimental_beta != 0 && cfg.low_latency != 0);
+        if (psx_low_lat) {
+            SDL_PumpEvents();
+            SDL_GameControllerUpdate();
+        }
         const std::uint8_t *kb = SDL_GetKeyboardState(nullptr);
         bool combo_now = false;
         if (photo_mode && !menu_open) {
@@ -3688,7 +3722,8 @@ int main(int argc, char **argv) {
                                ui_ptr, ui_w, ui_h, ui_dst_h, ui_dirty,
                                hd_fmv_frame ? hd_fmv_frame->rgba.data() : nullptr,
                                hd_fmv_frame ? static_cast<int>(hd_fmv_frame->width) : 0,
-                               hd_fmv_frame ? static_cast<int>(hd_fmv_frame->height) : 0);
+                               hd_fmv_frame ? static_cast<int>(hd_fmv_frame->height) : 0,
+                               cfg.experimental_beta != 0 && cfg.low_latency != 0);
         } else {
             const bool has_hd_fmv = (hd_fmv_frame && !hd_fmv_frame->rgba.empty() &&
                                      hd_fmv_frame->width > 0 && hd_fmv_frame->height > 0);

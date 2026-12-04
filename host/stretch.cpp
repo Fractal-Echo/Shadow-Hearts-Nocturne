@@ -3,6 +3,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#if defined(__x86_64__) && (defined(__clang__) || defined(__GNUC__))
+#include <immintrin.h>
+#endif
 
 namespace ps2sound {
 
@@ -18,6 +21,82 @@ constexpr float kNearBias = 0.02f;
 std::int16_t to_s16(float v) {
     const long r = std::lrintf(v);
     return static_cast<std::int16_t>(r > 32767 ? 32767 : r < -32768 ? -32768 : r);
+}
+
+#if defined(__x86_64__) && (defined(__clang__) || defined(__GNUC__))
+bool has_avx2_fma() noexcept {
+    static const bool supported = []() {
+        __builtin_cpu_init();
+        return __builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma");
+    }();
+    return supported;
+}
+
+__attribute__((target("avx2,fma")))
+float dot_f32_avx2(const float *a, const float *b, int n) noexcept {
+    __m256 acc = _mm256_setzero_ps();
+    int i = 0;
+    for (; i + 8 <= n; i += 8) {
+        acc = _mm256_fmadd_ps(_mm256_loadu_ps(a + i), _mm256_loadu_ps(b + i), acc);
+    }
+    alignas(32) float tmp[8];
+    _mm256_store_ps(tmp, acc);
+    float sum = tmp[0] + tmp[1] + tmp[2] + tmp[3] + tmp[4] + tmp[5] + tmp[6] + tmp[7];
+    for (; i < n; ++i) sum += a[i] * b[i];
+    return sum;
+}
+
+__attribute__((target("avx2,fma")))
+void dot_energy_f32_avx2(const float *ref, const float *cand, int n, double &dot_out, double &energy_out) noexcept {
+    __m256 acc_dot = _mm256_setzero_ps();
+    __m256 acc_eng = _mm256_setzero_ps();
+    int i = 0;
+    for (; i + 8 <= n; i += 8) {
+        const __m256 r = _mm256_loadu_ps(ref + i);
+        const __m256 c = _mm256_loadu_ps(cand + i);
+        acc_dot = _mm256_fmadd_ps(r, c, acc_dot);
+        acc_eng = _mm256_fmadd_ps(c, c, acc_eng);
+    }
+    alignas(32) float td[8], te[8];
+    _mm256_store_ps(td, acc_dot);
+    _mm256_store_ps(te, acc_eng);
+    double d = 0.0, e = 0.0;
+    for (int k = 0; k < 8; ++k) {
+        d += static_cast<double>(td[k]);
+        e += static_cast<double>(te[k]);
+    }
+    for (; i < n; ++i) {
+        d += static_cast<double>(ref[i]) * static_cast<double>(cand[i]);
+        e += static_cast<double>(cand[i]) * static_cast<double>(cand[i]);
+    }
+    dot_out = d;
+    energy_out = e;
+}
+#endif
+
+float dot_f32_dispatch(const float *a, const float *b, int n) noexcept {
+#if defined(__x86_64__) && (defined(__clang__) || defined(__GNUC__))
+    if (has_avx2_fma()) return dot_f32_avx2(a, b, n);
+#endif
+    float sum = 0.0f;
+    for (int i = 0; i < n; ++i) sum += a[i] * b[i];
+    return sum;
+}
+
+void dot_energy_f32_dispatch(const float *ref, const float *cand, int n, double &dot_out, double &energy_out) noexcept {
+#if defined(__x86_64__) && (defined(__clang__) || defined(__GNUC__))
+    if (has_avx2_fma()) {
+        dot_energy_f32_avx2(ref, cand, n, dot_out, energy_out);
+        return;
+    }
+#endif
+    double dot = 0.0, energy = 0.0;
+    for (int i = 0; i < n; ++i) {
+        dot += static_cast<double>(ref[i]) * cand[i];
+        energy += static_cast<double>(cand[i]) * cand[i];
+    }
+    dot_out = dot;
+    energy_out = energy;
 }
 
 }  // namespace
@@ -139,8 +218,7 @@ bool Stretcher::step(double tempo) {
         std::int64_t best_coarse = 0;
         const std::int64_t positions = (hi - lo) / kDecimate + 1;
         for (std::int64_t p = 0; p < positions; ++p) {
-            float dot = 0;
-            for (int i = 0; i < kCoarseLen; ++i) dot += coarse_ref_[static_cast<std::size_t>(i)] * coarse_cand_[static_cast<std::size_t>(p + i)];
+            const float dot = dot_f32_dispatch(coarse_ref_.data(), coarse_cand_.data() + p, kCoarseLen);
             const float ncc = static_cast<float>(dot / std::sqrt(ref_c * cand_c + 1e-9));
             const float score = ncc - kNearBias * static_cast<float>(std::abs(lo + p * kDecimate - nom)) / kSeek;
             if (score > best_score) {
@@ -158,10 +236,7 @@ bool Stretcher::step(double tempo) {
         auto score_at = [&](std::int64_t q, float &ncc_out) {
             double dot = 0.0, energy = 0.0;
             const float *cand = &mono_[static_cast<std::size_t>(q - lo)];
-            for (int i = 0; i < kHop; ++i) {
-                dot += static_cast<double>(ref_[static_cast<std::size_t>(i)]) * cand[i];
-                energy += static_cast<double>(cand[i]) * cand[i];
-            }
+            dot_energy_f32_dispatch(ref_.data(), cand, kHop, dot, energy);
             ncc_out = static_cast<float>(dot / std::sqrt(ref_energy * energy + 1e-9));
             return ncc_out - kNearBias * static_cast<float>(std::abs(q - nom)) / kSeek;
         };

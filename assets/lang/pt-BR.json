@@ -1154,6 +1154,11 @@
     "qm.tab.postfx": "Post-FX",
     "qm.toast.burst": "{0} CONQUISTAS DESBLOQUEADAS",
     "qm.toast.trophy_unlocked": "TROFÉU DESBLOQUEADO  •  {0}",
-    "qm.toast.unlocked": "{0} DESBLOQUEADO"
+    "qm.toast.unlocked": "{0} DESBLOQUEADO",
+    "qm.controls.low_latency": "Baixa Latencia / Ring Pro",
+    "qm.controls.low_latency_help": "[BETA] Reduz a fila de swapchain para 1 quadro, diminui o buffer de audio (20 ms / 256 amostras) e acelera a leitura de entrada no Anel do Julgamento.",
+    "launcher.settings.low_latency": "Baixa Latencia / Ring Pro",
+    "launcher.settings.low_latency_sub": "Fila de 1 quadro, audio enxuto e leitura rapida de controles",
+    "launcher.settings.low_latency_tip": "[BETA] Baixa Latencia / Ring Pro: reduz a latencia para 1 quadro, diminui o buffer de audio (20 ms / 256 amostras) e melhora a precisao no Anel do Julgamento."
   }
 }

@@ -113,7 +113,8 @@ public:
                         bool linear_filter, float brightness, float contrast, float scanlines,
                         const std::uint32_t *ui_rgba = nullptr, int ui_w = 0, int ui_h = 0,
                         int ui_dst_h = 0, bool ui_dirty = false,
-                        const std::uint32_t *override_rgba = nullptr, int override_w = 0, int override_h = 0) const;
+                        const std::uint32_t *override_rgba = nullptr, int override_w = 0, int override_h = 0,
+                        bool low_latency = false) const;
     bool is_hdr_active() const noexcept;
     bool is_hdr_display_supported() const noexcept;
 

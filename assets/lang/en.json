@@ -1154,6 +1154,11 @@
     "qm.tab.postfx": "Post-FX",
     "qm.toast.burst": "{0} ACHIEVEMENTS UNLOCKED",
     "qm.toast.trophy_unlocked": "TROPHY UNLOCKED  •  {0}",
-    "qm.toast.unlocked": "{0} UNLOCKED"
+    "qm.toast.unlocked": "{0} UNLOCKED",
+    "qm.controls.low_latency": "Low-Latency / Ring Pro",
+    "qm.controls.low_latency_help": "[BETA] Cuts swapchain queue depth to 1, tightens the audio buffer (20 ms / 256 samples), and reduces input polling interval for ultra-crisp Judgment Ring timing.",
+    "launcher.settings.low_latency": "Low-Latency / Ring Pro",
+    "launcher.settings.low_latency_sub": "1-frame swapchain queue, tight audio buffer & fast pad polling",
+    "launcher.settings.low_latency_tip": "[BETA] Low-Latency / Ring Pro: cuts swapchain latency to 1 frame, shrinks audio buffering (20 ms / 256 samples), and reduces input poll delay for responsive Judgment Ring timing."
   }
 }

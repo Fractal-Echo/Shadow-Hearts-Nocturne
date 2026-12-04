@@ -1154,6 +1154,11 @@
     "qm.tab.postfx": "Post-FX",
     "qm.toast.burst": "{0} LOGROS DESBLOQUEADOS",
     "qm.toast.trophy_unlocked": "LOGRO DESBLOQUEADO  •  {0}",
-    "qm.toast.unlocked": "{0} DESBLOQUEADO"
+    "qm.toast.unlocked": "{0} DESBLOQUEADO",
+    "qm.controls.low_latency": "Baja latencia / Ring Pro",
+    "qm.controls.low_latency_help": "[BETA] Reduce la cola de intercambio a 1 fotograma, ajusta el bufer de audio (20 ms / 256 muestras) y acelera el sondeo de entrada para el Anillo del Juicio.",
+    "launcher.settings.low_latency": "Baja latencia / Ring Pro",
+    "launcher.settings.low_latency_sub": "Cola de 1 fotograma, audio ajustado y sondeo rapido",
+    "launcher.settings.low_latency_tip": "[BETA] Baja latencia / Ring Pro: reduce la latencia a 1 fotograma, acorta el bufer de audio (20 ms / 256 muestras) y reduce el retardo de entrada para el Anillo del Juicio."
   }
 }

@@ -830,6 +830,14 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                              nocturne::i18n::tr("launcher.settings.turbo_loads_tip",
                                                 "[BETA] Automatically uncaps frame pacing during pure disc loading bursts and snaps back to 60/50 Hz immediately. Disabled during FMVs, Judgment Rings, and Co-op."));
             cy += 46.0f;
+            draw_toggle_row(rt, "set_low_latency", lx + 6, cy, cw - 12,
+                            "[BETA] " + nocturne::i18n::tr("launcher.settings.low_latency", "Low-Latency / Ring Pro"),
+                            nocturne::i18n::tr("launcher.settings.low_latency_sub", "1-frame swapchain queue, tight audio buffer & fast pad polling"),
+                            state_.settings.low_latency, pal, [this](bool v) { state_.settings.low_latency = v; persist_settings(); });
+            register_tooltip(D2D1::RectF(lx + 6, cy, lx + cw - 6, cy + 44.0f),
+                             nocturne::i18n::tr("launcher.settings.low_latency_tip",
+                                                "[BETA] Low-Latency / Ring Pro: cuts swapchain latency to 1 frame, shrinks audio buffering (20 ms / 256 samples), and reduces input poll delay for responsive Judgment Ring timing."));
+            cy += 46.0f;
             if (!is_ps1) {
                 draw_toggle_row(rt, "set_turbo_ring_pause", lx + 6, cy, cw - 12,
                                 "[BETA] " + nocturne::i18n::tr("launcher.settings.turbo_ring", "Auto-Pause Turbo on Judgment Ring"),

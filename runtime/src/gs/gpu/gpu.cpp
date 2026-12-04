@@ -95,6 +95,8 @@ WGPUSurface g_surface = nullptr;
 WGPUTextureFormat g_surface_format = WGPUTextureFormat_Undefined;
 WGPUPresentMode g_present_mode = WGPUPresentMode_Fifo;
 std::uint32_t g_frame_latency = 0;  // pictures the swap chain may keep in flight; 0 = the library's default (2)
+std::uint32_t g_default_frame_latency = 0;
+std::atomic<bool> g_low_latency_mode{false};
 std::uint32_t g_surface_width = 0, g_surface_height = 0;
 WGPURenderPipeline g_blit = nullptr;
 WGPUBindGroup g_blit_group = nullptr;
@@ -6152,6 +6154,10 @@ bool attach_surface(const SurfaceTarget &target) {
         // Triple-buffered Vulkan swapchain prevents AMD/RDNA scanout acquire stalls (wgpu-native defaults to 2)
         g_frame_latency = 3;
     }
+    g_default_frame_latency = g_frame_latency;
+    if (g_low_latency_mode.load(std::memory_order_relaxed)) {
+        g_frame_latency = 1u;
+    }
     {
         g_supported_present_modes.clear();
         std::string offers;
@@ -7508,6 +7514,17 @@ void set_present_mode(const std::string &mode) {
     g_present_mode = asked;
     configure_surface();
     std::fprintf(stderr, "[gpu] present mode switched live to %s\n", present_mode_name(g_present_mode));
+}
+bool low_latency_enabled() { return g_low_latency_mode.load(std::memory_order_relaxed); }
+void set_low_latency(bool on) {
+    g_low_latency_mode.store(on, std::memory_order_relaxed);
+    const std::uint32_t target = on ? 1u : g_default_frame_latency;
+    if (target == g_frame_latency) return;
+    g_frame_latency = target;
+    if (!g_surface) return;
+    configure_surface();
+    std::fprintf(stderr, "[gpu] low-latency swapchain: %s (frame latency %s)\n",
+                 on ? "ON" : "OFF", g_frame_latency ? std::to_string(g_frame_latency).c_str() : "default");
 }
 bool submit_thread_enabled() { return post::enabled(); }
 void set_submit_thread_enabled(bool on) {

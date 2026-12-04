@@ -36,7 +36,7 @@ enum class Command {
     // Audio Tab
     master_volume, volume_boost, mute, audio_device, audio_stretch, chime_volume, bgm_volume, sfx_volume,
     // Controls Tab & Keys Page
-    fast_disc, switch_disc, autosave, turbo_speed, turbo_loads, turbo_ring_pause, keys, change_keys, key_edit, key_defaults,
+    fast_disc, switch_disc, autosave, turbo_speed, turbo_loads, low_latency, turbo_ring_pause, keys, change_keys, key_edit, key_defaults,
     // Wave E: Live Co-op Controls
     coop_pass_control, coop_resync, coop_slot_1, coop_slot_2, coop_slot_3, coop_slot_4,
     coop_auto_turn, coop_relay_combos, coop_hud_toggle, coop_ping_toggle, coop_chat_toggle,
@@ -130,6 +130,7 @@ struct Values {
     bool autosave = true;
     int turbo_speed = 3;           // 2, 3, 4, or 0 = Max
     bool turbo_loads = false;      // [BETA] Auto-uncap frame pacing during pure disc loading bursts
+    bool low_latency = false;      // [BETA] Low-Latency / Ring Pro mode
     bool turbo_ring_pause = false; // Auto-suspend toggled Fast-Forward (F3/L3) during Judgment Rings
     std::array<ps2::SaveSlotInfo, 10> slots{};
     ps2::SaveSlotInfo autosave_slot{};

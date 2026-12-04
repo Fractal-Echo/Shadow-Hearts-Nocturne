@@ -217,6 +217,7 @@ std::atomic<bool> g_pad_turbo_held{false};
 nocturne::hotkeys::HotkeyConfig g_hotkeys{};
 std::atomic<int> g_turbo_speed{3};  // 2, 3, 4, or 0 = Max
 std::atomic<bool> g_turbo_loads{false};
+std::atomic<bool> g_low_latency{false};
 std::atomic<bool> g_load_turbo_active{false};
 std::atomic<bool> g_turbo_ring_pause{false};
 std::atomic<bool> g_experimental_beta{false};
@@ -697,8 +698,17 @@ void load_keys() {
     g_ring_hud = config.ring_hud != 0;
     g_strict_ring = config.strict_ring_challenge != 0;
     g_turbo_speed.store((config.turbo_speed == 0 || config.turbo_speed == 15 || config.turbo_speed == 2 || config.turbo_speed == 3 || config.turbo_speed == 4) ? config.turbo_speed : 3, std::memory_order_relaxed);
+    const bool prev_low_lat = g_low_latency.load(std::memory_order_relaxed);
+    const bool new_low_lat = beta_on && (config.low_latency != 0);
     g_turbo_loads.store(beta_on && (config.turbo_loads != 0), std::memory_order_relaxed);
+    g_low_latency.store(new_low_lat, std::memory_order_relaxed);
     g_turbo_ring_pause.store(beta_on && (config.turbo_ring_pause != 0), std::memory_order_relaxed);
+#ifdef PS2_GPU
+    if (g_gpu_present) ps2::gs::gpu::set_low_latency(new_low_lat);
+#endif
+    if (g_audio.load(std::memory_order_acquire) != 0 && new_low_lat != prev_low_lat) {
+        reopen_audio_device(config.audio_device);
+    }
     g_brightness = std::clamp(config.brightness, -50, 50);
     g_contrast = std::clamp(config.contrast, 50, 150);
     g_saturation = std::clamp(config.saturation, 0, 200);
@@ -2137,6 +2147,7 @@ void menu_paint(bool show_again) {
         v.autosave = g_autosave_on.load(std::memory_order_relaxed);
         v.turbo_speed = g_turbo_speed.load(std::memory_order_relaxed);
         v.turbo_loads = g_turbo_loads.load(std::memory_order_relaxed);
+        v.low_latency = g_low_latency.load(std::memory_order_relaxed);
         v.turbo_ring_pause = g_turbo_ring_pause.load(std::memory_order_relaxed);
         if (g_menu.on_save_states_page()) {
             for (int i = 0; i < 10; ++i) v.slots[i] = ps2::quick_slot_info(i);
@@ -3538,13 +3549,20 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
         g_hd_fmv_on = next && (g_keys.hd_fmv != 0);
         g_tex_dump_on = next && (g_keys.tex_dump != 0);
         g_fmv_dump_on = next && (g_keys.fmv_dump != 0);
+        const bool prev_low_lat = g_low_latency.load(std::memory_order_relaxed);
+        const bool new_low_lat = next && (g_keys.low_latency != 0);
         g_turbo_loads.store(next && (g_keys.turbo_loads != 0), std::memory_order_relaxed);
         if (!next) g_load_turbo_active.store(false, std::memory_order_relaxed);
+        g_low_latency.store(new_low_lat, std::memory_order_relaxed);
         g_turbo_ring_pause.store(next && (g_keys.turbo_ring_pause != 0), std::memory_order_relaxed);
 #ifdef PS2_GPU
         ps2::gs::gpu::set_tex_overrides_enabled(g_hd_textures_on);
         ps2::gs::gpu::set_tex_dump_enabled(g_tex_dump_on);
+        if (g_gpu_present) ps2::gs::gpu::set_low_latency(new_low_lat);
 #endif
+        if (new_low_lat != prev_low_lat) {
+            reopen_audio_device(g_audio_device);
+        }
         fmvplayer::set_enabled(g_hd_fmv_on);
         apply_video_params();
         {
@@ -4058,6 +4076,18 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
         set_notice(std::string("[BETA] Turbo Load Screens: ") + (next ? "ON" : "OFF"));
         break;
     }
+    case Command::low_latency: {
+        const bool next = !g_low_latency.load(std::memory_order_relaxed);
+        g_low_latency.store(next, std::memory_order_relaxed);
+        g_keys.low_latency = next ? 1 : 0;
+#ifdef PS2_GPU
+        if (g_gpu_present) ps2::gs::gpu::set_low_latency(next);
+#endif
+        reopen_audio_device(g_audio_device);
+        save_setting("low_latency", next ? "on" : "off", "low-latency ring pro");
+        set_notice(std::string("[BETA] Low-Latency / Ring Pro: ") + (next ? "ON" : "OFF"));
+        break;
+    }
     case Command::turbo_ring_pause: {
         const bool next = !g_turbo_ring_pause.load(std::memory_order_relaxed);
         g_turbo_ring_pause.store(next, std::memory_order_relaxed);
@@ -4097,13 +4127,15 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
         refresh_title();
         set_notice(std::string("Titlebar FPS/perf: ") + (g_title_perf ? "on" : "off"));
         break;
-    case Command::reset_graphics:
+    case Command::reset_graphics: {
         g_experimental_beta.store(false, std::memory_order_relaxed);
         g_keys.experimental_beta = 0;
         g_turbo_toggled.store(false, std::memory_order_relaxed);
         g_turbo_loads.store(false, std::memory_order_relaxed);
         g_load_turbo_active.store(false, std::memory_order_relaxed);
         g_keys.turbo_loads = 0;
+        const bool was_low_lat = g_low_latency.exchange(false, std::memory_order_relaxed);
+        g_keys.low_latency = 0;
         g_turbo_ring_pause.store(false, std::memory_order_relaxed);
         g_keys.turbo_ring_pause = 0;
         g_aspect_mode = 0;
@@ -4126,7 +4158,9 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
 #ifdef PS2_GPU
         ps2::gs::gpu::set_tex_overrides_enabled(false);
         ps2::gs::gpu::set_tex_dump_enabled(false);
+        if (g_gpu_present) ps2::gs::gpu::set_low_latency(false);
 #endif
+        if (was_low_lat) reopen_audio_device(g_audio_device);
         g_hd_fmv_on = false;
         g_keys.hd_fmv = 0;
         fmvplayer::set_enabled(false);
@@ -4184,6 +4218,7 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
             s = keymap::with_setting(s, "hd_fmv", "off");
             s = keymap::with_setting(s, "gameplay_60fps", "off");
             s = keymap::with_setting(s, "turbo_loads", "off");
+            s = keymap::with_setting(s, "low_latency", "off");
             s = keymap::with_setting(s, "turbo_ring_pause", "off");
             s = keymap::with_setting(s, "force_bilinear_3d", "on");
             s = keymap::with_setting(s, "ssaa_downsample", "off");
@@ -4211,6 +4246,7 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
         }, "reset graphics");
         set_notice("Image adjustments & lighting reset to defaults");
         break;
+    }
     case Command::master_volume:
         g_master_vol = std::clamp(g_master_vol + step * 5, 0, g_volume_boost ? 200 : 100);
         g_keys.master_volume = g_master_vol;
@@ -5210,6 +5246,9 @@ void poll() {
                          or_unknown(SDL_JoystickNameForIndex(e.jdevice.which)));
     }
     window_stage("reading the controllers");
+    if (g_low_latency.load(std::memory_order_relaxed)) {
+        SDL_GameControllerUpdate();
+    }
     const auto after_events = ps2::hitch::on() ? ps2::hitch::Clock::now() : ps2::hitch::Clock::time_point{};
     if (g_photo_mode) {
         tick_photo_mode_camera();
@@ -5332,7 +5371,12 @@ bool audio_paced() {
     return on;
 }
 
-constexpr double kSteerMs = 40.0;  // low-latency audio buffer target (~45-55 ms total latency for crisp Judgment Ring timing)
+constexpr double kDefaultSteerMs = 40.0;  // standard audio buffer target
+constexpr double kLowLatSteerMs = 20.0;   // Low-Latency / Ring Pro audio buffer target
+
+double active_steer_ms() {
+    return g_low_latency.load(std::memory_order_relaxed) ? kLowLatSteerMs : kDefaultSteerMs;
+}
 
 // Waits until the performance counter reaches `target`. On Windows 10 1803+, uses a high-resolution waitable timer
 // down to 0.35 ms before the deadline so the EE thread sleeps cleanly instead of burning CPU in a 2 ms yield loop.
@@ -5435,7 +5479,8 @@ void pace() {
         g_pipe->frame(audio_seconds());
         const double started = audio_seconds();
         const double frequency = static_cast<double>(SDL_GetPerformanceFrequency());
-        const double steer = keep_audio_sync ? std::clamp((g_pipe->queued_ms() - kSteerMs) / kSteerMs * 0.02, -0.01, 0.01) : 0.0;
+        const double steer_ms = active_steer_ms();
+        const double steer = keep_audio_sync ? std::clamp((g_pipe->queued_ms() - steer_ms) / steer_ms * 0.02, -0.01, 0.01) : 0.0;
         const auto period = static_cast<std::uint64_t>(frequency / target_hz * (1.0 + steer));
         const std::uint64_t now = SDL_GetPerformanceCounter();
         std::uint64_t last = g_last.load(std::memory_order_relaxed);
@@ -5450,7 +5495,7 @@ void pace() {
         // a device that takes far less than the game makes (or none at all) must still hold the game: the old wait, as a ceiling
         const double hold = audio_seconds();
         if (keep_audio_sync) {
-            while (g_pipe->queued_ms() > 3.0 * kSteerMs && audio_seconds() - hold < 1.0) host_pace::sleep_seconds_hires(0.0005);
+            while (g_pipe->queued_ms() > 3.0 * steer_ms && audio_seconds() - hold < 1.0) host_pace::sleep_seconds_hires(0.0005);
         }
         const double snd_hold_ms = (audio_seconds() - hold) * 1000.0;
         const double prev_snd = g_dbg_wait_snd_ms.load(std::memory_order_relaxed);
@@ -5938,7 +5983,7 @@ bool reopen_audio_device(const std::string &device_name) {
     want.freq = 48000;
     want.format = AUDIO_S16SYS;
     want.channels = 2;
-    want.samples = 512;
+    want.samples = g_low_latency.load(std::memory_order_relaxed) ? 256 : 512;
     want.callback = audio_callback;
     const char *dev = device_name.empty() ? nullptr : device_name.c_str();
     SDL_AudioDeviceID opened = SDL_OpenAudioDevice(dev, 0, &want, &have, 0);
@@ -6414,6 +6459,7 @@ int run_window(const std::function<int()> &emulate) {
     if (g_gpu_present) {
         if (!g_keys.present_mode.empty()) ps2::gs::gpu::set_present_mode(g_keys.present_mode);
         g_present_mode = ps2::gs::gpu::active_present_mode();
+        ps2::gs::gpu::set_low_latency(g_low_latency.load(std::memory_order_relaxed));
     }
 #endif
     std::fprintf(stderr, "[window] %s\n", g_gpu_present ? "presenting through WebGPU" : "presenting through SDL");
@@ -6496,7 +6542,7 @@ int run_window(const std::function<int()> &emulate) {
         if (!g_waits.on) {
             if (ps2::render_pending(g_gpu_present, g_gpu_present ? none : copy, show_speed, 8.0) == ps2::Rendered::idle) {
                 window_stage("waiting for the emulation to post work (wait_render_work)");
-                ps2::wait_render_work(4);
+                ps2::wait_render_work(g_low_latency.load(std::memory_order_relaxed) ? 1 : 4);
             }
             continue;
         }
@@ -6505,7 +6551,7 @@ int run_window(const std::function<int()> &emulate) {
         const auto t1 = WaitLog::Clock::now();
         if (idle) {
             window_stage("waiting for the emulation to post work (wait_render_work)");
-            ps2::wait_render_work(4);
+            ps2::wait_render_work(g_low_latency.load(std::memory_order_relaxed) ? 1 : 4);
         }
         g_waits.working.store(g_waits.working.load() + std::chrono::duration<double, std::milli>(t1 - t0).count());
         if (idle) g_waits.idle.store(g_waits.idle.load() + WaitLog::ms(t1));

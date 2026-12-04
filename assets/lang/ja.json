@@ -1154,6 +1154,11 @@
     "qm.tab.postfx": "ポストFX",
     "qm.toast.burst": "{0} 件の実績を解除",
     "qm.toast.trophy_unlocked": "トロフィー獲得  •  {0}",
-    "qm.toast.unlocked": "{0} 解除"
+    "qm.toast.unlocked": "{0} 解除",
+    "qm.controls.low_latency": "低遅延 / リングプロ",
+    "qm.controls.low_latency_help": "[BETA] スワップチェーンのキュー深度を1にし、オーディオバッファ(20ms / 256サンプル)と入力ポーリング間隔を短縮してジャッジメントリングの応答性を高めます。",
+    "launcher.settings.low_latency": "低遅延 / リングプロ",
+    "launcher.settings.low_latency_sub": "1フレームキュー・低遅延オーディオ・高速入力ポーリング",
+    "launcher.settings.low_latency_tip": "[BETA] 低遅延 / リングプロ: スワップチェーン遅延を1フレームに削減し、音声バッファ(20ms / 256サンプル)と入力間隔を縮めてリング精度を向上させます。"
   }
 }

@@ -1154,6 +1154,11 @@
     "qm.tab.postfx": "后期特效",
     "qm.toast.burst": "连续解锁 {0} 项成就",
     "qm.toast.trophy_unlocked": "奖杯解锁  •  {0}",
-    "qm.toast.unlocked": "已解锁 {0}"
+    "qm.toast.unlocked": "已解锁 {0}",
+    "qm.controls.low_latency": "低延迟 / 判定环专业版",
+    "qm.controls.low_latency_help": "[BETA] 将交换链队列深度降至1帧，缩短音频缓冲(20 毫秒 / 256 采样)并加快输入轮询，提升判定环手感。",
+    "launcher.settings.low_latency": "低延迟 / 判定环专业版",
+    "launcher.settings.low_latency_sub": "1帧交换链队列、紧凑音频缓冲与快速手柄轮询",
+    "launcher.settings.low_latency_tip": "[BETA] 低延迟 / 判定环专业版：将交换链延迟降至1帧，缩小音频缓冲(20 毫秒 / 256 采样)并降低输入轮询延迟，增强判定环响应。"
   }
 }

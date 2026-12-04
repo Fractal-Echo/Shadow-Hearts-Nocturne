@@ -718,8 +718,20 @@ struct GpuHwBackend::Impl {
     bool init_attempted = false;
 
 #ifdef _WIN32
+    ~Impl() {
+        close_waitable();
+    }
+    void close_waitable() noexcept {
+        if (frame_latency_waitable) {
+            CloseHandle(frame_latency_waitable);
+            frame_latency_waitable = nullptr;
+        }
+        waitable_active = false;
+    }
     void reset_device_resources() {
         available = false;
+        close_waitable();
+        last_low_latency_req = false;
         swapchain.Reset();
         bb_rtv.Reset();
         sc_w = 0; sc_h = 0;
@@ -864,6 +876,9 @@ struct GpuHwBackend::Impl {
     float hdr_display_max_nits = 800.0f;
     int last_hdr_mode_req = 0;
     HMONITOR last_hdr_monitor = nullptr;
+    HANDLE frame_latency_waitable = nullptr;
+    bool waitable_active = false;
+    bool last_low_latency_req = false;
     ComPtr<ID3D11VertexShader> vs_pres;
     ComPtr<ID3D11PixelShader> ps_pres;
     ComPtr<ID3D11PixelShader> ps_fmv_deblock;
@@ -1780,10 +1795,11 @@ void probe_monitor_hdr(IDXGIFactory2 *factory, HWND hwnd, bool &out_supported, f
 }
 
 bool create_swapchain_for_mode(ID3D11Device *device, ID3D11DeviceContext *ctx, HWND hwnd, int win_w, int win_h,
-                               bool want_hdr,
+                               bool want_hdr, bool want_low_latency,
                                ComPtr<IDXGISwapChain1> &io_sc, ComPtr<ID3D11RenderTargetView> &io_rtv,
                                int &io_w, int &io_h, bool &out_tearing, UINT &out_flags, bool &out_hdr_active,
-                               bool &out_hdr_supported, float &out_max_nits) {
+                               bool &out_hdr_supported, float &out_max_nits,
+                               HANDLE &io_waitable, bool &out_waitable_active) {
     if (!device || !ctx || !hwnd || win_w <= 0 || win_h <= 0) return false;
 
     ComPtr<IDXGIDevice> dxgi_dev;
@@ -1805,6 +1821,11 @@ bool create_swapchain_for_mode(ID3D11Device *device, ID3D11DeviceContext *ctx, H
     }
 
     // Release previous swapchain cleanly before creating a new one on the same HWND
+    if (io_waitable) {
+        CloseHandle(io_waitable);
+        io_waitable = nullptr;
+    }
+    out_waitable_active = false;
     ctx->OMSetRenderTargets(0, nullptr, nullptr);
     io_rtv.Reset();
     io_sc.Reset();
@@ -1812,7 +1833,14 @@ bool create_swapchain_for_mode(ID3D11Device *device, ID3D11DeviceContext *ctx, H
 
     bool actual_hdr = false;
     bool allow_tearing = (tearing_supported != FALSE);
-    UINT swap_flags = allow_tearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0u;
+    bool use_waitable = want_low_latency;
+    auto build_flags = [](bool tearing, bool waitable) -> UINT {
+        UINT f = 0u;
+        if (tearing) f |= DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING;
+        if (waitable) f |= DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
+        return f;
+    };
+    UINT swap_flags = build_flags(allow_tearing, use_waitable);
     ComPtr<IDXGISwapChain1> sc;
 
     if (want_hdr) {
@@ -1829,10 +1857,16 @@ bool create_swapchain_for_mode(ID3D11Device *device, ID3D11DeviceContext *ctx, H
         sd.Flags = swap_flags;
 
         HRESULT hr = factory->CreateSwapChainForHwnd(device, hwnd, &sd, nullptr, nullptr, &sc);
+        if (FAILED(hr) && use_waitable) {
+            use_waitable = false;
+            swap_flags = build_flags(allow_tearing, false);
+            sd.Flags = swap_flags;
+            hr = factory->CreateSwapChainForHwnd(device, hwnd, &sd, nullptr, nullptr, &sc);
+        }
         if (FAILED(hr) && allow_tearing) {
-            sd.Flags = 0u;
             allow_tearing = false;
-            swap_flags = 0u;
+            swap_flags = build_flags(false, use_waitable);
+            sd.Flags = swap_flags;
             hr = factory->CreateSwapChainForHwnd(device, hwnd, &sd, nullptr, nullptr, &sc);
         }
         if (SUCCEEDED(hr) && sc) {
@@ -1855,7 +1889,8 @@ bool create_swapchain_for_mode(ID3D11Device *device, ID3D11DeviceContext *ctx, H
 
     if (!sc) {
         allow_tearing = (tearing_supported != FALSE);
-        swap_flags = allow_tearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0u;
+        use_waitable = want_low_latency;
+        swap_flags = build_flags(allow_tearing, use_waitable);
         DXGI_SWAP_CHAIN_DESC1 sd{};
         sd.Width = static_cast<UINT>(win_w);
         sd.Height = static_cast<UINT>(win_h);
@@ -1869,10 +1904,16 @@ bool create_swapchain_for_mode(ID3D11Device *device, ID3D11DeviceContext *ctx, H
         sd.Flags = swap_flags;
 
         HRESULT hr = factory->CreateSwapChainForHwnd(device, hwnd, &sd, nullptr, nullptr, &sc);
+        if (FAILED(hr) && use_waitable) {
+            use_waitable = false;
+            swap_flags = build_flags(allow_tearing, false);
+            sd.Flags = swap_flags;
+            hr = factory->CreateSwapChainForHwnd(device, hwnd, &sd, nullptr, nullptr, &sc);
+        }
         if (FAILED(hr) && allow_tearing) {
-            sd.Flags = 0u;
             allow_tearing = false;
-            swap_flags = 0u;
+            swap_flags = build_flags(false, use_waitable);
+            sd.Flags = swap_flags;
             hr = factory->CreateSwapChainForHwnd(device, hwnd, &sd, nullptr, nullptr, &sc);
         }
         if (FAILED(hr)) {
@@ -1880,6 +1921,7 @@ bool create_swapchain_for_mode(ID3D11Device *device, ID3D11DeviceContext *ctx, H
             sd.Scaling = DXGI_SCALING_NONE;
             sd.Flags = 0u;
             allow_tearing = false;
+            use_waitable = false;
             swap_flags = 0u;
             hr = factory->CreateSwapChainForHwnd(device, hwnd, &sd, nullptr, nullptr, &sc);
             if (FAILED(hr)) return false;
@@ -1888,10 +1930,28 @@ bool create_swapchain_for_mode(ID3D11Device *device, ID3D11DeviceContext *ctx, H
 
     factory->MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER);
 
+    HANDLE waitable_obj = nullptr;
+    bool waitable_ok = false;
+    if (use_waitable && (swap_flags & DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT) != 0u) {
+        ComPtr<IDXGISwapChain2> sc2;
+        if (SUCCEEDED(sc.As(&sc2))) {
+            if (SUCCEEDED(sc2->SetMaximumFrameLatency(1))) {
+                waitable_obj = sc2->GetFrameLatencyWaitableObject();
+                waitable_ok = (waitable_obj != nullptr);
+            }
+        }
+    }
+
     ComPtr<ID3D11Texture2D> bb;
-    if (FAILED(sc->GetBuffer(0, __uuidof(ID3D11Texture2D), &bb))) return false;
+    if (FAILED(sc->GetBuffer(0, __uuidof(ID3D11Texture2D), &bb))) {
+        if (waitable_obj) CloseHandle(waitable_obj);
+        return false;
+    }
     ComPtr<ID3D11RenderTargetView> rtv;
-    if (FAILED(device->CreateRenderTargetView(bb.Get(), nullptr, &rtv))) return false;
+    if (FAILED(device->CreateRenderTargetView(bb.Get(), nullptr, &rtv))) {
+        if (waitable_obj) CloseHandle(waitable_obj);
+        return false;
+    }
 
     io_sc = std::move(sc);
     io_rtv = std::move(rtv);
@@ -1900,9 +1960,11 @@ bool create_swapchain_for_mode(ID3D11Device *device, ID3D11DeviceContext *ctx, H
     out_tearing = allow_tearing;
     out_flags = swap_flags;
     out_hdr_active = actual_hdr;
-    std::fprintf(stderr, "[psx-gpu-hw] Swapchain active: %s (%dx%d, hdr_display=%d, max_nits=%.0f)\n",
+    io_waitable = waitable_obj;
+    out_waitable_active = waitable_ok;
+    std::fprintf(stderr, "[psx-gpu-hw] Swapchain active: %s (%dx%d, hdr_display=%d, max_nits=%.0f, waitable=%d)\n",
                  actual_hdr ? "scRGB HDR (R16G16B16A16_FLOAT)" : "SDR (R8G8B8A8_UNORM)",
-                 win_w, win_h, out_hdr_supported ? 1 : 0, out_max_nits);
+                 win_w, win_h, out_hdr_supported ? 1 : 0, out_max_nits, waitable_ok ? 1 : 0);
     return true;
 }
 
@@ -1919,18 +1981,21 @@ bool GpuHwBackend::init_swapchain(void *hwnd_ptr, int win_w, int win_h) {
     impl_->sc_hwnd = hwnd;
 
     if (!create_swapchain_for_mode(impl_->device.Get(), impl_->ctx.Get(), hwnd, win_w, win_h,
-                                   false, impl_->swapchain, impl_->bb_rtv, impl_->sc_w, impl_->sc_h,
+                                   false, false, impl_->swapchain, impl_->bb_rtv, impl_->sc_w, impl_->sc_h,
                                    impl_->allow_tearing, impl_->swap_flags, impl_->hdr_active,
-                                   impl_->hdr_display_supported, impl_->hdr_display_max_nits)) {
+                                   impl_->hdr_display_supported, impl_->hdr_display_max_nits,
+                                   impl_->frame_latency_waitable, impl_->waitable_active)) {
         return false;
     }
 
     auto rollback_sc = [&]() -> bool {
+        impl_->close_waitable();
         impl_->bb_rtv.Reset();
         impl_->swapchain.Reset();
         impl_->sc_w = 0;
         impl_->sc_h = 0;
         impl_->hdr_active = false;
+        impl_->last_low_latency_req = false;
         return false;
     };
 
@@ -1974,6 +2039,7 @@ bool GpuHwBackend::init_swapchain(void *hwnd_ptr, int win_w, int win_h) {
     if (FAILED(impl_->device->CreateBlendState(&ubd, &impl_->blend_ui_alpha))) return rollback_sc();
 
     impl_->last_hdr_mode_req = 0;
+    impl_->last_low_latency_req = false;
     impl_->last_hdr_monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
     return true;
 #endif
@@ -2003,11 +2069,21 @@ bool GpuHwBackend::hdr_display_supported() const noexcept {
 #endif
 }
 
+bool GpuHwBackend::waitable_swapchain_active() const noexcept {
+#ifdef _WIN32
+    return impl_->available && impl_->swapchain != nullptr &&
+           impl_->waitable_active && impl_->frame_latency_waitable != nullptr;
+#else
+    return false;
+#endif
+}
+
 #ifdef _WIN32
 namespace {
 bool present_composite_impl(ID3D11Device *dev, ID3D11DeviceContext *ctx,
                             IDXGISwapChain1 *sc, ComPtr<ID3D11RenderTargetView> &bb_rtv, int &sc_w, int &sc_h,
                             bool allow_tearing, UINT swap_flags, bool hdr_active,
+                            HANDLE waitable_obj, bool waitable_active,
                             ID3D11VertexShader *vs_pres, ID3D11PixelShader *ps_pres, ID3D11PixelShader *ps_ui,
                             ID3D11Buffer *pres_cbo, ID3D11SamplerState *samp_pt, ID3D11SamplerState *samp_lin,
                             ID3D11RasterizerState *rs, ID3D11BlendState *blend_opaque, ID3D11BlendState *blend_ui,
@@ -2017,6 +2093,9 @@ bool present_composite_impl(ID3D11Device *dev, ID3D11DeviceContext *ctx,
                             ComPtr<ID3D11Texture2D> &ui_tex, ComPtr<ID3D11ShaderResourceView> &ui_srv,
                             int &ui_tex_w, int &ui_tex_h,
                             const std::uint32_t *ui_rgba, int ui_w, int ui_h, int ui_dst_h, bool ui_dirty) {
+    if (p.low_latency && waitable_active && waitable_obj) {
+        WaitForSingleObjectEx(waitable_obj, 100, TRUE);
+    }
     if (p.win_w > 0 && p.win_h > 0 && (p.win_w != sc_w || p.win_h != sc_h)) {
         ctx->OMSetRenderTargets(0, nullptr, nullptr);
         bb_rtv.Reset();
@@ -2157,10 +2236,12 @@ void sync_swapchain_hdr_mode(ID3D11Device *device, ID3D11DeviceContext *ctx, HWN
                              ComPtr<IDXGISwapChain1> &io_sc, ComPtr<ID3D11RenderTargetView> &io_rtv,
                              int &io_w, int &io_h, bool &io_tearing, UINT &io_flags,
                              bool &io_hdr_active, bool &io_hdr_supported, float &io_max_nits,
-                             int &io_last_req, HMONITOR &io_last_monitor) {
+                             int &io_last_req, HMONITOR &io_last_monitor,
+                             HANDLE &io_waitable, bool &io_waitable_active, bool &io_last_low_lat) {
     if (!device || !ctx || !hwnd) return;
     const int req = std::clamp(p.hdr_mode, 0, 2);
     const bool mode_changed = (req != io_last_req);
+    const bool low_lat_changed = (p.low_latency != io_last_low_lat);
 
     // Re-probe monitor HDR capability when mode changes or the window moves to a different monitor
     // (avoids periodic DXGI adapter/output enumeration hitches on the render thread).
@@ -2187,20 +2268,20 @@ void sync_swapchain_hdr_mode(ID3D11Device *device, ID3D11DeviceContext *ctx, HWN
     // Never activate FP16 scRGB output on an SDR display (even for req == 2 "On"): Windows DWM
     // accepts FP16 scRGB on SDR monitors and hard-clips Paper-White-scaled linear values > 1.0 to white.
     const bool want_hdr = (req >= 1) && io_hdr_supported;
-    if (want_hdr == io_hdr_active) {
+    const bool hdr_needs_recreate = (want_hdr != io_hdr_active) && (mode_changed || req != 2 || io_hdr_active);
+    if (!hdr_needs_recreate && !low_lat_changed) {
         io_last_req = req;
-        return;
-    }
-    // Avoid thrashing every frame if forced HDR ('On') was rejected by DXGI and fell back to SDR
-    if (!mode_changed && req == 2 && !io_hdr_active) {
+        io_last_low_lat = p.low_latency;
         return;
     }
     io_last_req = req;
+    io_last_low_lat = p.low_latency;
     const int target_w = (p.win_w > 0) ? p.win_w : std::max(io_w, 1);
     const int target_h = (p.win_h > 0) ? p.win_h : std::max(io_h, 1);
-    create_swapchain_for_mode(device, ctx, hwnd, target_w, target_h, want_hdr,
+    create_swapchain_for_mode(device, ctx, hwnd, target_w, target_h, want_hdr, p.low_latency,
                               io_sc, io_rtv, io_w, io_h, io_tearing, io_flags,
-                              io_hdr_active, io_hdr_supported, io_max_nits);
+                              io_hdr_active, io_hdr_supported, io_max_nits,
+                              io_waitable, io_waitable_active);
 }
 }  // namespace
 #endif
@@ -2216,7 +2297,8 @@ bool GpuHwBackend::present_direct(const std::uint16_t *vram_1x, const PresentPar
                             impl_->swapchain, impl_->bb_rtv, impl_->sc_w, impl_->sc_h,
                             impl_->allow_tearing, impl_->swap_flags, impl_->hdr_active,
                             impl_->hdr_display_supported, impl_->hdr_display_max_nits,
-                            impl_->last_hdr_mode_req, impl_->last_hdr_monitor);
+                            impl_->last_hdr_mode_req, impl_->last_hdr_monitor,
+                            impl_->frame_latency_waitable, impl_->waitable_active, impl_->last_low_latency_req);
     if (!swapchain_active()) return false;
     if (impl_->vram_dirty && vram_1x) impl_->sync_vram_texture(vram_1x);
     impl_->flush_batch();
@@ -2231,6 +2313,7 @@ bool GpuHwBackend::present_direct(const std::uint16_t *vram_1x, const PresentPar
     const bool ok = present_composite_impl(impl_->device.Get(), impl_->ctx.Get(),
                            impl_->swapchain.Get(), impl_->bb_rtv, impl_->sc_w, impl_->sc_h,
                            impl_->allow_tearing, impl_->swap_flags, impl_->hdr_active,
+                           impl_->frame_latency_waitable, impl_->waitable_active,
                            impl_->vs_pres.Get(), impl_->ps_pres.Get(), impl_->ps_ui.Get(),
                            impl_->pres_cbo.Get(), impl_->samp_point.Get(), impl_->samp_linear.Get(),
                            impl_->rs.Get(), impl_->blend_opaque.Get(), impl_->blend_ui_alpha.Get(),
@@ -2256,7 +2339,8 @@ bool GpuHwBackend::present_sw_direct(const std::uint32_t *rgba, int w, int h, co
                             impl_->swapchain, impl_->bb_rtv, impl_->sc_w, impl_->sc_h,
                             impl_->allow_tearing, impl_->swap_flags, impl_->hdr_active,
                             impl_->hdr_display_supported, impl_->hdr_display_max_nits,
-                            impl_->last_hdr_mode_req, impl_->last_hdr_monitor);
+                            impl_->last_hdr_mode_req, impl_->last_hdr_monitor,
+                            impl_->frame_latency_waitable, impl_->waitable_active, impl_->last_low_latency_req);
     if (!swapchain_active()) return false;
     ID3D11ShaderResourceView *srv = nullptr;
     if (rgba && w > 0 && h > 0) {
@@ -2353,6 +2437,7 @@ bool GpuHwBackend::present_sw_direct(const std::uint32_t *rgba, int w, int h, co
     const bool ok = present_composite_impl(impl_->device.Get(), impl_->ctx.Get(),
                            impl_->swapchain.Get(), impl_->bb_rtv, impl_->sc_w, impl_->sc_h,
                            impl_->allow_tearing, impl_->swap_flags, impl_->hdr_active,
+                           impl_->frame_latency_waitable, impl_->waitable_active,
                            impl_->vs_pres.Get(), impl_->ps_pres.Get(), impl_->ps_ui.Get(),
                            impl_->pres_cbo.Get(), impl_->samp_point.Get(), impl_->samp_linear.Get(),
                            impl_->rs.Get(), impl_->blend_opaque.Get(), impl_->blend_ui_alpha.Get(),

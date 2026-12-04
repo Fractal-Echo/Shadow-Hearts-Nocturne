@@ -1154,6 +1154,11 @@
     "qm.tab.postfx": "Post-FX",
     "qm.toast.burst": "{0} SUCCÈS DÉBLOQUÉS",
     "qm.toast.trophy_unlocked": "TROPHÉE DÉBLOQUÉ  •  {0}",
-    "qm.toast.unlocked": "{0} DÉBLOQUÉ"
+    "qm.toast.unlocked": "{0} DÉBLOQUÉ",
+    "qm.controls.low_latency": "Faible latence / Ring Pro",
+    "qm.controls.low_latency_help": "[BETA] Reduit la file d'echange a 1 image, resserre le tampon audio (20 ms / 256 echantillons) et accelere la lecture des entrees pour la Roue du Jugement.",
+    "launcher.settings.low_latency": "Faible latence / Ring Pro",
+    "launcher.settings.low_latency_sub": "File de 1 image, tampon audio court et lecture rapide",
+    "launcher.settings.low_latency_tip": "[BETA] Faible latence / Ring Pro: limite la file graphique a 1 image, reduit le tampon audio (20 ms / 256 echantillons) et diminue le delai d'entree pour la Roue du Jugement."
   }
 }

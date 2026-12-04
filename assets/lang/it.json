@@ -1154,6 +1154,11 @@
     "qm.tab.postfx": "Post-FX",
     "qm.toast.burst": "{0} OBIETTIVI SBLOCCATI",
     "qm.toast.trophy_unlocked": "OBIETTIVO SBLOCCATO  •  {0}",
-    "qm.toast.unlocked": "{0} SBLOCCATO"
+    "qm.toast.unlocked": "{0} SBLOCCATO",
+    "qm.controls.low_latency": "Bassa latenza / Ring Pro",
+    "qm.controls.low_latency_help": "[BETA] Riduce la coda swapchain a 1 fotogramma, riduce il buffer audio (20 ms / 256 campioni) e accelera il polling degli input per l'Anello del Giudizio.",
+    "launcher.settings.low_latency": "Bassa latenza / Ring Pro",
+    "launcher.settings.low_latency_sub": "Coda da 1 fotogramma, audio rapido e polling veloce",
+    "launcher.settings.low_latency_tip": "[BETA] Bassa latenza / Ring Pro: limita la latenza a 1 fotogramma, riduce il buffer audio (20 ms / 256 campioni) e migliora la reattivita dell'Anello del Giudizio."
   }
 }

@@ -1154,6 +1154,11 @@
     "qm.tab.postfx": "Post-FX",
     "qm.toast.burst": "{0} ERFOLGE FREIGESCHALTET",
     "qm.toast.trophy_unlocked": "TROPHÄE FREIGESCHALTET  •  {0}",
-    "qm.toast.unlocked": "{0} FREIGESCHALTET"
+    "qm.toast.unlocked": "{0} FREIGESCHALTET",
+    "qm.controls.low_latency": "Niedrige Latenz / Ring Pro",
+    "qm.controls.low_latency_help": "[BETA] Senkt die Swapchain-Tiefe auf 1 Frame, verkleinert den Audiopuffer (20 ms / 256 Samples) und verkuerzt das Eingabe-Polling fuer den Schicksalsring.",
+    "launcher.settings.low_latency": "Niedrige Latenz / Ring Pro",
+    "launcher.settings.low_latency_sub": "1-Frame-Warteschlange, kurzer Audiopuffer & schnelles Polling",
+    "launcher.settings.low_latency_tip": "[BETA] Niedrige Latenz / Ring Pro: reduziert die Swapchain-Tiefe auf 1 Frame, verkleinert den Audiopuffer (20 ms / 256 Samples) und senkt die Eingabeverzoegerung am Ring."
   }
 }

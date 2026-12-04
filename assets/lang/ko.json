@@ -1154,6 +1154,11 @@
     "qm.tab.postfx": "후처리",
     "qm.toast.burst": "도전 과제 {0}개 달성",
     "qm.toast.trophy_unlocked": "트로피 달성  •  {0}",
-    "qm.toast.unlocked": "{0} 달성"
+    "qm.toast.unlocked": "{0} 달성",
+    "qm.controls.low_latency": "저지연 / 링 프로",
+    "qm.controls.low_latency_help": "[BETA] 스왑체인 대기열을 1프레임으로 줄이고 오디오 버퍼(20 ms / 256 샘플)와 입력 폴링 간격을 단축해 저지먼트 링 반응성을 높입니다.",
+    "launcher.settings.low_latency": "저지연 / 링 프로",
+    "launcher.settings.low_latency_sub": "1프레임 큐, 짧은 오디오 버퍼 및 빠른 입력 폴링",
+    "launcher.settings.low_latency_tip": "[BETA] 저지연 / 링 프로: 스왑체인 지연을 1프레임으로 낮추고 오디오 버퍼(20 ms / 256 샘플)와 입력 지연을 줄여 링 타이밍을 향상시킵니다."
   }
 }

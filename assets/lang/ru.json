@@ -1154,6 +1154,11 @@
     "qm.tab.postfx": "Post-FX",
     "qm.toast.burst": "ОТКРЫТО ДОСТИЖЕНИЙ: {0}",
     "qm.toast.trophy_unlocked": "ТРОФЕЙ ПОЛУЧЕН  •  {0}",
-    "qm.toast.unlocked": "ОТКРЫТО: {0}"
+    "qm.toast.unlocked": "ОТКРЫТО: {0}",
+    "qm.controls.low_latency": "Низкая задержка / Ring Pro",
+    "qm.controls.low_latency_help": "[BETA] Снижает глубину очереди кадров до 1, уменьшает аудиобуфер (20 мс / 256 сэмплов) и ускоряет опрос ввода для точного Судейского Кольца.",
+    "launcher.settings.low_latency": "Низкая задержка / Ring Pro",
+    "launcher.settings.low_latency_sub": "Очередь в 1 кадр, малый аудиобуфер и быстрый опрос ввода",
+    "launcher.settings.low_latency_tip": "[BETA] Низкая задержка / Ring Pro: снижает буфер swapchain до 1 кадра, сжимает аудиобуфер (20 мс / 256 сэмплов) и уменьшает задержку ввода на Судейском Кольце."
   }
 }

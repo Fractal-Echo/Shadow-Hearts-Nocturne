@@ -1968,7 +1968,8 @@ bool Gpu::is_hdr_display_supported() const noexcept {
 bool Gpu::present_direct(int dst_x, int dst_y, int dst_w, int dst_h, int win_w, int win_h,
                          bool linear_filter, float brightness, float contrast, float scanlines,
                          const std::uint32_t *ui_rgba, int ui_w, int ui_h, int ui_dst_h, bool ui_dirty,
-                         const std::uint32_t *override_rgba, int override_w, int override_h) const {
+                         const std::uint32_t *override_rgba, int override_w, int override_h,
+                         bool low_latency) const {
     if (!direct_present_active()) return false;
 
     int base_w = 320;
@@ -2019,6 +2020,7 @@ bool Gpu::present_direct(int dst_x, int dst_y, int dst_w, int dst_h, int win_w, 
     p.fxaa = fxaa;
     p.vignette = vignette;
     p.display_disabled = display_disabled;
+    p.low_latency = low_latency;
 
     if (override_rgba && override_w > 0 && override_h > 0) {
         p.is_fmv_24bit = false;
