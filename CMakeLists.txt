@@ -765,6 +765,8 @@ if(PS2_GENERATED)
         if(WIN32 AND NOT TARGET nocturne_launcher)
             set(NOCTURNE_LAUNCHER_CORE_SOURCES
                 launcher/launcher_app.cpp
+                launcher/launcher_home.cpp
+                launcher/launcher_gamepad.cpp
                 launcher/launcher_chronicle.cpp
                 launcher/launcher_settings.cpp
                 launcher/launcher_pages.cpp
@@ -779,6 +781,8 @@ if(PS2_GENERATED)
                 launcher/launcher_cards.cpp
                 launcher/launcher_coop.cpp
                 launcher/launcher_data.cpp
+                launcher/launcher_mods_data.cpp
+                launcher/launcher_library_data.cpp
                 launcher/launcher_audio.cpp
                 host/coop_net.cpp
                 host/coop_session.cpp
@@ -875,6 +879,8 @@ if(PSX_GENERATED AND NOT EMSCRIPTEN)
             if(WIN32 AND NOT TARGET nocturne_launcher)
                 set(NOCTURNE_LAUNCHER_CORE_SOURCES
                     launcher/launcher_app.cpp
+                    launcher/launcher_home.cpp
+                    launcher/launcher_gamepad.cpp
                     launcher/launcher_chronicle.cpp
                     launcher/launcher_settings.cpp
                     launcher/launcher_pages.cpp
@@ -889,6 +895,8 @@ if(PSX_GENERATED AND NOT EMSCRIPTEN)
                     launcher/launcher_cards.cpp
                     launcher/launcher_coop.cpp
                     launcher/launcher_data.cpp
+                    launcher/launcher_mods_data.cpp
+                    launcher/launcher_library_data.cpp
                     launcher/launcher_audio.cpp
                     host/coop_net.cpp
                     host/coop_session.cpp
@@ -939,6 +947,8 @@ if(NOT EMSCRIPTEN)
     if(WIN32 AND NOT TARGET nocturne_launcher)
         set(NOCTURNE_LAUNCHER_CORE_SOURCES
             launcher/launcher_app.cpp
+            launcher/launcher_home.cpp
+            launcher/launcher_gamepad.cpp
             launcher/launcher_chronicle.cpp
             launcher/launcher_settings.cpp
             launcher/launcher_pages.cpp
@@ -953,6 +963,8 @@ if(NOT EMSCRIPTEN)
             launcher/launcher_cards.cpp
             launcher/launcher_coop.cpp
             launcher/launcher_data.cpp
+            launcher/launcher_mods_data.cpp
+            launcher/launcher_library_data.cpp
             launcher/launcher_audio.cpp
             host/coop_net.cpp
             host/coop_session.cpp
