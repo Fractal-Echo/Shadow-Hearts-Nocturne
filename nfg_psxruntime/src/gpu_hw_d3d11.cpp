@@ -2093,8 +2093,8 @@ bool present_composite_impl(ID3D11Device *dev, ID3D11DeviceContext *ctx,
                             ComPtr<ID3D11Texture2D> &ui_tex, ComPtr<ID3D11ShaderResourceView> &ui_srv,
                             int &ui_tex_w, int &ui_tex_h,
                             const std::uint32_t *ui_rgba, int ui_w, int ui_h, int ui_dst_h, bool ui_dirty) {
-    if (p.low_latency && waitable_active && waitable_obj) {
-        WaitForSingleObjectEx(waitable_obj, 100, TRUE);
+    if (p.low_latency && p.vsync && waitable_active && waitable_obj) {
+        WaitForSingleObjectEx(waitable_obj, 16, TRUE);
     }
     if (p.win_w > 0 && p.win_h > 0 && (p.win_w != sc_w || p.win_h != sc_h)) {
         ctx->OMSetRenderTargets(0, nullptr, nullptr);
@@ -2241,7 +2241,8 @@ void sync_swapchain_hdr_mode(ID3D11Device *device, ID3D11DeviceContext *ctx, HWN
     if (!device || !ctx || !hwnd) return;
     const int req = std::clamp(p.hdr_mode, 0, 2);
     const bool mode_changed = (req != io_last_req);
-    const bool low_lat_changed = (p.low_latency != io_last_low_lat);
+    const bool want_waitable = p.low_latency && p.vsync;
+    const bool low_lat_changed = (want_waitable != io_last_low_lat);
 
     // Re-probe monitor HDR capability when mode changes or the window moves to a different monitor
     // (avoids periodic DXGI adapter/output enumeration hitches on the render thread).
@@ -2271,14 +2272,14 @@ void sync_swapchain_hdr_mode(ID3D11Device *device, ID3D11DeviceContext *ctx, HWN
     const bool hdr_needs_recreate = (want_hdr != io_hdr_active) && (mode_changed || req != 2 || io_hdr_active);
     if (!hdr_needs_recreate && !low_lat_changed) {
         io_last_req = req;
-        io_last_low_lat = p.low_latency;
+        io_last_low_lat = want_waitable;
         return;
     }
     io_last_req = req;
-    io_last_low_lat = p.low_latency;
+    io_last_low_lat = want_waitable;
     const int target_w = (p.win_w > 0) ? p.win_w : std::max(io_w, 1);
     const int target_h = (p.win_h > 0) ? p.win_h : std::max(io_h, 1);
-    create_swapchain_for_mode(device, ctx, hwnd, target_w, target_h, want_hdr, p.low_latency,
+    create_swapchain_for_mode(device, ctx, hwnd, target_w, target_h, want_hdr, want_waitable,
                               io_sc, io_rtv, io_w, io_h, io_tearing, io_flags,
                               io_hdr_active, io_hdr_supported, io_max_nits,
                               io_waitable, io_waitable_active);
