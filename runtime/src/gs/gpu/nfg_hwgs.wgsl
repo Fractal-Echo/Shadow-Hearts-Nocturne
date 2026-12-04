@@ -19,6 +19,7 @@ struct HwgsParams {
 @group(0) @binding(2) var<uniform> params        : HwgsParams;
 @group(0) @binding(3) var<storage, read> tables  : array<u32>;
 @group(0) @binding(4) var<storage, read> decoded : array<u32>;
+@group(1) @binding(0) var self_tex       : texture_2d<f32>;
 
 const T_OFF32  : u32 = 0u;
 const T_OFFZ32 : u32 = 2048u;
@@ -204,10 +205,10 @@ fn sample_texel_i(ux : i32, vy : i32, dec : u32, k : u32) -> vec4<f32> {
         let entry = clut[cidx % clut_total];
         return select(unpack_rgba8(entry), unpack_rgba16(entry), cpsm16);
     }
-    if (psm == 0x02u || psm == 0x0Au) {
+    if (psm == 0x02u || psm == 0x0Au || psm == 0x32u || psm == 0x3Au) {
         return unpack_rgba16(raw);
     }
-    if (psm == 0x01u) {
+    if (psm == 0x01u || psm == 0x31u) {
         var a_u = (params.cfg0.z >> 8u) & 0xFFu;
         if (((params.cfg0.z >> 24u) & 1u) != 0u && (raw & 0xFFFFFFu) == 0u) {
             a_u = 0u;
@@ -296,14 +297,77 @@ fn sample_bilinear_base(u_px : f32, v_px : f32, dec : u32, sf : f32, sharp_2d : 
     return mix(mix(c00, c10, fx), mix(c01, c11, fx), fy);
 }
 
+fn sample_self_tex_i(px : i32, py : i32, scale_i : i32) -> vec4<f32> {
+    let dims = textureDimensions(self_tex, 0);
+    let tw = 1u << min(params.tex0.w & 0xFu, 10u);
+    let th = 1u << min((params.tex0.w >> 16u) & 0xFu, 10u);
+    let max_x = min(i32(dims.x), i32(tw) * scale_i);
+    let max_y = min(i32(dims.y), i32(th) * scale_i);
+    var ix = px;
+    var iy = py;
+    if (params.clamp0.x == 0u) {
+        ix = ((ix % max_x) + max_x) % max_x;
+    } else if (params.clamp0.x == 1u) {
+        ix = clamp(ix, 0, max_x - 1);
+    } else if (params.clamp0.x == 2u) {
+        let lo_x = i32(params.clamp0.z & 0x3FFu) * scale_i;
+        let hi_x = min(i32((params.clamp0.z >> 16u) + 1u) * scale_i - 1, max_x - 1);
+        ix = clamp(ix, lo_x, max(lo_x, hi_x));
+    } else {
+        ix = clamp(ix, 0, max_x - 1);
+    }
+    if (params.clamp0.y == 0u) {
+        iy = ((iy % max_y) + max_y) % max_y;
+    } else if (params.clamp0.y == 1u) {
+        iy = clamp(iy, 0, max_y - 1);
+    } else if (params.clamp0.y == 2u) {
+        let lo_y = i32(params.clamp0.w & 0x3FFu) * scale_i;
+        let hi_y = min(i32((params.clamp0.w >> 16u) + 1u) * scale_i - 1, max_y - 1);
+        iy = clamp(iy, lo_y, max(lo_y, hi_y));
+    } else {
+        iy = clamp(iy, 0, max_y - 1);
+    }
+    var c = textureLoad(self_tex, vec2<i32>(ix, iy), 0);
+    if (params.tex0.z == 0x01u) {
+        var a_u = (params.cfg0.z >> 8u) & 0xFFu;
+        let rgb_i = vec3<u32>(clamp(round(c.rgb * 255.0), vec3<f32>(0.0), vec3<f32>(255.0)));
+        if (((params.cfg0.z >> 24u) & 1u) != 0u && rgb_i.r == 0u && rgb_i.g == 0u && rgb_i.b == 0u) {
+            a_u = 0u;
+        }
+        c.a = f32(a_u) / 128.0;
+    }
+    return c;
+}
+
+fn sample_self_tex(su : f32, sv : f32, linear : bool, scale_i : i32) -> vec4<f32> {
+    let sf = f32(scale_i);
+    if (!linear) {
+        return sample_self_tex_i(i32(floor(su * sf)), i32(floor(sv * sf)), scale_i);
+    }
+    let us = su * sf - 0.5;
+    let vs = sv * sf - 0.5;
+    let x0 = i32(floor(us));
+    let y0 = i32(floor(vs));
+    let fx = us - f32(x0);
+    let fy = vs - f32(y0);
+    let c00 = sample_self_tex_i(x0, y0, scale_i);
+    let c10 = sample_self_tex_i(x0 + 1, y0, scale_i);
+    let c01 = sample_self_tex_i(x0, y0 + 1, scale_i);
+    let c11 = sample_self_tex_i(x0 + 1, y0 + 1, scale_i);
+    return mix(mix(c00, c10, fx), mix(c01, c11, fx), fy);
+}
+
 fn sample_filtered(u_px : f32, v_px : f32, linear : bool, dec : u32, upscaled : bool, fst : bool,
-                   sharp_2d : u32, sharp_3d : bool, aniso_max : u32,
+                   sharp_2d : u32, sharp_3d : bool, aniso_max : u32, self_read : bool,
                    duv_dx : vec2<f32>, duv_dy : vec2<f32>) -> vec4<f32> {
     let scale_i = i32(round(sqrt(max(params.vp_scale.z, 1.0))));
     let sf = f32(scale_i);
     let shift = select(0.0, 0.5 - 0.5 / sf, fst && linear && scale_i > 1);
     let su = u_px - shift;
     let sv = v_px - shift;
+    if (self_read) {
+        return sample_self_tex(su, sv, linear, scale_i);
+    }
     if (upscaled && scale_i > 1 && dec == 0xFFFFFFFFu) {
         if (!linear) {
             return sample_sub(i32(floor(su * sf)), i32(floor(sv * sf)), scale_i);
@@ -371,6 +435,7 @@ fn fs_main(in : VsOut) -> @location(0) vec4<f32> {
     let sharp_2d = (flags0 >> 7u) & 3u;
     let sharp_3d = ((flags0 >> 9u) & 1u) != 0u;
     let aniso_max = (flags0 >> 10u) & 31u;
+    let self_read = (flags0 & 32768u) != 0u;
 
     let tw = f32(1u << min(params.tex0.w & 0xFu, 10u));
     let th = f32(1u << min((params.tex0.w >> 16u) & 0xFu, 10u));
@@ -386,7 +451,7 @@ fn fs_main(in : VsOut) -> @location(0) vec4<f32> {
     var b = i32(clamp(round(in.color.b * 255.0), 0.0, 255.0));
     var a = i32(clamp(round(in.color.a * 128.0), 0.0, 255.0));
     if (tme) {
-        let tex = sample_filtered(u_px, v_px, linear, in.dec, upscaled, fst, sharp_2d, sharp_3d, aniso_max, duv_dx, duv_dy);
+        let tex = sample_filtered(u_px, v_px, linear, in.dec, upscaled, fst, sharp_2d, sharp_3d, aniso_max, self_read, duv_dx, duv_dy);
         let tr = i32(clamp(round(tex.r * 255.0), 0.0, 255.0));
         let tg = i32(clamp(round(tex.g * 255.0), 0.0, 255.0));
         let tb = i32(clamp(round(tex.b * 255.0), 0.0, 255.0));

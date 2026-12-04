@@ -2464,19 +2464,30 @@ void flush_batch() {
     }
     if (nfg_hwgs::active() && !b.setups.empty()) {
         const Range fb = region(b.fbp, b.fbw, b.fpsm, b.minx, b.miny, b.maxx, b.maxy);
-        bool overlaps_fb = false;
-        for (const Range &tr : g_batch_reads) {
-            if (tr.overlaps(fb.lo, fb.hi)) {
-                overlaps_fb = true;
-                break;
+        const std::uint32_t setup_count = static_cast<std::uint32_t>(b.setups.size() / kSetupWords);
+        std::vector<std::uint8_t> setup_overlaps(setup_count, 0u);
+        bool any_overlap = false;
+        for (std::uint32_t s = 0; s < setup_count; ++s) {
+            const std::uint32_t *st = b.setups.data() + static_cast<std::size_t>(s) * kSetupWords;
+            if ((st[0] & 2u) != 0u && st[24] == 0xFFFFFFFFu) {
+                const std::uint32_t tw = std::min<std::uint32_t>(st[15] & 0xFFu, 10u);
+                const std::uint32_t th = std::min<std::uint32_t>(st[15] >> 8u, 10u);
+                const int tex_w = std::max(1 << tw, static_cast<int>((st[18] >> 16u) & 0x3FFu) + 1);
+                const int tex_h = std::max(1 << th, static_cast<int>((st[19] >> 16u) & 0x3FFu) + 1);
+                const Range tr = region(st[12], st[13], st[14], 0, 0, tex_w - 1, tex_h - 1);
+                if (tr.overlaps(fb.lo, fb.hi)) {
+                    setup_overlaps[s] = 1u;
+                    any_overlap = true;
+                }
             }
         }
-        const std::uint32_t setup_count = static_cast<std::uint32_t>(b.setups.size() / kSetupWords);
-        const auto cls = nfg_hwgs::classify_batch(b.prims.data(), prims, b.setups.data(), setup_count, kSetupWords, overlaps_fb);
+        const auto cls = nfg_hwgs::classify_batch(b.prims.data(), prims, b.setups.data(), setup_count, kSetupWords,
+                                                  any_overlap, setup_overlaps.data());
         nfg_hwgs::record_batch(cls, prims);
         const std::uint32_t cmd_pos = static_cast<std::uint32_t>(g_commands.size());
         if (cls.route != nfg_hwgs::Route::PainterFallback &&
-            nfg_hwgs::enqueue_batch(cls, b.prims.data(), prims, b.setups.data(), setup_count, kSetupWords, b.fbp, b.fbw, b.fpsm, b.maxx, b.maxy, cmd_pos, b.zbp)) {
+            nfg_hwgs::enqueue_batch(cls, b.prims.data(), prims, b.setups.data(), setup_count, kSetupWords,
+                                    b.fbp, b.fbw, b.fpsm, b.maxx, b.maxy, cmd_pos, b.zbp)) {
             reset_batch();
             return;
         }

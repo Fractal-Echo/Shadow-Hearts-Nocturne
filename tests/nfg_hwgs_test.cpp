@@ -72,12 +72,33 @@ int main() {
         check(classify_setup(w_hh.data(), 0u, true).route == Route::HwSinglePass, "CT24 + T4HH self-read safe");
     }
 
-    // 4. Real color self-read (CT24 fb + CT32 tex overlap) falls back cleanly
+    // 4. Color self-read: same FBP/TBW CT32/CT24 routes natively; mismatched format (PSMT8) falls back cleanly
     {
-        const auto w = make_setup(0x01u, 0x00u, true, true, 0x44u, false);
-        const auto cls = classify_setup(w.data(), 1u, /*overlaps_color_fb=*/true);
-        check(cls.route == Route::PainterFallback, "CT24 + CT32 color self-read triggers fallback");
-        check(cls.reason == FallbackReason::SelfReadColor, "Fallback reason is SelfReadColor");
+        auto w_same = make_setup(0x01u, 0x00u, true, true, 0x44u, false);
+        w_same[1] = 10u; w_same[2] = 10u;   // fbp=10, fbw=10
+        w_same[12] = 10u; w_same[13] = 10u; // tbp=10, tbw=10
+        const auto cls_same = classify_setup(w_same.data(), 1u, /*overlaps_color_fb=*/true);
+        check(cls_same.route == Route::HwSinglePass, "Same-target CT32 self-read routes natively");
+
+        const auto w_p8 = make_setup(0x01u, 0x13u, true, true, 0x44u, false);
+        const auto cls_p8 = classify_setup(w_p8.data(), 1u, /*overlaps_color_fb=*/true);
+        check(cls_p8.route == Route::PainterFallback, "CT24 + PSMT8 color self-read triggers fallback");
+        check(cls_p8.reason == FallbackReason::SelfReadColor, "Fallback reason is SelfReadColor");
+    }
+
+    // 4b. Per-setup overlaps_fb prevents one T8H setup in fbp=0 from tainting other setups in the same batch
+    {
+        std::array<std::uint32_t, 80> two_setups{};
+        auto s0 = make_setup(0x01u, 0x1Bu, true, true, 0x44u, false);
+        auto s1 = make_setup(0x01u, 0x13u, true, true, 0x44u, false);
+        std::memcpy(two_setups.data(), s0.data(), 40 * sizeof(std::uint32_t));
+        std::memcpy(two_setups.data() + 40, s1.data(), 40 * sizeof(std::uint32_t));
+        std::array<std::uint32_t, 56> two_prims{};
+        two_prims[0] = 0u; two_prims[1] = 0u;
+        two_prims[28] = 1u; two_prims[29] = 0u;
+        const std::uint8_t ov[2] = {1u, 0u};
+        const auto cls_ps = classify_batch(two_prims.data(), 2u, two_setups.data(), 2u, 40u, true, ov);
+        check(cls_ps.route == Route::HwSinglePass, "Per-setup overlap mask keeps non-overlapping batch setups HW");
     }
 
     // 5. FTNW/SH1 ATST=NEVER, AFAIL=FB_ONLY routes to HwColorOnly

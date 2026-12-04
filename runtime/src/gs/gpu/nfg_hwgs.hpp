@@ -84,7 +84,8 @@ Classification classify_batch(const std::uint32_t *prims,
                               const std::uint32_t *setups,
                               std::uint32_t setup_count,
                               std::uint32_t setup_words,
-                              bool overlaps_color_fb) noexcept;
+                              bool overlaps_color_fb,
+                              const std::uint8_t *setup_overlaps_fb = nullptr) noexcept;
 
 // Pure CPU vertex unpacker: expands packed 28-word gpu.cpp prim records (triangles + sprites)
 // into 48-byte HwgsVertex lists. Appends to `out` and returns the number of vertices appended.
