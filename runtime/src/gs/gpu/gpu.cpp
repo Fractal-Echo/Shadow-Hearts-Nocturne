@@ -2470,11 +2470,26 @@ void flush_batch() {
                 break;
             }
         }
-        const auto cls = nfg_hwgs::classify_setup(b.setups.data(), b.prims[1] & kKindMask, overlaps_fb);
+        const std::uint32_t setup_count = static_cast<std::uint32_t>(b.setups.size() / kSetupWords);
+        const auto cls = nfg_hwgs::classify_batch(b.prims.data(), prims, b.setups.data(), setup_count, kSetupWords, overlaps_fb);
         nfg_hwgs::record_batch(cls, prims);
-        if (cls.route != nfg_hwgs::Route::PainterFallback) {
-            nfg_hwgs::enqueue_batch(cls, b.prims.data(), prims, b.setups.data(), kSetupWords, b.fbp, b.fbw, b.maxx, b.maxy);
+        const std::uint32_t cmd_pos = static_cast<std::uint32_t>(g_commands.size());
+        if (cls.route != nfg_hwgs::Route::PainterFallback &&
+            nfg_hwgs::enqueue_batch(cls, b.prims.data(), prims, b.setups.data(), setup_count, kSetupWords, b.fbp, b.fbw, b.fpsm, b.maxx, b.maxy, cmd_pos)) {
+            reset_batch();
+            return;
         }
+        bool z_clear = false;
+        if (b.zwrite) {
+            for (std::uint32_t s = 0; s < setup_count; ++s) {
+                const std::uint32_t *st = b.setups.data() + static_cast<std::size_t>(s) * kSetupWords;
+                if ((st[0] & 512u) != 0u && (st[0] & 32u) == 0u && ((st[7] >> 8u) & 3u) == 1u) {
+                    z_clear = true;
+                    break;
+                }
+            }
+        }
+        nfg_hwgs::on_painter_batch(cmd_pos, b.fbp, b.fbw, b.fpsm, z_clear);
     }
     // The tile lists (tiles.cpp): which tiles every shape touches, and the table and lists the raster program reads. On a threaded run the helper builds them
     // while this thread goes on with the batch, and finish_tiles fills in what they are for (the numbers in the parameter record and the command) when they are
@@ -2854,6 +2869,9 @@ void finish_image_if_done() {
     // clear only the upper-byte plane so a co-located 24-bit framebuffer/Z-buffer stays marked as rendered on the low 24 bits.
     const std::uint32_t per_row = std::max<std::uint32_t>(1, im.dbw * 64 / pw), rows = im.rrw ? im.total / im.rrw : 0;
     if (!rows) return;
+    if (nfg_hwgs::active()) {
+        nfg_hwgs::on_vram_write(static_cast<std::uint32_t>(g_commands.size()), im.dbp, im.dpsm);
+    }
     for (std::uint32_t py = im.dsay / ph; py <= (im.dsay + rows - 1) / ph; ++py)
         for (std::uint32_t px = im.dsax / pw; px <= (im.dsax + im.rrw - 1) / pw; ++px)
             g_rendered[((im.dbp * 256 + (px + py * per_row) * 8192) >> 13) & 511u] &= static_cast<std::uint8_t>(~clear_mask);
@@ -3191,6 +3209,8 @@ void submit(WGPUTextureView present_view = nullptr) {
     ensure_capacity();
     const bool card_work = g_live && hw::live_pending();
     if (card_work) hw::live_prepare();
+    const bool nfg_hwgs_work = nfg_hwgs::active();
+    if (nfg_hwgs_work) nfg_hwgs::prepare_submit();
     if (ps2::hitch::on()) {
         for (const Command &c : g_commands) {
             ++g_hitch_now.commands[c.pipeline];
@@ -3200,7 +3220,7 @@ void submit(WGPUTextureView present_view = nullptr) {
         ++g_hitch_now.submits;
     }
     // the submit thread takes the writes, finish, submit and present (post above); a present only with its surface texture (present())
-    const bool async = post::enabled() && !g_live && !hwcache::g_on && !ps2::hitch::on() && !g_bench.configured && !hw::g_memlog
+    const bool async = post::enabled() && !g_live && !nfg_hwgs::takeover_enabled() && !hwcache::g_on && !ps2::hitch::on() && !g_bench.configured && !hw::g_memlog
         && (!present_view || post::g_present_texture);
     post::g_presented_async = false;
     const bool post_writes = async && post::mode() == 1;
@@ -3228,7 +3248,7 @@ void submit(WGPUTextureView present_view = nullptr) {
         g_query_ready = g_query_pending = false;
     }
     const bool measure = g_timestamps && !g_query_pending
-        && !card_work
+        && !card_work && !nfg_hwgs_work
         ;
     if (wt::g_on) ++wt::g_submits;
     WGPUCommandEncoder enc;
@@ -3267,6 +3287,12 @@ void submit(WGPUTextureView present_view = nullptr) {
             current = kPipelines;
             active_g1 = 0;
         }
+        if (nfg_hwgs_work && nfg_hwgs::has_pending_before(command_index)) {
+            pass = nfg_hwgs::encode_until(enc, command_index, pass);
+            if (!pass) pass = wgpuCommandEncoderBeginComputePass(enc, &cd);
+            current = kPipelines;
+            active_g1 = 0;
+        }
         ++command_index;
         ++g_dispatches[c.pipeline];
         if (c.pipeline < 31 && (skip & (1u << c.pipeline))) continue;
@@ -3289,13 +3315,11 @@ void submit(WGPUTextureView present_view = nullptr) {
         wgpuComputePassEncoderDispatchWorkgroups(pass, c.x, c.y, 1);
     }
     if (card_work) pass = hw::live_encode(enc, ~0u, pass);
+    if (nfg_hwgs_work) pass = nfg_hwgs::encode_until(enc, ~0u, pass);
     if (pass) {
         wt::Scope s(wt::kEndPass);
         wgpuComputePassEncoderEnd(pass);
         wgpuComputePassEncoderRelease(pass);
-    }
-    if (nfg_hwgs::active()) {
-        nfg_hwgs::encode_pending(enc);
     }
     if (g_blit_hw.copy_color_pending && g_blit_hw.color_tex[g_blit_hw.copy_color_slot]) {
         WGPUTexelCopyBufferInfo csrc = WGPU_TEXEL_COPY_BUFFER_INFO_INIT;
@@ -4968,7 +4992,7 @@ bool init(Mode m) {
         }
     }
     if (nfg_hwgs::enabled() && !g_live && !g_bench.configured) {
-        nfg_hwgs::Context nhc{g_device, g_queue, g_vram, g_tables, g_clut, g_scale, nfg_hwgs::requested_msaa()};
+        nfg_hwgs::Context nhc{g_device, g_queue, g_vram, g_tables, g_clut, g_scratch, g_scale, nfg_hwgs::requested_msaa()};
         nfg_hwgs::init(nhc);
     }
     g_mode = m;
@@ -5462,6 +5486,11 @@ void local_copy(const State &s) {
     const std::uint64_t buf = s.bitbltbuf, pos = s.trxpos, reg = s.trxreg;
     const std::uint32_t w = static_cast<std::uint32_t>(reg) & 0xFFFu, h = static_cast<std::uint32_t>(reg >> 32) & 0xFFFu;
     if (!w || !h) return;
+    if (nfg_hwgs::active()) {
+        const std::uint32_t cmd_pos = static_cast<std::uint32_t>(g_commands.size());
+        nfg_hwgs::on_vram_read(cmd_pos);
+        nfg_hwgs::on_vram_write(cmd_pos, static_cast<std::uint32_t>(buf >> 32) & 0x3FFFu, static_cast<std::uint32_t>(buf >> 56) & 0x3Fu);
+    }
     if (g_live) {  // the copy reads the source rectangle and overwrites the destination rectangle
         const int sx = static_cast<int>(pos) & 0x7FF, sy = static_cast<int>(pos >> 16) & 0x7FF, dx = static_cast<int>(pos >> 32) & 0x7FF, dy = static_cast<int>(pos >> 48) & 0x7FF;
         const Range from = pages(static_cast<std::uint32_t>(buf) & 0x3FFFu, static_cast<std::uint32_t>(buf >> 16) & 0x3Fu, static_cast<std::uint32_t>(buf >> 24) & 0x3Fu, sx, sy, sx + static_cast<int>(w) - 1, sy + static_cast<int>(h) - 1);
@@ -5615,6 +5644,7 @@ bool download_async(std::uint8_t *memory, std::uint32_t offset, std::uint32_t by
         g_pending.buffer = make_buffer(bytes, WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst);
     }
     flush_all();
+    if (nfg_hwgs::active()) nfg_hwgs::on_vram_read(static_cast<std::uint32_t>(g_commands.size()));
     if (g_live) hw::live_position(static_cast<std::uint32_t>(g_commands.size())), hw::live_reader(offset, static_cast<std::uint64_t>(offset) + bytes);
     if (g_scale != 1) dispatch_linear(kResolve, bytes / 4, push_params({offset / 4}));
     submit();
@@ -5657,6 +5687,7 @@ bool finish_download(std::uint32_t serial) {
 
 void download(std::uint8_t *memory, std::uint32_t offset, std::uint32_t bytes) {
     flush_all();
+    if (nfg_hwgs::active()) nfg_hwgs::on_vram_read(static_cast<std::uint32_t>(g_commands.size()));
     if (g_live) hw::live_position(static_cast<std::uint32_t>(g_commands.size())), hw::live_reader(offset, static_cast<std::uint64_t>(offset) + bytes);
     if (g_scale == 1) {
         submit();
@@ -5735,6 +5766,7 @@ void trip_read(std::uint32_t slot, std::uint32_t bytes, std::uint8_t *out) {
 
 void read_state(std::vector<std::uint32_t> &vram, std::uint32_t &scale, std::vector<std::uint32_t> &clut) {
     flush_all();
+    if (nfg_hwgs::active()) nfg_hwgs::on_vram_read(static_cast<std::uint32_t>(g_commands.size()));
     if (g_live) hw::live_position(static_cast<std::uint32_t>(g_commands.size())), hw::live_reader(0, kMemorySize);
     submit();
     // Phase 2: Save 1x base VRAM (via gs::download into g_memory) rather than 4 MiB * scale^2 upscaled GPU VRAM,
@@ -5747,6 +5779,7 @@ void read_state(std::vector<std::uint32_t> &vram, std::uint32_t &scale, std::vec
 
 void write_state(const std::vector<std::uint32_t> &vram, std::uint32_t scale, const std::vector<std::uint32_t> &clut) {
     wait_idle();
+    if (nfg_hwgs::active()) nfg_hwgs::on_vram_write(0u, 0u, 0u, true);
     g_fmv.on = false;
     if (stat::g_on) stat::state_loaded();
     if (hwcache::g_on) hwcache::state_loaded();
@@ -6418,6 +6451,13 @@ struct FakeStatus {
 // rectangle of the second read circuit that goes over it (all zero when there is none).
 // The display kernel's work: the picture comes from a card target when one holds it current, else from memory (after what the card holds newer there is written back).
 void push_display(const DisplaySource &src, std::uint32_t scratch_at, std::uint32_t param) {
+    if (nfg_hwgs::active() && nfg_hwgs::takeover_enabled()) {
+        if (nfg_hwgs::try_display(static_cast<std::uint32_t>(g_commands.size()),
+                                  src.fbp, src.fbw, src.psm, src.dbx, src.dby, src.width, src.height,
+                                  scratch_at, src.halved, src.overlay.active)) {
+            return;
+        }
+    }
     if (g_live) {
         const DisplayOverlay &o = src.overlay;
         hw::live_position(static_cast<std::uint32_t>(g_commands.size()));

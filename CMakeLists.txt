@@ -352,7 +352,11 @@ if(EMSCRIPTEN OR EXISTS "${PS2_WGPU_DIR}/lib/libwgpu_native.a")
         add_custom_command(OUTPUT "${PS2_NFG_HWGS_WGSL}"
             COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_SOURCE_DIR}/runtime/src/gs/gpu/nfg_hwgs.wgsl -DOUT=${PS2_NFG_HWGS_WGSL} -DNAME=kNfgHwgsShader -P ${CMAKE_SOURCE_DIR}/cmake/embed.cmake
             DEPENDS runtime/src/gs/gpu/nfg_hwgs.wgsl cmake/embed.cmake)
-        list(APPEND PS2_HW_SOURCES "${PS2_HW_WGSL}" "${PS2_HW_SYNC_WGSL}" "${PS2_CACHE_WGSL}" "${PS2_NFG_HWGS_WGSL}")
+        set(PS2_NFG_HWGS_SYNC_WGSL "${CMAKE_BINARY_DIR}/nfg_hwgs_sync_wgsl.cpp")
+        add_custom_command(OUTPUT "${PS2_NFG_HWGS_SYNC_WGSL}"
+            COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_SOURCE_DIR}/runtime/src/gs/gpu/nfg_hwgs_sync.wgsl -DOUT=${PS2_NFG_HWGS_SYNC_WGSL} -DNAME=kNfgHwgsSyncShader -P ${CMAKE_SOURCE_DIR}/cmake/embed.cmake
+            DEPENDS runtime/src/gs/gpu/nfg_hwgs_sync.wgsl cmake/embed.cmake)
+        list(APPEND PS2_HW_SOURCES "${PS2_HW_WGSL}" "${PS2_HW_SYNC_WGSL}" "${PS2_CACHE_WGSL}" "${PS2_NFG_HWGS_WGSL}" "${PS2_NFG_HWGS_SYNC_WGSL}")
     endif()
     if(NOT PS2_PREBUILT)
         target_sources(ps2runtime PRIVATE runtime/src/gs/gpu/gpu.cpp runtime/src/gs/gpu/tex_pack.cpp runtime/src/gs/gpu/tiles.cpp "${PS2_GS_WGSL}" "${PS2_BLIT_WGSL}" ${PS2_HW_SOURCES})

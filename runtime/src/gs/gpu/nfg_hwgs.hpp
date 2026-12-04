@@ -58,9 +58,13 @@ struct Stats {
     std::uint64_t vertices_packed = 0;
     std::uint64_t hw_draw_calls = 0;
     std::uint64_t hw_render_passes = 0;
+    std::uint64_t sync_loads = 0;
+    std::uint64_t sync_stores = 0;
+    std::uint64_t hw_displays = 0;
 };
 
 bool enabled();
+bool takeover_enabled();
 bool active() noexcept;
 std::uint32_t requested_msaa();
 
@@ -68,9 +72,17 @@ std::uint32_t requested_msaa();
 // Shadow Hearts reads these over CT24 without reading the 24-bit color planes.
 bool is_high_bit_tex_psm(std::uint32_t tpsm) noexcept;
 
-// Classifies a batch's primary setup[40] + primitive kind (0=tri, 1=sprite, 2=line, 3=point)
+// Classifies a setup[40] + primitive kind (0=tri, 1=sprite, 2=line, 3=point)
 // and whether its texture read range overlaps the active framebuffer memory range.
 Classification classify_setup(const std::uint32_t *setup, std::uint32_t prim_kind, bool overlaps_color_fb) noexcept;
+
+// Classifies an entire batch across every prim and every setup[40] in `setups[0..setup_count)`.
+Classification classify_batch(const std::uint32_t *prims,
+                              std::uint32_t prim_count,
+                              const std::uint32_t *setups,
+                              std::uint32_t setup_count,
+                              std::uint32_t setup_words,
+                              bool overlaps_color_fb) noexcept;
 
 // Pure CPU vertex unpacker: expands packed 28-word gpu.cpp prim records (triangles + sprites)
 // into 48-byte HwgsVertex lists. Appends to `out` and returns the number of vertices appended.
@@ -92,6 +104,7 @@ struct Context {
     WGPUBuffer vram = nullptr;
     WGPUBuffer tables = nullptr;
     WGPUBuffer clut = nullptr;
+    WGPUBuffer scratch = nullptr;
     std::uint32_t scale = 1;
     std::uint32_t msaa = 1;
 };
@@ -99,18 +112,43 @@ struct Context {
 bool init(const Context &ctx);
 std::uint32_t compiled_pipeline_count() noexcept;
 
-void enqueue_batch(const Classification &cls,
+// Enqueues HW rasterization for a compatible batch. Returns true if NFG-HWGS took live
+// ownership (NFG_HWGS_TAKEOVER=1), meaning caller should skip gs.wgsl compute rasterization.
+bool enqueue_batch(const Classification &cls,
                    const std::uint32_t *prims,
                    std::uint32_t prim_count,
                    const std::uint32_t *setups,
+                   std::uint32_t setup_count,
                    std::uint32_t setup_words,
                    std::uint32_t fbp,
                    std::uint32_t fbw,
+                   std::uint32_t fpsm,
                    int maxx,
-                   int maxy);
+                   int maxy,
+                   std::uint32_t cmd_pos);
 
-// Encodes queued hardware render passes into `enc` (called right after ending the compute pass in submit()).
-void encode_pending(WGPUCommandEncoder enc);
+// Synchronization hooks for takeover mode so gs.wgsl fallback passes, copies, uploads & readbacks
+// always see coherent VRAM without clobbering co-located PSM*H upper bits.
+void on_painter_batch(std::uint32_t cmd_pos, std::uint32_t fbp, std::uint32_t fbw, std::uint32_t fpsm, bool z_clear = false);
+void on_vram_read(std::uint32_t cmd_pos);
+void on_vram_write(std::uint32_t cmd_pos, std::uint32_t bp, std::uint32_t psm, bool invalidate_all = false);
+
+// Direct display from resident NFG-HWGS target -> g_scratch (returns true if queued at cmd_pos).
+bool try_display(std::uint32_t cmd_pos,
+                 std::uint32_t fbp,
+                 std::uint32_t fbw,
+                 std::uint32_t psm,
+                 std::uint32_t dbx,
+                 std::uint32_t dby,
+                 std::uint32_t width,
+                 std::uint32_t height,
+                 std::uint32_t scratch_at,
+                 bool halved,
+                 bool has_overlay);
+
+bool has_pending_before(std::uint32_t cmd_pos) noexcept;
+void prepare_submit();
+WGPUComputePassEncoder encode_until(WGPUCommandEncoder enc, std::uint32_t upto_cmd, WGPUComputePassEncoder pass);
 
 void shutdown();
 #endif

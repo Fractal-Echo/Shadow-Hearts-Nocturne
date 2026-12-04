@@ -3,6 +3,7 @@
 #include "ps2/os.hpp"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
@@ -12,6 +13,7 @@
 
 #if defined(PS2_GPU) && !defined(__EMSCRIPTEN__)
 extern const char kNfgHwgsShader[];
+extern const char kNfgHwgsSyncShader[];
 #endif
 
 namespace ps2::gs::gpu::nfg_hwgs {
@@ -72,17 +74,84 @@ bool blend_supported(std::uint32_t alpha_word) noexcept {
 
 constexpr std::size_t kUboStride = 256u;
 
-struct HwgsParams {
-    float vp_scale[4];      // x = 2*scale/target_w_px, y = 2*scale/target_h_px, z = f32(scale_sq), w = fix_alpha
-    std::uint32_t cfg0[4];  // x = pass_mode, y = atst, z = aref, w = flags0 (bit0=tme,1=fst,2=tcc,3=linear)
-    std::uint32_t cfg1[4];  // x = tfx, y = fge, z = fog_rgb, w = clut_slot
-    std::uint32_t tex0[4];  // x = tbp, y = tbw, z = tpsm, w = (tw & 0xFFFF) | (th << 16)
-    std::uint32_t clamp0[4];// x = wms, y = wmt, z = minu|(maxu<<16), w = minv|(maxv<<16)
+const char *const kLoadColorWgsl = R"WGSL(
+struct SyncParams {
+    p0 : vec4<u32>,
+    p1 : vec4<u32>,
+    p2 : vec4<u32>,
 };
-static_assert(sizeof(HwgsParams) == 80, "HwgsParams must be 80 bytes (5 vec4s)");
+@group(0) @binding(0) var<storage, read> vram   : array<u32>;
+@group(0) @binding(1) var<storage, read> tables : array<u32>;
+@group(0) @binding(2) var<uniform>       sync_p : SyncParams;
+@group(1) @binding(0) var dst_tex : texture_storage_2d<rgba8unorm, write>;
+
+@compute @workgroup_size(8, 8)
+fn hwgs_load_color(@builtin(global_invocation_id) gid : vec3<u32>) {
+    let tw = sync_p.p2.z;
+    let th = sync_p.p2.w;
+    if (gid.x >= tw || gid.y >= th) { return; }
+    let scale = max(sync_p.p0.w, 1u);
+    let sx = gid.x / scale;
+    let sy = gid.y / scale;
+    let k = (gid.y % scale) * scale + (gid.x % scale);
+    let per_row = max(1u, sync_p.p0.y);
+    let a = sync_p.p0.x * 256u + ((sx / 64u) + (sy / 32u) * per_row) * 8192u + tables[(sy & 31u) * 64u + (sx & 63u)];
+    let w_idx = ((a & 0x3FFFFFu) >> 2u) * scale * scale + k;
+    let total = arrayLength(&vram);
+    var word = 0u;
+    if (total > 0u) { word = vram[w_idx % total]; }
+    let r = f32(word & 0xFFu) / 255.0;
+    let g = f32((word >> 8u) & 0xFFu) / 255.0;
+    let b = f32((word >> 16u) & 0xFFu) / 255.0;
+    let al = select(f32((word >> 24u) & 0xFFu) / 255.0, 1.0, sync_p.p0.z == 0x01u);
+    textureStore(dst_tex, vec2<i32>(i32(gid.x), i32(gid.y)), vec4<f32>(r, g, b, al));
+}
+)WGSL";
+
+const char *const kMsaaBgWgsl = R"WGSL(
+@group(0) @binding(0) var bg_tex : texture_2d<f32>;
+
+@vertex
+fn vs_bg(@builtin(vertex_index) vid : u32) -> @builtin(position) vec4<f32> {
+    var pos = array<vec2<f32>, 3>(
+        vec2<f32>(-1.0, -1.0),
+        vec2<f32>( 3.0, -1.0),
+        vec2<f32>(-1.0,  3.0)
+    );
+    return vec4<f32>(pos[vid], 0.0, 1.0);
+}
+
+@fragment
+fn fs_bg(@builtin(position) pos : vec4<f32>) -> @location(0) vec4<f32> {
+    let dims = textureDimensions(bg_tex, 0);
+    let c = vec2<i32>(
+        clamp(i32(pos.x), 0, i32(dims.x) - 1),
+        clamp(i32(pos.y), 0, i32(dims.y) - 1)
+    );
+    return textureLoad(bg_tex, c, 0);
+}
+)WGSL";
+
+struct HwgsParams {
+    float vp_scale[4];
+    std::uint32_t cfg0[4];
+    std::uint32_t cfg1[4];
+    std::uint32_t tex0[4];
+    std::uint32_t clamp0[4];
+};
+static_assert(sizeof(HwgsParams) == 80, "HwgsParams must be 80 bytes");
+
+struct SyncParams {
+    std::uint32_t p0[4];  // fbp, fbw, fpsm, scale
+    std::uint32_t p1[4];  // width_px, height_px, dbx, dby
+    std::uint32_t p2[4];  // scratch_at, halved, tex_w_px, tex_h_px
+};
+static_assert(sizeof(SyncParams) == 48, "SyncParams must be 48 bytes");
 
 struct TargetEntry {
     std::uint32_t fbp = 0;
+    std::uint32_t fbw = 10;
+    std::uint32_t fpsm = 0;
     std::uint32_t w_px = 0;
     std::uint32_t h_px = 0;
     WGPUTexture color_tex = nullptr;
@@ -91,7 +160,14 @@ struct TargetEntry {
     WGPUTextureView msaa_view = nullptr;
     WGPUTexture depth_tex = nullptr;
     WGPUTextureView depth_view = nullptr;
-    bool initialized = false;
+    WGPUBindGroup dst_bg = nullptr;
+    WGPUBindGroup src_bg = nullptr;
+    WGPUBindGroup msaa_bg = nullptr;
+    bool color_initialized = false;
+    bool depth_initialized = false;
+    bool hw_dirty = false;
+    bool need_load = true;
+    bool need_depth_clear = true;
     std::uint64_t last_used = 0;
 };
 
@@ -103,7 +179,25 @@ struct PendingDraw {
     std::uint32_t first_vertex = 0;
     std::uint32_t vertex_count = 0;
     std::uint32_t pipe_idx = 0;
+    bool load_before_draw = false;
+    bool clear_depth_before_draw = false;
     HwgsParams params{};
+};
+
+enum class OpKind : std::uint8_t {
+    LoadColor = 0,
+    DrawBatch = 1,
+    StoreColor = 2,
+    Display = 3,
+};
+
+struct QueuedOp {
+    std::uint32_t cmd_pos = 0;
+    OpKind kind = OpKind::DrawBatch;
+    std::uint32_t index = 0;      // draw index or sync param slot
+    std::uint32_t fbp = 0;
+    std::uint32_t w_px = 0;
+    std::uint32_t h_px = 0;
 };
 
 struct GpuState {
@@ -112,17 +206,46 @@ struct GpuState {
     WGPUBuffer vram = nullptr;
     WGPUBuffer tables = nullptr;
     WGPUBuffer clut = nullptr;
+    WGPUBuffer scratch = nullptr;
+
     WGPUShaderModule shader = nullptr;
     WGPUBindGroupLayout bgl = nullptr;
     WGPUPipelineLayout pl = nullptr;
-    std::vector<WGPURenderPipeline> pipelines;
+    std::array<WGPURenderPipeline, 36> pipelines{};
+
+    // MSAA background restore pipeline (used only at 4x MSAA after CPU/painter writes)
+    WGPUShaderModule bg_shader = nullptr;
+    WGPUBindGroupLayout bg_restore_bgl = nullptr;
+    WGPUPipelineLayout bg_restore_pl = nullptr;
+    WGPURenderPipeline bg_restore_pipe = nullptr;
+
+    // Compute sync pipelines (hwgs_load_color, hwgs_store_color, hwgs_display)
+    WGPUShaderModule load_shader = nullptr;
+    WGPUBindGroupLayout load_bgl0 = nullptr;
+    WGPUBindGroupLayout load_bgl1 = nullptr;
+    WGPUPipelineLayout load_pl = nullptr;
+    WGPUComputePipeline load_pipe = nullptr;
+
+    WGPUShaderModule sync_shader = nullptr;
+    WGPUBindGroupLayout sync_bgl0 = nullptr;
+    WGPUBindGroupLayout sync_bgl1 = nullptr;
+    WGPUPipelineLayout sync_pl = nullptr;
+    WGPUComputePipeline store_pipe = nullptr;
+    WGPUComputePipeline display_pipe = nullptr;
 
     WGPUBuffer vbo = nullptr;
     std::uint64_t vbo_cap = 0;
     WGPUBuffer ubo = nullptr;
     std::uint64_t ubo_cap = 0;
+    WGPUBuffer sync_ubo = nullptr;
+    std::uint64_t sync_ubo_cap = 0;
+
     WGPUBindGroup bg = nullptr;
     WGPUBuffer bg_ubo = nullptr;
+    WGPUBindGroup load_bg0 = nullptr;
+    WGPUBuffer load_bg0_ubo = nullptr;
+    WGPUBindGroup sync_bg0 = nullptr;
+    WGPUBuffer sync_bg0_ubo = nullptr;
 
     std::vector<TargetEntry> targets;
     std::uint64_t use_seq = 0;
@@ -132,6 +255,15 @@ struct GpuState {
     std::mutex queue_mutex;
     std::vector<HwgsVertex> staged_verts;
     std::vector<PendingDraw> staged_draws;
+    std::vector<SyncParams> staged_syncs;
+    std::vector<QueuedOp> staged_ops;
+
+    // Submit-active copies (populated in prepare_submit(), consumed in encode_until())
+    std::vector<HwgsVertex> active_verts;
+    std::vector<PendingDraw> active_draws;
+    std::vector<SyncParams> active_syncs;
+    std::vector<QueuedOp> active_ops;
+    std::size_t active_cursor = 0;
 } g_gpu;
 
 WGPUStringView sv(const char *s) noexcept {
@@ -139,6 +271,9 @@ WGPUStringView sv(const char *s) noexcept {
 }
 
 void release_target(TargetEntry &t) {
+    if (t.msaa_bg) wgpuBindGroupRelease(t.msaa_bg);
+    if (t.dst_bg) wgpuBindGroupRelease(t.dst_bg);
+    if (t.src_bg) wgpuBindGroupRelease(t.src_bg);
     if (t.color_view) wgpuTextureViewRelease(t.color_view);
     if (t.color_tex) wgpuTextureRelease(t.color_tex);
     if (t.msaa_view) wgpuTextureViewRelease(t.msaa_view);
@@ -148,16 +283,26 @@ void release_target(TargetEntry &t) {
     t = {};
 }
 
-TargetEntry *get_or_create_target(std::uint32_t fbp, std::uint32_t w_px, std::uint32_t h_px) {
+TargetEntry *find_target(std::uint32_t fbp) noexcept {
+    for (auto &t : g_gpu.targets) {
+        if (t.fbp == fbp) return &t;
+    }
+    return nullptr;
+}
+
+TargetEntry *get_or_create_target(std::uint32_t fbp, std::uint32_t fbw, std::uint32_t fpsm, std::uint32_t w_px, std::uint32_t h_px) {
     w_px = std::clamp(w_px, 64u, 4096u);
     h_px = std::clamp(h_px, 64u, 4096u);
-    for (auto &t : g_gpu.targets) {
-        if (t.fbp == fbp && t.w_px == w_px && t.h_px == h_px) {
-            t.last_used = ++g_gpu.use_seq;
-            return &t;
-        }
-    }
-    if (g_gpu.targets.size() >= 8u) {
+    if (TargetEntry *existing = find_target(fbp)) {
+        existing->fbw = fbw;
+        existing->fpsm = fpsm;
+        existing->last_used = ++g_gpu.use_seq;
+        if (existing->w_px >= w_px && existing->h_px >= h_px) return existing;
+        w_px = std::max(existing->w_px, w_px);
+        h_px = std::max(existing->h_px, h_px);
+        release_target(*existing);
+        *existing = {};
+    } else if (g_gpu.targets.size() >= 8u) {
         auto oldest = std::min_element(g_gpu.targets.begin(), g_gpu.targets.end(),
                                        [](const TargetEntry &a, const TargetEntry &b) { return a.last_used < b.last_used; });
         release_target(*oldest);
@@ -177,9 +322,13 @@ TargetEntry *get_or_create_target(std::uint32_t fbp, std::uint32_t w_px, std::ui
 
     TargetEntry nt{};
     nt.fbp = fbp;
+    nt.fbw = fbw;
+    nt.fpsm = fpsm;
     nt.w_px = w_px;
     nt.h_px = h_px;
-    nt.color_tex = make_tex(WGPUTextureFormat_RGBA8Unorm, WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopySrc, 1u);
+    nt.color_tex = make_tex(WGPUTextureFormat_RGBA8Unorm,
+                            WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding |
+                            WGPUTextureUsage_StorageBinding | WGPUTextureUsage_CopySrc, 1u);
     nt.depth_tex = make_tex(WGPUTextureFormat_Depth32Float, WGPUTextureUsage_RenderAttachment, g_gpu.msaa);
     if (!nt.color_tex || !nt.depth_tex) {
         release_target(nt);
@@ -199,7 +348,33 @@ TargetEntry *get_or_create_target(std::uint32_t fbp, std::uint32_t w_px, std::ui
         release_target(nt);
         return nullptr;
     }
+
+    auto make_tex_bg = [&](WGPUBindGroupLayout layout) -> WGPUBindGroup {
+        WGPUBindGroupEntry be = WGPU_BIND_GROUP_ENTRY_INIT;
+        be.binding = 0;
+        be.textureView = nt.color_view;
+        WGPUBindGroupDescriptor bgd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
+        bgd.layout = layout;
+        bgd.entryCount = 1;
+        bgd.entries = &be;
+        return wgpuDeviceCreateBindGroup(g_gpu.device, &bgd);
+    };
+    nt.dst_bg = make_tex_bg(g_gpu.load_bgl1);
+    nt.src_bg = make_tex_bg(g_gpu.sync_bgl1);
+    if (g_gpu.bg_restore_bgl) nt.msaa_bg = make_tex_bg(g_gpu.bg_restore_bgl);
+    if (!nt.dst_bg || !nt.src_bg) {
+        release_target(nt);
+        return nullptr;
+    }
+
+    nt.need_load = true;
     nt.last_used = ++g_gpu.use_seq;
+    for (auto &slot : g_gpu.targets) {
+        if (slot.color_tex == nullptr) {
+            slot = nt;
+            return &slot;
+        }
+    }
     g_gpu.targets.push_back(nt);
     return &g_gpu.targets.back();
 }
@@ -221,23 +396,16 @@ bool ensure_buffer(WGPUBuffer &buf, std::uint64_t &cap, std::uint64_t needed, WG
     return buf != nullptr;
 }
 
-bool ensure_bind_group() {
+bool ensure_draw_bind_group() {
     if (g_gpu.bg && g_gpu.bg_ubo == g_gpu.ubo) return true;
-    if (g_gpu.bg) {
-        wgpuBindGroupRelease(g_gpu.bg);
-        g_gpu.bg = nullptr;
-    }
+    if (g_gpu.bg) { wgpuBindGroupRelease(g_gpu.bg); g_gpu.bg = nullptr; }
     if (!g_gpu.vram || !g_gpu.clut || !g_gpu.ubo || !g_gpu.tables || !g_gpu.bgl) return false;
     WGPUBindGroupEntry be[4]{};
-    for (int i = 0; i < 4; ++i) {
-        be[i] = WGPU_BIND_GROUP_ENTRY_INIT;
-        be[i].binding = static_cast<std::uint32_t>(i);
-    }
+    for (int i = 0; i < 4; ++i) { be[i] = WGPU_BIND_GROUP_ENTRY_INIT; be[i].binding = static_cast<std::uint32_t>(i); }
     be[0].buffer = g_gpu.vram;   be[0].size = WGPU_WHOLE_SIZE;
     be[1].buffer = g_gpu.clut;   be[1].size = WGPU_WHOLE_SIZE;
     be[2].buffer = g_gpu.ubo;    be[2].offset = 0; be[2].size = sizeof(HwgsParams);
     be[3].buffer = g_gpu.tables; be[3].size = WGPU_WHOLE_SIZE;
-
     WGPUBindGroupDescriptor bgd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
     bgd.layout = g_gpu.bgl;
     bgd.entryCount = 4;
@@ -247,15 +415,82 @@ bool ensure_bind_group() {
     return g_gpu.bg != nullptr;
 }
 
+bool ensure_sync_bind_groups() {
+    if ((!g_gpu.load_bg0 || g_gpu.load_bg0_ubo != g_gpu.sync_ubo) && g_gpu.sync_ubo && g_gpu.load_bgl0) {
+        if (g_gpu.load_bg0) wgpuBindGroupRelease(g_gpu.load_bg0);
+        WGPUBindGroupEntry be[3]{};
+        for (int i = 0; i < 3; ++i) { be[i] = WGPU_BIND_GROUP_ENTRY_INIT; be[i].binding = static_cast<std::uint32_t>(i); }
+        be[0].buffer = g_gpu.vram;     be[0].size = WGPU_WHOLE_SIZE;
+        be[1].buffer = g_gpu.tables;   be[1].size = WGPU_WHOLE_SIZE;
+        be[2].buffer = g_gpu.sync_ubo; be[2].offset = 0; be[2].size = sizeof(SyncParams);
+        WGPUBindGroupDescriptor bgd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
+        bgd.layout = g_gpu.load_bgl0; bgd.entryCount = 3; bgd.entries = be;
+        g_gpu.load_bg0 = wgpuDeviceCreateBindGroup(g_gpu.device, &bgd);
+        g_gpu.load_bg0_ubo = g_gpu.load_bg0 ? g_gpu.sync_ubo : nullptr;
+    }
+    if ((!g_gpu.sync_bg0 || g_gpu.sync_bg0_ubo != g_gpu.sync_ubo) && g_gpu.sync_ubo && g_gpu.sync_bgl0) {
+        if (g_gpu.sync_bg0) wgpuBindGroupRelease(g_gpu.sync_bg0);
+        WGPUBindGroupEntry be[4]{};
+        for (int i = 0; i < 4; ++i) { be[i] = WGPU_BIND_GROUP_ENTRY_INIT; be[i].binding = static_cast<std::uint32_t>(i); }
+        be[0].buffer = g_gpu.vram;     be[0].size = WGPU_WHOLE_SIZE;
+        be[1].buffer = g_gpu.tables;   be[1].size = WGPU_WHOLE_SIZE;
+        be[2].buffer = g_gpu.scratch;  be[2].size = WGPU_WHOLE_SIZE;
+        be[3].buffer = g_gpu.sync_ubo; be[3].offset = 0; be[3].size = sizeof(SyncParams);
+        WGPUBindGroupDescriptor bgd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
+        bgd.layout = g_gpu.sync_bgl0; bgd.entryCount = 4; bgd.entries = be;
+        g_gpu.sync_bg0 = wgpuDeviceCreateBindGroup(g_gpu.device, &bgd);
+        g_gpu.sync_bg0_ubo = g_gpu.sync_bg0 ? g_gpu.sync_ubo : nullptr;
+    }
+    return g_gpu.load_bg0 != nullptr && g_gpu.sync_bg0 != nullptr;
+}
+
+struct BlendCfg {
+    bool enable;
+    WGPUBlendFactor src;
+    WGPUBlendFactor dst;
+    WGPUBlendOperation op;
+};
+
+constexpr BlendCfg kBlendConfigs[6] = {
+    {false, WGPUBlendFactor_One,      WGPUBlendFactor_Zero,             WGPUBlendOperation_Add},
+    {true,  WGPUBlendFactor_SrcAlpha, WGPUBlendFactor_OneMinusSrcAlpha, WGPUBlendOperation_Add},
+    {true,  WGPUBlendFactor_SrcAlpha, WGPUBlendFactor_One,              WGPUBlendOperation_Add},
+    {true,  WGPUBlendFactor_SrcAlpha, WGPUBlendFactor_One,              WGPUBlendOperation_ReverseSubtract},
+    {true,  WGPUBlendFactor_Zero,     WGPUBlendFactor_OneMinusSrcAlpha, WGPUBlendOperation_Add},
+    {true,  WGPUBlendFactor_SrcAlpha, WGPUBlendFactor_Zero,             WGPUBlendOperation_Add},
+};
+
+constexpr WGPUCompareFunction kDepthCompares[3] = {
+    WGPUCompareFunction_Always,
+    WGPUCompareFunction_GreaterEqual,
+    WGPUCompareFunction_Greater,
+};
+
 std::uint32_t select_pipeline_idx(const std::uint32_t *setup, bool depth_write) noexcept {
     const std::uint32_t flags = setup[0];
-    if ((flags & 8u) == 0u) return depth_write ? 0u : 2u;  // opaque vs color-only fallback
-    const std::uint32_t alpha_word = (setup[7] >> 12) & 0xFFu;
-    const std::uint32_t a = alpha_word & 3u;
-    const std::uint32_t b = (alpha_word >> 2) & 3u;
-    const std::uint32_t d = (alpha_word >> 6) & 3u;
-    if (a == 0u && b == 2u && d == 1u) return 3u;  // additive (Cs - 0)*C + Cd
-    return depth_write ? 1u : 2u;                  // standard alpha (Z-write or color-only)
+    const std::uint32_t w7 = setup[7];
+    std::uint32_t blend_mode = 0u;
+    if ((flags & 8u) != 0u) {
+        const std::uint32_t alpha_word = (w7 >> 12u) & 0xFFu;
+        const std::uint32_t a = alpha_word & 3u;
+        const std::uint32_t b = (alpha_word >> 2u) & 3u;
+        const std::uint32_t d = (alpha_word >> 6u) & 3u;
+        if (a == 0u && b == 1u && d == 1u) blend_mode = 1u;
+        else if (a == 0u && b == 2u && d == 1u) blend_mode = 2u;
+        else if (a == 2u && b == 0u && d == 1u) blend_mode = 3u;
+        else if ((a == 1u && b == 0u && d == 2u) || (a == 2u && b == 1u && d == 1u)) blend_mode = 4u;
+        else if (a == 0u && b == 2u && d == 2u) blend_mode = 5u;
+    }
+    const bool zte = (flags & 512u) != 0u;
+    const std::uint32_t ztst = (w7 >> 8u) & 3u;
+    const bool zw = depth_write && ((flags & 32u) == 0u);
+    std::uint32_t cmp_slot = 0u;
+    if (zte) {
+        if (ztst == 2u) cmp_slot = 1u;
+        else if (ztst == 3u) cmp_slot = 2u;
+    }
+    const std::uint32_t depth_mode = cmp_slot * 2u + (zw ? 1u : 0u);
+    return blend_mode * 6u + depth_mode;
 }
 
 WGPURenderPipeline create_pipeline(WGPUDevice device,
@@ -265,6 +500,7 @@ WGPURenderPipeline create_pipeline(WGPUDevice device,
                                    WGPUBlendFactor src_factor,
                                    WGPUBlendFactor dst_factor,
                                    WGPUBlendOperation op,
+                                   WGPUCompareFunction depth_compare,
                                    bool depth_write,
                                    std::uint32_t msaa) {
     WGPUVertexAttribute attrs[4]{};
@@ -295,7 +531,7 @@ WGPURenderPipeline create_pipeline(WGPUDevice device,
     WGPUDepthStencilState ds = WGPU_DEPTH_STENCIL_STATE_INIT;
     ds.format = WGPUTextureFormat_Depth32Float;
     ds.depthWriteEnabled = depth_write ? WGPUOptionalBool_True : WGPUOptionalBool_False;
-    ds.depthCompare = WGPUCompareFunction_GreaterEqual;
+    ds.depthCompare = depth_compare;
 
     WGPUFragmentState fs = WGPU_FRAGMENT_STATE_INIT;
     fs.module = mod;
@@ -320,6 +556,47 @@ WGPURenderPipeline create_pipeline(WGPUDevice device,
 
     return wgpuDeviceCreateRenderPipeline(device, &pd);
 }
+
+WGPURenderPipeline get_or_create_pipeline(std::uint32_t pipe_idx) {
+    if (pipe_idx >= g_gpu.pipelines.size()) return nullptr;
+    if (g_gpu.pipelines[pipe_idx]) return g_gpu.pipelines[pipe_idx];
+    if (!g_gpu.device || !g_gpu.pl || !g_gpu.shader) return nullptr;
+    const std::uint32_t blend_mode = pipe_idx / 6u;
+    const std::uint32_t depth_mode = pipe_idx % 6u;
+    const BlendCfg &bc = kBlendConfigs[blend_mode];
+    const WGPUCompareFunction cmp = kDepthCompares[depth_mode / 2u];
+    const bool zw = (depth_mode & 1u) != 0u;
+    WGPURenderPipeline p = create_pipeline(g_gpu.device, g_gpu.pl, g_gpu.shader,
+                                           bc.enable, bc.src, bc.dst, bc.op, cmp, zw, g_gpu.msaa);
+    g_gpu.pipelines[pipe_idx] = p;
+    return p;
+}
+
+void queue_sync_op(std::uint32_t cmd_pos, OpKind kind, TargetEntry &t, std::uint32_t width_px = 0, std::uint32_t height_px = 0,
+                   std::uint32_t dbx = 0, std::uint32_t dby = 0, std::uint32_t scratch_at = 0, bool halved = false) {
+    SyncParams sp{};
+    sp.p0[0] = t.fbp; sp.p0[1] = t.fbw; sp.p0[2] = t.fpsm; sp.p0[3] = g_gpu.scale;
+    sp.p1[0] = width_px ? width_px : t.w_px;
+    sp.p1[1] = height_px ? height_px : t.h_px;
+    sp.p1[2] = dbx; sp.p1[3] = dby;
+    sp.p2[0] = scratch_at; sp.p2[1] = halved ? 1u : 0u;
+    sp.p2[2] = t.w_px; sp.p2[3] = t.h_px;
+    const std::uint32_t slot = static_cast<std::uint32_t>(g_gpu.staged_syncs.size());
+    g_gpu.staged_syncs.push_back(sp);
+    g_gpu.staged_ops.push_back({cmd_pos, kind, slot, t.fbp, sp.p1[0], sp.p1[1]});
+}
+
+void flush_dirty_targets_locked(std::uint32_t cmd_pos, std::int64_t skip_fbp = -1) {
+    for (auto &t : g_gpu.targets) {
+        if (!t.color_tex || !t.hw_dirty) continue;
+        if (skip_fbp >= 0 && t.fbp == static_cast<std::uint32_t>(skip_fbp)) continue;
+        queue_sync_op(cmd_pos, OpKind::StoreColor, t);
+        t.hw_dirty = false;
+        std::lock_guard<std::mutex> slk(g_stats_mutex);
+        ++g_stats.sync_stores;
+    }
+}
+
 #endif
 
 }  // namespace
@@ -327,6 +604,15 @@ WGPURenderPipeline create_pipeline(WGPUDevice device,
 bool enabled() {
     static const bool on = []() {
         const std::string val = os::env("NFG_HWGS");
+        return !val.empty() && val != "0" && val != "off" && val != "false";
+    }();
+    return on;
+}
+
+bool takeover_enabled() {
+    static const bool on = []() {
+        if (!enabled()) return false;
+        const std::string val = os::env("NFG_HWGS_TAKEOVER");
         return !val.empty() && val != "0" && val != "off" && val != "false";
     }();
     return on;
@@ -359,6 +645,7 @@ Classification classify_setup(const std::uint32_t *setup, std::uint32_t prim_kin
     if (fbmsk != 0u) return {Route::PainterFallback, FallbackReason::FbMask};
     if ((flags & 128u) != 0u) return {Route::PainterFallback, FallbackReason::Date};
     if (((w7 >> 28) & 3u) != 0u) return {Route::PainterFallback, FallbackReason::ScanMask};
+    if ((flags & 512u) != 0u && ((w7 >> 8u) & 3u) == 0u) return {Route::PainterFallback, FallbackReason::Blend};
 
     const bool textured = (flags & 2u) != 0u;
     if (textured && overlaps_color_fb) {
@@ -382,9 +669,40 @@ Classification classify_setup(const std::uint32_t *setup, std::uint32_t prim_kin
     const std::uint32_t atst = w7 & 7u;
     const std::uint32_t afail = (w7 >> 4) & 3u;
     if (afail == 2u) return {Route::PainterFallback, FallbackReason::AlphaFailZbOnly};
-    if (atst == 0u) return {Route::HwColorOnly, FallbackReason::None};
+    if (atst == 0u) return (afail == 1u || afail == 3u)
+        ? Classification{Route::HwColorOnly, FallbackReason::None}
+        : Classification{Route::PainterFallback, FallbackReason::AlphaFailZbOnly};
     if (atst == 1u) return {Route::HwSinglePass, FallbackReason::None};
     if (afail == 3u || afail == 1u) return {Route::HwTwoPassRgbOnly, FallbackReason::None};
+    return {Route::HwSinglePass, FallbackReason::None};
+}
+
+Classification classify_batch(const std::uint32_t *prims,
+                              std::uint32_t prim_count,
+                              const std::uint32_t *setups,
+                              std::uint32_t setup_count,
+                              std::uint32_t setup_words,
+                              bool overlaps_color_fb) noexcept {
+    if (!prims || !setups || prim_count == 0u || setup_count == 0u || setup_words < 24u) {
+        return {Route::PainterFallback, FallbackReason::Format};
+    }
+    bool any_single = false;
+    bool any_twopass = false;
+    bool any_color = false;
+    for (std::uint32_t s = 0; s < setup_count; ++s) {
+        const Classification c = classify_setup(setups + static_cast<std::size_t>(s) * setup_words, 0u, overlaps_color_fb);
+        if (c.route == Route::PainterFallback) return c;
+        if (c.route == Route::HwTwoPassRgbOnly) any_twopass = true;
+        else if (c.route == Route::HwColorOnly) any_color = true;
+        else any_single = true;
+    }
+    for (std::uint32_t p = 0; p < prim_count; ++p) {
+        const std::uint32_t *rec = prims + static_cast<std::size_t>(p) * kPrimWords;
+        if ((rec[1] & kKindMask) > 1u) return {Route::PainterFallback, FallbackReason::PrimType};
+        if (rec[0] >= setup_count) return {Route::PainterFallback, FallbackReason::Format};
+    }
+    if (any_twopass) return {Route::HwTwoPassRgbOnly, FallbackReason::None};
+    if (any_color && !any_single) return {Route::HwColorOnly, FallbackReason::None};
     return {Route::HwSinglePass, FallbackReason::None};
 }
 
@@ -498,7 +816,7 @@ void report() {
     const std::uint64_t hw_shapes = s.shapes_hw_single + s.shapes_hw_twopass + s.shapes_hw_color_only;
     const double pct = s.shapes_total ? (100.0 * static_cast<double>(hw_shapes) / static_cast<double>(s.shapes_total)) : 0.0;
     std::fprintf(stderr,
-                 "[nfg-hwgs] batches=%llu (hw=%llu, fallback=%llu) | shapes=%llu | hw_eligible=%llu (%.2f%%: single=%llu, twopass_rgbonly=%llu, color_only=%llu) | fallback=%llu | passes=%llu draws=%llu verts=%llu\n",
+                 "[nfg-hwgs] batches=%llu (hw=%llu, fallback=%llu) | shapes=%llu | hw_eligible=%llu (%.2f%%: single=%llu, twopass_rgbonly=%llu, color_only=%llu) | fallback=%llu | passes=%llu draws=%llu verts=%llu loads=%llu stores=%llu displays=%llu\n",
                  static_cast<unsigned long long>(s.batches_total),
                  static_cast<unsigned long long>(s.batches_hw),
                  static_cast<unsigned long long>(s.batches_fallback),
@@ -511,7 +829,10 @@ void report() {
                  static_cast<unsigned long long>(s.shapes_fallback),
                  static_cast<unsigned long long>(s.hw_render_passes),
                  static_cast<unsigned long long>(s.hw_draw_calls),
-                 static_cast<unsigned long long>(s.vertices_packed));
+                 static_cast<unsigned long long>(s.vertices_packed),
+                 static_cast<unsigned long long>(s.sync_loads),
+                 static_cast<unsigned long long>(s.sync_stores),
+                 static_cast<unsigned long long>(s.hw_displays));
     if (s.shapes_fallback > 0) {
         std::fprintf(stderr, "[nfg-hwgs] fallback breakdown:");
         for (std::size_t i = 1; i < std::size(s.fallback_by_reason); ++i) {
@@ -528,306 +849,674 @@ void report() {
 bool init(const Context &ctx) {
     shutdown();
     reset_stats();
-    if (!ctx.device) return false;
+    if (!ctx.device || !ctx.scratch) return false;
 
     const std::uint32_t msaa = (ctx.msaa == 4u) ? 4u : 1u;
-    WGPUShaderSourceWGSL wgsl = WGPU_SHADER_SOURCE_WGSL_INIT;
-    wgsl.code = sv(kNfgHwgsShader);
-    WGPUShaderModuleDescriptor smd = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
-    smd.label = sv("nfg_hwgs_wgsl");
-    smd.nextInChain = &wgsl.chain;
-    WGPUShaderModule sm = wgpuDeviceCreateShaderModule(ctx.device, &smd);
-    if (!sm) {
-        std::fprintf(stderr, "[nfg-hwgs] failed to compile WGSL shader module\n");
-        return false;
-    }
 
-    WGPUBindGroupLayoutEntry entries[4]{};
-    for (int i = 0; i < 4; ++i) {
-        entries[i] = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
-        entries[i].binding = static_cast<std::uint32_t>(i);
-    }
-    entries[0].visibility = WGPUShaderStage_Fragment;
-    entries[0].buffer.type = WGPUBufferBindingType_ReadOnlyStorage;
-    entries[1].visibility = WGPUShaderStage_Fragment;
-    entries[1].buffer.type = WGPUBufferBindingType_ReadOnlyStorage;
-    entries[2].visibility = static_cast<WGPUShaderStage>(WGPUShaderStage_Vertex | WGPUShaderStage_Fragment);
-    entries[2].buffer.type = WGPUBufferBindingType_Uniform;
-    entries[2].buffer.hasDynamicOffset = true;
-    entries[2].buffer.minBindingSize = sizeof(HwgsParams);
-    entries[3].visibility = WGPUShaderStage_Fragment;
-    entries[3].buffer.type = WGPUBufferBindingType_ReadOnlyStorage;
-
-    WGPUBindGroupLayoutDescriptor bgld = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
-    bgld.entryCount = 4;
-    bgld.entries = entries;
-    WGPUBindGroupLayout bgl = wgpuDeviceCreateBindGroupLayout(ctx.device, &bgld);
-    if (!bgl) {
-        wgpuShaderModuleRelease(sm);
-        return false;
-    }
-
-    WGPUPipelineLayoutDescriptor pld = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
-    pld.bindGroupLayoutCount = 1;
-    pld.bindGroupLayouts = &bgl;
-    WGPUPipelineLayout pl = wgpuDeviceCreatePipelineLayout(ctx.device, &pld);
-    if (!pl) {
-        wgpuBindGroupLayoutRelease(bgl);
-        wgpuShaderModuleRelease(sm);
-        return false;
-    }
-
-    std::vector<WGPURenderPipeline> pipes;
-    const struct {
-        bool blend;
-        WGPUBlendFactor src;
-        WGPUBlendFactor dst;
-        WGPUBlendOperation op;
-        bool zwrite;
-    } kConfigs[4] = {
-        {false, WGPUBlendFactor_One,      WGPUBlendFactor_Zero,             WGPUBlendOperation_Add, true},
-        {true,  WGPUBlendFactor_SrcAlpha, WGPUBlendFactor_OneMinusSrcAlpha, WGPUBlendOperation_Add, true},
-        {true,  WGPUBlendFactor_SrcAlpha, WGPUBlendFactor_OneMinusSrcAlpha, WGPUBlendOperation_Add, false},
-        {true,  WGPUBlendFactor_SrcAlpha, WGPUBlendFactor_One,              WGPUBlendOperation_Add, false},
+    auto make_shader = [&](const char *label, const char *code) -> WGPUShaderModule {
+        WGPUShaderSourceWGSL wgsl = WGPU_SHADER_SOURCE_WGSL_INIT;
+        wgsl.code = sv(code);
+        WGPUShaderModuleDescriptor smd = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
+        smd.label = sv(label);
+        smd.nextInChain = &wgsl.chain;
+        return wgpuDeviceCreateShaderModule(ctx.device, &smd);
     };
-    for (const auto &cfg : kConfigs) {
-        WGPURenderPipeline p = create_pipeline(ctx.device, pl, sm, cfg.blend, cfg.src, cfg.dst, cfg.op, cfg.zwrite, msaa);
-        if (!p) {
-            for (WGPURenderPipeline old : pipes) wgpuRenderPipelineRelease(old);
-            wgpuPipelineLayoutRelease(pl);
-            wgpuBindGroupLayoutRelease(bgl);
-            wgpuShaderModuleRelease(sm);
-            std::fprintf(stderr, "[nfg-hwgs] render pipeline creation failed (msaa=%ux)\n", msaa);
-            return false;
-        }
-        pipes.push_back(p);
+
+    WGPUShaderModule sm = make_shader("nfg_hwgs_wgsl", kNfgHwgsShader);
+    WGPUShaderModule load_sm = make_shader("nfg_hwgs_load_wgsl", kLoadColorWgsl);
+    WGPUShaderModule sync_sm = make_shader("nfg_hwgs_sync_wgsl", kNfgHwgsSyncShader);
+    WGPUShaderModule bg_sm = make_shader("nfg_hwgs_bg_wgsl", kMsaaBgWgsl);
+    if (!sm || !load_sm || !sync_sm || !bg_sm) {
+        if (sm) wgpuShaderModuleRelease(sm);
+        if (load_sm) wgpuShaderModuleRelease(load_sm);
+        if (sync_sm) wgpuShaderModuleRelease(sync_sm);
+        if (bg_sm) wgpuShaderModuleRelease(bg_sm);
+        std::fprintf(stderr, "[nfg-hwgs] failed to compile WGSL shader modules\n");
+        return false;
     }
 
-    g_gpu.device = ctx.device;
-    g_gpu.queue = ctx.queue;
-    g_gpu.vram = ctx.vram;
-    g_gpu.tables = ctx.tables;
-    g_gpu.clut = ctx.clut;
-    g_gpu.shader = sm;
-    g_gpu.bgl = bgl;
-    g_gpu.pl = pl;
-    g_gpu.pipelines = std::move(pipes);
+    auto make_bgl = [&](const WGPUBindGroupLayoutEntry *entries, std::size_t count) -> WGPUBindGroupLayout {
+        WGPUBindGroupLayoutDescriptor d = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
+        d.entryCount = count;
+        d.entries = entries;
+        return wgpuDeviceCreateBindGroupLayout(ctx.device, &d);
+    };
+    auto make_pl = [&](const WGPUBindGroupLayout *bgls, std::size_t count) -> WGPUPipelineLayout {
+        WGPUPipelineLayoutDescriptor d = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
+        d.bindGroupLayoutCount = count;
+        d.bindGroupLayouts = bgls;
+        return wgpuDeviceCreatePipelineLayout(ctx.device, &d);
+    };
+
+    // Main render layout
+    WGPUBindGroupLayoutEntry r_ent[4]{};
+    for (int i = 0; i < 4; ++i) { r_ent[i] = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT; r_ent[i].binding = static_cast<std::uint32_t>(i); }
+    r_ent[0].visibility = WGPUShaderStage_Fragment; r_ent[0].buffer.type = WGPUBufferBindingType_ReadOnlyStorage;
+    r_ent[1].visibility = WGPUShaderStage_Fragment; r_ent[1].buffer.type = WGPUBufferBindingType_ReadOnlyStorage;
+    r_ent[2].visibility = static_cast<WGPUShaderStage>(WGPUShaderStage_Vertex | WGPUShaderStage_Fragment);
+    r_ent[2].buffer.type = WGPUBufferBindingType_Uniform; r_ent[2].buffer.hasDynamicOffset = true; r_ent[2].buffer.minBindingSize = sizeof(HwgsParams);
+    r_ent[3].visibility = WGPUShaderStage_Fragment; r_ent[3].buffer.type = WGPUBufferBindingType_ReadOnlyStorage;
+    WGPUBindGroupLayout bgl = make_bgl(r_ent, 4);
+    WGPUPipelineLayout pl = bgl ? make_pl(&bgl, 1) : nullptr;
+
+    // Load color layout (group 0: vram/tables/sync_p, group 1: storage write dst_tex)
+    WGPUBindGroupLayoutEntry l_ent0[3]{};
+    for (int i = 0; i < 3; ++i) { l_ent0[i] = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT; l_ent0[i].binding = static_cast<std::uint32_t>(i); l_ent0[i].visibility = WGPUShaderStage_Compute; }
+    l_ent0[0].buffer.type = WGPUBufferBindingType_ReadOnlyStorage;
+    l_ent0[1].buffer.type = WGPUBufferBindingType_ReadOnlyStorage;
+    l_ent0[2].buffer.type = WGPUBufferBindingType_Uniform; l_ent0[2].buffer.hasDynamicOffset = true; l_ent0[2].buffer.minBindingSize = sizeof(SyncParams);
+    WGPUBindGroupLayout load_bgl0 = make_bgl(l_ent0, 3);
+
+    WGPUBindGroupLayoutEntry l_ent1 = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
+    l_ent1.binding = 0; l_ent1.visibility = WGPUShaderStage_Compute;
+    l_ent1.storageTexture.access = WGPUStorageTextureAccess_WriteOnly;
+    l_ent1.storageTexture.format = WGPUTextureFormat_RGBA8Unorm;
+    l_ent1.storageTexture.viewDimension = WGPUTextureViewDimension_2D;
+    WGPUBindGroupLayout load_bgl1 = make_bgl(&l_ent1, 1);
+    WGPUBindGroupLayout load_bgls[2] = {load_bgl0, load_bgl1};
+    WGPUPipelineLayout load_pl = (load_bgl0 && load_bgl1) ? make_pl(load_bgls, 2) : nullptr;
+
+    // Store & Display layout (group 0: vram rw / tables r / scratch rw / sync_p, group 1: texture_2d<f32> src_tex)
+    WGPUBindGroupLayoutEntry s_ent0[4]{};
+    for (int i = 0; i < 4; ++i) { s_ent0[i] = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT; s_ent0[i].binding = static_cast<std::uint32_t>(i); s_ent0[i].visibility = WGPUShaderStage_Compute; }
+    s_ent0[0].buffer.type = WGPUBufferBindingType_Storage;
+    s_ent0[1].buffer.type = WGPUBufferBindingType_ReadOnlyStorage;
+    s_ent0[2].buffer.type = WGPUBufferBindingType_Storage;
+    s_ent0[3].buffer.type = WGPUBufferBindingType_Uniform; s_ent0[3].buffer.hasDynamicOffset = true; s_ent0[3].buffer.minBindingSize = sizeof(SyncParams);
+    WGPUBindGroupLayout sync_bgl0 = make_bgl(s_ent0, 4);
+
+    WGPUBindGroupLayoutEntry s_ent1 = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
+    s_ent1.binding = 0; s_ent1.visibility = WGPUShaderStage_Compute;
+    s_ent1.texture.sampleType = WGPUTextureSampleType_UnfilterableFloat;
+    s_ent1.texture.viewDimension = WGPUTextureViewDimension_2D;
+    WGPUBindGroupLayout sync_bgl1 = make_bgl(&s_ent1, 1);
+    WGPUBindGroupLayout sync_bgls[2] = {sync_bgl0, sync_bgl1};
+    WGPUPipelineLayout sync_pl = (sync_bgl0 && sync_bgl1) ? make_pl(sync_bgls, 2) : nullptr;
+
+    // MSAA background restore layout & pipeline
+    WGPUBindGroupLayoutEntry bg_ent = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
+    bg_ent.binding = 0; bg_ent.visibility = WGPUShaderStage_Fragment;
+    bg_ent.texture.sampleType = WGPUTextureSampleType_UnfilterableFloat;
+    bg_ent.texture.viewDimension = WGPUTextureViewDimension_2D;
+    WGPUBindGroupLayout bg_restore_bgl = make_bgl(&bg_ent, 1);
+    WGPUPipelineLayout bg_restore_pl = bg_restore_bgl ? make_pl(&bg_restore_bgl, 1) : nullptr;
+
+    auto make_cp = [&](WGPUPipelineLayout cpl, WGPUShaderModule cmod, const char *ep) -> WGPUComputePipeline {
+        WGPUComputePipelineDescriptor d = WGPU_COMPUTE_PIPELINE_DESCRIPTOR_INIT;
+        d.layout = cpl;
+        d.compute.module = cmod;
+        d.compute.entryPoint = sv(ep);
+        return wgpuDeviceCreateComputePipeline(ctx.device, &d);
+    };
+    WGPUComputePipeline load_pipe = load_pl ? make_cp(load_pl, load_sm, "hwgs_load_color") : nullptr;
+    WGPUComputePipeline store_pipe = sync_pl ? make_cp(sync_pl, sync_sm, "hwgs_store_color") : nullptr;
+    WGPUComputePipeline display_pipe = sync_pl ? make_cp(sync_pl, sync_sm, "hwgs_display") : nullptr;
+
+    WGPURenderPipeline bg_restore_pipe = nullptr;
+    if (bg_restore_pl) {
+        WGPUColorTargetState bct = WGPU_COLOR_TARGET_STATE_INIT;
+        bct.format = WGPUTextureFormat_RGBA8Unorm;
+        bct.writeMask = WGPUColorWriteMask_All;
+        WGPUFragmentState bfs = WGPU_FRAGMENT_STATE_INIT;
+        bfs.module = bg_sm; bfs.entryPoint = sv("fs_bg"); bfs.targetCount = 1; bfs.targets = &bct;
+        WGPURenderPipelineDescriptor bpd = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
+        bpd.layout = bg_restore_pl;
+        bpd.vertex.module = bg_sm; bpd.vertex.entryPoint = sv("vs_bg");
+        bpd.primitive.topology = WGPUPrimitiveTopology_TriangleList;
+        bpd.depthStencil = nullptr;
+        bpd.multisample.count = msaa; bpd.multisample.mask = 0xFFFFFFFFu;
+        bpd.fragment = &bfs;
+        bg_restore_pipe = wgpuDeviceCreateRenderPipeline(ctx.device, &bpd);
+    }
+
+    WGPURenderPipeline p0 = nullptr;
+    if (pl) {
+        const BlendCfg &bc = kBlendConfigs[0];
+        p0 = create_pipeline(ctx.device, pl, sm, bc.enable, bc.src, bc.dst, bc.op, kDepthCompares[0], false, msaa);
+    }
+
+    if (!p0 || !load_pipe || !store_pipe || !display_pipe || !bg_restore_pipe) {
+        if (p0) wgpuRenderPipelineRelease(p0);
+        if (bg_restore_pipe) wgpuRenderPipelineRelease(bg_restore_pipe);
+        if (bg_restore_pl) wgpuPipelineLayoutRelease(bg_restore_pl);
+        if (bg_restore_bgl) wgpuBindGroupLayoutRelease(bg_restore_bgl);
+        if (load_pipe) wgpuComputePipelineRelease(load_pipe);
+        if (store_pipe) wgpuComputePipelineRelease(store_pipe);
+        if (display_pipe) wgpuComputePipelineRelease(display_pipe);
+        if (load_pl) wgpuPipelineLayoutRelease(load_pl);
+        if (load_bgl1) wgpuBindGroupLayoutRelease(load_bgl1);
+        if (load_bgl0) wgpuBindGroupLayoutRelease(load_bgl0);
+        if (sync_pl) wgpuPipelineLayoutRelease(sync_pl);
+        if (sync_bgl1) wgpuBindGroupLayoutRelease(sync_bgl1);
+        if (sync_bgl0) wgpuBindGroupLayoutRelease(sync_bgl0);
+        if (pl) wgpuPipelineLayoutRelease(pl);
+        if (bgl) wgpuBindGroupLayoutRelease(bgl);
+        wgpuShaderModuleRelease(sm); wgpuShaderModuleRelease(load_sm);
+        wgpuShaderModuleRelease(sync_sm); wgpuShaderModuleRelease(bg_sm);
+        std::fprintf(stderr, "[nfg-hwgs] pipeline initialization failed (msaa=%ux)\n", msaa);
+        return false;
+    }
+
+    g_gpu.device = ctx.device; g_gpu.queue = ctx.queue;
+    g_gpu.vram = ctx.vram; g_gpu.tables = ctx.tables; g_gpu.clut = ctx.clut; g_gpu.scratch = ctx.scratch;
+    g_gpu.shader = sm; g_gpu.bgl = bgl; g_gpu.pl = pl;
+    g_gpu.pipelines.fill(nullptr);
+    g_gpu.pipelines[0] = p0;
+    g_gpu.bg_shader = bg_sm; g_gpu.bg_restore_bgl = bg_restore_bgl; g_gpu.bg_restore_pl = bg_restore_pl; g_gpu.bg_restore_pipe = bg_restore_pipe;
+    g_gpu.load_shader = load_sm; g_gpu.load_bgl0 = load_bgl0; g_gpu.load_bgl1 = load_bgl1; g_gpu.load_pl = load_pl; g_gpu.load_pipe = load_pipe;
+    g_gpu.sync_shader = sync_sm; g_gpu.sync_bgl0 = sync_bgl0; g_gpu.sync_bgl1 = sync_bgl1; g_gpu.sync_pl = sync_pl;
+    g_gpu.store_pipe = store_pipe; g_gpu.display_pipe = display_pipe;
     g_gpu.scale = std::max(ctx.scale, 1u);
     g_gpu.msaa = msaa;
     g_active.store(true, std::memory_order_release);
 
-    std::fprintf(stderr, "[nfg-hwgs] initialized standalone hardware GS foundation (scale=%ux, msaa=%ux, pipelines=%u)\n",
-                 g_gpu.scale, g_gpu.msaa, static_cast<unsigned>(g_gpu.pipelines.size()));
+    std::fprintf(stderr, "[nfg-hwgs] initialized standalone hardware GS (scale=%ux, msaa=%ux, takeover=%s, pipelines=%u/%zu)\n",
+                 g_gpu.scale, g_gpu.msaa, takeover_enabled() ? "ON" : "OFF (shadow)",
+                 compiled_pipeline_count(), g_gpu.pipelines.size());
     return true;
 }
 
 std::uint32_t compiled_pipeline_count() noexcept {
-    return static_cast<std::uint32_t>(g_gpu.pipelines.size());
+    std::uint32_t n = 0;
+    for (WGPURenderPipeline p : g_gpu.pipelines) {
+        if (p) ++n;
+    }
+    return n;
 }
 
-void enqueue_batch(const Classification &cls,
+bool enqueue_batch(const Classification &cls,
                    const std::uint32_t *prims,
                    std::uint32_t prim_count,
                    const std::uint32_t *setups,
+                   std::uint32_t setup_count,
                    std::uint32_t setup_words,
                    std::uint32_t fbp,
                    std::uint32_t fbw,
+                   std::uint32_t fpsm,
                    int maxx,
-                   int maxy) {
-    if (!active() || cls.route == Route::PainterFallback || !prims || !setups || prim_count == 0u) return;
+                   int maxy,
+                   std::uint32_t cmd_pos) {
+    if (!active() || cls.route == Route::PainterFallback || !prims || !setups || prim_count == 0u || setup_count == 0u) return false;
     std::lock_guard<std::mutex> qlk(g_gpu.queue_mutex);
 
-    const std::uint32_t first_v = static_cast<std::uint32_t>(g_gpu.staged_verts.size());
-    const std::size_t added_v = unpack_batch_vertices(prims, prim_count, setups, setup_words, g_gpu.staged_verts);
-    if (added_v == 0u) return;
+    std::uint32_t max_sc_x1 = 0u;
+    std::uint32_t max_sc_y1 = 0u;
+    for (std::uint32_t s = 0; s < setup_count; ++s) {
+        const std::uint32_t *st = setups + static_cast<std::size_t>(s) * setup_words;
+        max_sc_x1 = std::max(max_sc_x1, st[10] >> 16u);
+        max_sc_y1 = std::max(max_sc_y1, st[11] >> 16u);
+    }
 
-    const std::uint32_t *st = setups;
-    const std::uint32_t flags = st[0];
-    const std::uint32_t w7 = st[7];
-    const std::uint32_t sc_x0 = st[10] & 0xFFFFu;
-    const std::uint32_t sc_x1 = st[10] >> 16u;
-    const std::uint32_t sc_y0 = st[11] & 0xFFFFu;
-    const std::uint32_t sc_y1 = st[11] >> 16u;
+    const std::uint32_t fb_w_gs = std::max<std::uint32_t>({fbw * 64u, max_sc_x1 + 1u, static_cast<std::uint32_t>(std::max(maxx + 1, 64))});
+    const std::uint32_t fb_h_gs = std::max<std::uint32_t>({512u, max_sc_y1 + 1u, static_cast<std::uint32_t>(std::max(maxy + 1, 64))});
+    const std::uint32_t want_w_px = std::clamp(fb_w_gs * g_gpu.scale, 64u, 4096u);
+    const std::uint32_t want_h_px = std::clamp(fb_h_gs * g_gpu.scale, 64u, 4096u);
 
-    const std::uint32_t fb_w_gs = std::max<std::uint32_t>({fbw * 64u, sc_x1 + 1u, static_cast<std::uint32_t>(std::max(maxx + 1, 64))});
-    const std::uint32_t fb_h_gs = std::max<std::uint32_t>({448u, sc_y1 + 1u, static_cast<std::uint32_t>(std::max(maxy + 1, 64))});
-    const std::uint32_t target_w_px = std::clamp(fb_w_gs * g_gpu.scale, 64u, 4096u);
-    const std::uint32_t target_h_px = std::clamp(fb_h_gs * g_gpu.scale, 64u, 4096u);
+    TargetEntry *tgt = get_or_create_target(fbp, fbw, fpsm, want_w_px, want_h_px);
+    if (!tgt) return false;
 
-    const std::uint32_t sx0 = std::min(sc_x0 * g_gpu.scale, target_w_px - 1u);
-    const std::uint32_t sy0 = std::min(sc_y0 * g_gpu.scale, target_h_px - 1u);
-    const std::uint32_t sx1 = std::clamp((sc_x1 + 1u) * g_gpu.scale, sx0 + 1u, target_w_px);
-    const std::uint32_t sy1 = std::clamp((sc_y1 + 1u) * g_gpu.scale, sy0 + 1u, target_h_px);
+    const std::uint32_t target_w_px = tgt->w_px;
+    const std::uint32_t target_h_px = tgt->h_px;
+    const bool take = takeover_enabled();
 
-    HwgsParams base{};
-    base.vp_scale[0] = 2.0f * static_cast<float>(g_gpu.scale) / static_cast<float>(target_w_px);
-    base.vp_scale[1] = 2.0f * static_cast<float>(g_gpu.scale) / static_cast<float>(target_h_px);
-    base.vp_scale[2] = static_cast<float>(g_gpu.scale * g_gpu.scale);
-    base.vp_scale[3] = static_cast<float>(st[9]) / 128.0f;
-    base.cfg0[0] = (cls.route == Route::HwColorOnly) ? 3u : 0u;
-    base.cfg0[1] = (flags & 64u) ? (w7 & 7u) : 1u;  // atst (ALWAYS if ATE off)
-    base.cfg0[2] = st[8];                            // aref
-    base.cfg0[3] = ((flags & 2u) ? 1u : 0u) |
-                   ((flags & 16u) ? 2u : 0u) |
-                   ((flags & 8192u) ? 4u : 0u) |
-                   ((flags & 16384u) ? 8u : 0u);
-    base.cfg1[0] = (w7 >> 20) & 3u;                  // tfx
-    base.cfg1[1] = (flags & 4u) ? 1u : 0u;           // fge
-    base.cfg1[2] = st[21];                           // fogcol
-    base.cfg1[3] = st[22];                           // clut_slot
-    base.tex0[0] = st[12];                           // tbp
-    base.tex0[1] = st[13];                           // tbw
-    base.tex0[2] = st[14];                           // tpsm
-    base.tex0[3] = (st[15] & 0xFFFFu) | ((st[15] >> 8) << 16);
-    base.clamp0[0] = (w7 >> 24) & 3u;
-    base.clamp0[1] = (w7 >> 26) & 3u;
-    base.clamp0[2] = st[18];
-    base.clamp0[3] = st[19];
+    // Flush any other dirty HW target before drawing so textured reads see coherent VRAM.
+    if (take) {
+        flush_dirty_targets_locked(cmd_pos, static_cast<std::int64_t>(fbp));
+    }
 
-    const bool zwrite_cfg = (flags & 32u) == 0u && (flags & 512u) != 0u;
+    const std::size_t orig_verts = g_gpu.staged_verts.size();
+    const std::size_t orig_draws = g_gpu.staged_draws.size();
+    const std::size_t orig_syncs = g_gpu.staged_syncs.size();
+    const std::size_t orig_ops = g_gpu.staged_ops.size();
+    const bool orig_need_load = tgt->need_load;
+    const bool orig_need_depth_clear = tgt->need_depth_clear;
 
-    auto push_draw = [&](std::uint32_t pass_mode, bool zw) {
-        PendingDraw pd{};
-        pd.fbp = fbp;
-        pd.target_w_px = target_w_px;
-        pd.target_h_px = target_h_px;
-        pd.scissor[0] = sx0; pd.scissor[1] = sy0; pd.scissor[2] = sx1 - sx0; pd.scissor[3] = sy1 - sy0;
-        pd.first_vertex = first_v;
-        pd.vertex_count = static_cast<std::uint32_t>(added_v);
-        pd.pipe_idx = select_pipeline_idx(st, zw);
-        pd.params = base;
-        pd.params.cfg0[0] = pass_mode;
-        g_gpu.staged_draws.push_back(pd);
-    };
+    bool loaded_now = false;
+    if (take && tgt->need_load) {
+        queue_sync_op(cmd_pos, OpKind::LoadColor, *tgt);
+        tgt->need_load = false;
+        loaded_now = true;
+    }
+    bool clear_depth_now = tgt->need_depth_clear;
+    tgt->need_depth_clear = false;
 
-    if (cls.route == Route::HwTwoPassRgbOnly) {
-        push_draw(1u, zwrite_cfg);  // Pass 1: alpha-pass pixels write color + depth
-        push_draw(2u, false);       // Pass 2: alpha-fail pixels write color only (no depth write)
-    } else if (cls.route == Route::HwColorOnly) {
-        push_draw(3u, false);
-    } else {
-        push_draw(0u, zwrite_cfg);
+    std::size_t total_added_v = 0u;
+    std::uint32_t run_start = 0u;
+    while (run_start < prim_count) {
+        const std::uint32_t setup_idx = prims[static_cast<std::size_t>(run_start) * kPrimWords];
+        if (setup_idx >= setup_count) {
+            g_gpu.staged_verts.resize(orig_verts);
+            g_gpu.staged_draws.resize(orig_draws);
+            g_gpu.staged_syncs.resize(orig_syncs);
+            g_gpu.staged_ops.resize(orig_ops);
+            tgt->need_load = orig_need_load;
+            tgt->need_depth_clear = orig_need_depth_clear;
+            return false;
+        }
+        std::uint32_t run_end = run_start + 1u;
+        while (run_end < prim_count && prims[static_cast<std::size_t>(run_end) * kPrimWords] == setup_idx) {
+            ++run_end;
+        }
+
+        const std::uint32_t run_first_v = static_cast<std::uint32_t>(g_gpu.staged_verts.size());
+        const std::size_t added_v = unpack_batch_vertices(
+            prims + static_cast<std::size_t>(run_start) * kPrimWords,
+            run_end - run_start,
+            setups,
+            setup_words,
+            g_gpu.staged_verts);
+        if (added_v == 0u) {
+            run_start = run_end;
+            continue;
+        }
+        total_added_v += added_v;
+
+        const std::uint32_t *st = setups + static_cast<std::size_t>(setup_idx) * setup_words;
+        const Classification run_cls = classify_setup(st, 0u, false);
+        const std::uint32_t flags = st[0];
+        const std::uint32_t w7 = st[7];
+        const std::uint32_t sc_x0 = st[10] & 0xFFFFu;
+        const std::uint32_t sc_x1 = st[10] >> 16u;
+        const std::uint32_t sc_y0 = st[11] & 0xFFFFu;
+        const std::uint32_t sc_y1 = st[11] >> 16u;
+
+        const std::uint32_t sx0 = std::min(sc_x0 * g_gpu.scale, target_w_px - 1u);
+        const std::uint32_t sy0 = std::min(sc_y0 * g_gpu.scale, target_h_px - 1u);
+        const std::uint32_t sx1 = std::clamp((sc_x1 + 1u) * g_gpu.scale, sx0 + 1u, target_w_px);
+        const std::uint32_t sy1 = std::clamp((sc_y1 + 1u) * g_gpu.scale, sy0 + 1u, target_h_px);
+
+        const bool use_fix_alpha = ((flags & 8u) != 0u) && (((w7 >> 16u) & 3u) == 2u);
+        const bool cpsm16 = (st[16] != 0x00u && st[16] != 0x01u);
+
+        HwgsParams base{};
+        base.vp_scale[0] = 2.0f * static_cast<float>(g_gpu.scale) / static_cast<float>(target_w_px);
+        base.vp_scale[1] = 2.0f * static_cast<float>(g_gpu.scale) / static_cast<float>(target_h_px);
+        base.vp_scale[2] = static_cast<float>(g_gpu.scale * g_gpu.scale);
+        base.vp_scale[3] = static_cast<float>(st[9]) / 128.0f;
+        base.cfg0[0] = (run_cls.route == Route::HwColorOnly) ? 3u : 0u;
+        base.cfg0[1] = (flags & 64u) ? (w7 & 7u) : 1u;
+        base.cfg0[2] = (st[8] & 0xFFu) | ((st[20] & 0xFFFFu) << 8u) | (((flags & 32768u) != 0u) ? (1u << 24u) : 0u);
+        base.cfg0[3] = ((flags & 2u) ? 1u : 0u) |
+                       ((flags & 16u) ? 2u : 0u) |
+                       ((flags & 8192u) ? 4u : 0u) |
+                       ((flags & 16384u) ? 8u : 0u) |
+                       (use_fix_alpha ? 16u : 0u);
+        base.cfg1[0] = (w7 >> 20u) & 3u;
+        base.cfg1[1] = (flags & 4u) ? 1u : 0u;
+        base.cfg1[2] = st[21];
+        base.cfg1[3] = (st[22] & 0xFFFFu) | ((st[17] & 0xFu) << 16u) | (cpsm16 ? (1u << 20u) : 0u);
+        base.tex0[0] = st[12];
+        base.tex0[1] = st[13];
+        base.tex0[2] = st[14];
+        base.tex0[3] = (st[15] & 0xFFu) | (((st[15] >> 8u) & 0xFFu) << 16u);
+        base.clamp0[0] = (w7 >> 24u) & 3u;
+        base.clamp0[1] = (w7 >> 26u) & 3u;
+        base.clamp0[2] = st[18];
+        base.clamp0[3] = st[19];
+
+        const bool zwrite_cfg = (flags & 32u) == 0u && (flags & 512u) != 0u;
+
+        auto push_draw = [&](std::uint32_t pass_mode, bool zw) -> bool {
+            const std::uint32_t p_idx = select_pipeline_idx(st, zw);
+            if (!get_or_create_pipeline(p_idx)) return false;
+            PendingDraw pd{};
+            pd.fbp = fbp;
+            pd.target_w_px = target_w_px;
+            pd.target_h_px = target_h_px;
+            pd.scissor[0] = sx0; pd.scissor[1] = sy0; pd.scissor[2] = sx1 - sx0; pd.scissor[3] = sy1 - sy0;
+            pd.first_vertex = run_first_v;
+            pd.vertex_count = static_cast<std::uint32_t>(added_v);
+            pd.pipe_idx = p_idx;
+            pd.load_before_draw = loaded_now;
+            loaded_now = false;
+            pd.clear_depth_before_draw = clear_depth_now;
+            clear_depth_now = false;
+            pd.params = base;
+            pd.params.cfg0[0] = pass_mode;
+            const std::uint32_t d_idx = static_cast<std::uint32_t>(g_gpu.staged_draws.size());
+            g_gpu.staged_draws.push_back(pd);
+            g_gpu.staged_ops.push_back({cmd_pos, OpKind::DrawBatch, d_idx, fbp, target_w_px, target_h_px});
+            return true;
+        };
+
+        bool ok = true;
+        if (run_cls.route == Route::HwTwoPassRgbOnly) {
+            ok = push_draw(1u, zwrite_cfg) && push_draw(2u, false);
+        } else if (run_cls.route == Route::HwColorOnly) {
+            ok = push_draw(3u, false);
+        } else {
+            ok = push_draw(0u, zwrite_cfg);
+        }
+        if (!ok) {
+            g_gpu.staged_verts.resize(orig_verts);
+            g_gpu.staged_draws.resize(orig_draws);
+            g_gpu.staged_syncs.resize(orig_syncs);
+            g_gpu.staged_ops.resize(orig_ops);
+            tgt->need_load = orig_need_load;
+            tgt->need_depth_clear = orig_need_depth_clear;
+            return false;
+        }
+        run_start = run_end;
+    }
+
+    if (loaded_now) {
+        // Nothing actually drew after LoadColor, though rare.
+    }
+    if (take) {
+        tgt->hw_dirty = true;
     }
 
     std::lock_guard<std::mutex> slk(g_stats_mutex);
-    g_stats.vertices_packed += added_v;
+    if (g_gpu.staged_syncs.size() > orig_syncs) {
+        g_stats.sync_loads += (g_gpu.staged_syncs.size() - orig_syncs);
+    }
+    g_stats.vertices_packed += total_added_v;
+    return take;
 }
 
-void encode_pending(WGPUCommandEncoder enc) {
-    if (!active() || !enc || !g_gpu.queue) return;
+void on_painter_batch(std::uint32_t cmd_pos, std::uint32_t fbp, std::uint32_t fbw, std::uint32_t fpsm, bool z_clear) {
+    if (!active() || !takeover_enabled()) return;
+    std::lock_guard<std::mutex> qlk(g_gpu.queue_mutex);
+    flush_dirty_targets_locked(cmd_pos, -1);
+    if (z_clear) {
+        for (auto &t : g_gpu.targets) {
+            if (t.color_tex) t.need_depth_clear = true;
+        }
+    }
+    if (TargetEntry *t = find_target(fbp)) {
+        t->fbw = fbw;
+        t->fpsm = fpsm;
+        t->hw_dirty = false;
+        t->need_load = true;
+    }
+}
 
-    std::vector<HwgsVertex> verts;
-    std::vector<PendingDraw> draws;
+void on_vram_read(std::uint32_t cmd_pos) {
+    if (!active() || !takeover_enabled()) return;
+    std::lock_guard<std::mutex> qlk(g_gpu.queue_mutex);
+    flush_dirty_targets_locked(cmd_pos, -1);
+}
+
+void on_vram_write(std::uint32_t cmd_pos, std::uint32_t bp, std::uint32_t psm, bool invalidate_all) {
+    if (!active() || !takeover_enabled()) return;
+    if (!invalidate_all && is_high_bit_tex_psm(psm)) return;  // Preserve CT24 lower 24 bits!
+    std::lock_guard<std::mutex> qlk(g_gpu.queue_mutex);
+    flush_dirty_targets_locked(cmd_pos, -1);
+    for (auto &t : g_gpu.targets) {
+        if (!t.color_tex) continue;
+        if (invalidate_all || t.fbp == bp) {
+            t.hw_dirty = false;
+            t.need_load = true;
+            if (invalidate_all) t.need_depth_clear = true;
+        }
+    }
+}
+
+bool try_display(std::uint32_t cmd_pos,
+                 std::uint32_t fbp,
+                 std::uint32_t fbw,
+                 std::uint32_t psm,
+                 std::uint32_t dbx,
+                 std::uint32_t dby,
+                 std::uint32_t width,
+                 std::uint32_t height,
+                 std::uint32_t scratch_at,
+                 bool halved,
+                 bool has_overlay) {
+    if (!active() || !takeover_enabled()) return false;
+    std::lock_guard<std::mutex> qlk(g_gpu.queue_mutex);
+    TargetEntry *t = find_target(fbp);
+    if (has_overlay || !t || !t->color_tex || t->need_load || (psm != 0x00u && psm != 0x01u)) {
+        // Fallback to gs.wgsl::display: ensure g_vram holds newest HW pixels first.
+        flush_dirty_targets_locked(cmd_pos, -1);
+        return false;
+    }
+    t->fbw = fbw;
+    const std::uint32_t out_w = width * g_gpu.scale;
+    const std::uint32_t out_h = height * g_gpu.scale;
+    queue_sync_op(cmd_pos, OpKind::Display, *t, out_w, out_h, dbx, dby, scratch_at, halved);
+    std::lock_guard<std::mutex> slk(g_stats_mutex);
+    ++g_stats.hw_displays;
+    return true;
+}
+
+bool has_pending_before(std::uint32_t cmd_pos) noexcept {
+    return g_gpu.active_cursor < g_gpu.active_ops.size() &&
+           g_gpu.active_ops[g_gpu.active_cursor].cmd_pos <= cmd_pos;
+}
+
+void prepare_submit() {
+    if (!active()) return;
     {
         std::lock_guard<std::mutex> qlk(g_gpu.queue_mutex);
-        if (g_gpu.staged_draws.empty() || g_gpu.staged_verts.empty()) {
-            g_gpu.staged_verts.clear();
-            g_gpu.staged_draws.clear();
-            return;
+        g_gpu.active_verts.swap(g_gpu.staged_verts);
+        g_gpu.active_draws.swap(g_gpu.staged_draws);
+        g_gpu.active_syncs.swap(g_gpu.staged_syncs);
+        g_gpu.active_ops.swap(g_gpu.staged_ops);
+        g_gpu.staged_verts.clear();
+        g_gpu.staged_draws.clear();
+        g_gpu.staged_syncs.clear();
+        g_gpu.staged_ops.clear();
+        g_gpu.active_cursor = 0;
+    }
+    if (g_gpu.active_ops.empty() || !g_gpu.queue) return;
+
+    if (!g_gpu.active_verts.empty()) {
+        const std::uint64_t vbytes = g_gpu.active_verts.size() * sizeof(HwgsVertex);
+        if (ensure_buffer(g_gpu.vbo, g_gpu.vbo_cap, vbytes, WGPUBufferUsage_Vertex, "nfg_hwgs_vbo")) {
+            wgpuQueueWriteBuffer(g_gpu.queue, g_gpu.vbo, 0, g_gpu.active_verts.data(), vbytes);
         }
-        verts.swap(g_gpu.staged_verts);
-        draws.swap(g_gpu.staged_draws);
     }
-
-    const std::uint64_t vbytes = verts.size() * sizeof(HwgsVertex);
-    const std::uint64_t ubytes = draws.size() * kUboStride;
-    if (!ensure_buffer(g_gpu.vbo, g_gpu.vbo_cap, vbytes, WGPUBufferUsage_Vertex, "nfg_hwgs_vbo") ||
-        !ensure_buffer(g_gpu.ubo, g_gpu.ubo_cap, ubytes, WGPUBufferUsage_Uniform, "nfg_hwgs_ubo") ||
-        !ensure_bind_group()) {
-        return;
+    if (!g_gpu.active_draws.empty()) {
+        const std::uint64_t ubytes = g_gpu.active_draws.size() * kUboStride;
+        if (ensure_buffer(g_gpu.ubo, g_gpu.ubo_cap, ubytes, WGPUBufferUsage_Uniform, "nfg_hwgs_ubo")) {
+            std::vector<std::uint8_t> ubo_cpu(ubytes, 0u);
+            for (std::size_t i = 0; i < g_gpu.active_draws.size(); ++i) {
+                std::memcpy(ubo_cpu.data() + i * kUboStride, &g_gpu.active_draws[i].params, sizeof(HwgsParams));
+            }
+            wgpuQueueWriteBuffer(g_gpu.queue, g_gpu.ubo, 0, ubo_cpu.data(), ubytes);
+        }
     }
-
-    wgpuQueueWriteBuffer(g_gpu.queue, g_gpu.vbo, 0, verts.data(), vbytes);
-    std::vector<std::uint8_t> ubo_cpu(ubytes, 0u);
-    for (std::size_t i = 0; i < draws.size(); ++i) {
-        std::memcpy(ubo_cpu.data() + i * kUboStride, &draws[i].params, sizeof(HwgsParams));
+    if (!g_gpu.active_syncs.empty()) {
+        const std::uint64_t sbytes = g_gpu.active_syncs.size() * kUboStride;
+        if (ensure_buffer(g_gpu.sync_ubo, g_gpu.sync_ubo_cap, sbytes, WGPUBufferUsage_Uniform, "nfg_hwgs_sync_ubo")) {
+            std::vector<std::uint8_t> subo_cpu(sbytes, 0u);
+            for (std::size_t i = 0; i < g_gpu.active_syncs.size(); ++i) {
+                std::memcpy(subo_cpu.data() + i * kUboStride, &g_gpu.active_syncs[i], sizeof(SyncParams));
+            }
+            wgpuQueueWriteBuffer(g_gpu.queue, g_gpu.sync_ubo, 0, subo_cpu.data(), sbytes);
+        }
     }
-    wgpuQueueWriteBuffer(g_gpu.queue, g_gpu.ubo, 0, ubo_cpu.data(), ubytes);
+    ensure_draw_bind_group();
+    ensure_sync_bind_groups();
+}
 
+WGPUComputePassEncoder encode_until(WGPUCommandEncoder enc, std::uint32_t upto_cmd, WGPUComputePassEncoder pass) {
+    if (!active() || !enc) return pass;
     std::uint64_t passes_done = 0;
     std::uint64_t draws_done = 0;
-    std::size_t idx = 0;
-    while (idx < draws.size()) {
-        const auto &head = draws[idx];
-        TargetEntry *tgt = get_or_create_target(head.fbp, head.target_w_px, head.target_h_px);
-        std::size_t end = idx + 1u;
-        while (end < draws.size() &&
-               draws[end].fbp == head.fbp &&
-               draws[end].target_w_px == head.target_w_px &&
-               draws[end].target_h_px == head.target_h_px) {
-            ++end;
+
+    auto ensure_compute = [&]() {
+        if (!pass) {
+            WGPUComputePassDescriptor cd = WGPU_COMPUTE_PASS_DESCRIPTOR_INIT;
+            pass = wgpuCommandEncoderBeginComputePass(enc, &cd);
         }
-        if (tgt) {
-            const WGPULoadOp load_op = tgt->initialized ? WGPULoadOp_Load : WGPULoadOp_Clear;
-            WGPURenderPassColorAttachment ca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
-            ca.view = (g_gpu.msaa > 1u) ? tgt->msaa_view : tgt->color_view;
-            ca.resolveTarget = (g_gpu.msaa > 1u) ? tgt->color_view : nullptr;
-            ca.loadOp = load_op;
-            ca.storeOp = WGPUStoreOp_Store;
-            ca.clearValue = {0.0, 0.0, 0.0, 1.0};
+    };
+    auto close_compute = [&]() {
+        if (pass) {
+            wgpuComputePassEncoderEnd(pass);
+            wgpuComputePassEncoderRelease(pass);
+            pass = nullptr;
+        }
+    };
 
-            WGPURenderPassDepthStencilAttachment da = WGPU_RENDER_PASS_DEPTH_STENCIL_ATTACHMENT_INIT;
-            da.view = tgt->depth_view;
-            da.depthLoadOp = load_op;
-            da.depthStoreOp = WGPUStoreOp_Store;
-            da.depthClearValue = 0.0f;
+    while (g_gpu.active_cursor < g_gpu.active_ops.size()) {
+        const QueuedOp &op = g_gpu.active_ops[g_gpu.active_cursor];
+        if (op.cmd_pos > upto_cmd) break;
 
-            WGPURenderPassDescriptor rpd = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
-            rpd.label = sv("nfg_hwgs_pass");
-            rpd.colorAttachmentCount = 1;
-            rpd.colorAttachments = &ca;
-            rpd.depthStencilAttachment = &da;
-
-            WGPURenderPassEncoder rp = wgpuCommandEncoderBeginRenderPass(enc, &rpd);
-            if (rp) {
-                wgpuRenderPassEncoderSetVertexBuffer(rp, 0, g_gpu.vbo, 0, vbytes);
-                for (std::size_t di = idx; di < end; ++di) {
-                    const PendingDraw &d = draws[di];
-                    const std::uint32_t dyn_off = static_cast<std::uint32_t>(di * kUboStride);
-                    wgpuRenderPassEncoderSetPipeline(rp, g_gpu.pipelines[d.pipe_idx]);
-                    wgpuRenderPassEncoderSetBindGroup(rp, 0, g_gpu.bg, 1, &dyn_off);
-                    wgpuRenderPassEncoderSetScissorRect(rp, d.scissor[0], d.scissor[1], d.scissor[2], d.scissor[3]);
-                    wgpuRenderPassEncoderDraw(rp, d.vertex_count, 1u, d.first_vertex, 0u);
-                    ++draws_done;
-                }
-                wgpuRenderPassEncoderEnd(rp);
-                wgpuRenderPassEncoderRelease(rp);
-                tgt->initialized = true;
-                ++passes_done;
+        TargetEntry *tgt = find_target(op.fbp);
+        if (op.kind == OpKind::LoadColor) {
+            if (tgt && g_gpu.load_bg0 && tgt->dst_bg) {
+                ensure_compute();
+                const std::uint32_t dyn_off = op.index * static_cast<std::uint32_t>(kUboStride);
+                wgpuComputePassEncoderSetPipeline(pass, g_gpu.load_pipe);
+                wgpuComputePassEncoderSetBindGroup(pass, 0, g_gpu.load_bg0, 1, &dyn_off);
+                wgpuComputePassEncoderSetBindGroup(pass, 1, tgt->dst_bg, 0, nullptr);
+                wgpuComputePassEncoderDispatchWorkgroups(pass, (tgt->w_px + 7u) / 8u, (tgt->h_px + 7u) / 8u, 1u);
+                tgt->color_initialized = true;
             }
+            ++g_gpu.active_cursor;
+        } else if (op.kind == OpKind::StoreColor || op.kind == OpKind::Display) {
+            if (tgt && g_gpu.sync_bg0 && tgt->src_bg) {
+                ensure_compute();
+                const std::uint32_t dyn_off = op.index * static_cast<std::uint32_t>(kUboStride);
+                wgpuComputePassEncoderSetPipeline(pass, (op.kind == OpKind::StoreColor) ? g_gpu.store_pipe : g_gpu.display_pipe);
+                wgpuComputePassEncoderSetBindGroup(pass, 0, g_gpu.sync_bg0, 1, &dyn_off);
+                wgpuComputePassEncoderSetBindGroup(pass, 1, tgt->src_bg, 0, nullptr);
+                wgpuComputePassEncoderDispatchWorkgroups(pass, (op.w_px + 7u) / 8u, (op.h_px + 7u) / 8u, 1u);
+            }
+            ++g_gpu.active_cursor;
+        } else {
+            // Group consecutive DrawBatch ops targeting the same FBP into one WGPURenderPassEncoder.
+            std::size_t end = g_gpu.active_cursor + 1u;
+            while (end < g_gpu.active_ops.size() &&
+                   g_gpu.active_ops[end].cmd_pos <= upto_cmd &&
+                   g_gpu.active_ops[end].kind == OpKind::DrawBatch &&
+                   g_gpu.active_ops[end].fbp == op.fbp &&
+                   !g_gpu.active_draws[g_gpu.active_ops[end].index].clear_depth_before_draw) {
+                ++end;
+            }
+            if (tgt && g_gpu.bg && g_gpu.vbo && !g_gpu.active_verts.empty()) {
+                close_compute();
+                const PendingDraw &first_d = g_gpu.active_draws[g_gpu.active_ops[g_gpu.active_cursor].index];
+                const bool need_bg_restore = (g_gpu.msaa > 1u && g_gpu.bg_restore_pipe && tgt->msaa_bg &&
+                                              first_d.load_before_draw);
+                if (need_bg_restore) {
+                    WGPURenderPassColorAttachment bca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
+                    bca.view = tgt->msaa_view;
+                    bca.resolveTarget = nullptr;
+                    bca.loadOp = WGPULoadOp_Clear;
+                    bca.storeOp = WGPUStoreOp_Store;
+                    bca.clearValue = {0.0, 0.0, 0.0, 1.0};
+                    WGPURenderPassDescriptor brpd = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
+                    brpd.label = sv("nfg_hwgs_bg_restore");
+                    brpd.colorAttachmentCount = 1;
+                    brpd.colorAttachments = &bca;
+                    brpd.depthStencilAttachment = nullptr;
+                    if (WGPURenderPassEncoder brp = wgpuCommandEncoderBeginRenderPass(enc, &brpd)) {
+                        wgpuRenderPassEncoderSetPipeline(brp, g_gpu.bg_restore_pipe);
+                        wgpuRenderPassEncoderSetBindGroup(brp, 0, tgt->msaa_bg, 0, nullptr);
+                        wgpuRenderPassEncoderSetScissorRect(brp, 0, 0, tgt->w_px, tgt->h_px);
+                        wgpuRenderPassEncoderDraw(brp, 3u, 1u, 0u, 0u);
+                        wgpuRenderPassEncoderEnd(brp);
+                        wgpuRenderPassEncoderRelease(brp);
+                    }
+                }
+                const WGPULoadOp color_load = (tgt->color_initialized || need_bg_restore || first_d.load_before_draw) ? WGPULoadOp_Load : WGPULoadOp_Clear;
+                const WGPULoadOp depth_load = (!tgt->depth_initialized || first_d.clear_depth_before_draw) ? WGPULoadOp_Clear : WGPULoadOp_Load;
+                WGPURenderPassColorAttachment ca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
+                ca.view = (g_gpu.msaa > 1u) ? tgt->msaa_view : tgt->color_view;
+                ca.resolveTarget = (g_gpu.msaa > 1u) ? tgt->color_view : nullptr;
+                ca.loadOp = color_load;
+                ca.storeOp = WGPUStoreOp_Store;
+                ca.clearValue = {0.0, 0.0, 0.0, 1.0};
+
+                WGPURenderPassDepthStencilAttachment da = WGPU_RENDER_PASS_DEPTH_STENCIL_ATTACHMENT_INIT;
+                da.view = tgt->depth_view;
+                da.depthLoadOp = depth_load;
+                da.depthStoreOp = WGPUStoreOp_Store;
+                da.depthClearValue = 0.0f;
+
+                WGPURenderPassDescriptor rpd = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
+                rpd.label = sv("nfg_hwgs_pass");
+                rpd.colorAttachmentCount = 1;
+                rpd.colorAttachments = &ca;
+                rpd.depthStencilAttachment = &da;
+
+                WGPURenderPassEncoder rp = wgpuCommandEncoderBeginRenderPass(enc, &rpd);
+                if (rp) {
+                    const std::uint64_t vbytes = g_gpu.active_verts.size() * sizeof(HwgsVertex);
+                    wgpuRenderPassEncoderSetVertexBuffer(rp, 0, g_gpu.vbo, 0, vbytes);
+                    for (std::size_t oi = g_gpu.active_cursor; oi < end; ++oi) {
+                        const PendingDraw &d = g_gpu.active_draws[g_gpu.active_ops[oi].index];
+                        const std::uint32_t dyn_off = g_gpu.active_ops[oi].index * static_cast<std::uint32_t>(kUboStride);
+                        wgpuRenderPassEncoderSetPipeline(rp, g_gpu.pipelines[d.pipe_idx]);
+                        wgpuRenderPassEncoderSetBindGroup(rp, 0, g_gpu.bg, 1, &dyn_off);
+                        wgpuRenderPassEncoderSetScissorRect(rp, d.scissor[0], d.scissor[1], d.scissor[2], d.scissor[3]);
+                        wgpuRenderPassEncoderDraw(rp, d.vertex_count, 1u, d.first_vertex, 0u);
+                        ++draws_done;
+                    }
+                    wgpuRenderPassEncoderEnd(rp);
+                    wgpuRenderPassEncoderRelease(rp);
+                    tgt->color_initialized = true;
+                    tgt->depth_initialized = true;
+                    ++passes_done;
+                }
+            }
+            g_gpu.active_cursor = end;
         }
-        idx = end;
     }
 
-    std::lock_guard<std::mutex> slk(g_stats_mutex);
-    g_stats.hw_render_passes += passes_done;
-    g_stats.hw_draw_calls += draws_done;
+    if (g_gpu.active_cursor >= g_gpu.active_ops.size()) {
+        g_gpu.active_verts.clear();
+        g_gpu.active_draws.clear();
+        g_gpu.active_syncs.clear();
+        g_gpu.active_ops.clear();
+        g_gpu.active_cursor = 0;
+    }
+
+    if (passes_done > 0 || draws_done > 0) {
+        std::lock_guard<std::mutex> slk(g_stats_mutex);
+        g_stats.hw_render_passes += passes_done;
+        g_stats.hw_draw_calls += draws_done;
+    }
+    return pass;
 }
 
 void shutdown() {
     g_active.store(false, std::memory_order_release);
     {
         std::lock_guard<std::mutex> qlk(g_gpu.queue_mutex);
-        g_gpu.staged_verts.clear();
-        g_gpu.staged_draws.clear();
+        g_gpu.staged_verts.clear(); g_gpu.staged_draws.clear();
+        g_gpu.staged_syncs.clear(); g_gpu.staged_ops.clear();
     }
+    g_gpu.active_verts.clear(); g_gpu.active_draws.clear();
+    g_gpu.active_syncs.clear(); g_gpu.active_ops.clear();
+    g_gpu.active_cursor = 0;
     for (auto &t : g_gpu.targets) release_target(t);
     g_gpu.targets.clear();
     if (g_gpu.bg) { wgpuBindGroupRelease(g_gpu.bg); g_gpu.bg = nullptr; g_gpu.bg_ubo = nullptr; }
+    if (g_gpu.load_bg0) { wgpuBindGroupRelease(g_gpu.load_bg0); g_gpu.load_bg0 = nullptr; g_gpu.load_bg0_ubo = nullptr; }
+    if (g_gpu.sync_bg0) { wgpuBindGroupRelease(g_gpu.sync_bg0); g_gpu.sync_bg0 = nullptr; g_gpu.sync_bg0_ubo = nullptr; }
     if (g_gpu.vbo) { wgpuBufferRelease(g_gpu.vbo); g_gpu.vbo = nullptr; g_gpu.vbo_cap = 0; }
     if (g_gpu.ubo) { wgpuBufferRelease(g_gpu.ubo); g_gpu.ubo = nullptr; g_gpu.ubo_cap = 0; }
-    for (WGPURenderPipeline p : g_gpu.pipelines) {
-        if (p) wgpuRenderPipelineRelease(p);
+    if (g_gpu.sync_ubo) { wgpuBufferRelease(g_gpu.sync_ubo); g_gpu.sync_ubo = nullptr; g_gpu.sync_ubo_cap = 0; }
+    if (g_gpu.bg_restore_pipe) { wgpuRenderPipelineRelease(g_gpu.bg_restore_pipe); g_gpu.bg_restore_pipe = nullptr; }
+    if (g_gpu.bg_restore_pl) { wgpuPipelineLayoutRelease(g_gpu.bg_restore_pl); g_gpu.bg_restore_pl = nullptr; }
+    if (g_gpu.bg_restore_bgl) { wgpuBindGroupLayoutRelease(g_gpu.bg_restore_bgl); g_gpu.bg_restore_bgl = nullptr; }
+    if (g_gpu.bg_shader) { wgpuShaderModuleRelease(g_gpu.bg_shader); g_gpu.bg_shader = nullptr; }
+    if (g_gpu.load_pipe) { wgpuComputePipelineRelease(g_gpu.load_pipe); g_gpu.load_pipe = nullptr; }
+    if (g_gpu.load_pl) { wgpuPipelineLayoutRelease(g_gpu.load_pl); g_gpu.load_pl = nullptr; }
+    if (g_gpu.load_bgl1) { wgpuBindGroupLayoutRelease(g_gpu.load_bgl1); g_gpu.load_bgl1 = nullptr; }
+    if (g_gpu.load_bgl0) { wgpuBindGroupLayoutRelease(g_gpu.load_bgl0); g_gpu.load_bgl0 = nullptr; }
+    if (g_gpu.load_shader) { wgpuShaderModuleRelease(g_gpu.load_shader); g_gpu.load_shader = nullptr; }
+    if (g_gpu.store_pipe) { wgpuComputePipelineRelease(g_gpu.store_pipe); g_gpu.store_pipe = nullptr; }
+    if (g_gpu.display_pipe) { wgpuComputePipelineRelease(g_gpu.display_pipe); g_gpu.display_pipe = nullptr; }
+    if (g_gpu.sync_pl) { wgpuPipelineLayoutRelease(g_gpu.sync_pl); g_gpu.sync_pl = nullptr; }
+    if (g_gpu.sync_bgl1) { wgpuBindGroupLayoutRelease(g_gpu.sync_bgl1); g_gpu.sync_bgl1 = nullptr; }
+    if (g_gpu.sync_bgl0) { wgpuBindGroupLayoutRelease(g_gpu.sync_bgl0); g_gpu.sync_bgl0 = nullptr; }
+    if (g_gpu.sync_shader) { wgpuShaderModuleRelease(g_gpu.sync_shader); g_gpu.sync_shader = nullptr; }
+    for (WGPURenderPipeline &p : g_gpu.pipelines) {
+        if (p) {
+            wgpuRenderPipelineRelease(p);
+            p = nullptr;
+        }
     }
-    g_gpu.pipelines.clear();
     if (g_gpu.pl) { wgpuPipelineLayoutRelease(g_gpu.pl); g_gpu.pl = nullptr; }
     if (g_gpu.bgl) { wgpuBindGroupLayoutRelease(g_gpu.bgl); g_gpu.bgl = nullptr; }
     if (g_gpu.shader) { wgpuShaderModuleRelease(g_gpu.shader); g_gpu.shader = nullptr; }
-    g_gpu.device = nullptr;
-    g_gpu.queue = nullptr;
-    g_gpu.vram = nullptr;
-    g_gpu.tables = nullptr;
-    g_gpu.clut = nullptr;
+    g_gpu.device = nullptr; g_gpu.queue = nullptr;
+    g_gpu.vram = nullptr; g_gpu.tables = nullptr; g_gpu.clut = nullptr; g_gpu.scratch = nullptr;
 }
 #endif
 
