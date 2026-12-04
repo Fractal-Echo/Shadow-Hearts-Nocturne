@@ -142,6 +142,7 @@ struct System::StubSpu final : SpuSink {
 };
 
 System::System() {
+    pgxp_state = &pgxp::state();
     default_gpu_ = new StubGpu();
     default_mdec_ = new StubMdec();
     default_spu_ = new StubSpu();
@@ -369,12 +370,14 @@ void System::run_frame() {
         const std::uint32_t target = ((line + 1u) * cycles_per_frame) / scanlines;
         const std::uint32_t slice = target - frame_cycles_given;
         frame_cycles_given = target;
-        cpu.budget += static_cast<std::int32_t>(slice);
+        const std::uint32_t mul = effective_cpu_clock_mul();
+        cpu.budget += static_cast<std::int32_t>(slice * mul);
         if (cpu.budget > 0) {
             run_interpreter(*this, 0u);
         }
-        if (cpu.budget < -static_cast<std::int32_t>(cycles_per_frame)) {
-            cpu.budget = -static_cast<std::int32_t>(cycles_per_frame);
+        const std::int32_t min_budget = -static_cast<std::int32_t>(cycles_per_frame * mul);
+        if (cpu.budget < min_budget) {
+            cpu.budget = min_budget;
         }
         hw.on_hblank(*this);
 

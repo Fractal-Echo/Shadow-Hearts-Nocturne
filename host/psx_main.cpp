@@ -12,6 +12,7 @@
 #include "coop_overlay.hpp"
 #include "coop_session.hpp"
 #include "debug_hud.hpp"
+#include "fmv_player.hpp"
 #include "hires_sleep.hpp"
 #include "hotkeys.hpp"
 #include "i18n.hpp"
@@ -23,6 +24,7 @@
 #include "quickmenu.hpp"
 #include "screenshot.hpp"
 #include "stretch.hpp"
+#include "ui_chimes.hpp"
 #include "ui_draw.hpp"
 #include "win_perf.hpp"
 
@@ -271,6 +273,8 @@ int main(int argc, char **argv) {
     int cli_scale = 0;
     int cli_fullscreen = -1;  // -1 = keys.ini default, 0 = windowed, 1 = fullscreen
     int cli_pgxp = -1;        // -1 = keys.ini default, 0 = off, 1 = on
+    int cli_cpu_clock = -1;   // -1 = keys.ini default, 0 = 1x, 1 = 2x, 2 = 4x
+    int cli_fast_load_div = 0; // 0 = default, 1..24 CD data divisor (8 = 16x, 12 = 24x)
     int cli_renderer = -1;    // -1 = keys.ini default, 0 = sw, 1 = hw (D3D11)
     int cli_filter_3d = -1;   // -1 = keys.ini default, 0 = nearest, 1 = bilinear, 2 = sharp
     int cli_fmv_upscale = -1; // -1 = keys.ini default, 0 = off, 1 = standard, 2 = strong, 3 = cinema (runtime-only)
@@ -306,6 +310,11 @@ int main(int argc, char **argv) {
             cli_pgxp = 1;
         } else if (std::strcmp(argv[i], "--no-pgxp") == 0) {
             cli_pgxp = 0;
+        } else if (std::strcmp(argv[i], "--cpu-clock") == 0 && i + 1 < argc) {
+            const int cv = std::atoi(argv[++i]);
+            cli_cpu_clock = (cv >= 4) ? 2 : (cv >= 2 ? 1 : 0);
+        } else if (std::strcmp(argv[i], "--fast-load-div") == 0 && i + 1 < argc) {
+            cli_fast_load_div = std::clamp(std::atoi(argv[++i]), 1, 24);
         } else if (std::strcmp(argv[i], "--renderer") == 0 && i + 1 < argc) {
             const char *rv = argv[++i];
             cli_renderer = (std::strcmp(rv, "sw") == 0 || std::strcmp(rv, "cpu") == 0 || std::strcmp(rv, "0") == 0) ? 0 : 1;
@@ -410,6 +419,7 @@ int main(int argc, char **argv) {
     if (cli_fullscreen >= 0) cfg.fullscreen = cli_fullscreen;
     if (cli_renderer >= 0) vex.hw_renderer = (cli_renderer != 0);
     if (cli_pgxp >= 0) vex.pgxp = (cli_pgxp != 0);
+    if (cli_cpu_clock >= 0) vex.kdl_cpu_clock = cli_cpu_clock;
     if (cli_filter_3d >= 0) vex.filter_3d = cli_filter_3d;
     const int init_scale = (cli_scale > 0) ? cli_scale : vex.scale;
     vex.scale = init_scale;
@@ -458,6 +468,13 @@ int main(int argc, char **argv) {
     sys.gpu = &gpu;
     sys.mdec = &mdec;
     sys.spu = &spu;
+    auto cpu_mul_from_idx = [](int idx) -> std::uint32_t {
+        return (idx == 2) ? 4u : (idx == 1 ? 2u : 1u);
+    };
+    const std::uint32_t init_cpu_mul = (cli_cpu_clock >= 0)
+        ? cpu_mul_from_idx(cli_cpu_clock)
+        : ((cfg.experimental_beta != 0) ? cpu_mul_from_idx(vex.kdl_cpu_clock) : 1u);
+    sys.set_cpu_clock_mul(init_cpu_mul);
     spu.set_irq_callback([&]() { sys.hw.raise_irq(sys, psx::kIrqSpu); });
 
     // Hook XA-ADPCM sectors from CD-ROM directly into SPU1 XA decoder
@@ -528,6 +545,14 @@ int main(int argc, char **argv) {
             }
         }
     };
+    auto refresh_kdl_fmv_overrides = [&]() {
+        const bool allow_beta = (cfg.experimental_beta != 0) || kdl_mod_engine.dev_mode();
+        const auto mod_vid_dirs = allow_beta ? kdl_mod_engine.video_override_dirs() : std::vector<fs::path>{};
+        const bool scan_packs = allow_beta && (cfg.hd_fmv != 0);
+        const bool fmv_on = allow_beta && (scan_packs || !mod_vid_dirs.empty());
+        fmvplayer::configure(game_dir / "mods" / "fmv", fmv_on, scan_packs);
+        fmvplayer::set_extra_dirs(mod_vid_dirs);
+    };
     {
         const char *env_dev = std::getenv("PS2_MOD_DEV");
         const bool dev_on = kdl_mod_dev_cli || (cfg.mod_dev_mode != 0) ||
@@ -542,6 +567,7 @@ int main(int argc, char **argv) {
             kdl_mod_engine.load_from_game_dir(game_dir, mods_spec, true);
             refresh_kdl_model_swap();
         }
+        refresh_kdl_fmv_overrides();
         kdl_cheat_boot_done = false;
         kdl_cheat_engine.load(game_dir, /*is_ps1=*/true, cfg.active_cheats,
                               (cfg.experimental_beta != 0) && !coop_cfg.enabled);
@@ -568,6 +594,10 @@ int main(int argc, char **argv) {
     }
     sys.cdrom.set_active_disc_immediate(start_disc);
     sys.cdrom.set_fast_loading(!headless && cfg.fast_disc != 0);
+    if (cli_fast_load_div > 0) {
+        sys.cdrom.set_fast_loading(true);
+        sys.cdrom.set_fast_load_divisor(static_cast<std::uint32_t>(cli_fast_load_div));
+    }
     gpu.set_disable_dithering(cfg.dedither != 0);
     gpu.visual_preset = std::clamp(cfg.visual_preset, 0, 4);
     gpu.cas_sharpening = (cfg.cas_sharpen != 0);
@@ -581,8 +611,8 @@ int main(int argc, char **argv) {
     gpu.fmv_sharpness = std::clamp(vex.fmv_sharpness, 0, 100);
     gpu.fmv_split_pos = (gpu.fmv_upscale > 0 && cli_fmv_split_pos > 0) ? std::clamp(cli_fmv_split_pos, 5, 95) : 0;
     gpu.bloom = std::clamp(vex.bloom, 0, 100) / 100.0f;
-    gpu.fxaa = vex.fxaa;
-    gpu.vignette = std::clamp(vex.vignette, 0, 75) / 100.0f;
+    gpu.fxaa = vex.fxaa || (cfg.aa_mode != 0);
+    gpu.vignette = std::clamp(vex.vignette, 0, 100) / 100.0f;
 
     // Load PS-X EXE (SLUS_010.51)
     const fs::path exe_path = game_dir / "exe" / "SLUS_010.51";
@@ -874,6 +904,9 @@ int main(int argc, char **argv) {
     ps2sound::SoundPipe sound_pipe(pcfg);
     sound_pipe.set_volume(std::clamp(cfg.master_volume, 0, cfg.volume_boost ? 200 : 100) / 100.0f);
     sound_pipe.set_muted(cfg.mute != 0);
+    sound_pipe.set_stretch_enabled(cfg.audio_stretch != 0);
+    ui_chimes::ChimeMixer kdl_chimes;
+    kdl_chimes.set_volume(cfg.chime_volume);
 
     bool suppress_catchup_audio = false;
     bool turbo_audio_active = false;
@@ -884,17 +917,23 @@ int main(int argc, char **argv) {
         sound_pipe.push(lr, frames, steady_seconds());
     });
 
+    struct PsxAudioCbCtx {
+        ps2sound::SoundPipe *pipe;
+        ui_chimes::ChimeMixer *chimes;
+    } audio_cb_ctx{&sound_pipe, &kdl_chimes};
+
     SDL_AudioSpec want = {}, have = {};
     want.freq = ps2sound::kRate;
     want.format = AUDIO_S16LSB;
     want.channels = 2;
     want.samples = 1024;
-    want.userdata = &sound_pipe;
+    want.userdata = &audio_cb_ctx;
     want.callback = [](void *ud, Uint8 *stream, int len) {
-        auto *pipe = static_cast<ps2sound::SoundPipe *>(ud);
-        pipe->render(reinterpret_cast<std::int16_t *>(stream),
-                     static_cast<std::size_t>(len) / (2 * sizeof(std::int16_t)),
-                     steady_seconds());
+        auto *ctx = static_cast<PsxAudioCbCtx *>(ud);
+        auto *pcm = reinterpret_cast<std::int16_t *>(stream);
+        const std::size_t frames = static_cast<std::size_t>(len) / (2 * sizeof(std::int16_t));
+        ctx->pipe->render(pcm, frames, steady_seconds());
+        ctx->chimes->mix(pcm, frames);
     };
     const SDL_AudioDeviceID audio_dev = SDL_OpenAudioDevice(
         cfg.audio_device.empty() ? nullptr : cfg.audio_device.c_str(),
@@ -939,6 +978,58 @@ int main(int argc, char **argv) {
     } last_hud_key;
     double last_hud_fps_t = -1.0;
     int hud_fps_tenths = 600;
+    struct FullUiCacheState {
+        int uw = 0;
+        int uh = 0;
+        bool menu_open = false;
+        bool trophy_toast = false;
+        std::uint64_t trophy_toast_key = 0;
+        bool show_photo_bar = false;
+        bool show_mod_hud = false;
+        std::uint64_t mod_hud_hash = 0;
+        bool show_mod_dev = false;
+        bool show_coop_ov = false;
+        bool show_debug_full = false;
+        bool toast_active = false;
+        std::string toast_msg;
+        double last_draw_t = -1.0;
+        bool force_dirty = true;
+    } full_ui_cache;
+    auto hash_mod_hud_state = [](const mod_engine::Engine &eng) -> std::uint64_t {
+        std::uint64_t h = 14695981039346656037ull;
+        auto mix_bytes = [&](const void *p, std::size_t n) {
+            const auto *b = static_cast<const std::uint8_t *>(p);
+            for (std::size_t i = 0; i < n; ++i) {
+                h ^= b[i];
+                h *= 1099511628211ull;
+            }
+        };
+        auto mix_str = [&](const std::string &s) {
+            const std::size_t sz = s.size();
+            mix_bytes(&sz, sizeof(sz));
+            if (sz > 0) mix_bytes(s.data(), sz);
+        };
+        for (const auto &w : eng.hud_widgets()) {
+            mix_str(w.id);
+            mix_str(w.label);
+            mix_str(w.value);
+            mix_bytes(&w.color_rgb, sizeof(w.color_rgb));
+        }
+        for (const auto &c : eng.canvas_cmds()) {
+            mix_bytes(&c.kind, sizeof(c.kind));
+            mix_bytes(&c.x, sizeof(c.x));
+            mix_bytes(&c.y, sizeof(c.y));
+            mix_bytes(&c.w, sizeof(c.w));
+            mix_bytes(&c.h, sizeof(c.h));
+            mix_bytes(&c.ratio, sizeof(c.ratio));
+            mix_bytes(&c.font_size, sizeof(c.font_size));
+            mix_bytes(&c.color_rgb, sizeof(c.color_rgb));
+            mix_bytes(&c.bg_rgb, sizeof(c.bg_rgb));
+            mix_bytes(&c.alpha, sizeof(c.alpha));
+            mix_str(c.text);
+        }
+        return h;
+    };
 
     bool running = true;
     bool menu_open = false;
@@ -948,14 +1039,8 @@ int main(int argc, char **argv) {
     std::vector<achievements::Entry> qm_ach_entries;
     std::array<ps2::SaveSlotInfo, 10> qm_slots{};
     bool qm_slots_dirty = true;
-    int menu_tab = 0;
-    int menu_cursor = 0;
-    int list_scroll = 0;
     int capturing_key_row = -1;
     int mod_settings_idx = -1;
-    int hover_tab = -1;
-    int hover_row = -1;
-    bool hover_close = false;
     bool turbo_toggle = false;
     bool prev_combo = false;
     std::string toast_msg;
@@ -1058,32 +1143,12 @@ int main(int argc, char **argv) {
         }
     };
 
-    auto current_mod_tab_count = [&]() -> int {
-        if (mod_settings_idx >= 0 && mod_settings_idx < static_cast<int>(kdl_installed_mods.size())) {
-            return static_cast<int>(kdl_installed_mods[static_cast<std::size_t>(mod_settings_idx)].settings.size()) + 2;
-        }
-        return static_cast<int>(kdl_installed_mods.size());
-    };
-
-    auto sync_list_scroll = [&]() {
-        if (!psx_tab_is_scrollable(menu_tab)) {
-            list_scroll = 0;
-            return;
-        }
-        const int total = psx_tab_row_count(menu_tab, kdl_trophies.total_count(), current_mod_tab_count(), cfg.experimental_beta != 0);
-        const int max_s = std::max(0, total - kPsxMaxVisibleRows);
-        if (menu_cursor < list_scroll) list_scroll = menu_cursor;
-        else if (menu_cursor >= list_scroll + kPsxMaxVisibleRows) {
-            list_scroll = menu_cursor - kPsxMaxVisibleRows + 1;
-        }
-        list_scroll = std::clamp(list_scroll, 0, max_s);
-    };
-
     debug_hud::Snapshot kdl_frozen_debug_snap;
     debug_hud::FrameTimeHistory kdl_frozen_debug_hist;
     bool kdl_frozen_debug_valid = false;
 
     auto set_menu_open = [&](bool open) {
+        const bool was_open = menu_open;
         menu_open = open;
         capturing_key_row = -1;
         if (open) {
@@ -1092,9 +1157,11 @@ int main(int argc, char **argv) {
             qm.set_mod_rows(static_cast<int>(kdl_installed_mods.size()));
             qm_slots_dirty = true;
             invalidate_slot_preview();
+            if (!was_open) kdl_chimes.trigger(ui_chimes::Kind::MenuOpen);
         } else {
             qm.close();
             kdl_frozen_debug_valid = false;
+            if (was_open) kdl_chimes.trigger(ui_chimes::Kind::MenuClose);
         }
         sound_pipe.set_paused(menu_open && !coop_session.active());
     };
@@ -1102,6 +1169,7 @@ int main(int argc, char **argv) {
     auto show_toast = [&](const std::string &msg) {
         toast_msg = msg;
         toast_until = steady_seconds() + 2.8;
+        full_ui_cache.force_dirty = true;
     };
     if (mc_corrupt_backed_up) {
         toast_msg = nocturne::i18n::tr("mc.alert.ps1_corrupt_backup",
@@ -1115,6 +1183,7 @@ int main(int argc, char **argv) {
     } else {
         std::string boot_banner = "Koudelka";
         if (cfg.experimental_beta != 0 && vex.pgxp) boot_banner += "  •  PGXP";
+        if (fmvplayer::is_enabled() && fmvplayer::stats().indexed_videos > 0) boot_banner += "  •  HD FMV";
         if (kdl_mod_engine.active_mod_count() > 0) {
             boot_banner += "  •  Mods (" + std::to_string(kdl_mod_engine.active_mod_count()) + ")";
         }
@@ -1153,6 +1222,7 @@ int main(int argc, char **argv) {
         const bool beta_on = (cfg.experimental_beta != 0);
         gpu.set_hw_renderer(vex.hw_renderer);
         gpu.set_pgxp_enabled((cli_pgxp == 1) ? true : (beta_on && vex.pgxp));
+        sys.set_cpu_clock_mul((cli_cpu_clock >= 0) ? cpu_mul_from_idx(cli_cpu_clock) : (beta_on ? cpu_mul_from_idx(vex.kdl_cpu_clock) : 1u));
         gpu.set_filter_3d(vex.filter_3d);
     gpu.set_anisotropy(cfg.anisotropy);
         gpu.set_disable_dithering(cfg.dedither != 0);
@@ -1169,8 +1239,8 @@ int main(int argc, char **argv) {
         if (!beta_on || gpu.fmv_upscale == 0) gpu.fmv_split_pos = 0;
         if (!beta_on) turbo_toggle = false;
         gpu.bloom = std::clamp(vex.bloom, 0, 100) / 100.0f;
-        gpu.fxaa = vex.fxaa;
-        gpu.vignette = std::clamp(vex.vignette, 0, 75) / 100.0f;
+        gpu.fxaa = vex.fxaa || (cfg.aa_mode != 0);
+        gpu.vignette = std::clamp(vex.vignette, 0, 100) / 100.0f;
         sys.cdrom.set_fast_loading(cfg.fast_disc != 0);
         if (vex.scale >= 1 && vex.scale <= 8 && vex.scale != gpu.scale) {
             gpu.set_scale(vex.scale);
@@ -1180,8 +1250,10 @@ int main(int argc, char **argv) {
         sound_pipe.set_volume(std::clamp(cfg.master_volume, 0, cfg.volume_boost ? 200 : 100) / 100.0f);
         sound_pipe.set_muted(cfg.mute != 0);
         sound_pipe.set_stretch_enabled(cfg.audio_stretch != 0);
+        kdl_chimes.set_volume(cfg.chime_volume);
         spu.bgm_gain = std::clamp(cfg.bgm_volume, 0, 100) / 100.0f;
         spu.sfx_gain = std::clamp(cfg.sfx_volume, 0, 100) / 100.0f;
+        refresh_kdl_fmv_overrides();
         invalidate_slot_preview();
         show_toast("Reloaded keys.ini");
     };
@@ -1366,7 +1438,7 @@ int main(int argc, char **argv) {
                 persist_keys();
                 show_toast(vex.fxaa ? "FXAA Anti-Aliasing: ON (Smooth 3D Edges)" : "FXAA Anti-Aliasing: OFF");
             } else if (row == 18) {
-                vex.vignette = std::clamp(vex.vignette + dir * 25, 0, 75);
+                vex.vignette = std::clamp(vex.vignette + dir * 25, 0, 100);
                 gpu.vignette = vex.vignette / 100.0f;
                 keys_text = keymap::with_setting(keys_text, "psx_vignette", std::to_string(vex.vignette));
                 persist_keys();
@@ -1472,6 +1544,7 @@ int main(int argc, char **argv) {
                 keys_text = keymap::with_setting(keys_text, "experimental_beta", now_beta ? "on" : "off");
                 persist_keys();
                 gpu.set_pgxp_enabled((cli_pgxp == 1) ? true : (now_beta && vex.pgxp));
+                sys.set_cpu_clock_mul(now_beta ? cpu_mul_from_idx(vex.kdl_cpu_clock) : 1u);
                 gpu.hdr_mode = now_beta ? std::clamp(vex.hdr_mode, 0, 2) : 0;
                 gpu.fmv_upscale = now_beta ? std::clamp(vex.fmv_upscale, 0, 3) : 0;
                 if (!now_beta) {
@@ -1484,6 +1557,7 @@ int main(int argc, char **argv) {
                     kdl_cheat_boot_done = false;
                     kdl_cheat_engine.load(game_dir, /*is_ps1=*/true, cfg.active_cheats, !coop_session.active());
                 }
+                refresh_kdl_fmv_overrides();
                 show_toast(now_beta
                     ? nocturne::i18n::tr("qm.beta.toast_on", "Experimental / Beta Features: ON (Use at your own risk)")
                     : nocturne::i18n::tr("qm.beta.toast_off", "Experimental / Beta Features: OFF (Safe Greenlit Mode)"));
@@ -1522,8 +1596,6 @@ int main(int argc, char **argv) {
                 const auto &m = kdl_installed_mods[static_cast<std::size_t>(row)];
                 if (!m.settings.empty()) {
                     mod_settings_idx = row;
-                    menu_cursor = 0;
-                    list_scroll = 0;
                 }
             }
         }
@@ -1645,10 +1717,12 @@ int main(int argc, char **argv) {
                     std::error_code aec;
                     const std::filesystem::path abs_md = std::filesystem::absolute(md_path, aec);
                     qm.open_bug_snapshot_result(true, (aec ? md_path : abs_md).string(), snap.screenshot_filename, copied);
+                    kdl_chimes.trigger(ui_chimes::Kind::Report);
                     show_toast("Bug Snapshot saved -> bug_reports/" + stem + ".md");
                 } else {
                     qm.open_bug_snapshot_result(false, "", "", false,
                         "Could not write to bug_reports/ folder — check folder permissions.");
+                    kdl_chimes.trigger(ui_chimes::Kind::Trouble);
                     show_toast("Bug Snapshot failed");
                 }
             }
@@ -1699,10 +1773,7 @@ int main(int argc, char **argv) {
                     kdl_mod_engine.apply_mod_settings_live(m.folder, m.settings, sys.mem.ram, psx::kRamSize);
                     show_toast("Reset " + m.name + " settings to defaults");
                 } else {
-                    const int prev_mod = mod_settings_idx;
                     mod_settings_idx = -1;
-                    menu_cursor = std::clamp(prev_mod, 0, std::max(0, static_cast<int>(kdl_installed_mods.size()) - 1));
-                    sync_list_scroll();
                 }
             } else if (row >= 0 && row < static_cast<int>(kdl_installed_mods.size())) {
                 auto &m = kdl_installed_mods[static_cast<std::size_t>(row)];
@@ -1715,6 +1786,7 @@ int main(int argc, char **argv) {
                     coop_session.set_local_mod_manifest(kdl_mod_engine.coop_gameplay_hash(), kdl_mod_engine.coop_gameplay_summary());
                 }
                 refresh_kdl_model_swap();
+                refresh_kdl_fmv_overrides();
                 kdl_mod_boot_done = false;
                 if (const std::string ms_hint = m.enabled ? kdl_model_swap_missing_hint() : std::string{}; !ms_hint.empty()) {
                     toast_msg = ms_hint;
@@ -1725,79 +1797,6 @@ int main(int argc, char **argv) {
                     else msg += " (applied live)";
                     show_toast(msg);
                 }
-            }
-        }
-    };
-
-    auto switch_menu_tab = [&](int new_tab) {
-        const int ntabs = psx_visible_tab_count(cfg.experimental_beta != 0);
-        menu_tab = ((new_tab % ntabs) + ntabs) % ntabs;
-        menu_cursor = 0;
-        list_scroll = 0;
-        capturing_key_row = -1;
-        mod_settings_idx = -1;
-        if (menu_tab == 2) invalidate_slot_preview();
-        if (menu_tab == 6) kdl_installed_mods = mod_engine::Engine::scan_installed_mods(game_dir, cfg.active_mods);
-    };
-
-    [[maybe_unused]] auto handle_menu_pointer_hover = [&](int ux, int uy) {
-        int uw = 960, uh = 720;
-        get_ui_size(uw, uh);
-        const PsxMenuLayout L = compute_psx_menu_layout(uw, uh, menu_tab, list_scroll, kdl_trophies.total_count(), current_mod_tab_count(), cfg.experimental_beta != 0);
-        hover_close = L.close_btn.contains(ux, uy);
-        hover_tab = -1;
-        for (int t = 0; t < L.tab_count; ++t) {
-            if (L.tabs[t].contains(ux, uy)) { hover_tab = t; break; }
-        }
-        hover_row = -1;
-        for (int i = 0; i < L.row_count; ++i) {
-            if (L.rows[i].contains(ux, uy)) {
-                hover_row = i;
-                if (capturing_key_row < 0) menu_cursor = L.scroll_offset + i;
-                break;
-            }
-        }
-    };
-
-    [[maybe_unused]] auto handle_menu_pointer_click = [&](int ux, int uy) {
-        int uw = 960, uh = 720;
-        get_ui_size(uw, uh);
-        const PsxMenuLayout L = compute_psx_menu_layout(uw, uh, menu_tab, list_scroll, kdl_trophies.total_count(), current_mod_tab_count(), cfg.experimental_beta != 0);
-        if (!L.modal.contains(ux, uy) || L.close_btn.contains(ux, uy)) {
-            set_menu_open(false);
-            return;
-        }
-        for (int t = 0; t < L.tab_count; ++t) {
-            if (L.tabs[t].contains(ux, uy)) {
-                switch_menu_tab(t);
-                return;
-            }
-        }
-        for (int i = 0; i < L.row_count; ++i) {
-            if (L.rows[i].contains(ux, uy)) {
-                const int abs_row = L.scroll_offset + i;
-                menu_cursor = abs_row;
-                if (psx_row_is_stepper(menu_tab, abs_row, cfg.experimental_beta != 0)) {
-                    if (L.left_btn[i].contains(ux, uy)) {
-                        step_menu_item(menu_tab, abs_row, -1);
-                        return;
-                    }
-                    if (L.right_btn[i].contains(ux, uy)) {
-                        step_menu_item(menu_tab, abs_row, 1);
-                        return;
-                    }
-                }
-                if (menu_tab == 6 && mod_settings_idx < 0 && abs_row >= 0 && abs_row < static_cast<int>(kdl_installed_mods.size())) {
-                    const auto &m = kdl_installed_mods[static_cast<std::size_t>(abs_row)];
-                    if (!m.settings.empty() && ux >= L.rows[i].x + (L.rows[i].w * 2) / 3) {
-                        mod_settings_idx = abs_row;
-                        menu_cursor = 0;
-                        list_scroll = 0;
-                        return;
-                    }
-                }
-                activate_menu_item(menu_tab, abs_row);
-                return;
             }
         }
     };
@@ -1832,6 +1831,7 @@ int main(int argc, char **argv) {
         v.ps1_hw_renderer = gpu.is_hw_renderer_active();
         v.ps1_scale = gpu.scale;
         v.ps1_pgxp = gpu.pgxp_enabled;
+        v.ps1_cpu_clock = std::clamp(vex.kdl_cpu_clock, 0, 2);
         v.ps1_filter_3d = std::clamp(gpu.filter_3d, 0, 2);
         v.anisotropy = gpu.anisotropy;
         v.aspect_mode = std::clamp(vex.aspect_mode, 0, 6);
@@ -1858,20 +1858,32 @@ int main(int argc, char **argv) {
         v.bloom = vex.bloom;
         v.vignette = vex.vignette;
         v.scanlines = cfg.scanlines;
+        v.toast_theme = std::clamp(cfg.toast_theme, 0, 3);
         // Audio
         v.master_volume = cfg.master_volume;
         v.volume_boost = (cfg.volume_boost != 0);
         v.muted = (cfg.mute != 0);
+        v.chime_volume = std::clamp(cfg.chime_volume, 0, 100);
         v.bgm_volume = cfg.bgm_volume;
         v.sfx_volume = cfg.sfx_volume;
         v.audio_stretch = (cfg.audio_stretch != 0);
-        // Controls / Disc / Save Slots
+        // Controls / Disc / Co-op / Save Slots
         v.active_slot = cfg.save_slot;
         v.fast_disc = sys.cdrom.fast_loading();
         v.active_disc = std::clamp(sys.cdrom.active_disc() - 1, 0, 3);
         v.disc_count = 4;
         v.turbo_speed = cfg.turbo_speed;
         v.ps1_pad_modern = vex.kdl_pad_modern;
+        v.coop_active = coop_session.active();
+        v.coop_is_host = coop_session.is_host();
+        v.coop_room_code = coop::format_room_code_pretty(coop_session.room_code());
+        v.coop_status = coop_session.status_summary();
+        v.coop_peer_count = coop_session.connected_peers();
+        v.coop_slot_owners = coop_session.settings().slot_owner;
+        v.coop_auto_turn = coop_session.settings().auto_battle_turn;
+        v.coop_show_hud = coop_session.settings().show_hud;
+        v.coop_allow_pings = coop_session.settings().allow_pings;
+        v.coop_show_chat = coop_session.settings().show_chat;
         refresh_qm_slots();
         v.slots = qm_slots;
         const int sel_slot = qm.on_save_states_page() ? std::clamp(qm.selected_slot(), 0, 9) : cfg.save_slot;
@@ -1986,8 +1998,10 @@ int main(int argc, char **argv) {
             if (save_koudelka_slot(states_dir, cfg.save_slot, sys, gpu, mdec, spu)) {
                 qm_slots_dirty = true;
                 invalidate_slot_preview();
+                kdl_chimes.trigger(ui_chimes::Kind::Saved);
                 show_toast("Saved State to Slot " + std::to_string(cfg.save_slot));
             } else {
+                kdl_chimes.trigger(ui_chimes::Kind::Trouble);
                 show_toast("Save State Failed");
             }
             break;
@@ -1997,7 +2011,9 @@ int main(int argc, char **argv) {
                 if (coop_session.active() && coop_session.has_authority()) coop_session.broadcast_checkpoint(true);
                 show_toast("Loaded State from Slot " + std::to_string(cfg.save_slot));
                 set_menu_open(false);
+                kdl_chimes.trigger(ui_chimes::Kind::Loaded);
             } else {
+                kdl_chimes.trigger(ui_chimes::Kind::Trouble);
                 show_toast("Slot " + std::to_string(cfg.save_slot) + " is Empty");
             }
             break;
@@ -2005,6 +2021,7 @@ int main(int argc, char **argv) {
             const int s = std::clamp(qm.selected_slot(), 0, 9);
             if (qm_slots[static_cast<std::size_t>(s)].exists && !qm.slot_save_armed()) {
                 qm.arm_slot_save();
+                kdl_chimes.trigger(ui_chimes::Kind::MenuSelect);
                 show_toast("Press again to overwrite Slot " + std::to_string(s));
                 break;
             }
@@ -2015,8 +2032,10 @@ int main(int argc, char **argv) {
             if (save_koudelka_slot(states_dir, s, sys, gpu, mdec, spu)) {
                 qm_slots_dirty = true;
                 invalidate_slot_preview();
+                kdl_chimes.trigger(ui_chimes::Kind::Saved);
                 show_toast("Saved State to Slot " + std::to_string(s));
             } else {
+                kdl_chimes.trigger(ui_chimes::Kind::Trouble);
                 show_toast("Save State Failed");
             }
             break;
@@ -2032,7 +2051,9 @@ int main(int argc, char **argv) {
                 if (coop_session.active() && coop_session.has_authority()) coop_session.broadcast_checkpoint(true);
                 show_toast("Loaded State from Slot " + std::to_string(s));
                 set_menu_open(false);
+                kdl_chimes.trigger(ui_chimes::Kind::Loaded);
             } else {
+                kdl_chimes.trigger(ui_chimes::Kind::Trouble);
                 show_toast("Slot " + std::to_string(s) + " is Empty");
             }
             break;
@@ -2042,6 +2063,7 @@ int main(int argc, char **argv) {
             if (!qm_slots[static_cast<std::size_t>(s)].exists) break;
             if (!qm.slot_delete_armed()) {
                 qm.arm_slot_delete();
+                kdl_chimes.trigger(ui_chimes::Kind::MenuSelect);
                 show_toast("Press Del/Y again to delete Slot " + std::to_string(s));
                 break;
             }
@@ -2052,6 +2074,7 @@ int main(int argc, char **argv) {
             fs::remove(states_dir / ("slot_" + std::to_string(s) + ".thumb"), ec);
             qm_slots_dirty = true;
             invalidate_slot_preview();
+            kdl_chimes.trigger(ui_chimes::Kind::Saved);
             show_toast("Deleted Slot " + std::to_string(s));
             break;
         }
@@ -2117,6 +2140,17 @@ int main(int argc, char **argv) {
             keys_text = keymap::with_setting(keys_text, "pgxp", vex.pgxp ? "on" : "off");
             persist_keys();
             show_toast(vex.pgxp ? "[BETA] PGXP: ON" : "[BETA] PGXP: OFF");
+            break;
+        }
+        case C::ps1_cpu_clock: {
+            vex.kdl_cpu_clock = (std::clamp(vex.kdl_cpu_clock, 0, 2) + (dir < 0 ? 2 : 1)) % 3;
+            const std::uint32_t mul = (cfg.experimental_beta != 0) ? cpu_mul_from_idx(vex.kdl_cpu_clock) : 1u;
+            sys.set_cpu_clock_mul(mul);
+            static const char *const kClockKeys[3] = {"1x", "2x", "4x"};
+            static const char *const kClockLabels[3] = {"1x Stock", "2x Smooth", "4x Ultra"};
+            keys_text = keymap::with_setting(keys_text, "kdl_cpu_clock", kClockKeys[vex.kdl_cpu_clock]);
+            persist_keys();
+            show_toast(std::string("[BETA] CPU Headroom: ") + kClockLabels[vex.kdl_cpu_clock]);
             break;
         }
         case C::ps1_filter_3d: {
@@ -2227,8 +2261,9 @@ int main(int argc, char **argv) {
             cfg.anisotropy = 16; cfg.dedither = 1;
             cfg.visual_preset = 0; cfg.fsr_upscale = 0; cfg.cas_sharpen = 0; cfg.aa_mode = 0;
             vex.filter_3d = 2;
-            vex.pgxp = false; vex.hdr_mode = 0; vex.hdr_peak_nits = 800; vex.hdr_paper_white = 200;
-            vex.fmv_upscale = 0; vex.fmv_deblock = 50; vex.fmv_sharpness = 50; vex.bloom = 0; vex.vignette = 0;
+            vex.pgxp = false; vex.kdl_cpu_clock = 0; vex.hdr_mode = 0; vex.hdr_peak_nits = 800; vex.hdr_paper_white = 200;
+            sys.set_cpu_clock_mul(1u);
+            vex.fmv_upscale = 0; vex.fmv_deblock = 50; vex.fmv_sharpness = 50; vex.bloom = 0; vex.fxaa = false; vex.vignette = 0;
             vex.kdl_pad_modern = false;
             gpu.set_pgxp_enabled(false);
             gpu.set_filter_3d(2);
@@ -2244,6 +2279,7 @@ int main(int argc, char **argv) {
             keys_text = keymap::with_setting(keys_text, "anisotropy", "16");
             keys_text = keymap::with_setting(keys_text, "dedither", "on");
             keys_text = keymap::with_setting(keys_text, "pgxp", "off");
+            keys_text = keymap::with_setting(keys_text, "kdl_cpu_clock", "1x");
             keys_text = keymap::with_setting(keys_text, "fmv_upscale", "off");
             keys_text = keymap::with_setting(keys_text, "fmv_deblock", "50");
             keys_text = keymap::with_setting(keys_text, "fmv_sharpness", "50");
@@ -2286,7 +2322,10 @@ int main(int argc, char **argv) {
             break;
         case C::aa_mode:
             gpu.fxaa = !gpu.fxaa;
+            vex.fxaa = gpu.fxaa;
+            cfg.aa_mode = gpu.fxaa ? 1 : 0;
             keys_text = keymap::with_setting(keys_text, "aa_mode", gpu.fxaa ? "1" : "0");
+            keys_text = keymap::with_setting(keys_text, "psx_fxaa", gpu.fxaa ? "1" : "0");
             persist_keys();
             break;
         case C::brightness:
@@ -2306,7 +2345,7 @@ int main(int argc, char **argv) {
             persist_keys();
             break;
         case C::vignette:
-            vex.vignette = std::clamp(vex.vignette + dir * 5, 0, 75);
+            vex.vignette = std::clamp(vex.vignette + dir * 5, 0, 100);
             gpu.vignette = static_cast<float>(vex.vignette) * 0.01f;
             keys_text = keymap::with_setting(keys_text, "vignette", std::to_string(vex.vignette));
             persist_keys();
@@ -2316,17 +2355,58 @@ int main(int argc, char **argv) {
             keys_text = keymap::with_setting(keys_text, "scanlines", std::to_string(cfg.scanlines));
             persist_keys();
             break;
+        case C::toast_theme:
+            cfg.toast_theme = (cfg.toast_theme + (dir < 0 ? 3 : 1)) % 4;
+            keys_text = keymap::with_setting(keys_text, "toast_theme", achievements::catalog_toast_theme_word(cfg.toast_theme));
+            persist_keys();
+            show_toast(std::string("Toast Theme: ") + achievements::catalog_toast_theme_name(cfg.toast_theme));
+            break;
         case C::master_volume: step_menu_item(1, 0, dir); break;
         case C::volume_boost:  step_menu_item(1, 1, dir); break;
         case C::mute:          step_menu_item(1, 2, dir); break;
         case C::bgm_volume:    step_menu_item(1, 3, dir); break;
         case C::sfx_volume:    step_menu_item(1, 4, dir); break;
         case C::audio_stretch: step_menu_item(1, 5, dir); break;
+        case C::chime_volume:
+            cfg.chime_volume = std::clamp(cfg.chime_volume + dir * 5, 0, 100);
+            kdl_chimes.set_volume(cfg.chime_volume);
+            keys_text = keymap::with_setting(keys_text, "chime_volume", std::to_string(cfg.chime_volume));
+            persist_keys();
+            break;
         case C::switch_disc:   step_menu_item(5, 0, dir); break;
         case C::fast_disc:     step_menu_item(5, 1, dir); break;
         case C::turbo_speed:   step_menu_item(5, 4, dir); break;
         case C::ps1_pad_modern:step_menu_item(5, 5, dir); break;
         case C::ps1_flush_memcard: activate_menu_item(2, 5); break;
+        case C::coop_pass_control:
+            if (coop_session.active()) coop_session.pass_authority_next(coop::AuthorityReason::ManualF6);
+            break;
+        case C::coop_resync:
+            if (coop_session.active()) {
+                if (coop_session.has_authority()) coop_session.broadcast_checkpoint(false);
+                else coop_session.request_resync();
+            }
+            break;
+        case C::coop_slot_1:
+        case C::coop_slot_2:
+        case C::coop_slot_3: {
+            const int slot = static_cast<int>(cmd) - static_cast<int>(C::coop_slot_1);
+            const std::uint8_t cur = coop_session.settings().slot_owner[slot];
+            coop_session.set_slot_owner(slot, static_cast<std::uint8_t>((cur + (dir < 0 ? 2 : 1)) % 3u));
+            break;
+        }
+        case C::coop_auto_turn:
+            coop_session.set_auto_battle_turn(!coop_session.settings().auto_battle_turn);
+            break;
+        case C::coop_hud_toggle:
+            coop_session.set_show_hud(!coop_session.settings().show_hud);
+            break;
+        case C::coop_ping_toggle:
+            coop_session.set_allow_pings(!coop_session.settings().allow_pings);
+            break;
+        case C::coop_chat_toggle:
+            coop_session.set_show_chat(!coop_session.settings().show_chat);
+            break;
         case C::key_edit:
             capturing_key_row = qm.key_row();
             break;
@@ -2374,6 +2454,10 @@ int main(int argc, char **argv) {
         default:
             break;
         }
+        if (cmd != C::resume && cmd != C::quit && cmd != C::save && cmd != C::load &&
+            cmd != C::slot_save && cmd != C::slot_load && cmd != C::slot_delete && cmd != C::bug_snapshot) {
+            kdl_chimes.trigger(ui_chimes::Kind::MenuSelect);
+        }
     };
 
     double fps_smooth = 60.0;
@@ -2395,6 +2479,12 @@ int main(int argc, char **argv) {
     while (running && !sys.cpu.halted) {
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
+            if ((ev.type == SDL_KEYDOWN || ev.type == SDL_KEYUP || ev.type == SDL_MOUSEMOTION ||
+                 ev.type == SDL_MOUSEBUTTONDOWN || ev.type == SDL_MOUSEWHEEL ||
+                 ev.type == SDL_CONTROLLERBUTTONDOWN || ev.type == SDL_CONTROLLERAXISMOTION) &&
+                (menu_open || photo_mode || kdl_mod_inspector_open || coop_overlay.has_visible_content(coop_session))) {
+                full_ui_cache.force_dirty = true;
+            }
             if (ev.type == SDL_KEYUP &&
                 (ev.key.keysym.scancode == SDL_SCANCODE_LSHIFT || ev.key.keysym.scancode == SDL_SCANCODE_RSHIFT)) {
                 last_shift_up_ms = ev.key.timestamp;
@@ -2533,20 +2623,22 @@ int main(int argc, char **argv) {
                     } else {
                         if (btn == SDL_CONTROLLER_BUTTON_DPAD_UP) {
                             qm.move(-1);
+                            kdl_chimes.trigger(ui_chimes::Kind::MenuMove);
                         } else if (btn == SDL_CONTROLLER_BUTTON_DPAD_DOWN) {
                             qm.move(1);
+                            kdl_chimes.trigger(ui_chimes::Kind::MenuMove);
                         } else if (btn == SDL_CONTROLLER_BUTTON_DPAD_LEFT) {
-                            if (qm.on_achievements_page()) qm.cycle_ach_tier(-1);
+                            if (qm.on_achievements_page()) { qm.cycle_ach_tier(-1); kdl_chimes.trigger(ui_chimes::Kind::MenuMove); }
                             else dispatch_qm_command(qm.side(), -1, true);
                         } else if (btn == SDL_CONTROLLER_BUTTON_DPAD_RIGHT) {
-                            if (qm.on_achievements_page()) qm.cycle_ach_tier(1);
+                            if (qm.on_achievements_page()) { qm.cycle_ach_tier(1); kdl_chimes.trigger(ui_chimes::Kind::MenuMove); }
                             else dispatch_qm_command(qm.side(), 1, true);
                         } else if (btn == SDL_CONTROLLER_BUTTON_LEFTSHOULDER) {
-                            if (qm.on_settings_page()) qm.switch_tab(-1);
-                            else if (qm.on_achievements_page()) qm.cycle_ach_status(-1);
+                            if (qm.on_settings_page()) { qm.switch_tab(-1); kdl_chimes.trigger(ui_chimes::Kind::MenuMove); }
+                            else if (qm.on_achievements_page()) { qm.cycle_ach_status(-1); kdl_chimes.trigger(ui_chimes::Kind::MenuMove); }
                         } else if (btn == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) {
-                            if (qm.on_settings_page()) qm.switch_tab(1);
-                            else if (qm.on_achievements_page()) qm.cycle_ach_status(1);
+                            if (qm.on_settings_page()) { qm.switch_tab(1); kdl_chimes.trigger(ui_chimes::Kind::MenuMove); }
+                            else if (qm.on_achievements_page()) { qm.cycle_ach_status(1); kdl_chimes.trigger(ui_chimes::Kind::MenuMove); }
                         } else if (btn == SDL_CONTROLLER_BUTTON_X && qm.on_save_states_page()) {
                             dispatch_qm_command(quickmenu::Command::slot_save, 1);
                         } else if (btn == SDL_CONTROLLER_BUTTON_Y && qm.on_save_states_page()) {
@@ -2555,6 +2647,7 @@ int main(int argc, char **argv) {
                             dispatch_qm_command(qm.choose(), 1);
                         } else if (btn == SDL_CONTROLLER_BUTTON_B) {
                             if (!qm.back()) set_menu_open(false);
+                            else kdl_chimes.trigger(ui_chimes::Kind::MenuBack);
                         }
                     }
                 }
@@ -2625,6 +2718,7 @@ int main(int argc, char **argv) {
                 } else if (sym == SDLK_F1 || (menu_open && sym == SDLK_ESCAPE)) {
                     if (menu_open && sym == SDLK_ESCAPE) {
                         if (!qm.back()) set_menu_open(false);
+                        else kdl_chimes.trigger(ui_chimes::Kind::MenuBack);
                     } else {
                         if (photo_mode && sym == SDLK_F1) set_photo_mode(false);
                         set_menu_open(!menu_open);
@@ -2638,8 +2732,10 @@ int main(int argc, char **argv) {
                                (ev.key.keysym.mod & KMOD_ALT) != 0)) {
                     if (save_koudelka_slot(states_dir, cfg.save_slot, sys, gpu, mdec, spu)) {
                         invalidate_slot_preview();
+                        kdl_chimes.trigger(ui_chimes::Kind::Saved);
                         show_toast("Quick Saved to Slot " + std::to_string(cfg.save_slot));
                     } else {
+                        kdl_chimes.trigger(ui_chimes::Kind::Trouble);
                         show_toast("Save State Failed");
                     }
                 } else if (!menu_open && !photo_mode &&
@@ -2654,8 +2750,10 @@ int main(int argc, char **argv) {
                         if (coop_session.active() && coop_session.has_authority()) {
                             coop_session.broadcast_checkpoint(true);
                         }
+                        kdl_chimes.trigger(ui_chimes::Kind::Loaded);
                         show_toast("Loaded State from Slot " + std::to_string(cfg.save_slot));
                     } else {
+                        kdl_chimes.trigger(ui_chimes::Kind::Trouble);
                         show_toast("Slot " + std::to_string(cfg.save_slot) + " is Empty");
                     }
                 } else if (sym == SDLK_F11 || (alt && sym == SDLK_RETURN)) {
@@ -2667,6 +2765,7 @@ int main(int argc, char **argv) {
                     if (kdl_mod_engine.dev_mode()) {
                         kdl_mod_engine.manual_reload(sys.mem.ram, psx::kRamSize, false);
                         refresh_kdl_model_swap(true);
+                        refresh_kdl_fmv_overrides();
                         show_toast("Mod Dev: Reloaded all active mods (F9)");
                     } else {
                         std::error_code rec;
@@ -2698,8 +2797,10 @@ int main(int argc, char **argv) {
                                << "ActiveMods: " << kdl_installed_mods.size()
                                << "  CoopActive: " << (coop_session.active() ? 1 : 0) << "\n";
                             rf.flush();
+                            kdl_chimes.trigger(ui_chimes::Kind::Report);
                             show_toast("Problem report saved (F9) -> games/koudelka/reports/");
                         } else {
+                            kdl_chimes.trigger(ui_chimes::Kind::Trouble);
                             show_toast("Could not write F9 report");
                         }
                     }
@@ -2810,15 +2911,19 @@ int main(int argc, char **argv) {
                                 if (coop_session.active() && coop_session.has_authority()) {
                                     coop_session.broadcast_checkpoint(true);
                                 }
+                                kdl_chimes.trigger(ui_chimes::Kind::Loaded);
                                 show_toast("Loaded State from Slot " + std::to_string(kp_slot));
                             } else {
+                                kdl_chimes.trigger(ui_chimes::Kind::Trouble);
                                 show_toast("Slot " + std::to_string(kp_slot) + " is Empty");
                             }
                         } else {
                             if (save_koudelka_slot(states_dir, kp_slot, sys, gpu, mdec, spu)) {
                                 invalidate_slot_preview();
+                                kdl_chimes.trigger(ui_chimes::Kind::Saved);
                                 show_toast("Saved State to Slot " + std::to_string(kp_slot));
                             } else {
+                                kdl_chimes.trigger(ui_chimes::Kind::Trouble);
                                 show_toast("Save State Failed");
                             }
                         }
@@ -2828,28 +2933,33 @@ int main(int argc, char **argv) {
                 } else if (menu_open) {
                     if (sym == SDLK_UP || sym == SDLK_w) {
                         qm.move(-1);
+                        kdl_chimes.trigger(ui_chimes::Kind::MenuMove);
                     } else if (sym == SDLK_DOWN || sym == SDLK_s) {
                         qm.move(1);
+                        kdl_chimes.trigger(ui_chimes::Kind::MenuMove);
                     } else if (sym == SDLK_PAGEUP) {
                         qm.page_move(-1);
+                        kdl_chimes.trigger(ui_chimes::Kind::MenuMove);
                     } else if (sym == SDLK_PAGEDOWN) {
                         qm.page_move(1);
+                        kdl_chimes.trigger(ui_chimes::Kind::MenuMove);
                     } else if (sym == SDLK_q) {
-                        if (qm.on_settings_page()) qm.switch_tab(-1);
-                        else if (qm.on_achievements_page()) qm.cycle_ach_status(-1);
+                        if (qm.on_settings_page()) { qm.switch_tab(-1); kdl_chimes.trigger(ui_chimes::Kind::MenuMove); }
+                        else if (qm.on_achievements_page()) { qm.cycle_ach_status(-1); kdl_chimes.trigger(ui_chimes::Kind::MenuMove); }
                     } else if (sym == SDLK_e || sym == SDLK_TAB) {
-                        if (qm.on_settings_page()) qm.switch_tab(1);
-                        else if (qm.on_achievements_page()) qm.cycle_ach_status(1);
+                        if (qm.on_settings_page()) { qm.switch_tab(1); kdl_chimes.trigger(ui_chimes::Kind::MenuMove); }
+                        else if (qm.on_achievements_page()) { qm.cycle_ach_status(1); kdl_chimes.trigger(ui_chimes::Kind::MenuMove); }
                     } else if (sym == SDLK_LEFT || sym == SDLK_a) {
-                        if (qm.on_achievements_page()) qm.cycle_ach_tier(-1);
+                        if (qm.on_achievements_page()) { qm.cycle_ach_tier(-1); kdl_chimes.trigger(ui_chimes::Kind::MenuMove); }
                         else dispatch_qm_command(qm.side(), -1, true);
                     } else if (sym == SDLK_RIGHT || sym == SDLK_d) {
-                        if (qm.on_achievements_page()) qm.cycle_ach_tier(1);
+                        if (qm.on_achievements_page()) { qm.cycle_ach_tier(1); kdl_chimes.trigger(ui_chimes::Kind::MenuMove); }
                         else dispatch_qm_command(qm.side(), 1, true);
                     } else if (sym == SDLK_DELETE && qm.on_save_states_page()) {
                         dispatch_qm_command(quickmenu::Command::slot_delete, 1);
                     } else if (sym == SDLK_r && qm.on_achievements_page()) {
                         qm.toggle_reveal_secrets();
+                        kdl_chimes.trigger(ui_chimes::Kind::MenuSelect);
                     } else if (sym == SDLK_RETURN || sym == SDLK_KP_ENTER || sym == SDLK_SPACE) {
                         dispatch_qm_command(qm.choose(), 1);
                     }
@@ -3212,6 +3322,9 @@ int main(int argc, char **argv) {
             if ((sys.frame_count % 15u) == 0u && !kdl_mod_engine.achievements_paused() && !kdl_cheat_engine.achievements_paused()) {
                 kdl_trophies.poll_ram(sys.mem.ram, sys.cdrom.active_disc(), now_poll);
                 const auto recent_trophies = kdl_trophies.take_recent_unlocks();
+                if (!recent_trophies.empty()) {
+                    kdl_chimes.trigger(ui_chimes::Kind::Achievement);
+                }
                 for (const auto &u : recent_trophies) {
                     if (coop_session.active()) {
                         coop_session.share_trophy_unlock(u.first, u.second);
@@ -3359,6 +3472,27 @@ int main(int argc, char **argv) {
         // Present game frame + independent window-resolution UI overlay (skip GPU blits while minimized or unfocused)
         int fw = 0, fh = 0;
         const bool skip_blit = (idle_minimized || idle_unfocused) && !menu_open;
+        std::shared_ptr<const fmvplayer::VideoFrame> hd_fmv_frame;
+        if (!headless && !skip_blit) {
+            static bool kdl_str_saw_24bit = false;
+            static std::string kdl_last_str_path;
+            const auto &str_info = sys.cdrom.active_str_stream();
+            if (!str_info.active || str_info.iso_path != kdl_last_str_path) {
+                kdl_str_saw_24bit = false;
+                kdl_last_str_path = str_info.iso_path;
+            }
+            if (str_info.active && gpu.is_24bit) {
+                kdl_str_saw_24bit = true;
+            }
+            if (kdl_str_saw_24bit && !gpu.is_24bit) {
+                sys.cdrom.clear_active_str_stream();
+                kdl_str_saw_24bit = false;
+                kdl_last_str_path.clear();
+            }
+            const auto &cur_str = sys.cdrom.active_str_stream();
+            hd_fmv_frame = fmvplayer::poll_frame_by_name(cur_str.active && gpu.is_24bit && !gpu.display_disabled,
+                                                           cur_str.iso_path, cur_str.disc_num, cur_str.elapsed_sec);
+        }
         if (!skip_blit && gpu.direct_present_active()) {
             int win_w = 0, win_h = 0;
             SDL_GetWindowSizeInPixels(window, &win_w, &win_h);
@@ -3427,69 +3561,122 @@ int main(int argc, char **argv) {
             } else if (need_full_ui && win_w > 0 && win_h > 0) {
                 int uw = 960, uh = 720;
                 get_ui_size(uw, uh);
-                ui_rgba.assign(static_cast<std::size_t>(uw * uh), 0u);
-                ui_draw::Surface ui_surf(ui_rgba.data(), uw, uh);
-                draw_hud_and_toast(ui_surf, !photo_mode && !show_debug_full && (cfg.perf_hud == 1), fps_smooth,
-                                   !photo_mode && !show_debug_full && turbo_active, turbo_mul,
-                                   sys.cdrom.active_disc(), gpu.scale, toast_msg, toast_until, now,
-                                   coop_session.active() ? coop_session.kdl_turn_diag() : std::string());
-                if (show_debug_full) {
-                    if (menu_open) {
-                        if (!kdl_frozen_debug_valid) {
+                const std::uint64_t toast_key = trophy_toast ? kdl_trophies.toast_visual_key(now, cfg.toast_theme) : 0ull;
+                const std::uint64_t mod_hash = show_mod_hud ? hash_mod_hud_state(kdl_mod_engine) : 0ull;
+                bool need_redraw = full_ui_cache.force_dirty ||
+                                   ui_rgba.size() != static_cast<std::size_t>(uw * uh) ||
+                                   full_ui_cache.uw != uw || full_ui_cache.uh != uh ||
+                                   full_ui_cache.menu_open != menu_open ||
+                                   full_ui_cache.trophy_toast != trophy_toast ||
+                                   full_ui_cache.trophy_toast_key != toast_key ||
+                                   full_ui_cache.show_photo_bar != show_photo_bar ||
+                                   full_ui_cache.show_mod_hud != show_mod_hud ||
+                                   full_ui_cache.mod_hud_hash != mod_hash ||
+                                   full_ui_cache.show_mod_dev != show_mod_dev ||
+                                   full_ui_cache.show_coop_ov != show_coop_ov ||
+                                   full_ui_cache.show_debug_full != show_debug_full ||
+                                   full_ui_cache.toast_active != toast_active ||
+                                   (toast_active && full_ui_cache.toast_msg != toast_msg);
+                if (!need_redraw && show_coop_ov &&
+                    (full_ui_cache.last_draw_t < 0.0 || (now - full_ui_cache.last_draw_t) >= 0.10)) {
+                    need_redraw = true;
+                }
+                if (!need_redraw && ((show_debug_full && !menu_open) || show_mod_dev) &&
+                    (full_ui_cache.last_draw_t < 0.0 || (now - full_ui_cache.last_draw_t) >= 0.20)) {
+                    need_redraw = true;
+                }
+                if (need_redraw) {
+                    ui_rgba.assign(static_cast<std::size_t>(uw * uh), 0u);
+                    ui_draw::Surface ui_surf(ui_rgba.data(), uw, uh);
+                    draw_hud_and_toast(ui_surf, !photo_mode && !show_debug_full && (cfg.perf_hud == 1), fps_smooth,
+                                       !photo_mode && !show_debug_full && turbo_active, turbo_mul,
+                                       sys.cdrom.active_disc(), gpu.scale, toast_msg, toast_until, now,
+                                       coop_session.active() ? coop_session.kdl_turn_diag() : std::string());
+                    if (show_debug_full) {
+                        if (menu_open) {
+                            if (!kdl_frozen_debug_valid) {
+                                kdl_proc_sampler.sample(now, kdl_cpu_pct, kdl_ram_mb);
+                                kdl_frozen_debug_snap = build_psx_debug_hud_snapshot(
+                                    win_w, win_h, fps_smooth, kdl_cpu_pct, kdl_ram_mb, kdl_total_frames,
+                                    turbo_active, turbo_mul, cfg, vex, sys, gpu, mdec, spu, sound_pipe,
+                                    kdl_mod_engine, coop_session, controller, kdl_frame_hist);
+                                kdl_frozen_debug_snap.subtitle += "  •  FROZEN";
+                                kdl_frozen_debug_hist = kdl_frame_hist;
+                                kdl_frozen_debug_valid = true;
+                            }
+                            debug_hud::draw_full(ui_surf, kdl_frozen_debug_snap, kdl_frozen_debug_hist, 0);
+                        } else {
+                            kdl_frozen_debug_valid = false;
                             kdl_proc_sampler.sample(now, kdl_cpu_pct, kdl_ram_mb);
-                            kdl_frozen_debug_snap = build_psx_debug_hud_snapshot(
+                            const auto snap = build_psx_debug_hud_snapshot(
                                 win_w, win_h, fps_smooth, kdl_cpu_pct, kdl_ram_mb, kdl_total_frames,
                                 turbo_active, turbo_mul, cfg, vex, sys, gpu, mdec, spu, sound_pipe,
                                 kdl_mod_engine, coop_session, controller, kdl_frame_hist);
-                            kdl_frozen_debug_snap.subtitle += "  •  FROZEN";
-                            kdl_frozen_debug_hist = kdl_frame_hist;
-                            kdl_frozen_debug_valid = true;
+                            debug_hud::draw_full(ui_surf, snap, kdl_frame_hist, 0);
                         }
-                        debug_hud::draw_full(ui_surf, kdl_frozen_debug_snap, kdl_frozen_debug_hist, 0);
-                    } else {
-                        kdl_frozen_debug_valid = false;
-                        kdl_proc_sampler.sample(now, kdl_cpu_pct, kdl_ram_mb);
-                        const auto snap = build_psx_debug_hud_snapshot(
-                            win_w, win_h, fps_smooth, kdl_cpu_pct, kdl_ram_mb, kdl_total_frames,
-                            turbo_active, turbo_mul, cfg, vex, sys, gpu, mdec, spu, sound_pipe,
-                            kdl_mod_engine, coop_session, controller, kdl_frame_hist);
-                        debug_hud::draw_full(ui_surf, snap, kdl_frame_hist, 0);
                     }
-                }
-                if (trophy_toast) kdl_trophies.draw_active_toast(ui_surf, cfg.toast_theme, now);
-                if (show_photo_bar) {
-                    draw_photo_mode_bar(ui_surf, gpu.photo_zoom, gpu.photo_roll_deg,
-                                        gpu.photo_pan_x, gpu.photo_pan_y, photo_frozen, gpu.photo_hide_hud);
-                }
-                if (show_mod_hud) {
-                    mod_overlays::draw_canvas_commands(ui_surf, kdl_mod_engine.canvas_cmds());
-                    mod_overlays::draw_hud_widgets(ui_surf, kdl_mod_engine.hud_widgets());
-                }
-                if (show_mod_dev) mod_overlays::draw_dev_inspector(ui_surf, kdl_mod_engine, sys.mem.ram, psx::kRamSize);
-                if (show_coop_ov) coop_overlay.draw(ui_surf, coop_session);
-                if (menu_open) {
-                    const auto qm_vals = build_qm_values();
-                    qm.draw(uw, uh, qm_vals, qm_pic);
-                    blit_qm_picture(ui_surf, qm_pic);
+                    if (trophy_toast) kdl_trophies.draw_active_toast(ui_surf, cfg.toast_theme, now);
+                    if (show_photo_bar) {
+                        draw_photo_mode_bar(ui_surf, gpu.photo_zoom, gpu.photo_roll_deg,
+                                            gpu.photo_pan_x, gpu.photo_pan_y, photo_frozen, gpu.photo_hide_hud);
+                    }
+                    if (show_mod_hud) {
+                        mod_overlays::draw_canvas_commands(ui_surf, kdl_mod_engine.canvas_cmds());
+                        mod_overlays::draw_hud_widgets(ui_surf, kdl_mod_engine.hud_widgets());
+                    }
+                    if (show_mod_dev) mod_overlays::draw_dev_inspector(ui_surf, kdl_mod_engine, sys.mem.ram, psx::kRamSize);
+                    if (show_coop_ov) coop_overlay.draw(ui_surf, coop_session);
+                    if (menu_open) {
+                        const auto qm_vals = build_qm_values();
+                        qm.draw(uw, uh, qm_vals, qm_pic);
+                        blit_qm_picture(ui_surf, qm_pic);
+                    }
+                    full_ui_cache.uw = uw;
+                    full_ui_cache.uh = uh;
+                    full_ui_cache.menu_open = menu_open;
+                    full_ui_cache.trophy_toast = trophy_toast;
+                    full_ui_cache.trophy_toast_key = toast_key;
+                    full_ui_cache.show_photo_bar = show_photo_bar;
+                    full_ui_cache.show_mod_hud = show_mod_hud;
+                    full_ui_cache.mod_hud_hash = mod_hash;
+                    full_ui_cache.show_mod_dev = show_mod_dev;
+                    full_ui_cache.show_coop_ov = show_coop_ov;
+                    full_ui_cache.show_debug_full = show_debug_full;
+                    full_ui_cache.toast_active = toast_active;
+                    full_ui_cache.toast_msg = toast_active ? toast_msg : std::string();
+                    full_ui_cache.last_draw_t = now;
+                    full_ui_cache.force_dirty = false;
+                    ui_dirty = true;
                 }
                 ui_ptr = ui_rgba.data();
                 ui_w = uw;
                 ui_h = uh;
                 ui_dst_h = win_h;
-                ui_dirty = true;
+            } else {
+                full_ui_cache.force_dirty = true;
             }
             gpu.present_direct(dst.x, dst.y, dst.w, dst.h, win_w, win_h,
                                cfg.sharp_2d <= 0,
                                static_cast<float>(cfg.brightness) * 0.01f,
                                static_cast<float>(cfg.contrast) * 0.01f,
                                static_cast<float>(cfg.scanlines) * 0.01f,
-                               ui_ptr, ui_w, ui_h, ui_dst_h, ui_dirty);
+                               ui_ptr, ui_w, ui_h, ui_dst_h, ui_dirty,
+                               hd_fmv_frame ? hd_fmv_frame->rgba.data() : nullptr,
+                               hd_fmv_frame ? static_cast<int>(hd_fmv_frame->width) : 0,
+                               hd_fmv_frame ? static_cast<int>(hd_fmv_frame->height) : 0);
         } else {
+            const bool has_hd_fmv = (hd_fmv_frame && !hd_fmv_frame->rgba.empty() &&
+                                     hd_fmv_frame->width > 0 && hd_fmv_frame->height > 0);
             if (!skip_blit) {
-                gpu.present_rgba8888(frame_rgba, fw, fh);
+                if (has_hd_fmv) {
+                    fw = static_cast<int>(hd_fmv_frame->width);
+                    fh = static_cast<int>(hd_fmv_frame->height);
+                } else {
+                    gpu.present_rgba8888(frame_rgba, fw, fh);
+                }
             }
             if (!skip_blit && renderer && fw > 0 && fh > 0) {
-            apply_post_fx(frame_rgba, fw, fh, cfg);
+            if (!has_hd_fmv) apply_post_fx(frame_rgba, fw, fh, cfg);
 
             if (!tex || tex_w != fw || tex_h != fh || tex_filter_dirty) {
                 if (tex) SDL_DestroyTexture(tex);
@@ -3499,7 +3686,9 @@ int main(int argc, char **argv) {
                 tex_h = fh;
                 tex_filter_dirty = false;
             }
-            SDL_UpdateTexture(tex, nullptr, frame_rgba.data(), fw * static_cast<int>(sizeof(std::uint32_t)));
+            const void *src_rgba = has_hd_fmv ? static_cast<const void *>(hd_fmv_frame->rgba.data())
+                                              : static_cast<const void *>(frame_rgba.data());
+            SDL_UpdateTexture(tex, nullptr, src_rgba, fw * static_cast<int>(sizeof(std::uint32_t)));
 
             int win_w = 0, win_h = 0;
             SDL_GetRendererOutputSize(renderer, &win_w, &win_h);
@@ -3580,58 +3769,102 @@ int main(int argc, char **argv) {
             } else if (need_full_ui && win_w > 0 && win_h > 0) {
                 int uw = 960, uh = 720;
                 get_ui_size(uw, uh);
-                ui_rgba.assign(static_cast<std::size_t>(uw * uh), 0u);
-                ui_draw::Surface ui_surf(ui_rgba.data(), uw, uh);
-                draw_hud_and_toast(ui_surf, !photo_mode && !show_debug_full && (cfg.perf_hud == 1), fps_smooth,
-                                   !photo_mode && !show_debug_full && turbo_active, turbo_mul,
-                                   sys.cdrom.active_disc(), gpu.scale, toast_msg, toast_until, now,
-                                   coop_session.active() ? coop_session.kdl_turn_diag() : std::string());
-                if (show_debug_full) {
-                    if (menu_open) {
-                        if (!kdl_frozen_debug_valid) {
+                const std::uint64_t toast_key = trophy_toast ? kdl_trophies.toast_visual_key(now, cfg.toast_theme) : 0ull;
+                const std::uint64_t mod_hash = show_mod_hud ? hash_mod_hud_state(kdl_mod_engine) : 0ull;
+                bool need_redraw = full_ui_cache.force_dirty ||
+                                   ui_rgba.size() != static_cast<std::size_t>(uw * uh) ||
+                                   full_ui_cache.uw != uw || full_ui_cache.uh != uh ||
+                                   full_ui_cache.menu_open != menu_open ||
+                                   full_ui_cache.trophy_toast != trophy_toast ||
+                                   full_ui_cache.trophy_toast_key != toast_key ||
+                                   full_ui_cache.show_photo_bar != show_photo_bar ||
+                                   full_ui_cache.show_mod_hud != show_mod_hud ||
+                                   full_ui_cache.mod_hud_hash != mod_hash ||
+                                   full_ui_cache.show_mod_dev != show_mod_dev ||
+                                   full_ui_cache.show_coop_ov != show_coop_ov ||
+                                   full_ui_cache.show_debug_full != show_debug_full ||
+                                   full_ui_cache.toast_active != toast_active ||
+                                   (toast_active && full_ui_cache.toast_msg != toast_msg);
+                if (!need_redraw && show_coop_ov &&
+                    (full_ui_cache.last_draw_t < 0.0 || (now - full_ui_cache.last_draw_t) >= 0.10)) {
+                    need_redraw = true;
+                }
+                if (!need_redraw && ((show_debug_full && !menu_open) || show_mod_dev) &&
+                    (full_ui_cache.last_draw_t < 0.0 || (now - full_ui_cache.last_draw_t) >= 0.20)) {
+                    need_redraw = true;
+                }
+                bool ui_dirty_sdl = false;
+                if (need_redraw) {
+                    ui_rgba.assign(static_cast<std::size_t>(uw * uh), 0u);
+                    ui_draw::Surface ui_surf(ui_rgba.data(), uw, uh);
+                    draw_hud_and_toast(ui_surf, !photo_mode && !show_debug_full && (cfg.perf_hud == 1), fps_smooth,
+                                       !photo_mode && !show_debug_full && turbo_active, turbo_mul,
+                                       sys.cdrom.active_disc(), gpu.scale, toast_msg, toast_until, now,
+                                       coop_session.active() ? coop_session.kdl_turn_diag() : std::string());
+                    if (show_debug_full) {
+                        if (menu_open) {
+                            if (!kdl_frozen_debug_valid) {
+                                kdl_proc_sampler.sample(now, kdl_cpu_pct, kdl_ram_mb);
+                                kdl_frozen_debug_snap = build_psx_debug_hud_snapshot(
+                                    win_w, win_h, fps_smooth, kdl_cpu_pct, kdl_ram_mb, kdl_total_frames,
+                                    turbo_active, turbo_mul, cfg, vex, sys, gpu, mdec, spu, sound_pipe,
+                                    kdl_mod_engine, coop_session, controller, kdl_frame_hist);
+                                kdl_frozen_debug_snap.subtitle += "  •  FROZEN";
+                                kdl_frozen_debug_hist = kdl_frame_hist;
+                                kdl_frozen_debug_valid = true;
+                            }
+                            debug_hud::draw_full(ui_surf, kdl_frozen_debug_snap, kdl_frozen_debug_hist, 0);
+                        } else {
+                            kdl_frozen_debug_valid = false;
                             kdl_proc_sampler.sample(now, kdl_cpu_pct, kdl_ram_mb);
-                            kdl_frozen_debug_snap = build_psx_debug_hud_snapshot(
+                            const auto snap = build_psx_debug_hud_snapshot(
                                 win_w, win_h, fps_smooth, kdl_cpu_pct, kdl_ram_mb, kdl_total_frames,
                                 turbo_active, turbo_mul, cfg, vex, sys, gpu, mdec, spu, sound_pipe,
                                 kdl_mod_engine, coop_session, controller, kdl_frame_hist);
-                            kdl_frozen_debug_snap.subtitle += "  •  FROZEN";
-                            kdl_frozen_debug_hist = kdl_frame_hist;
-                            kdl_frozen_debug_valid = true;
+                            debug_hud::draw_full(ui_surf, snap, kdl_frame_hist, 0);
                         }
-                        debug_hud::draw_full(ui_surf, kdl_frozen_debug_snap, kdl_frozen_debug_hist, 0);
-                    } else {
-                        kdl_frozen_debug_valid = false;
-                        kdl_proc_sampler.sample(now, kdl_cpu_pct, kdl_ram_mb);
-                        const auto snap = build_psx_debug_hud_snapshot(
-                            win_w, win_h, fps_smooth, kdl_cpu_pct, kdl_ram_mb, kdl_total_frames,
-                            turbo_active, turbo_mul, cfg, vex, sys, gpu, mdec, spu, sound_pipe,
-                            kdl_mod_engine, coop_session, controller, kdl_frame_hist);
-                        debug_hud::draw_full(ui_surf, snap, kdl_frame_hist, 0);
                     }
+                    if (trophy_toast) {
+                        kdl_trophies.draw_active_toast(ui_surf, cfg.toast_theme, now);
+                    }
+                    if (show_photo_bar) {
+                        draw_photo_mode_bar(ui_surf, gpu.photo_zoom, gpu.photo_roll_deg,
+                                            gpu.photo_pan_x, gpu.photo_pan_y, photo_frozen, gpu.photo_hide_hud);
+                    }
+                    if (show_mod_hud) {
+                        mod_overlays::draw_canvas_commands(ui_surf, kdl_mod_engine.canvas_cmds());
+                        mod_overlays::draw_hud_widgets(ui_surf, kdl_mod_engine.hud_widgets());
+                    }
+                    if (show_mod_dev) {
+                        mod_overlays::draw_dev_inspector(ui_surf, kdl_mod_engine, sys.mem.ram, psx::kRamSize);
+                    }
+                    if (show_coop_ov) {
+                        coop_overlay.draw(ui_surf, coop_session);
+                    }
+                    if (menu_open) {
+                        const auto qm_vals = build_qm_values();
+                        qm.draw(uw, uh, qm_vals, qm_pic);
+                        blit_qm_picture(ui_surf, qm_pic);
+                    }
+                    full_ui_cache.uw = uw;
+                    full_ui_cache.uh = uh;
+                    full_ui_cache.menu_open = menu_open;
+                    full_ui_cache.trophy_toast = trophy_toast;
+                    full_ui_cache.trophy_toast_key = toast_key;
+                    full_ui_cache.show_photo_bar = show_photo_bar;
+                    full_ui_cache.show_mod_hud = show_mod_hud;
+                    full_ui_cache.mod_hud_hash = mod_hash;
+                    full_ui_cache.show_mod_dev = show_mod_dev;
+                    full_ui_cache.show_coop_ov = show_coop_ov;
+                    full_ui_cache.show_debug_full = show_debug_full;
+                    full_ui_cache.toast_active = toast_active;
+                    full_ui_cache.toast_msg = toast_active ? toast_msg : std::string();
+                    full_ui_cache.last_draw_t = now;
+                    full_ui_cache.force_dirty = false;
+                    ui_dirty_sdl = true;
                 }
-                if (trophy_toast) {
-                    kdl_trophies.draw_active_toast(ui_surf, cfg.toast_theme, now);
-                }
-                if (show_photo_bar) {
-                    draw_photo_mode_bar(ui_surf, gpu.photo_zoom, gpu.photo_roll_deg,
-                                        gpu.photo_pan_x, gpu.photo_pan_y, photo_frozen, gpu.photo_hide_hud);
-                }
-                if (show_mod_hud) {
-                    mod_overlays::draw_canvas_commands(ui_surf, kdl_mod_engine.canvas_cmds());
-                    mod_overlays::draw_hud_widgets(ui_surf, kdl_mod_engine.hud_widgets());
-                }
-                if (show_mod_dev) {
-                    mod_overlays::draw_dev_inspector(ui_surf, kdl_mod_engine, sys.mem.ram, psx::kRamSize);
-                }
-                if (show_coop_ov) {
-                    coop_overlay.draw(ui_surf, coop_session);
-                }
-                if (menu_open) {
-                    const auto qm_vals = build_qm_values();
-                    qm.draw(uw, uh, qm_vals, qm_pic);
-                    blit_qm_picture(ui_surf, qm_pic);
-                }
-                if (!ui_tex || ui_tex_w != uw || ui_tex_h != uh) {
+                const bool ui_tex_recreated = (!ui_tex || ui_tex_w != uw || ui_tex_h != uh);
+                if (ui_tex_recreated) {
                     if (ui_tex) SDL_DestroyTexture(ui_tex);
                     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "linear");
                     ui_tex = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ABGR8888,
@@ -3642,9 +3875,13 @@ int main(int argc, char **argv) {
                     ui_tex_h = uh;
                 }
                 if (ui_tex) {
-                    SDL_UpdateTexture(ui_tex, nullptr, ui_rgba.data(), uw * static_cast<int>(sizeof(std::uint32_t)));
+                    if (ui_dirty_sdl || ui_tex_recreated) {
+                        SDL_UpdateTexture(ui_tex, nullptr, ui_rgba.data(), uw * static_cast<int>(sizeof(std::uint32_t)));
+                    }
                     SDL_RenderCopy(renderer, ui_tex, nullptr, nullptr);
                 }
+            } else {
+                full_ui_cache.force_dirty = true;
             }
             SDL_RenderPresent(renderer);
             }
@@ -3720,6 +3957,7 @@ int main(int argc, char **argv) {
         coop_session.stop();
     }
     screenshot::wait_pending();
+    fmvplayer::shutdown();
     if (hud_tex) SDL_DestroyTexture(hud_tex);
     if (ui_tex) SDL_DestroyTexture(ui_tex);
     if (tex) SDL_DestroyTexture(tex);

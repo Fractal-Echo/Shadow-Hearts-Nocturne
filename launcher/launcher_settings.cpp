@@ -18,14 +18,19 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
     const std::string title_str = is_ps1
         ? nocturne::i18n::tr("launcher.settings.title_ps1", "Koudelka — PS1 Game & Engine Settings")
         : nocturne::i18n::tr("launcher.settings.title_ps2", "PS2 Game & Engine Settings");
-    const float bbw = 248.0f;
-    const float rbw = 132.0f;
-    const float ohw = 148.0f;
-    draw_text(rt, title_str, fmt_h1_, D2D1::RectF(x, y0, x + w - bbw - rbw - ohw - 28.0f, y0 + 30), pal.accent);
+    const bool narrow_hdr = (w < 740.0f);
+    const float gap_hdr = 8.0f;
+    const float ohw = narrow_hdr ? std::floor((w - gap_hdr * 2.0f) * 0.27f) : 148.0f;
+    const float rbw = narrow_hdr ? std::floor((w - gap_hdr * 2.0f) * 0.25f) : 132.0f;
+    const float bbw = narrow_hdr ? std::max(140.0f, w - ohw - rbw - gap_hdr * 2.0f) : 248.0f;
+    const float title_r = narrow_hdr ? (x + w) : std::max(x + 120.0f, x + w - bbw - rbw - ohw - 28.0f);
+    draw_text(rt, title_str, fmt_h1_, D2D1::RectF(x, y0, title_r, y0 + 30.0f), pal.accent,
+              DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_NEAR, true);
+    const float ctrl_y = narrow_hdr ? (y0 + 34.0f) : (y0 + 1.0f);
 
     // 1-Click Original Hardware button (authentic stock PS1/PS2 console look for purists)
     {
-        const D2D1_RECT_F ohr{x + w - bbw - rbw - ohw - 16.0f, y0 + 1.0f, x + w - bbw - rbw - 16.0f, y0 + 30.0f};
+        const D2D1_RECT_F ohr{x + w - bbw - rbw - ohw - 16.0f, ctrl_y, x + w - bbw - rbw - 16.0f, ctrl_y + 29.0f};
         draw_button(rt, "set_original_hw", ohr,
                     nocturne::i18n::tr("launcher.settings.original_hw", "Original Hardware"),
                     pal.card_bg, pal.border, pal.text_dim, false, [this]() {
@@ -64,7 +69,7 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
 
     // Reset to Defaults button (restores clean Hybrid PC-Port defaults AND resets Experimental/Beta OFF)
     {
-        const D2D1_RECT_F rbr{x + w - bbw - rbw - 8.0f, y0 + 1.0f, x + w - bbw - 8.0f, y0 + 30.0f};
+        const D2D1_RECT_F rbr{x + w - bbw - rbw - 8.0f, ctrl_y, x + w - bbw - 8.0f, ctrl_y + 29.0f};
         draw_button(rt, "set_reset_defaults", rbr,
                     nocturne::i18n::tr("launcher.settings.reset_defaults", "Reset Defaults"),
                     pal.card_bg, pal.border, pal.text_dim, false, [this]() {
@@ -96,7 +101,7 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
     // Master Experimental / Beta Gate toggle pill right in the Settings header
     {
         const float bw = bbw;
-        const D2D1_RECT_F br{x + w - bw, y0 + 1.0f, x + w, y0 + 30.0f};
+        const D2D1_RECT_F br{x + w - bw, ctrl_y, x + w, ctrl_y + 29.0f};
         const std::string blbl = beta_on
             ? nocturne::i18n::tr("launcher.beta.pill_on", "[BETA] Experimental: ON (Own Risk)")
             : nocturne::i18n::tr("launcher.beta.pill_off", "Experimental / Beta: OFF");
@@ -119,7 +124,7 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
     }
 
     // 4 Clean Sub-Tabs (strictly game & engine specific — Launcher settings live on the main Soul Chronicle Hub)
-    const float tab_y = y0 + 38.0f;
+    const float tab_y = narrow_hdr ? (y0 + 72.0f) : (y0 + 38.0f);
     struct SetTab {
         const char *id;
         std::string label;
@@ -128,11 +133,11 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
     const SetTab tabs[4] = {
         {"set_subtab_0", nocturne::i18n::tr("launcher.settings.tab_graphics", "Graphics"),
          is_ps1
-             ? nocturne::i18n::tr("launcher.tooltip.tab_graphics_ps1", "PS1 D3D11 Hardware/Software renderer, PGXP, internal scale, filters, and presets.")
+             ? nocturne::i18n::tr("launcher.tooltip.tab_graphics_ps1", "PS1 D3D11 Hardware/Software renderer, PGXP, internal scale, VSync, FMV Enhancer, and Native HDR.")
              : nocturne::i18n::tr("launcher.tooltip.tab_graphics", "Resolution scale, widescreen Hor+, Vulkan/DX12 backend, VSync, and PS2 presets.")},
         {"set_subtab_1", nocturne::i18n::tr("launcher.settings.tab_postfx", "Post-FX & Upscaling"),
          is_ps1
-             ? nocturne::i18n::tr("launcher.tooltip.tab_image_ps1", "Brightness, contrast, gamma, saturation, vignette, film grain, and CRT mask.")
+             ? nocturne::i18n::tr("launcher.tooltip.tab_image_ps1", "PS1 visual presets, 2D/3D filtering, anisotropic filtering, de-dithering, FSR/CAS/FXAA, brightness, bloom, and scanlines.")
              : nocturne::i18n::tr("launcher.tooltip.tab_postfx", "AMD FSR 1.0, CAS sharpening, FXAA, SSAO, Bloom, SSGI, color & CRT filters.")},
         {"set_subtab_2", nocturne::i18n::tr("launcher.settings.tab_gameplay", "Gameplay & Audio"),
          is_ps1
@@ -173,9 +178,9 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
     const float rx = view.left + cw + col_gap;
 
     const bool fmv_sliders = beta_on && state_.settings.fmv_upscale > 0;
-    const float content_h = (settings_subtab_ == 0) ? (is_ps1 ? (beta_on ? (fmv_sliders ? 650.0f : 550.0f) : 460.0f) : (beta_on ? (fmv_sliders ? 990.0f : 890.0f) : 640.0f))
-                          : (settings_subtab_ == 1) ? (is_ps1 ? (beta_on ? 470.0f : 360.0f) : 680.0f)
-                          : (settings_subtab_ == 2) ? 420.0f
+    const float content_h = (settings_subtab_ == 0) ? (is_ps1 ? (beta_on ? (fmv_sliders ? 494.0f : 394.0f) : 282.0f) : (beta_on ? (fmv_sliders ? 990.0f : 890.0f) : 640.0f))
+                          : (settings_subtab_ == 1) ? (is_ps1 ? 474.0f : 680.0f)
+                          : (settings_subtab_ == 2) ? 380.0f
                           : (is_ps1 ? 260.0f : 440.0f);
     settings_max_scroll_ = std::max(0.0f, content_h - view_h);
     settings_scroll_ = std::clamp(settings_scroll_, 0.0f, settings_max_scroll_);
@@ -260,7 +265,7 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
             by = top_y + 92.0f;
         }
 
-        panel(lx, by, cw, is_ps1 ? 300.0f : 470.0f, nocturne::i18n::tr("launcher.settings.display_hdr", "DISPLAY & RESOLUTION"));
+        panel(lx, by, cw, is_ps1 ? 242.0f : 470.0f, nocturne::i18n::tr("launcher.settings.display_hdr", "DISPLAY & RESOLUTION"));
         float cy = by + 34.0f;
         const int max_scale = is_ps1 ? 8 : 12;
         const float scale_span = static_cast<float>(max_scale - 1);
@@ -350,7 +355,7 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                         state_.settings.perf_hud, pal, [this](bool v) { state_.settings.perf_hud = v; persist_settings(); });
 
         // Right column: strictly PS1 or strictly PS2 GPU panel
-        panel(rx, by, cw, is_ps1 ? (beta_on ? (fmv_sliders ? 542.0f : 442.0f) : 334.0f) : (beta_on ? (fmv_sliders ? 926.0f : 830.0f) : 574.0f),
+        panel(rx, by, cw, is_ps1 ? (beta_on ? (fmv_sliders ? 470.0f : 370.0f) : 104.0f) : (beta_on ? (fmv_sliders ? 926.0f : 830.0f) : 574.0f),
               is_ps1
                   ? nocturne::i18n::tr("launcher.settings.kdl_hdr", "KOUDELKA PS1 GPU REMASTER")
                   : nocturne::i18n::tr("launcher.settings.ps2_hdr", "PS2 GS & PRESENTATION TUNING"));
@@ -362,46 +367,26 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                                    state_.settings.renderer = (idx == 1) ? 0 : 1;
                                    persist_settings("Koudelka Renderer updated");
                                });
-            cy += 56.0f;
             if (beta_on) {
+                cy += 56.0f;
                 draw_toggle_row(rt, "set_kdl_pgxp", rx + 6, cy, cw - 12,
                                 "[BETA] " + nocturne::i18n::tr("launcher.settings.kdl_pgxp", "PGXP Geometry Precision"),
                                 nocturne::i18n::tr("launcher.settings.kdl_pgxp_sub", "Sub-pixel vertex snapping eliminates PS1 polygon wobble"),
                                 state_.settings.pgxp, pal, [this](bool v) { state_.settings.pgxp = v; persist_settings(); });
                 cy += 48.0f;
-            }
-            draw_segmented_row(rt, "set_kdl_f3d", rx + 6, cy, cw - 12,
-                               nocturne::i18n::tr("launcher.settings.kdl_f3d", "3D Texture Filter"),
-                               {"Nearest", "Bilinear", "Sharp"}, std::clamp(state_.settings.filter_3d, 0, 2), pal, [this](int idx) {
-                                   state_.settings.filter_3d = std::clamp(idx, 0, 2); persist_settings();
-                               });
-            cy += 56.0f;
-            {
-                const int af_idx = state_.settings.anisotropy >= 16 ? 3 : (state_.settings.anisotropy >= 8 ? 2 : (state_.settings.anisotropy >= 4 ? 1 : 0));
-                draw_segmented_row(rt, "set_kdl_anisotropy", rx + 6, cy, cw - 12,
-                                   nocturne::i18n::tr("launcher.settings.anisotropy", "Anisotropic Texture Filtering"),
-                                   {"1x", "4x", "8x", "16x"}, af_idx, pal, [this](int idx) {
-                                       static constexpr int kAf[4] = {1, 4, 8, 16};
-                                       state_.settings.anisotropy = kAf[std::clamp(idx, 0, 3)];
-                                       persist_settings();
+                draw_segmented_row(rt, "set_kdl_cpu_clock", rx + 6, cy, cw - 12,
+                                   "[BETA] " + nocturne::i18n::tr("launcher.settings.kdl_cpu_clock", "CPU Headroom (Zero-Slowdown)"),
+                                   {nocturne::i18n::tr("launcher.settings.kdl_cpu_1x", "1x Stock"),
+                                    nocturne::i18n::tr("launcher.settings.kdl_cpu_2x", "2x Smooth"),
+                                    nocturne::i18n::tr("launcher.settings.kdl_cpu_4x", "4x Ultra")},
+                                   std::clamp(state_.settings.kdl_cpu_clock, 0, 2), pal, [this](int idx) {
+                                       state_.settings.kdl_cpu_clock = std::clamp(idx, 0, 2);
+                                       persist_settings("Koudelka CPU Headroom updated");
                                    });
                 register_tooltip(D2D1::RectF(rx + 6, cy, rx + cw - 6, cy + 50.0f),
-                                 nocturne::i18n::tr("launcher.settings.anisotropy_tip",
-                                                    "Sharpens 3D textures at oblique angles (16x recommended for crisp models & floors)."));
-            }
-            cy += 56.0f;
-            draw_segmented_row(rt, "set_kdl_preset", rx + 6, cy, cw - 12,
-                               nocturne::i18n::tr("launcher.settings.kdl_preset", "Koudelka Visual Preset"),
-                               {"Raw PS1", "Noir", "Crisp", "Vibrant", "Candle"}, std::clamp(state_.settings.visual_preset, 0, 4), pal, [this](int idx) {
-                                   state_.settings.visual_preset = idx; persist_settings();
-                               });
-            cy += 56.0f;
-            draw_toggle_row(rt, "set_kdl_dedither", rx + 6, cy, cw - 12,
-                            nocturne::i18n::tr("launcher.settings.kdl_dedither", "24-Bit Smooth De-Dither"),
-                            nocturne::i18n::tr("launcher.settings.kdl_dedither_sub", "Removes PS1 15-bit checkerboard dithering for smooth gradients"),
-                            state_.settings.dedither, pal, [this](bool v) { state_.settings.dedither = v; persist_settings(); });
-            if (beta_on) {
-                cy += 48.0f;
+                                 nocturne::i18n::tr("launcher.settings.kdl_cpu_clock_tip",
+                                                    "Eliminates PS1 battle slowdown while keeping VBlank, timers, audio, and FMVs locked at 1x speed (1x Stock = 33.87 MHz)."));
+                cy += 54.0f;
                 draw_segmented_row(rt, "set_kdl_fmv_up", rx + 6, cy, cw - 12,
                                    "[BETA] " + nocturne::i18n::tr("launcher.settings.fmv_upscale", "Real-Time FMV Enhancer"),
                                    {nocturne::i18n::tr("launcher.common.off", "Off"),
@@ -441,6 +426,43 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                                      nocturne::i18n::tr("launcher.settings.fmv_sharpness_tip",
                                                         "Controls zero-halo contrast-adaptive edge sharpening during FMVs (0% = soft cinema, 50% = balanced, 100% = crisp detail)."));
                 }
+                cy += 56.0f;
+                draw_segmented_row(rt, "set_kdl_hdr_mode", rx + 6, cy, cw - 12,
+                                   "[BETA] " + nocturne::i18n::tr("launcher.settings.hdr_mode", "HDR Output Mode"),
+                                   {nocturne::i18n::tr("launcher.common.off", "Off"),
+                                    nocturne::i18n::tr("launcher.settings.hdr_auto", "Auto"),
+                                    nocturne::i18n::tr("launcher.common.on", "On")},
+                                   std::clamp(state_.settings.hdr_mode, 0, 2), pal, [this](int idx) {
+                                       state_.settings.hdr_mode = std::clamp(idx, 0, 2);
+                                       persist_settings("HDR Output updated");
+                                   });
+                register_tooltip(D2D1::RectF(rx + 6, cy, rx + cw - 6, cy + 50.0f),
+                                 nocturne::i18n::tr("launcher.settings.hdr_mode_tip",
+                                                    "Native 16-bit linear scRGB HDR on Windows HDR displays. Off: SDR. Auto: engages automatically on HDR monitors. On: requests scRGB with safe SDR fallback."));
+                cy += 56.0f;
+                draw_slider_row(rt, "set_kdl_hdr_peak", rx + 6, cy, cw - 12,
+                                "[BETA] " + nocturne::i18n::tr("launcher.settings.hdr_peak", "HDR Peak Brightness"),
+                                std::to_string(std::clamp(state_.settings.hdr_peak_nits, 400, 1600)) + " nits",
+                                static_cast<float>(std::clamp(state_.settings.hdr_peak_nits, 400, 1600) - 400) / 1200.0f, pal,
+                                [this](float t) {
+                                    state_.settings.hdr_peak_nits = std::clamp(400 + static_cast<int>(t * 24.0f + 0.5f) * 50, 400, 1600);
+                                    persist_settings();
+                                });
+                register_tooltip(D2D1::RectF(rx + 6, cy, rx + cw - 6, cy + 44.0f),
+                                 nocturne::i18n::tr("launcher.settings.hdr_peak_tip",
+                                                    "Maximum highlight luminance (400-1600 nits) for candlelight, spells, and HDR Bloom."));
+                cy += 48.0f;
+                draw_slider_row(rt, "set_kdl_hdr_pw", rx + 6, cy, cw - 12,
+                                "[BETA] " + nocturne::i18n::tr("launcher.settings.hdr_paper_white", "HDR Paper White (UI)"),
+                                std::to_string(std::clamp(state_.settings.hdr_paper_white, 80, 400)) + " nits",
+                                static_cast<float>(std::clamp(state_.settings.hdr_paper_white, 80, 400) - 80) / 320.0f, pal,
+                                [this](float t) {
+                                    state_.settings.hdr_paper_white = std::clamp(80 + static_cast<int>(t * 16.0f + 0.5f) * 20, 80, 400);
+                                    persist_settings();
+                                });
+                register_tooltip(D2D1::RectF(rx + 6, cy, rx + cw - 6, cy + 44.0f),
+                                 nocturne::i18n::tr("launcher.settings.hdr_paper_white_tip",
+                                                    "Reference brightness (80-400 nits) for normal midtones and the F1/F10 UI overlay."));
             }
         } else {
             draw_segmented_row(rt, "set_hud_anchor", rx + 6, cy, cw - 12,
@@ -569,8 +591,14 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
     } else if (settings_subtab_ == 1) {
         // ---- TAB 1: POST-FX & IMAGE ----
         if (is_ps1) {
-            panel(lx, top_y, cw, 304.0f, nocturne::i18n::tr("launcher.settings.ps1_color_hdr", "PS1 IMAGE & COLOR GRADING"));
+            panel(lx, top_y, cw, 458.0f, nocturne::i18n::tr("launcher.settings.ps1_upscale_hdr", "PS1 UPSCALING, AA & FILTERING"));
             float cy = top_y + 34.0f;
+            draw_segmented_row(rt, "set_kdl_preset", lx + 6, cy, cw - 12,
+                               nocturne::i18n::tr("launcher.settings.kdl_preset", "Koudelka Visual Preset"),
+                               {"Raw PS1", "Noir", "Crisp", "Vibrant", "Candle"}, std::clamp(state_.settings.visual_preset, 0, 4), pal, [this](int idx) {
+                                   state_.settings.visual_preset = idx; persist_settings();
+                               });
+            cy += 56.0f;
             {
                 const int s2d_i = (state_.settings.sharp_2d == "soft") ? 0 : 1;
                 draw_segmented_row(rt, "set_kdl_s2d", lx + 6, cy, cw - 12,
@@ -583,82 +611,77 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                                  nocturne::i18n::tr("launcher.settings.sharp_2d", "2D Text & UI Filtering") + " (Smooth Linear vs Crisp Nearest)");
             }
             cy += 56.0f;
+            draw_segmented_row(rt, "set_kdl_f3d", lx + 6, cy, cw - 12,
+                               nocturne::i18n::tr("launcher.settings.kdl_f3d", "3D Texture Filter"),
+                               {"Nearest", "Bilinear", "Sharp"}, std::clamp(state_.settings.filter_3d, 0, 2), pal, [this](int idx) {
+                                   state_.settings.filter_3d = std::clamp(idx, 0, 2); persist_settings();
+                               });
+            cy += 56.0f;
+            {
+                const int af_idx = state_.settings.anisotropy >= 16 ? 3 : (state_.settings.anisotropy >= 8 ? 2 : (state_.settings.anisotropy >= 4 ? 1 : 0));
+                draw_segmented_row(rt, "set_kdl_anisotropy", lx + 6, cy, cw - 12,
+                                   nocturne::i18n::tr("launcher.settings.anisotropy", "Anisotropic Texture Filtering"),
+                                   {"1x", "4x", "8x", "16x"}, af_idx, pal, [this](int idx) {
+                                       static constexpr int kAf[4] = {1, 4, 8, 16};
+                                       state_.settings.anisotropy = kAf[std::clamp(idx, 0, 3)];
+                                       persist_settings();
+                                   });
+                register_tooltip(D2D1::RectF(lx + 6, cy, lx + cw - 6, cy + 50.0f),
+                                 nocturne::i18n::tr("launcher.settings.anisotropy_tip",
+                                                    "Sharpens 3D textures at oblique angles (16x recommended for crisp models & floors)."));
+            }
+            cy += 56.0f;
+            draw_toggle_row(rt, "set_kdl_dedither", lx + 6, cy, cw - 12,
+                            nocturne::i18n::tr("launcher.settings.kdl_dedither", "24-Bit Smooth De-Dither"),
+                            nocturne::i18n::tr("launcher.settings.kdl_dedither_sub", "Removes PS1 15-bit checkerboard dithering for smooth gradients"),
+                            state_.settings.dedither, pal, [this](bool v) { state_.settings.dedither = v; persist_settings(); });
+            cy += 48.0f;
+            draw_toggle_row(rt, "set_kdl_fsr", lx + 6, cy, cw - 12,
+                            nocturne::i18n::tr("launcher.settings.fsr", "AMD FSR 1.0 Spatial Upscaling"),
+                            nocturne::i18n::tr("launcher.settings.kdl_fsr_sub", "Edge-adaptive EASU spatial upscaling on D3D11 hardware output"),
+                            state_.settings.fsr_upscale != 0, pal, [this](bool v) {
+                                state_.settings.fsr_upscale = v ? 1 : 0; persist_settings();
+                            });
+            cy += 48.0f;
+            draw_toggle_row(rt, "set_kdl_cas", lx + 6, cy, cw - 12,
+                            nocturne::i18n::tr("launcher.settings.cas", "AMD CAS Adaptive Sharpening"),
+                            nocturne::i18n::tr("launcher.settings.kdl_cas_sub", "Contrast-adaptive detail sharpening with zero ringing"),
+                            state_.settings.cas_sharpen != 0, pal, [this](bool v) {
+                                state_.settings.cas_sharpen = v ? 50 : 0; persist_settings();
+                            });
+            cy += 48.0f;
+            draw_toggle_row(rt, "set_kdl_fxaa", lx + 6, cy, cw - 12,
+                            nocturne::i18n::tr("launcher.settings.fxaa", "FXAA Edge Anti-Aliasing"),
+                            nocturne::i18n::tr("launcher.settings.kdl_fxaa_sub", "Subpixel luminance edge smoothing on 3D character models"),
+                            state_.settings.aa_mode != 0, pal, [this](bool v) {
+                                state_.settings.aa_mode = v ? 1 : 0; persist_settings();
+                            });
+
+            panel(rx, top_y, cw, beta_on ? 282.0f : 234.0f, nocturne::i18n::tr("launcher.settings.ps1_fx_hdr", "PS1 COLOR, BLOOM & CRT"));
+            cy = top_y + 34.0f;
             char brt_buf[16];
             std::snprintf(brt_buf, sizeof(brt_buf), "%+d", state_.settings.brightness);
-            draw_slider_row(rt, "set_bright", lx + 6, cy, cw - 12, nocturne::i18n::tr("launcher.settings.brightness", "Brightness"),
+            draw_slider_row(rt, "set_bright", rx + 6, cy, cw - 12, nocturne::i18n::tr("launcher.settings.brightness", "Brightness"),
                             brt_buf, static_cast<float>(state_.settings.brightness + 50) / 100.0f, pal,
                             [this](float t) { state_.settings.brightness = std::clamp(-50 + static_cast<int>(t * 20.0f + 0.5f) * 5, -50, 50); persist_settings(); });
             cy += 48.0f;
-            draw_slider_row(rt, "set_contrast", lx + 6, cy, cw - 12, nocturne::i18n::tr("launcher.settings.contrast", "Contrast"),
+            draw_slider_row(rt, "set_contrast", rx + 6, cy, cw - 12, nocturne::i18n::tr("launcher.settings.contrast", "Contrast"),
                             std::to_string(state_.settings.contrast) + "%", static_cast<float>(state_.settings.contrast - 50) / 100.0f, pal,
                             [this](float t) { state_.settings.contrast = std::clamp(50 + static_cast<int>(t * 20.0f + 0.5f) * 5, 50, 150); persist_settings(); });
             cy += 48.0f;
-            char gam_buf[16];
-            std::snprintf(gam_buf, sizeof(gam_buf), "%.2f", static_cast<double>(state_.settings.gamma) * 0.01);
-            draw_slider_row(rt, "set_gamma", lx + 6, cy, cw - 12, nocturne::i18n::tr("launcher.settings.gamma", "Gamma"),
-                            gam_buf, static_cast<float>(state_.settings.gamma - 50) / 150.0f, pal,
-                            [this](float t) { state_.settings.gamma = std::clamp(50 + static_cast<int>(t * 30.0f + 0.5f) * 5, 50, 200); persist_settings(); });
+            draw_slider_row(rt, "set_bloom", rx + 6, cy, cw - 12, nocturne::i18n::tr("launcher.settings.bloom", "HDR Bloom Glow"),
+                            std::to_string(state_.settings.bloom) + "%", static_cast<float>(state_.settings.bloom) / 100.0f, pal,
+                            [this](float t) { state_.settings.bloom = std::clamp(static_cast<int>(t * 20.0f + 0.5f) * 5, 0, 100); persist_settings(); });
             cy += 48.0f;
-            draw_slider_row(rt, "set_sat", lx + 6, cy, cw - 12, nocturne::i18n::tr("launcher.settings.saturation", "Color Saturation"),
-                            std::to_string(state_.settings.saturation) + "%", static_cast<float>(state_.settings.saturation) / 200.0f, pal,
-                            [this](float t) { state_.settings.saturation = std::clamp(static_cast<int>(t * 40.0f + 0.5f) * 5, 0, 200); persist_settings(); });
-
-            panel(rx, top_y, cw, beta_on ? 240.0f : 110.0f, nocturne::i18n::tr("launcher.settings.ps1_fx_hdr", "ATMOSPHERE & CRT"));
-            cy = top_y + 34.0f;
             draw_slider_row(rt, "set_vig", rx + 6, cy, cw - 12, nocturne::i18n::tr("launcher.settings.vignette", "Gothic Vignette"),
                             std::to_string(state_.settings.vignette) + "%", static_cast<float>(state_.settings.vignette) / 100.0f, pal,
                             [this](float t) { state_.settings.vignette = std::clamp(static_cast<int>(t * 20.0f + 0.5f) * 5, 0, 100); persist_settings(); });
             if (beta_on) {
                 cy += 48.0f;
-                draw_slider_row(rt, "set_grain", rx + 6, cy, cw - 12, "[BETA] " + nocturne::i18n::tr("launcher.settings.grain", "Animated Film Grain"),
-                                std::to_string(state_.settings.film_grain) + "%", static_cast<float>(state_.settings.film_grain) / 100.0f, pal,
-                                [this](float t) { state_.settings.film_grain = std::clamp(static_cast<int>(t * 20.0f + 0.5f) * 5, 0, 100); persist_settings(); });
-                cy += 48.0f;
-                draw_segmented_row(rt, "set_crt_mask", rx + 6, cy, cw - 12,
-                                   "[BETA] " + nocturne::i18n::tr("launcher.settings.crt", "CRT Phosphor Mask"),
-                                   {"Off", "Aperture", "Shadow"}, std::clamp(state_.settings.crt_mask, 0, 2), pal, [this](int idx) {
-                                       state_.settings.crt_mask = idx; persist_settings();
-                                   });
-
-                const float hdr_y = top_y + 252.0f;
-                panel(rx, hdr_y, cw, 200.0f, "[BETA] " + nocturne::i18n::tr("launcher.settings.kdl_hdr_out", "NATIVE HDR OUTPUT (scRGB)"));
-                cy = hdr_y + 34.0f;
-                draw_segmented_row(rt, "set_kdl_hdr_mode", rx + 6, cy, cw - 12,
-                                   "[BETA] " + nocturne::i18n::tr("launcher.settings.hdr_mode", "HDR Output Mode"),
-                                   {nocturne::i18n::tr("launcher.common.off", "Off"),
-                                    nocturne::i18n::tr("launcher.settings.hdr_auto", "Auto"),
-                                    nocturne::i18n::tr("launcher.common.on", "On")},
-                                   std::clamp(state_.settings.hdr_mode, 0, 2), pal, [this](int idx) {
-                                       state_.settings.hdr_mode = std::clamp(idx, 0, 2);
-                                       persist_settings("HDR Output updated");
-                                   });
-                register_tooltip(D2D1::RectF(rx + 6, cy, rx + cw - 6, cy + 50.0f),
-                                 nocturne::i18n::tr("launcher.settings.hdr_mode_tip",
-                                                    "Native 16-bit linear scRGB HDR on Windows HDR displays. Off: SDR. Auto: engages automatically on HDR monitors. On: requests scRGB with safe SDR fallback."));
-                cy += 56.0f;
-                draw_slider_row(rt, "set_kdl_hdr_peak", rx + 6, cy, cw - 12,
-                                "[BETA] " + nocturne::i18n::tr("launcher.settings.hdr_peak", "HDR Peak Brightness"),
-                                std::to_string(std::clamp(state_.settings.hdr_peak_nits, 400, 1600)) + " nits",
-                                static_cast<float>(std::clamp(state_.settings.hdr_peak_nits, 400, 1600) - 400) / 1200.0f, pal,
-                                [this](float t) {
-                                    state_.settings.hdr_peak_nits = std::clamp(400 + static_cast<int>(t * 24.0f + 0.5f) * 50, 400, 1600);
-                                    persist_settings();
-                                });
-                register_tooltip(D2D1::RectF(rx + 6, cy, rx + cw - 6, cy + 44.0f),
-                                 nocturne::i18n::tr("launcher.settings.hdr_peak_tip",
-                                                    "Maximum highlight luminance (400-1600 nits) for candlelight, spells, and HDR Bloom."));
-                cy += 48.0f;
-                draw_slider_row(rt, "set_kdl_hdr_pw", rx + 6, cy, cw - 12,
-                                "[BETA] " + nocturne::i18n::tr("launcher.settings.hdr_paper_white", "HDR Paper White (UI)"),
-                                std::to_string(std::clamp(state_.settings.hdr_paper_white, 80, 400)) + " nits",
-                                static_cast<float>(std::clamp(state_.settings.hdr_paper_white, 80, 400) - 80) / 320.0f, pal,
-                                [this](float t) {
-                                    state_.settings.hdr_paper_white = std::clamp(80 + static_cast<int>(t * 16.0f + 0.5f) * 20, 80, 400);
-                                    persist_settings();
-                                });
-                register_tooltip(D2D1::RectF(rx + 6, cy, rx + cw - 6, cy + 44.0f),
-                                 nocturne::i18n::tr("launcher.settings.hdr_paper_white_tip",
-                                                    "Reference brightness (80-400 nits) for normal midtones and the F1/F10 UI overlay."));
+                draw_slider_row(rt, "set_scanlines", rx + 6, cy, cw - 12,
+                                "[BETA] " + nocturne::i18n::tr("launcher.settings.scanlines", "CRT Scanlines"),
+                                std::to_string(state_.settings.scanlines) + "%", static_cast<float>(state_.settings.scanlines) / 100.0f, pal,
+                                [this](float t) { state_.settings.scanlines = std::clamp(static_cast<int>(t * 20.0f + 0.5f) * 5, 0, 100); persist_settings(); });
             }
         } else {
             panel(lx, top_y, cw, 470.0f, nocturne::i18n::tr("launcher.settings.upscale_hdr", "UPSCALING, AA & FILTERING"));
@@ -822,7 +845,7 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                         state_.settings.power_save, pal, [this](bool v) { state_.settings.power_save = v; persist_settings(); });
 
         // Right column: PS1 SPU1/XA Audio vs PS2 SPU2 Audio
-        panel(rx, top_y, cw, is_ps1 ? 198.0f : 292.0f,
+        panel(rx, top_y, cw, 290.0f,
               is_ps1
                   ? nocturne::i18n::tr("launcher.settings.ps1_audio_hdr", "KOUDELKA PS1 AUDIO (SPU1 / XA)")
                   : nocturne::i18n::tr("launcher.settings.audio_hdr", "PS2 AUDIO (SPU2 MIXER)"));
@@ -855,16 +878,25 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                              nocturne::i18n::tr("launcher.settings.volume_boost_tip",
                                                 "Unlocks Master Volume up to 200% with a soft-knee limiter to boost quiet games without harsh clipping."));
         }
-        if (!is_ps1) {
-            cy += 48.0f;
-            draw_slider_row(rt, "set_bgm", rx + 6, cy, cw - 12, nocturne::i18n::tr("launcher.settings.bgm_vol", "Music & Voices (SPU2 Core 0)"),
-                            std::to_string(state_.settings.bgm_volume) + "%", static_cast<float>(state_.settings.bgm_volume) / 100.0f, pal,
-                            [this](float t) { state_.settings.bgm_volume = std::clamp(static_cast<int>(t * 20.0f + 0.5f) * 5, 0, 100); persist_settings(); });
-            cy += 48.0f;
-            draw_slider_row(rt, "set_sfx", rx + 6, cy, cw - 12, nocturne::i18n::tr("launcher.settings.sfx_vol", "Sound Effects (SPU2 Core 1)"),
-                            std::to_string(state_.settings.sfx_volume) + "%", static_cast<float>(state_.settings.sfx_volume) / 100.0f, pal,
-                            [this](float t) { state_.settings.sfx_volume = std::clamp(static_cast<int>(t * 20.0f + 0.5f) * 5, 0, 100); persist_settings(); });
-        }
+        cy += 48.0f;
+        draw_toggle_row(rt, "set_audio_stretch", rx + 6, cy, cw - 12,
+                        nocturne::i18n::tr("launcher.settings.audio_stretch", "Audio Time-Stretch"),
+                        nocturne::i18n::tr("launcher.settings.audio_stretch_sub", "Smooths tiny frame-pacing variations to prevent audio pops and crackles"),
+                        state_.settings.audio_stretch, pal, [this](bool v) { state_.settings.audio_stretch = v; persist_settings(); });
+        cy += 48.0f;
+        draw_slider_row(rt, "set_bgm", rx + 6, cy, cw - 12,
+                        is_ps1
+                            ? nocturne::i18n::tr("launcher.settings.bgm_vol_ps1", "BGM / FMV (XA) Volume")
+                            : nocturne::i18n::tr("launcher.settings.bgm_vol", "Music & Voices (SPU2 Core 0)"),
+                        std::to_string(state_.settings.bgm_volume) + "%", static_cast<float>(state_.settings.bgm_volume) / 100.0f, pal,
+                        [this](float t) { state_.settings.bgm_volume = std::clamp(static_cast<int>(t * 20.0f + 0.5f) * 5, 0, 100); persist_settings(); });
+        cy += 48.0f;
+        draw_slider_row(rt, "set_sfx", rx + 6, cy, cw - 12,
+                        is_ps1
+                            ? nocturne::i18n::tr("launcher.settings.sfx_vol_ps1", "SFX / SPU1 Voice Volume")
+                            : nocturne::i18n::tr("launcher.settings.sfx_vol", "Sound Effects (SPU2 Core 1)"),
+                        std::to_string(state_.settings.sfx_volume) + "%", static_cast<float>(state_.settings.sfx_volume) / 100.0f, pal,
+                        [this](float t) { state_.settings.sfx_volume = std::clamp(static_cast<int>(t * 20.0f + 0.5f) * 5, 0, 100); persist_settings(); });
     } else {
         // ---- TAB 3: ADVANCED & MAINTENANCE (Strictly PS1 vs PS2) ----
         if (!is_ps1) {
@@ -936,12 +968,18 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                         pal.card_bg, pal.border, pal.text, false, [this]() {
                             std::size_t removed = 0;
                             std::error_code ec;
-                            const std::filesystem::path sc = state_.paths.game_dir / "shader_cache";
-                            if (std::filesystem::is_directory(sc, ec)) {
-                                for (const auto &f : std::filesystem::recursive_directory_iterator(sc, ec)) {
-                                    if (f.is_regular_file(ec)) ++removed;
+                            const std::filesystem::path games_root = state_.paths.root_dir / "games";
+                            if (std::filesystem::is_directory(games_root, ec)) {
+                                for (const auto &entry : std::filesystem::directory_iterator(games_root, ec)) {
+                                    if (!entry.is_directory(ec)) continue;
+                                    const std::filesystem::path sc = entry.path() / "shader_cache";
+                                    if (std::filesystem::is_directory(sc, ec)) {
+                                        for (const auto &f : std::filesystem::recursive_directory_iterator(sc, ec)) {
+                                            if (f.is_regular_file(ec)) ++removed;
+                                        }
+                                        std::filesystem::remove_all(sc, ec);
+                                    }
                                 }
-                                std::filesystem::remove_all(sc, ec);
                             }
                             show_toast(removed > 0 ? ("Cleared " + std::to_string(removed) + " cached shader file(s)") : "Shader cache is already empty");
                         });
@@ -955,12 +993,50 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
         const float btn_step = 44.0f;
 
         if (active_game_ == GameId::Covenant) {
-            const std::string dc_lbl = state_.dc_upgraded
-                ? nocturne::i18n::tr("launcher.maint.dc_active", "Director's Cut Active — Re-Run Upgrader")
-                : nocturne::i18n::tr("launcher.maint.dc_upgrade", "Upgrade to Director's Cut (JP SLPS-73214)");
+            const bool is_jp_native = (state_.dc_edition == "jp_native");
+            const bool can_instant_switch = (state_.dc_pack_v2 && state_.dc_has_regular && state_.dc_has_undub);
+            const bool is_non_us_base = !state_.covenant_base_serial.empty() &&
+                                        (state_.covenant_base_serial.rfind("SLES_", 0) == 0 ||
+                                         state_.covenant_base_serial.rfind("SLPS_", 0) == 0 ||
+                                         state_.covenant_base_serial.rfind("SLPM_", 0) == 0);
+            std::string dc_lbl;
+            if (is_jp_native) {
+                dc_lbl = nocturne::i18n::tr("launcher.maint.dc_jp_native", "Native Japanese Director's Cut Active");
+            } else if (can_instant_switch) {
+                dc_lbl = (state_.dc_edition == "undub")
+                    ? nocturne::i18n::tr("launcher.maint.dc_switch_reg", "Director's Cut (UnDub): Switch to EN Dub (Instant)")
+                    : nocturne::i18n::tr("launcher.maint.dc_switch_undub", "Director's Cut Active: Switch to UnDub (Instant)");
+            } else if (state_.dc_upgraded) {
+                dc_lbl = nocturne::i18n::tr("launcher.maint.dc_active", "Director's Cut Active — Re-Run Upgrader");
+            } else if (is_non_us_base) {
+                dc_lbl = nocturne::i18n::tr("launcher.maint.dc_us_only", "Director's Cut Upgrader (US SLUS-21041 Only)");
+            } else {
+                dc_lbl = nocturne::i18n::tr("launcher.maint.dc_upgrade", "Upgrade to Director's Cut (JP SLPS-73214)");
+            }
             draw_button(rt, "tool_dc_upgrade", D2D1::RectF(rx + 14, ay, rx + 14 + mbw, ay + btn_h),
-                        dc_lbl, state_.dc_upgraded ? with_a(pal.accent, 0.22f) : with_a(pal.accent_crimson, 0.72f),
-                        pal.accent, pal.text, false, [this]() {
+                        dc_lbl, (state_.dc_upgraded || is_non_us_base) ? with_a(pal.accent, 0.22f) : with_a(pal.accent_crimson, 0.72f),
+                        pal.accent, pal.text, false, [this, is_jp_native, can_instant_switch, is_non_us_base]() {
+                            if (is_jp_native) {
+                                show_toast(nocturne::i18n::tr("launcher.maint.dc_jp_native_toast",
+                                    "Your Japanese Director's Cut (SLPS-73214) already includes all DC content natively."));
+                                return;
+                            }
+                            if (can_instant_switch) {
+                                const std::string target_ed = (state_.dc_edition == "undub") ? "regular" : "undub";
+                                if (switch_dc_pack_edition(state_.paths.game_dir, target_ed)) {
+                                    refresh_all(state_);
+                                    trilogy_summaries_ = load_trilogy_summaries(state_.paths.root_dir);
+                                    show_toast(target_ed == "undub"
+                                        ? nocturne::i18n::tr("launcher.maint.dc_switched_undub", "Switched Director's Cut audio to UnDub (JP Voices)!")
+                                        : nocturne::i18n::tr("launcher.maint.dc_switched_reg", "Switched Director's Cut audio to English Dub!"));
+                                }
+                                return;
+                            }
+                            if (is_non_us_base) {
+                                show_toast(nocturne::i18n::tr("launcher.maint.dc_us_only_toast",
+                                    "The DC upgrader patches US Covenant (SLUS-21041). JP Director's Cut owners can install SLPS-73214 directly via Setup."));
+                                return;
+                            }
                             std::error_code ec;
                             if (state_.paths.dc_upgrade_script.empty() || !std::filesystem::is_regular_file(state_.paths.dc_upgrade_script, ec)) {
                                 show_toast("scripts/sh2_dc_upgrade.py not found in Nocturne folder");
@@ -1049,11 +1125,13 @@ void LauncherApp::render_launcher_settings_modal(ID2D1RenderTarget *rt, float w,
 
     // Dimmed backdrop (click outside to close)
     if (ID2D1SolidColorBrush *scrim = solid_brush(rt, col_rgba(4, 4, 10, 0.78f))) {
-        rt->FillRectangle(D2D1::RectF(0, kTitlebarH, w, h), scrim);
+        rt->FillRectangle(D2D1::RectF(0, 0, w, h), scrim);
     }
 
-    const float mw = std::min(560.0f, w - 80.0f);
-    const float mh = std::min(global_cfg_.experimental_beta ? 634.0f : 574.0f, h - kTitlebarH - 28.0f);
+    const float mw = std::min(560.0f, w - 40.0f);
+    const float ideal_mh = global_cfg_.experimental_beta ? 560.0f : 504.0f;
+    const float mh = std::min(ideal_mh, h - kTitlebarH - 18.0f);
+    const float row_scale = std::clamp((mh - 66.0f) / (global_cfg_.experimental_beta ? 474.0f : 416.0f), 0.72f, 1.0f);
     const D2D1_RECT_F box{(w - mw) * 0.5f, kTitlebarH + (h - kTitlebarH - mh) * 0.5f,
                           (w + mw) * 0.5f, kTitlebarH + (h - kTitlebarH + mh) * 0.5f};
 
@@ -1062,7 +1140,7 @@ void LauncherApp::render_launcher_settings_modal(ID2D1RenderTarget *rt, float w,
     hover_tooltip_text_.clear();
     hover_credit_active_ = false;
     has_clip_rect_ = false;
-    hits_.push_back({"lset_backdrop", D2D1::RectF(0, kTitlebarH, w, h), [this]() {
+    hits_.push_back({"lset_backdrop", D2D1::RectF(0, 0, w, h), [this]() {
         launcher_settings_open_ = false;
     }, nullptr, false});
 
@@ -1083,9 +1161,13 @@ void LauncherApp::render_launcher_settings_modal(ID2D1RenderTarget *rt, float w,
     });
     register_tooltip(r_close, nocturne::i18n::tr("launcher.tooltip.close_modal", "Close Launcher Settings (Esc / Circle / B)."));
 
-    float cy = box.top + 56.0f;
+    float cy = box.top + 52.0f;
     const float ix = box.left + 20.0f;
     const float iw = mw - 40.0f;
+    const D2D1_RECT_F mclip{box.left + 6.0f, box.top + 48.0f, box.right - 6.0f, box.bottom - 6.0f};
+    rt->PushAxisAlignedClip(mclip, D2D1_ANTIALIAS_MODE_ALIASED);
+    has_clip_rect_ = true;
+    active_clip_rect_ = mclip;
 
     // 1. Custom Bell Icon Chimes Toggle Row (Bell when ON, Circle + Diagonal Slash when OFF!)
     {
@@ -1099,7 +1181,7 @@ void LauncherApp::render_launcher_settings_modal(ID2D1RenderTarget *rt, float w,
         }
 
         const D2D1_RECT_F bell_r{row.left + 12.0f, row.top + 7.0f, row.left + 52.0f, row.bottom - 7.0f};
-        draw_bell_icon(rt, bell_r, global_cfg_.chimes,
+        draw_bell_icon(rt, solid_brush(rt, pal.text), bell_r, global_cfg_.chimes,
                        global_cfg_.chimes ? pal.accent : pal.text_dim,
                        pal.warn);
 
@@ -1126,7 +1208,7 @@ void LauncherApp::render_launcher_settings_modal(ID2D1RenderTarget *rt, float w,
         register_tooltip(row, global_cfg_.chimes
             ? nocturne::i18n::tr("launcher.tooltip.bell_on", "Launcher Chimes — Currently ON. Click to mute UI clicks and gothic bells.")
             : nocturne::i18n::tr("launcher.tooltip.bell_off", "Launcher Chimes — Currently OFF (Muted). Click to re-enable UI chimes."));
-        cy += 62.0f;
+        cy += 62.0f * row_scale;
     }
 
     // 2. Chime Volume Slider
@@ -1135,11 +1217,20 @@ void LauncherApp::render_launcher_settings_modal(ID2D1RenderTarget *rt, float w,
                     std::to_string(state_.settings.chime_volume) + "%",
                     static_cast<float>(state_.settings.chime_volume) / 100.0f, pal,
                     [this](float t) {
-                        state_.settings.chime_volume = std::clamp(static_cast<int>(t * 20.0f + 0.5f) * 5, 0, 100);
+                        const int next_vol = std::clamp(static_cast<int>(t * 20.0f + 0.5f) * 5, 0, 100);
+                        if (next_vol == state_.settings.chime_volume) return;
+                        state_.settings.chime_volume = next_vol;
                         audio_.set_volume(state_.settings.chime_volume);
                         persist_settings();
+                        if (next_vol > 0) {
+                            const std::uint64_t now_ms = GetTickCount64();
+                            if (now_ms - last_chime_preview_ms_ >= 150) {
+                                last_chime_preview_ms_ = now_ms;
+                                audio_.play(SoundCue::Click);
+                            }
+                        }
                     });
-    cy += 50.0f;
+    cy += 50.0f * row_scale;
 
     // 3. Hide Launcher While Playing
     draw_toggle_row(rt, "set_hide", ix, cy, iw,
@@ -1149,7 +1240,7 @@ void LauncherApp::render_launcher_settings_modal(ID2D1RenderTarget *rt, float w,
                         state_.settings.launcher_hide_on_play = v;
                         persist_settings();
                     });
-    cy += 48.0f;
+    cy += 48.0f * row_scale;
 
     // 4. Auto-Enter Last Game on Startup
     draw_toggle_row(rt, "set_auto_enter", ix, cy, iw,
@@ -1159,7 +1250,7 @@ void LauncherApp::render_launcher_settings_modal(ID2D1RenderTarget *rt, float w,
                         global_cfg_.auto_enter_last_game = v;
                         save_global_config(state_.paths.root_dir, global_cfg_);
                     });
-    cy += 48.0f;
+    cy += 48.0f * row_scale;
 
     // 5. Screenshot Hero Backdrop
     draw_toggle_row(rt, "set_herobg", ix, cy, iw,
@@ -1169,7 +1260,7 @@ void LauncherApp::render_launcher_settings_modal(ID2D1RenderTarget *rt, float w,
                         state_.settings.launcher_hero_screenshot = v;
                         persist_settings();
                     });
-    cy += 48.0f;
+    cy += 48.0f * row_scale;
 
     // 6. Nocturne Palette & Toast Theme
     draw_segmented_row(rt, "set_theme", ix, cy, iw,
@@ -1178,7 +1269,7 @@ void LauncherApp::render_launcher_settings_modal(ID2D1RenderTarget *rt, float w,
                            state_.settings.toast_theme = idx;
                            persist_settings();
                        });
-    cy += 58.0f;
+    cy += 58.0f * row_scale;
 
     // 7. Release Channel (Stable vs Nightly; plus [BETA] Dev Branch when Beta Mode is ON)
     const std::string cur_ch = nocturne::build_stamp::canonical_channel(global_cfg_.update_channel);
@@ -1195,7 +1286,7 @@ void LauncherApp::render_launcher_settings_modal(ID2D1RenderTarget *rt, float w,
     register_tooltip(D2D1::RectF(ix, cy, ix + iw, cy + 44.0f),
                      nocturne::i18n::tr("launcher.updates.channel_tip",
                          "Switch between Stable (main) and Nightly prebuilt releases anytime. Switching back from a dev branch restores prebuilt binaries."));
-    cy += 58.0f;
+    cy += 58.0f * row_scale;
 
     if (global_cfg_.experimental_beta) {
         const int dev_idx = (cur_ch == "NfgOdin") ? 1 : ((cur_ch == "NfgAnarchy") ? 2 : 0);
@@ -1214,7 +1305,7 @@ void LauncherApp::render_launcher_settings_modal(ID2D1RenderTarget *rt, float w,
         register_tooltip(D2D1::RectF(ix, cy, ix + iw, cy + 44.0f),
                          nocturne::i18n::tr("launcher.updates.dev_branch_tip",
                              "[BETA] Opt into an untested developer branch (NfgOdin or NfgAnarchy). Compiles locally on your PC, breaks often, and receives zero support."));
-        cy += 58.0f;
+        cy += 58.0f * row_scale;
     }
 
     // 8. Experimental / Beta Features Master Gate ("Use at your own risk")
@@ -1240,6 +1331,8 @@ void LauncherApp::render_launcher_settings_modal(ID2D1RenderTarget *rt, float w,
                      global_cfg_.experimental_beta
                          ? nocturne::i18n::tr("launcher.beta.tip_on", "Experimental / Beta Mode is ON — Use at your own risk. Click to return to Greenlit safe mode (hides & disables beta features at runtime while keeping saved preferences).")
                          : nocturne::i18n::tr("launcher.beta.tip_off", "Experimental / Beta Mode is OFF (Safe Greenlit Mode). Click to unlock [BETA] features (PGXP, HDR, FMV Enhancer, heavy Post-FX, HD Packs, Turbo, Co-op, Mods)."));
+    has_clip_rect_ = false;
+    rt->PopAxisAlignedClip();
 }
 
 void LauncherApp::apply_update_channel(const std::string &next_channel, bool show_feedback) {
@@ -1282,7 +1375,7 @@ void LauncherApp::render_dev_branch_modal(ID2D1RenderTarget *rt, float w, float 
     if (dev_branch_modal_step_ <= 0 || dev_branch_pending_.empty()) return;
 
     if (ID2D1SolidColorBrush *scrim = solid_brush(rt, col_rgba(4, 4, 10, 0.84f))) {
-        rt->FillRectangle(D2D1::RectF(0, kTitlebarH, w, h), scrim);
+        rt->FillRectangle(D2D1::RectF(0, 0, w, h), scrim);
     }
 
     const float mw = std::min(580.0f, w - 72.0f);
@@ -1295,7 +1388,7 @@ void LauncherApp::render_dev_branch_modal(ID2D1RenderTarget *rt, float w, float 
     hover_tooltip_text_.clear();
     hover_credit_active_ = false;
     has_clip_rect_ = false;
-    hits_.push_back({"devm_backdrop", D2D1::RectF(0, kTitlebarH, w, h), [this]() {
+    hits_.push_back({"devm_backdrop", D2D1::RectF(0, 0, w, h), [this]() {
         dev_branch_modal_step_ = 0;
         dev_branch_pending_.clear();
     }, nullptr, false});
@@ -1602,6 +1695,49 @@ void LauncherApp::start_quick_update() {
         std::filesystem::remove_all(stage_dir, tec);
         std::filesystem::create_directories(stage_dir, tec);
 
+        // Self-heal legacy pre-rebrand scripts/nocturne_update.py (e.g. v1.0.0 main installs where
+        // the old updater did not copy scripts/*.py alongside Shadow Hearts Nocturne.exe).
+        {
+            std::string script_txt;
+            if (FILE *fp = _wfopen(script.c_str(), L"rb")) {
+                char buf[8192];
+                while (const std::size_t nr = std::fread(buf, 1, sizeof(buf), fp)) {
+                    script_txt.append(buf, nr);
+                }
+                std::fclose(fp);
+            }
+            if (!script_txt.empty() &&
+                script_txt.find("nocturne_ps2.exe") != std::string::npos &&
+                script_txt.find("nfg_ps2.exe") == std::string::npos) {
+                const std::wstring raw_url =
+                    L"https://raw.githubusercontent.com/NfgOdin/Shadow-Hearts-Nocturne/" +
+                    wch + L"/scripts/nocturne_update.py";
+                const std::wstring sync_cmd =
+                    L"\"" + py_exe + L"\" -X utf8 -c \""
+                    L"import os,sys,urllib.request; "
+                    L"u,dst=sys.argv[1],sys.argv[2]; "
+                    L"r=urllib.request.Request(u,headers={'User-Agent':'ShadowHeartsNocturne-Updater/1.0'}); "
+                    L"d=urllib.request.urlopen(r,timeout=12).read(); "
+                    L"t=dst+'.upd_tmp'; "
+                    L"assert b'nfg_ps2.exe' in d; "
+                    L"open(t,'wb').write(d); os.replace(t,dst)"
+                    L"\" \"" + raw_url + L"\" \"" + script.wstring() + L"\"";
+                STARTUPINFOW ssi{};
+                ssi.cb = sizeof(ssi);
+                ssi.dwFlags = STARTF_USESHOWWINDOW;
+                ssi.wShowWindow = SW_HIDE;
+                PROCESS_INFORMATION spi{};
+                std::vector<wchar_t> sc_buf(sync_cmd.begin(), sync_cmd.end());
+                sc_buf.push_back(L'\0');
+                if (CreateProcessW(nullptr, sc_buf.data(), nullptr, nullptr, FALSE,
+                                   CREATE_NO_WINDOW, nullptr, sr.c_str(), &ssi, &spi)) {
+                    WaitForSingleObject(spi.hProcess, 15000);
+                    CloseHandle(spi.hThread);
+                    CloseHandle(spi.hProcess);
+                }
+            }
+        }
+
         SECURITY_ATTRIBUTES sa{};
         sa.nLength = sizeof(sa);
         sa.bInheritHandle = TRUE;
@@ -1762,12 +1898,20 @@ void LauncherApp::render_quick_update_modal(ID2D1RenderTarget *rt, float w, floa
     hover_tooltip_text_.clear();
     hover_credit_active_ = false;
     has_clip_rect_ = false;
+    hits_.push_back({"qupd_backdrop", D2D1::RectF(0, 0, w, h), [this]() {
+        std::lock_guard<std::mutex> lk(quick_upd_mu_);
+        if (!quick_upd_running_) {
+            quick_upd_open_ = false;
+            quick_upd_failed_ = false;
+        }
+    }, nullptr, false});
 
     const float mw = std::min(600.0f, w - 64.0f);
     const float mh = failed ? 256.0f : 224.0f;
     const float mx = (w - mw) * 0.5f;
     const float my = (h - mh) * 0.5f;
     const D2D1_RECT_F card{mx, my, mx + mw, my + mh};
+    hits_.push_back({"qupd_body", card, []() {}, nullptr, false});
 
     if (ID2D1SolidColorBrush *bg = solid_brush(rt, col_rgba(15, 14, 24, 0.98f))) {
         rt->FillRoundedRectangle(D2D1::RoundedRect(card, 14, 14), bg);
@@ -1831,7 +1975,8 @@ void LauncherApp::render_quick_update_modal(ID2D1RenderTarget *rt, float w, floa
                     pal.card_hover, pal.border_hi, pal.text, false, [this]() {
                         audio_.play(SoundCue::Click);
                         std::error_code ec;
-                        const std::wstring wch = (global_cfg_.update_channel == "nightly") ? L"nightly" : L"main";
+                        const std::string ch_utf8 = global_cfg_.update_channel.empty() ? "main" : global_cfg_.update_channel;
+                        const std::wstring wch = utf8_to_wide(ch_utf8);
                         const std::filesystem::path sr = state_.paths.scripts_root.empty() ? state_.paths.root_dir : state_.paths.scripts_root;
                         wchar_t self_exe_buf[MAX_PATH * 4] = {};
                         GetModuleFileNameW(nullptr, self_exe_buf, static_cast<DWORD>(std::size(self_exe_buf)));

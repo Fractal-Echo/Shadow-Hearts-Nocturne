@@ -350,6 +350,70 @@ def test_field_bin_tailor_shifted_and_idempotent() -> None:
             assert dc.detect_installed_covenant_serial(td) == ser
 
 
+def test_dc_pack_v2_non_destructive_and_dual_crc() -> None:
+    import tempfile
+    import sh2_prepare_overlays as po
+
+    def make_mwo3(vaddr: int, instr: int) -> bytes:
+        blob = bytearray(0x200)
+        struct.pack_into("<8I", blob, 0, 0x336F574D, 1, vaddr, 0x100, 0, 0, 0, 0)
+        struct.pack_into("<I", blob, 0x80, 0x27BDFFE0)
+        struct.pack_into("<I", blob, 0x84, instr)
+        return bytes(blob)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        game_dir = os.path.join(tmp, "sh2-covenant")
+        d1 = os.path.join(game_dir, "disc1_files")
+        l0 = os.path.join(d1, "layer0")
+        dc_pack = os.path.join(game_dir, "dc_pack")
+        os.makedirs(l0, exist_ok=True)
+        os.makedirs(dc_pack, exist_ok=True)
+
+        # Verify restore_legacy_us_baseline_if_present restores .us_orig cleanly
+        orig_man = os.path.join(d1, "disc_manifest.tsv")
+        with open(orig_man + ".us_orig", "w", encoding="utf-8") as f:
+            f.write("# pristine US\nFILE\t0\t0\t0\tSYSTEM.CNF\tlayer0/SYSTEM.CNF\n")
+            for fn in ("SLUS_210.41", "OPENING.BIN", "FIELD.BIN", "BATTLE.BIN"):
+                f.write(f"FILE\t0\t0\t0\t{fn}\tlayer0/{fn}\n")
+        with open(orig_man, "w", encoding="utf-8") as f:
+            f.write("# mutated v1.1\n")
+        assert dc.restore_legacy_us_baseline_if_present(d1) is True
+        assert not os.path.exists(orig_man + ".us_orig")
+        assert "# pristine US" in open(orig_man, "r", encoding="utf-8").read()
+
+        # Verify non-US serials (SLPS_732.14 & SLPS_253.34) are rejected by US DC upgrader
+        for bad_ser, expected_frag in (("SLPS_732.14", "already Japanese Director's Cut"), ("SLPS_253.34", "Japanese Original")):
+            with open(os.path.join(l0, "SYSTEM.CNF"), "wb") as f:
+                f.write(f"BOOT2 = cdrom0:\\{bad_ser};1\r\nVER = 1.00\r\n".encode("ascii"))
+            try:
+                dc.apply_dc_upgrade_to_virtual_discs(game_dir, "fake1.iso", None, edition="regular", allow_online_translate=False)
+                raise AssertionError(f"Expected RuntimeError for {bad_ser}")
+            except RuntimeError as exc:
+                assert expected_frag in str(exc), f"Unexpected message for {bad_ser}: {exc}"
+
+        # Verify dual-CRC FIELD.BIN in sh2_prepare_overlays.prepare() emits both vanilla & DC overlays
+        with open(os.path.join(l0, "SYSTEM.CNF"), "wb") as f:
+            f.write(b"BOOT2 = cdrom0:\\SLUS_210.41;1\r\nVER = 1.00\r\n")
+        elf = bytearray(52)
+        elf[0:4] = b"\x7fELF"
+        elf[4:7] = b"\x01\x01\x01"
+        struct.pack_into("<HHI", elf, 16, 2, 8, 1)
+        struct.pack_into("<I", elf, 28, 52)
+        struct.pack_into("<HHH", elf, 40, 52, 32, 0)
+        with open(os.path.join(l0, "SLUS_210.41"), "wb") as f:
+            f.write(elf)
+        for ov, ins in (("OPENING.BIN", 0x00000000), ("FIELD.BIN", 0x2402000A), ("BATTLE.BIN", 0x00000000)):
+            with open(os.path.join(l0, ov), "wb") as f:
+                f.write(make_mwo3(0x0045C000, ins))
+        with open(os.path.join(dc_pack, "FIELD_dc.bin"), "wb") as f:
+            f.write(make_mwo3(0x0045C000, 0x2402000B))
+
+        po.prepare(game_dir, d1)
+        ov_bins = sorted(fn for fn in os.listdir(os.path.join(game_dir, "overlays")) if fn.endswith(".bin"))
+        # OPENING/BATTLE share CRC (1), vanilla FIELD (1), DC FIELD (1) -> 3 distinct overlay blobs!
+        assert len(ov_bins) == 3, f"Expected 3 distinct overlay blobs (dual-CRC FIELD), got: {ov_bins}"
+
+
 if __name__ == "__main__":
     test_pkf_key_roundtrip()
     test_pkf_tree_insert_and_serialize()
@@ -359,4 +423,5 @@ if __name__ == "__main__":
     test_iso_meta_patch()
     test_msc_hooks_and_us_font_sanitizer()
     test_field_bin_tailor_shifted_and_idempotent()
-    print("sh2_dc_test: ALL 8 TESTS PASSED")
+    test_dc_pack_v2_non_destructive_and_dual_crc()
+    print("sh2_dc_test: ALL 9 TESTS PASSED")

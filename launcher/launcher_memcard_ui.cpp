@@ -421,6 +421,7 @@ void LauncherApp::render_memcard_manager(ID2D1RenderTarget *rt, D2D1_RECT_F view
                             if (busy_now) return;
                             if (mc_armed_delete_idx_ != static_cast<int>(i)) {
                                 mc_armed_delete_idx_ = static_cast<int>(i);
+                                show_toast("Click Confirm? again to delete PS1 save (backup saved first).");
                                 return;
                             }
                             mc_armed_delete_idx_ = -1;
@@ -495,6 +496,7 @@ void LauncherApp::render_memcard_manager(ID2D1RenderTarget *rt, D2D1_RECT_F view
                             if (busy_now) return;
                             if (mc_armed_delete_idx_ != static_cast<int>(i)) {
                                 mc_armed_delete_idx_ = static_cast<int>(i);
+                                show_toast("Click Confirm? again to delete PS2 save (backup saved first).");
                                 return;
                             }
                             mc_armed_delete_idx_ = -1;

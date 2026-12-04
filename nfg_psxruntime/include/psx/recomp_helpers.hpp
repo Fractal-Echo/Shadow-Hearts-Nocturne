@@ -4,13 +4,155 @@
 #include "psx/gte.hpp"
 #include "psx/interpreter.hpp"
 #include "psx/memory.hpp"
+#include "psx/pgxp.hpp"
 #include "psx/system.hpp"
 
 #include <cstdint>
+#include <cstring>
 
 namespace psx {
 
-// Inline helpers called by nfg_psxrecomp-generated C++20 code.
+// Inline helpers called by nfg_psxrecomp-generated C++20 code (ABI v4+: inline RAM & PGXP fast-paths).
+
+inline void fast_pgxp_clear_reg(System &sys, std::uint32_t dst) noexcept {
+    pgxp::State *ps = sys.pgxp_state;
+    if (!ps || !ps->enabled) [[unlikely]] return;
+    const std::uint32_t d = dst & 31u;
+    if (d == 0u) return;
+    const std::uint32_t dbit = 1u << d;
+    if (ps->cpu_reg_valid_mask & dbit) [[unlikely]] {
+        ps->cpu_reg[d].fz = 0.0f;
+        ps->cpu_reg_valid_mask &= ~dbit;
+    }
+}
+
+inline void fast_pgxp_move_reg(System &sys, std::uint32_t dst, std::uint32_t src) noexcept {
+    pgxp::State *ps = sys.pgxp_state;
+    if (!ps || !ps->enabled) [[unlikely]] return;
+    const std::uint32_t d = dst & 31u;
+    if (d == 0u) return;
+    const std::uint32_t s = src & 31u;
+    const std::uint32_t dbit = 1u << d;
+    if (s != 0u && (ps->cpu_reg_valid_mask & (1u << s)) != 0u) [[unlikely]] {
+        ps->cpu_reg[d] = ps->cpu_reg[s];
+        ps->cpu_reg_valid_mask |= dbit;
+    } else if (ps->cpu_reg_valid_mask & dbit) [[unlikely]] {
+        ps->cpu_reg[d].fz = 0.0f;
+        ps->cpu_reg_valid_mask &= ~dbit;
+    }
+}
+
+inline std::uint8_t fast_read8(System &sys, std::uint32_t vaddr) {
+    const std::uint32_t phys = virt_to_phys(vaddr);
+    if (!sys.cpu.cache_isolated() && phys < 0x00800000u) [[likely]] {
+        return sys.mem.ram[phys & kRamMask];
+    }
+    return sys.mem.read8(sys, vaddr);
+}
+
+inline std::uint16_t fast_read16(System &sys, std::uint32_t vaddr) {
+    const std::uint32_t phys = virt_to_phys(vaddr) & ~1u;
+    if (!sys.cpu.cache_isolated() && phys < 0x00800000u) [[likely]] {
+        std::uint16_t v = 0;
+        std::memcpy(&v, sys.mem.ram + (phys & kRamMask), sizeof(v));
+        return v;
+    }
+    return sys.mem.read16(sys, vaddr);
+}
+
+inline std::uint32_t fast_read32_reg(System &sys, std::uint32_t vaddr, std::uint32_t cpu_rt) {
+    const std::uint32_t phys = virt_to_phys(vaddr) & ~3u;
+    if (!sys.cpu.cache_isolated() && phys < 0x00800000u) [[likely]] {
+        std::uint32_t v = 0;
+        std::memcpy(&v, sys.mem.ram + (phys & kRamMask), sizeof(v));
+        pgxp::State *ps = sys.pgxp_state;
+        const std::uint32_t r = cpu_rt & 31u;
+        if (ps && ps->enabled && r != 0u) {
+            const std::uint32_t rbit = 1u << r;
+            if (ps->ram_shadow) {
+                const pgxp::VertexData &e = ps->ram_shadow[(phys & 0x001FFFFCu) >> 2];
+                if (e.fz > 0.0f && e.raw_xy == v) [[unlikely]] {
+                    ps->cpu_reg[r] = e;
+                    ps->cpu_reg_valid_mask |= rbit;
+                    return v;
+                }
+            }
+            if (ps->cpu_reg_valid_mask & rbit) [[unlikely]] {
+                ps->cpu_reg[r].fz = 0.0f;
+                ps->cpu_reg_valid_mask &= ~rbit;
+            }
+        }
+        return v;
+    }
+    return sys.mem.read32_reg(sys, vaddr, cpu_rt);
+}
+
+inline void fast_write8(System &sys, std::uint32_t vaddr, std::uint8_t val) {
+    const std::uint32_t phys = virt_to_phys(vaddr);
+    if (!sys.cpu.cache_isolated() && phys < 0x00800000u) [[likely]] {
+        const std::uint32_t off = phys & kRamMask;
+        sys.mem.ram[off] = val;
+        ++sys.mem.page_gen[off >> kCodePageShift];
+        ++sys.mem.global_code_gen;
+        pgxp::State *ps = sys.pgxp_state;
+        if (ps && ps->enabled && ps->ram_shadow) [[unlikely]] {
+            pgxp::VertexData &dst = ps->ram_shadow[(phys & 0x001FFFFCu) >> 2];
+            if (dst.fz > 0.0f) dst.fz = 0.0f;
+        }
+        return;
+    }
+    sys.mem.write8(sys, vaddr, val);
+}
+
+inline void fast_write16(System &sys, std::uint32_t vaddr, std::uint16_t val) {
+    const std::uint32_t phys = virt_to_phys(vaddr) & ~1u;
+    if (!sys.cpu.cache_isolated() && phys < 0x00800000u) [[likely]] {
+        const std::uint32_t off = phys & kRamMask;
+        std::memcpy(sys.mem.ram + off, &val, sizeof(val));
+        ++sys.mem.page_gen[off >> kCodePageShift];
+        ++sys.mem.global_code_gen;
+        pgxp::State *ps = sys.pgxp_state;
+        if (ps && ps->enabled && ps->ram_shadow) [[unlikely]] {
+            pgxp::VertexData &dst = ps->ram_shadow[(phys & 0x001FFFFCu) >> 2];
+            if (dst.fz > 0.0f) dst.fz = 0.0f;
+        }
+        return;
+    }
+    sys.mem.write16(sys, vaddr, val);
+}
+
+inline void fast_write32_reg(System &sys, std::uint32_t vaddr, std::uint32_t cpu_rt, std::uint32_t val) {
+    const std::uint32_t phys = virt_to_phys(vaddr) & ~3u;
+    if (!sys.cpu.cache_isolated() && phys < 0x00800000u) [[likely]] {
+        pgxp::State *ps = sys.pgxp_state;
+        const std::uint32_t r = cpu_rt & 31u;
+        if (ps && ps->enabled) {
+            const bool hit = (r != 0u && (ps->cpu_reg_valid_mask & (1u << r)) != 0u &&
+                              ps->cpu_reg[r].fz > 0.0f && ps->cpu_reg[r].raw_xy == val);
+            if (hit && !ps->ram_shadow) [[unlikely]] {
+                sys.mem.write32_reg(sys, vaddr, cpu_rt, val);
+                return;
+            }
+            const std::uint32_t off = phys & kRamMask;
+            std::memcpy(sys.mem.ram + off, &val, sizeof(val));
+            ++sys.mem.page_gen[off >> kCodePageShift];
+            ++sys.mem.global_code_gen;
+            if (hit) [[unlikely]] {
+                ps->ram_shadow[(phys & 0x001FFFFCu) >> 2] = ps->cpu_reg[r];
+            } else if (ps->ram_shadow) {
+                pgxp::VertexData &dst = ps->ram_shadow[(phys & 0x001FFFFCu) >> 2];
+                if (dst.fz > 0.0f) dst.fz = 0.0f;
+            }
+            return;
+        }
+        const std::uint32_t off = phys & kRamMask;
+        std::memcpy(sys.mem.ram + off, &val, sizeof(val));
+        ++sys.mem.page_gen[off >> kCodePageShift];
+        ++sys.mem.global_code_gen;
+        return;
+    }
+    sys.mem.write32_reg(sys, vaddr, cpu_rt, val);
+}
 
 inline std::uint32_t load_lwl(System &sys, std::uint32_t addr, std::uint32_t cur) {
     const std::uint32_t word = sys.mem.read32(sys, addr & ~3u);

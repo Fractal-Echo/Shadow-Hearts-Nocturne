@@ -257,6 +257,51 @@ int main() {
         ps2::FmvStreamInfo inactive{};
         auto f = fmvplayer::poll_frame(inactive);
         check(!f, "fmvplayer::poll_frame returns empty shared_ptr when no FMV is active");
+
+        // 7b. Name/path-based lookup for PS1 .STR overrides + scan_default_dir gating
+        const auto fmv_base = tmp_root / "ps1_fmv" / "mods" / "fmv";
+        const auto mod_vid = tmp_root / "ps1_fmv" / "mod_hi" / "video";
+        std::filesystem::create_directories(fmv_base / "movie", ec);
+        std::filesystem::create_directories(fmv_base / "disc3" / "movie", ec);
+        std::filesystem::create_directories(mod_vid / "disc3" / "movie", ec);
+        auto write_dummy_mp4 = [](const std::filesystem::path &p) {
+            std::error_code wec;
+            std::filesystem::create_directories(p.parent_path(), wec);
+            std::ofstream ofs(p, std::ios::binary);
+            ofs << "mp4";
+        };
+        const auto p_stem = fmv_base / "op.mp4";
+        const auto p_rel = fmv_base / "movie" / "op.mp4";
+        const auto p_disc3_stem = fmv_base / "disc3" / "op.mp4";
+        const auto p_disc3_rel = fmv_base / "disc3" / "movie" / "op.mp4";
+        const auto p_mod_hi = mod_vid / "disc3" / "movie" / "op.mp4";
+        write_dummy_mp4(p_stem);
+        write_dummy_mp4(p_rel);
+        write_dummy_mp4(p_disc3_stem);
+        write_dummy_mp4(p_disc3_rel);
+        write_dummy_mp4(p_mod_hi);
+
+        fmvplayer::configure(fmv_base, true, true);
+        fmvplayer::set_extra_dirs({});
+        check(fmvplayer::resolve_video_by_name("MOVIE/OP.STR;1", 3) == p_disc3_rel,
+              "PS1 video lookup prioritizes disc3/<rel> over disc3/<stem> and <rel>");
+        check(fmvplayer::resolve_video_by_name("OTHER/OP.STR", 3) == p_disc3_stem,
+              "PS1 video lookup falls back to disc3/<stem>");
+        check(fmvplayer::resolve_video_by_name("MOVIE/OP.STR", 1) == p_rel,
+              "PS1 video lookup falls back to <rel> when disc-specific file absent");
+        check(fmvplayer::resolve_video_by_name("OTHER/OP.STR", 1) == p_stem,
+              "PS1 video lookup falls back to <stem>");
+
+        fmvplayer::set_extra_dirs({mod_vid});
+        check(fmvplayer::resolve_video_by_name("MOVIE/OP.STR", 3) == p_mod_hi,
+              "Layer 1c extra mod video/ directory takes priority over mods/fmv/");
+
+        fmvplayer::configure(fmv_base, true, /*scan_default_dir=*/false);
+        fmvplayer::set_extra_dirs({mod_vid});
+        check(fmvplayer::resolve_video_by_name("OTHER/OP.STR", 1).empty(),
+              "scan_default_dir=false skips mods/fmv/ while keeping extra mod video/ dirs active");
+        fmvplayer::set_extra_dirs({});
+        fmvplayer::shutdown();
     }
 
     // 8. Lock-free SoundPipe seqlock concurrent read/write stress test (audio render vs stats())

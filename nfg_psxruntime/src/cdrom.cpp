@@ -43,6 +43,20 @@ std::vector<std::string> split_tab(const std::string &line) {
     return out;
 }
 
+bool ends_with_ci(const std::string &s, const char *suf) noexcept {
+    const std::size_t n = std::strlen(suf);
+    if (s.size() < n) return false;
+    const std::size_t off = s.size() - n;
+    for (std::size_t i = 0; i < n; ++i) {
+        unsigned char a = static_cast<unsigned char>(s[off + i]);
+        unsigned char b = static_cast<unsigned char>(suf[i]);
+        if (a >= 'a' && a <= 'z') a = static_cast<unsigned char>(a - ('a' - 'A'));
+        if (b >= 'a' && b <= 'z') b = static_cast<unsigned char>(b - ('a' - 'A'));
+        if (a != b) return false;
+    }
+    return true;
+}
+
 std::string join_path(const std::string &a, const std::string &b) {
     if (a.empty()) return b;
     if (b.empty()) return a;
@@ -315,39 +329,81 @@ void Cdrom::reset() {
     vol_lr_ = 0x00;
     vol_rl_ = 0x00;
     vol_rr_ = 0x80;
+    realtime_av_reading_ = false;
+    active_str_ = {};
 }
 
-void Cdrom::clear_discs() {
-    discs_.clear();
-    active_disc_ = 1;
+void Cdrom::clear_file_caches() {
     prefetch_.reset();
-    for (auto &slot : small_cache_) {
-        slot.full_path.clear();
-        slot.bytes.clear();
-    }
+    hot_cache_.clear();
+    hot_cache_lru_.clear();
+    hot_cache_bytes_ = 0;
     for (auto &slot : large_cache_) {
         if (slot.fp) {
             std::fclose(slot.fp);
             slot.fp = nullptr;
         }
-        slot.full_path.clear();
+        slot.cache_id = 0;
         slot.win_offset = 0;
         slot.win_len = 0;
+    }
+}
+
+void Cdrom::clear_discs() {
+    discs_.clear();
+    active_disc_ = 1;
+    realtime_av_reading_ = false;
+    active_str_ = {};
+    clear_file_caches();
+}
+
+void Cdrom::set_disc_root(const std::string &root) {
+    root_dir_ = root;
+    finalize_disc_entries();
+    clear_file_caches();
+}
+
+void Cdrom::finalize_disc_entries() {
+    std::unordered_map<std::string, std::uint32_t> path_ids;
+    std::uint32_t next_id = 1u;
+    for (auto &d : discs_) {
+        std::sort(d.entries.begin(), d.entries.end(),
+                  [](const Entry &a, const Entry &b) { return a.start_lba < b.start_lba; });
+        for (auto &e : d.entries) {
+            e.is_realtime_av = ends_with_ci(e.iso_path, ".MCF") ||
+                               ends_with_ci(e.iso_path, ".STR") ||
+                               ends_with_ci(e.iso_path, ".XA");
+            if (e.kind == StorageKind::Fill || e.rel_path.empty()) {
+                e.resolved_path.clear();
+                e.cache_id = 0;
+                continue;
+            }
+            e.resolved_path = join_path(root_dir_, e.rel_path);
+            auto [it, inserted] = path_ids.emplace(e.resolved_path, next_id);
+            if (inserted) ++next_id;
+            e.cache_id = it->second;
+        }
     }
 }
 
 void Cdrom::add_disc(DiscImage disc) {
     std::sort(disc.entries.begin(), disc.entries.end(),
               [](const Entry &a, const Entry &b) { return a.start_lba < b.start_lba; });
+    bool replaced = false;
     for (auto &existing : discs_) {
         if (existing.disc_num == disc.disc_num) {
             existing = std::move(disc);
-            return;
+            replaced = true;
+            break;
         }
     }
-    discs_.push_back(std::move(disc));
-    std::sort(discs_.begin(), discs_.end(),
-              [](const DiscImage &a, const DiscImage &b) { return a.disc_num < b.disc_num; });
+    if (!replaced) {
+        discs_.push_back(std::move(disc));
+        std::sort(discs_.begin(), discs_.end(),
+                  [](const DiscImage &a, const DiscImage &b) { return a.disc_num < b.disc_num; });
+    }
+    finalize_disc_entries();
+    clear_file_caches();
 }
 
 bool Cdrom::load_manifest(const std::string &disc_files_root, std::string *err_out) {
@@ -436,6 +492,7 @@ bool Cdrom::load_manifest(const std::string &disc_files_root, std::string *err_o
                 const std::string ov = resolve_psx_mod_file_override(mod_file_roots, e.iso_path, e.rel_path);
                 if (!ov.empty()) {
                     e.rel_path = ov;
+                    e.is_mod_override = true;
                     ++mod_overridden_files;
                 }
             }
@@ -517,10 +574,7 @@ bool Cdrom::load_manifest(const std::string &disc_files_root, std::string *err_o
         }
     }
 
-    for (auto &d : discs_) {
-        std::sort(d.entries.begin(), d.entries.end(),
-                  [](const Entry &a, const Entry &b) { return a.start_lba < b.start_lba; });
-    }
+    finalize_disc_entries();
 
     if (discs_.empty()) {
         if (err_out) *err_out = "disc_manifest.tsv contained zero discs";
@@ -569,31 +623,13 @@ bool Cdrom::is_fast_data_lba(std::uint32_t lba) const noexcept {
     if ((mode_ & 0x60u) != 0u) return false;
     const DiscImage *disc = find_disc(active_disc_);
     if (!disc) return false;
-    auto ends_with_ci = [](const std::string &s, const char *suf) noexcept -> bool {
-        const std::size_t n = std::strlen(suf);
-        if (s.size() < n) return false;
-        const std::size_t off = s.size() - n;
-        for (std::size_t i = 0; i < n; ++i) {
-            unsigned char a = static_cast<unsigned char>(s[off + i]);
-            unsigned char b = static_cast<unsigned char>(suf[i]);
-            if (a >= 'a' && a <= 'z') a = static_cast<unsigned char>(a - ('a' - 'A'));
-            if (b >= 'a' && b <= 'z') b = static_cast<unsigned char>(b - ('a' - 'A'));
-            if (a != b) return false;
-        }
-        return true;
-    };
     auto it = std::upper_bound(disc->entries.begin(), disc->entries.end(), lba,
                                [](std::uint32_t target, const Entry &e) { return target < e.start_lba; });
     if (it != disc->entries.begin()) {
         --it;
         if (lba >= it->start_lba && lba < it->end_lba) {
-            // Never accelerate real-time streamed motion-capture/voice cutscenes (.MCF) or AV streams (.STR/.XA),
-            // even when stored as Mode 2 Form 1 sectors (Koudelka's MOVIE/SC*_0.MCF pace both 3D actions & voice off 2x CD).
-            if (ends_with_ci(it->iso_path, ".MCF") ||
-                ends_with_ci(it->iso_path, ".STR") ||
-                ends_with_ci(it->iso_path, ".XA")) {
-                return false;
-            }
+            // Never accelerate real-time streamed motion-capture/voice cutscenes (.MCF) or AV streams (.STR/.XA).
+            if (it->is_realtime_av) return false;
             return it->kind == StorageKind::Form1 || it->kind == StorageKind::Meta || it->kind == StorageKind::Fill;
         }
     }
@@ -602,11 +638,11 @@ bool Cdrom::is_fast_data_lba(std::uint32_t lba) const noexcept {
 
 std::uint32_t Cdrom::sector_period_cycles(std::uint32_t lba) const noexcept {
     const std::uint32_t base = (mode_ & 0x80u) ? kSectorCycles2x : kSectorCycles1x;
-    return is_fast_data_lba(lba) ? (base / 8u) : base;
+    return is_fast_data_lba(lba) ? std::max<std::uint32_t>(1u, base / fast_load_divisor_) : base;
 }
 
 std::uint32_t Cdrom::seek_delay_cycles() const noexcept {
-    return is_fast_data_lba(cur_lba_) ? (kSeekCompleteDelay / 8u) : kSeekCompleteDelay;
+    return is_fast_data_lba(cur_lba_) ? std::max<std::uint32_t>(1u, kSeekCompleteDelay / fast_load_divisor_) : kSeekCompleteDelay;
 }
 
 std::uint32_t Cdrom::disc_total_sectors(int disc_num) const {
@@ -630,6 +666,7 @@ bool Cdrom::swap_disc(int disc_num) {
     reading_ = false;
     seeking_ = false;
     playing_cdda_ = false;
+    active_str_ = {};
     return true;
 }
 
@@ -658,55 +695,69 @@ bool Cdrom::read_sector_raw2352(int disc_num, std::uint32_t lba, std::uint8_t ou
                 return true;
             }
 
-            // Wave D: 8-slot LRU memory cache (<= 32 MiB) + 4-slot 256 KiB sliding read-ahead window (> 32 MiB)
-            const std::string full_path = join_path(root_dir_, it->rel_path);
+            // Wave 4: Zero-alloc pre-resolved path + 64 MiB byte-budgeted O(1) hot-file LRU RAM cache (<= 16 MiB)
+            // + 4-slot 256 KiB sliding read-ahead window (> 16 MiB) with async background PrefetchWorker.
+            const std::string fallback_path = it->resolved_path.empty() ? join_path(root_dir_, it->rel_path) : std::string{};
+            const std::string &full_path = it->resolved_path.empty() ? fallback_path : it->resolved_path;
             const std::uint32_t stride = (it->kind == StorageKind::Form1) ? 2048u : 2352u;
             const std::uint64_t byte_off = static_cast<std::uint64_t>(rel_sec) * stride;
 
             auto read_slice = [&](std::uint8_t *dst, std::uint32_t count) -> bool {
                 ++cache_tick_;
-                if (it->size_bytes <= 32u * 1024u * 1024u) {
-                    SmallCacheSlot *hit = nullptr;
-                    std::size_t victim = 0;
-                    for (std::size_t s = 0; s < small_cache_.size(); ++s) {
-                        if (small_cache_[s].full_path == full_path) {
-                            hit = &small_cache_[s];
-                            break;
-                        }
-                        if (small_cache_[s].full_path.empty()) {
-                            victim = s;
-                        } else if (!small_cache_[victim].full_path.empty() &&
-                                   small_cache_[s].last_tick < small_cache_[victim].last_tick) {
-                            victim = s;
-                        }
-                    }
-                    if (!hit) {
+                if (it->cache_id != 0u && it->size_bytes <= kHotFileMaxBytes) {
+                    auto hit = hot_cache_.find(it->cache_id);
+                    if (hit == hot_cache_.end()) {
                         std::ifstream ifs(full_path, std::ios::binary | std::ios::ate);
                         if (!ifs.is_open()) return false;
                         const std::streamsize fsz = ifs.tellg();
-                        hit = &small_cache_[victim];
-                        hit->bytes.resize(static_cast<std::size_t>(std::max<std::streamsize>(0, fsz)));
-                        ifs.seekg(0, std::ios::beg);
-                        if (fsz > 0) ifs.read(reinterpret_cast<char *>(hit->bytes.data()), fsz);
-                        hit->full_path = full_path;
+                        if (fsz < 0) return false;
+                        const std::size_t need = static_cast<std::size_t>(fsz);
+                        if (need <= kHotFileMaxBytes) {
+                            while (!hot_cache_lru_.empty() &&
+                                   (hot_cache_bytes_ + need > kHotCacheMaxBytes || hot_cache_.size() >= 256u)) {
+                                const std::uint32_t vic_id = hot_cache_lru_.back();
+                                hot_cache_lru_.pop_back();
+                                auto vit = hot_cache_.find(vic_id);
+                                if (vit != hot_cache_.end()) {
+                                    hot_cache_bytes_ -= vit->second.bytes.size();
+                                    hot_cache_.erase(vit);
+                                }
+                            }
+                            HotCacheSlot slot;
+                            slot.last_tick = cache_tick_;
+                            slot.bytes.resize(need);
+                            ifs.seekg(0, std::ios::beg);
+                            if (need > 0u) ifs.read(reinterpret_cast<char *>(slot.bytes.data()), static_cast<std::streamsize>(need));
+                            hot_cache_lru_.push_front(it->cache_id);
+                            slot.lru_it = hot_cache_lru_.begin();
+                            hot_cache_bytes_ += need;
+                            hit = hot_cache_.emplace(it->cache_id, std::move(slot)).first;
+                        }
+                    } else {
+                        if (hit->second.lru_it != hot_cache_lru_.begin()) {
+                            hot_cache_lru_.splice(hot_cache_lru_.begin(), hot_cache_lru_, hit->second.lru_it);
+                        }
+                        hit->second.last_tick = cache_tick_;
                     }
-                    hit->last_tick = cache_tick_;
-                    if (byte_off >= hit->bytes.size()) return false;
-                    const std::size_t avail = std::min<std::size_t>(count, hit->bytes.size() - static_cast<std::size_t>(byte_off));
-                    std::memcpy(dst, hit->bytes.data() + byte_off, avail);
-                    return true;
+                    if (hit != hot_cache_.end()) {
+                        if (byte_off >= hit->second.bytes.size()) return false;
+                        const std::size_t avail = std::min<std::size_t>(
+                            count, hit->second.bytes.size() - static_cast<std::size_t>(byte_off));
+                        std::memcpy(dst, hit->second.bytes.data() + byte_off, avail);
+                        return true;
+                    }
                 }
                 constexpr std::size_t kLargeWindowBytes = 256u * 1024u;
                 LargeWindowSlot *wslot = nullptr;
                 std::size_t victim = 0;
                 for (std::size_t s = 0; s < large_cache_.size(); ++s) {
-                    if (large_cache_[s].full_path == full_path) {
+                    if (it->cache_id != 0u && large_cache_[s].cache_id == it->cache_id) {
                         wslot = &large_cache_[s];
                         break;
                     }
-                    if (large_cache_[s].full_path.empty()) {
+                    if (large_cache_[s].cache_id == 0u) {
                         victim = s;
-                    } else if (!large_cache_[victim].full_path.empty() &&
+                    } else if (large_cache_[victim].cache_id != 0u &&
                                large_cache_[s].last_tick < large_cache_[victim].last_tick) {
                         victim = s;
                     }
@@ -717,7 +768,7 @@ bool Cdrom::read_sector_raw2352(int disc_num, std::uint32_t lba, std::uint8_t ou
                         std::fclose(wslot->fp);
                         wslot->fp = nullptr;
                     }
-                    wslot->full_path = full_path;
+                    wslot->cache_id = it->cache_id;
                     wslot->win_offset = 0;
                     wslot->win_len = 0;
                 }
@@ -752,8 +803,15 @@ bool Cdrom::read_sector_raw2352(int disc_num, std::uint32_t lba, std::uint8_t ou
                 return avail > 0;
             };
 
-            if (it->kind == StorageKind::Meta || it->kind == StorageKind::Raw2352) {
+            if (it->kind == StorageKind::Meta) {
                 return read_slice(out, 2352u);
+            }
+            if (it->kind == StorageKind::Raw2352) {
+                if (!read_slice(out, 2352u)) return false;
+                if (it->is_mod_override) {
+                    lba_to_msf(lba, out[12], out[13], out[14]);
+                }
+                return true;
             }
 
             if (it->kind == StorageKind::Form1) {
@@ -944,6 +1002,7 @@ void Cdrom::execute_command(System &sys, std::uint8_t cmd) {
         if (setloc_pending_) { cur_lba_ = setloc_lba_; setloc_pending_ = false; }
         read_start_lba_ = cur_lba_;
         pending_swap_disc_ = 0;
+        realtime_av_reading_ = ((mode_ & 0x60u) != 0u);
         motor_on_ = true;
         reading_ = true;
         seeking_ = false;
@@ -962,6 +1021,7 @@ void Cdrom::execute_command(System &sys, std::uint8_t cmd) {
         reading_ = false;
         seeking_ = false;
         playing_cdda_ = false;
+        realtime_av_reading_ = false;
         queue_irq(3, {st}, kCmdAckDelay);
         motor_on_ = false;
         queue_irq(2, {status_byte()}, kSeekCompleteDelay);
@@ -972,6 +1032,7 @@ void Cdrom::execute_command(System &sys, std::uint8_t cmd) {
         reading_ = false;
         seeking_ = false;
         playing_cdda_ = false;
+        realtime_av_reading_ = false;
         queue_irq(2, {status_byte()}, kSeekCompleteDelay);
         // If an automatic Koudelka disc swap was queued on completion of DISK/DISK<N>.TX8, execute it now!
         if (pending_swap_disc_ > 0 && pending_swap_disc_ != active_disc_ && shell_open_cycles_ == 0) {
@@ -983,6 +1044,7 @@ void Cdrom::execute_command(System &sys, std::uint8_t cmd) {
         reading_ = false;
         seeking_ = false;
         playing_cdda_ = false;
+        realtime_av_reading_ = false;
         mode_ = 0;
         motor_on_ = true;
         queue_irq(3, {st}, kCmdAckDelay);
@@ -1116,11 +1178,26 @@ void Cdrom::deliver_sector(System &sys, std::uint32_t lba) {
                                    [](std::uint32_t target, const Entry &e) { return target < e.start_lba; });
         if (it != disc->entries.begin()) {
             --it;
-            if (read_start_lba_ == it->start_lba && lba + 1u == it->end_lba && it->iso_path.size() == 14 &&
-                it->iso_path.rfind("DISK/DISK", 0) == 0 && it->iso_path.substr(10) == ".TX8") {
-                const int target_disc = it->iso_path[9] - '0';
-                if (target_disc >= 1 && target_disc <= 4 && target_disc != active_disc_) {
-                    pending_swap_disc_ = target_disc;
+            if (lba >= it->start_lba && lba < it->end_lba) {
+                realtime_av_reading_ = it->is_realtime_av;
+                if (read_start_lba_ == it->start_lba && lba + 1u == it->end_lba && it->iso_path.size() == 14 &&
+                    it->iso_path.rfind("DISK/DISK", 0) == 0 && it->iso_path.substr(10) == ".TX8") {
+                    const int target_disc = it->iso_path[9] - '0';
+                    if (target_disc >= 1 && target_disc <= 4 && target_disc != active_disc_) {
+                        pending_swap_disc_ = target_disc;
+                    }
+                }
+                if (ends_with_ci(it->iso_path, ".STR")) {
+                    const double sectors_per_sec = (mode_ & 0x80u) ? 150.0 : 75.0;
+                    active_str_.active = true;
+                    active_str_.disc_num = active_disc_;
+                    active_str_.iso_path = it->iso_path;
+                    active_str_.start_lba = it->start_lba;
+                    active_str_.cur_lba = lba;
+                    active_str_.total_sectors = (it->end_lba > it->start_lba) ? (it->end_lba - it->start_lba) : 0u;
+                    active_str_.elapsed_sec = static_cast<double>(lba - it->start_lba) / sectors_per_sec;
+                } else {
+                    active_str_ = {};
                 }
             }
         }

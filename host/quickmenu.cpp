@@ -71,33 +71,37 @@ constexpr Command kCtlCmds[kCtlEntries] = {
 };
 
 // PS1 (Koudelka) Settings Tabs — aligned 1:1 with PS2 tab structure & shared ordering
-constexpr int kPs1GfxEntries = 17;
+constexpr int kPs1GfxEntries = 18;
 constexpr Command kPs1GfxCmds[kPs1GfxEntries] = {
     Command::experimental_beta,
     Command::ps1_renderer, Command::ps1_scale, Command::ps1_vsync,
     Command::aspect, Command::fmv_upscale, Command::fmv_deblock, Command::fmv_sharpness, Command::fmv_split_preview, Command::fullscreen,
-    Command::ps1_pgxp, Command::ps1_hdr_mode, Command::ps1_hdr_peak, Command::ps1_hdr_paper,
+    Command::ps1_pgxp, Command::ps1_cpu_clock, Command::ps1_hdr_mode, Command::ps1_hdr_peak, Command::ps1_hdr_paper,
     Command::perf_hud, Command::reset_graphics, Command::none
 };
 
-constexpr int kPs1PostFxEntries = 14;
+constexpr int kPs1PostFxEntries = 15;
 constexpr Command kPs1PostFxCmds[kPs1PostFxEntries] = {
     Command::ps1_visual_preset, Command::sharp_2d, Command::ps1_filter_3d, Command::anisotropy, Command::ps1_dedither,
     Command::fsr_upscale, Command::cas_sharpen, Command::aa_mode,
     Command::brightness, Command::contrast, Command::scanlines, Command::bloom, Command::vignette,
-    Command::none
+    Command::toast_theme, Command::none
 };
 
-constexpr int kPs1AudEntries = 7;
+constexpr int kPs1AudEntries = 8;
 constexpr Command kPs1AudCmds[kPs1AudEntries] = {
     Command::master_volume, Command::volume_boost, Command::mute,
-    Command::audio_stretch, Command::bgm_volume, Command::sfx_volume, Command::none
+    Command::audio_stretch, Command::chime_volume, Command::bgm_volume, Command::sfx_volume, Command::none
 };
 
-constexpr int kPs1CtlEntries = 7;
+constexpr int kPs1CtlEntries = 16;
 constexpr Command kPs1CtlCmds[kPs1CtlEntries] = {
     Command::fast_disc, Command::switch_disc, Command::turbo_speed,
-    Command::ps1_pad_modern, Command::change_keys, Command::ps1_flush_memcard, Command::none
+    Command::ps1_pad_modern, Command::change_keys, Command::ps1_flush_memcard,
+    Command::coop_pass_control, Command::coop_resync,
+    Command::coop_slot_1, Command::coop_slot_2, Command::coop_slot_3,
+    Command::coop_auto_turn, Command::coop_hud_toggle, Command::coop_ping_toggle,
+    Command::coop_chat_toggle, Command::none
 };
 
 bool is_beta_command(Command c) {
@@ -135,6 +139,7 @@ bool is_beta_command(Command c) {
     case Command::coop_ping_toggle:
     case Command::coop_chat_toggle:
     case Command::ps1_pgxp:
+    case Command::ps1_cpu_clock:
     case Command::ps1_hdr_mode:
     case Command::ps1_hdr_peak:
     case Command::ps1_hdr_paper:
@@ -193,7 +198,8 @@ void raw_tab_cmds(SettingsTab t, ConsoleProfile prof, const Command *&arr, int &
     }
 }
 
-int tab_entry_count(SettingsTab t, bool beta_on = true, ConsoleProfile prof = ConsoleProfile::ps2, bool supports_60fps = true) {
+int tab_entry_count(SettingsTab t, bool beta_on = true, ConsoleProfile prof = ConsoleProfile::ps2,
+                    bool supports_60fps = true, bool supports_ring_hud = true) {
     const Command *arr = nullptr;
     int raw_n = 0;
     raw_tab_cmds(t, prof, arr, raw_n);
@@ -201,12 +207,14 @@ int tab_entry_count(SettingsTab t, bool beta_on = true, ConsoleProfile prof = Co
     for (int i = 0; i < raw_n; ++i) {
         if (!beta_on && is_beta_command(arr[i])) continue;
         if (!supports_60fps && arr[i] == Command::gameplay_60fps) continue;
+        if (!supports_ring_hud && (arr[i] == Command::ring_hud || arr[i] == Command::strict_ring)) continue;
         ++n;
     }
     return n;
 }
 
-Command tab_cmd_at(SettingsTab t, int idx, bool beta_on = true, ConsoleProfile prof = ConsoleProfile::ps2, bool supports_60fps = true) {
+Command tab_cmd_at(SettingsTab t, int idx, bool beta_on = true, ConsoleProfile prof = ConsoleProfile::ps2,
+                   bool supports_60fps = true, bool supports_ring_hud = true) {
     const Command *arr = nullptr;
     int raw_n = 0;
     raw_tab_cmds(t, prof, arr, raw_n);
@@ -214,6 +222,7 @@ Command tab_cmd_at(SettingsTab t, int idx, bool beta_on = true, ConsoleProfile p
     for (int i = 0; i < raw_n; ++i) {
         if (!beta_on && is_beta_command(arr[i])) continue;
         if (!supports_60fps && arr[i] == Command::gameplay_60fps) continue;
+        if (!supports_ring_hud && (arr[i] == Command::ring_hud || arr[i] == Command::strict_ring)) continue;
         if (k++ == idx) return arr[i];
     }
     return Command::none;
@@ -399,11 +408,11 @@ bool is_side_command(Command c) {
     case Command::fullscreen: case Command::perf_hud: case Command::ring_hud: case Command::strict_ring: case Command::title_perf:
     case Command::master_volume: case Command::volume_boost: case Command::mute: case Command::audio_device: case Command::audio_stretch:
     case Command::chime_volume: case Command::bgm_volume: case Command::sfx_volume:
-    case Command::fast_disc: case Command::switch_disc: case Command::slot_picker_toggle: case Command::autosave: case Command::turbo_speed: case Command::turbo_ring_pause:
+    case Command::fast_disc: case Command::switch_disc: case Command::autosave: case Command::turbo_speed: case Command::turbo_ring_pause:
     case Command::coop_slot_1: case Command::coop_slot_2: case Command::coop_slot_3: case Command::coop_slot_4:
     case Command::coop_auto_turn: case Command::coop_relay_combos: case Command::coop_hud_toggle:
     case Command::coop_ping_toggle: case Command::coop_chat_toggle:
-    case Command::ps1_renderer: case Command::ps1_scale: case Command::ps1_pgxp: case Command::ps1_filter_3d:
+    case Command::ps1_renderer: case Command::ps1_scale: case Command::ps1_pgxp: case Command::ps1_cpu_clock: case Command::ps1_filter_3d:
     case Command::ps1_vsync: case Command::ps1_dedither: case Command::ps1_visual_preset:
     case Command::ps1_hdr_mode: case Command::ps1_hdr_peak: case Command::ps1_hdr_paper: case Command::ps1_pad_modern:
         return true;
@@ -431,9 +440,9 @@ SettingRowInfo describe_setting_row(SettingsTab tab, int i, const Values &v, boo
     const ConsoleProfile prof = v.profile;
     const bool is_ps1 = (prof == ConsoleProfile::ps1);
     SettingRowInfo r;
-    const Command row_cmd = tab_cmd_at(tab, i, beta_on, prof, v.supports_60fps);
+    const Command row_cmd = tab_cmd_at(tab, i, beta_on, prof, v.supports_60fps, v.supports_ring_hud);
     if (tab == SettingsTab::graphics || tab == SettingsTab::postfx || tab == SettingsTab::packs) {
-        if (i == tab_entry_count(tab, beta_on, prof, v.supports_60fps) - 1) {
+        if (i == tab_entry_count(tab, beta_on, prof, v.supports_60fps, v.supports_ring_hud) - 1) {
             r.label = nocturne::i18n::tr("qm.common.back_main", "Back to Main Menu");
             r.value = "Esc";
             r.help = "Return to the main pause menu.";
@@ -900,10 +909,10 @@ SettingRowInfo describe_setting_row(SettingsTab tab, int i, const Values &v, boo
             r.help = "Shows live FPS, frame time, and audio sync metrics in the window titlebar.";
             return r;
         case Command::reset_graphics:
-            r.label = "Reset Image Adjustments to Defaults";
+            r.label = nocturne::i18n::tr("qm.graphics.reset_defaults", "Reset Graphics & Beta to Defaults");
             r.value = "Enter";
             r.danger = true;
-            r.help = "Resets brightness, contrast, saturation, gamma, scanlines, and lighting sliders.";
+            r.help = nocturne::i18n::tr("qm.graphics.reset_defaults_help", "Resets graphics, Post-FX, and turns Experimental / Beta Features OFF.");
             return r;
         case Command::ps1_renderer:
             r.label = "Renderer Backend";
@@ -926,6 +935,20 @@ SettingRowInfo describe_setting_row(SettingsTab tab, int i, const Values &v, boo
             r.toggle_on = v.ps1_pgxp;
             r.help = "[BETA] Subpixel GTE vertex precision & perspective-correct textures — eliminates PS1 polygon wobble.";
             return r;
+        case Command::ps1_cpu_clock: {
+            const int idx = std::clamp(v.ps1_cpu_clock, 0, 2);
+            const std::string opt_lbl = (idx == 1)
+                ? nocturne::i18n::tr("qm.ps1.cpu_clock_2x", "2x Smooth")
+                : (idx == 2 ? nocturne::i18n::tr("qm.ps1.cpu_clock_4x", "4x Ultra")
+                            : nocturne::i18n::tr("qm.ps1.cpu_clock_1x", "1x Stock"));
+            r.label = "[BETA] " + nocturne::i18n::tr("qm.ps1.cpu_clock", "CPU Headroom (Zero-Slowdown)");
+            r.kind = WidgetKind::selector;
+            r.value = opt_lbl;
+            r.help = nocturne::i18n::tr(
+                "qm.ps1.cpu_clock_help",
+                "[BETA] Eliminates original PS1 battle slowdown while keeping VBlank, timers, audio, and FMVs locked at 1x speed.");
+            return r;
+        }
         case Command::ps1_filter_3d: {
             static const char *const kF3d[] = {"Nearest (Authentic PS1)", "Bilinear (Smooth 3D)", "Sharp-3D (Crisp HD)"};
             r.label = "3D Texture Filtering";
@@ -1090,12 +1113,6 @@ SettingRowInfo describe_setting_row(SettingsTab tab, int i, const Values &v, boo
         r.value = "Enter";
         r.help = "Immediately commits the PS1 Memory Card (memcard.mcr) to disk.";
         return r;
-    case Command::slot_picker_toggle:
-        r.label = "F5 / F8 Opens Slot Picker";
-        r.kind = WidgetKind::toggle;
-        r.toggle_on = v.slot_picker_on_quickkey;
-        r.help = "When ON, F5/F8 opens the visual 0-9 slot picker instead of saving/loading the active slot instantly.";
-        return r;
     case Command::autosave:
         r.label = "Area-Transition Autosave";
         r.kind = WidgetKind::toggle;
@@ -1122,7 +1139,8 @@ SettingRowInfo describe_setting_row(SettingsTab tab, int i, const Values &v, boo
     case Command::change_keys:
         r.label = "Remap Keyboard & Mouse Controls";
         r.value = "Open  >";
-        r.help = "Customize every PS2 button mapping and save directly to keys.ini.";
+        r.help = is_ps1 ? "Customize every PS1 button mapping and save directly to keys.ini."
+                        : "Customize every PS2 button mapping and save directly to keys.ini.";
         return r;
     case Command::coop_pass_control:
         r.label = "Co-op: Pass Control / Stick (F6)";
@@ -1138,11 +1156,17 @@ SettingRowInfo describe_setting_row(SettingsTab tab, int i, const Values &v, boo
     case Command::coop_slot_2:
     case Command::coop_slot_3:
     case Command::coop_slot_4: {
-        const int slot = static_cast<int>(kCtlCmds[i]) - static_cast<int>(Command::coop_slot_1);
-        r.label = "Co-op: Party Slot " + std::to_string(slot + 1) + " Owner";
+        const int slot = static_cast<int>(row_cmd) - static_cast<int>(Command::coop_slot_1);
+        static constexpr const char *kKoudelkaSlots[3] = {"Koudelka", "Edward", "James"};
+        const std::string slot_lbl = (is_ps1 && slot >= 0 && slot < 3)
+            ? std::string(kKoudelkaSlots[slot])
+            : ("Slot " + std::to_string(slot + 1));
+        const unsigned p_mod = is_ps1 ? 3u : 4u;
+        r.label = "Co-op: " + slot_lbl + " Owner";
         r.kind = WidgetKind::selector;
-        r.value = "Player " + std::to_string(static_cast<int>(v.coop_slot_owners[slot] & 3u) + 1);
-        r.help = "Assigns which co-op player owns this party member's battle turns and Relay Combo Judgment Rings.";
+        r.value = "Player " + std::to_string(static_cast<int>(v.coop_slot_owners[slot] % p_mod) + 1);
+        r.help = is_ps1 ? "Assigns which co-op player owns this party member's battle turns."
+                        : "Assigns which co-op player owns this party member's battle turns and Relay Combo Judgment Rings.";
         return r;
     }
     case Command::coop_auto_turn:
@@ -1150,7 +1174,8 @@ SettingRowInfo describe_setting_row(SettingsTab tab, int i, const Values &v, boo
         r.kind = WidgetKind::toggle;
         r.toggle_on = v.coop_auto_turn;
         r.value = v.coop_auto_turn ? "On" : "Off";
-        r.help = "Automatically hands zero-lag Judgment Ring authority to each party member's assigned player.";
+        r.help = is_ps1 ? "Automatically hands turn authority to each party member's assigned player."
+                        : "Automatically hands zero-lag Judgment Ring authority to each party member's assigned player.";
         return r;
     case Command::coop_relay_combos:
         r.label = "Co-op: Relay Combos (Baton Pass)";
@@ -1199,7 +1224,7 @@ int Menu::count(const Values *) const {
     switch (page_) {
     case Page::main: return main_entry_count(beta_on_);
     case Page::settings:
-        return tab_entry_count(tab_, beta_on_, profile_, supports_60fps_);
+        return tab_entry_count(tab_, beta_on_, profile_, supports_60fps_, supports_ring_hud_);
     case Page::keys: return key_rows_ + 2;
     case Page::achievements: return static_cast<int>(ach_filtered_.size()) + 1;  // +1 for Back
     case Page::mods: return (mod_settings_idx_ >= 0) ? (mod_settings_rows_ + 2) : (mod_rows_ + 1);  // +Reset/+Back or +Back
@@ -1506,7 +1531,7 @@ Command Menu::choose() {
             back();
             return Command::none;
         }
-        const Command c = tab_cmd_at(tab_, selected_, beta_on_, profile_, supports_60fps_);
+        const Command c = tab_cmd_at(tab_, selected_, beta_on_, profile_, supports_60fps_, supports_ring_hud_);
         if (c == Command::change_keys) {
             settings_selected_ = selected_;
             page_ = Page::keys;
@@ -1581,7 +1606,7 @@ Command Menu::side() const {
     if (page_ != Page::settings) return Command::none;
     const int n = count();
     if (selected_ >= n - 1) return Command::none;
-    const Command c = tab_cmd_at(tab_, selected_, beta_on_, profile_, supports_60fps_);
+    const Command c = tab_cmd_at(tab_, selected_, beta_on_, profile_, supports_60fps_, supports_ring_hud_);
     return is_side_command(c) ? c : Command::none;
 }
 
@@ -1764,7 +1789,7 @@ bool Menu::wheel_at(int x, int y, Command &out_cmd) {
     if (!hit_row(x, y, now)) return false;
     const int n = count();
     if (now < 0 || now >= n - 1) return false;
-    const Command c = tab_cmd_at(tab_, now, beta_on_, profile_, supports_60fps_);
+    const Command c = tab_cmd_at(tab_, now, beta_on_, profile_, supports_60fps_, supports_ring_hud_);
     switch (c) {
     case Command::scale_pow2:
     case Command::ps1_scale:
@@ -2060,7 +2085,7 @@ void Menu::draw_settings(int window_width, int window_height, const Values &valu
         const int idx = top_ + r;
         const bool lit = (idx == selected_);
         SettingRowInfo info = describe_setting_row(tab_, idx, values, typing_scale_, scale_input_);
-        if (is_beta_command(tab_cmd_at(tab_, idx, beta_on_, profile_, supports_60fps_)) && !info.label.empty() && info.label.rfind("[BETA]", 0) != 0) {
+        if (is_beta_command(tab_cmd_at(tab_, idx, beta_on_, profile_, supports_60fps_, supports_ring_hud_)) && !info.label.empty() && info.label.rfind("[BETA]", 0) != 0) {
             info.label = "[BETA] " + info.label;
         }
         if (lit) active_help = info.help;
@@ -3258,6 +3283,7 @@ void Menu::draw(int window_width, int window_height, const Values &values, Pictu
     profile_ = values.profile;
     beta_on_ = values.experimental_beta;
     supports_60fps_ = values.supports_60fps;
+    supports_ring_hud_ = values.supports_ring_hud;
     if (!beta_on_) {
         if (page_ == Page::mods) {
             page_ = Page::main;

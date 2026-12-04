@@ -7,6 +7,7 @@
 #include "psx/hw.hpp"
 #include "psx/interpreter.hpp"
 #include "psx/memory.hpp"
+#include "psx/pgxp.hpp"
 #include "psx/types.hpp"
 
 #include <cstdint>
@@ -83,6 +84,8 @@ public:
     bool aot_enabled = true;
     std::uint64_t aot_hits = 0;
     std::uint64_t interp_fallbacks = 0;
+    pgxp::State *pgxp_state = nullptr;  // Engine-owned PGXP state for inline game.dll fast-paths
+    std::uint32_t cpu_clock_mul = 1u;   // Clean CPU headroom multiplier (1=stock 33.87 MHz, 2=2x, 4=4x)
 
     System();
     ~System();
@@ -105,16 +108,53 @@ public:
     // Advance hardware peripherals by `cycles` and check pending IRQs.
     void step_hardware(std::uint32_t cycles);
 
+    // Clean Zero-Slowdown CPU headroom (keeps HBlank/VBlank/Timers/CD-ROM/SPU locked at 1x real-time,
+    // and automatically returns to 1x during real-time .STR/.MCF/.XA streams).
+    void set_cpu_clock_mul(std::uint32_t mul) noexcept {
+        cpu_clock_mul = (mul == 2u || mul == 4u) ? mul : 1u;
+    }
+    inline std::uint32_t effective_cpu_clock_mul() const noexcept {
+        return (cpu_clock_mul <= 1u || cdrom.is_realtime_stream_active()) ? 1u : cpu_clock_mul;
+    }
+
+    inline void advance_hw_from_cpu(std::uint32_t cpu_cycles) {
+        const std::uint32_t mul = effective_cpu_clock_mul();
+        hw_accum_ += cpu_cycles;
+        if (mul <= 1u) {
+            if (hw_accum_ >= 128u) {
+                const std::uint32_t dt = hw_accum_;
+                hw_accum_ = 0u;
+                step_hardware(dt);
+            }
+        } else {
+            const std::uint32_t thresh = 128u * mul;
+            if (hw_accum_ >= thresh) {
+                const std::uint32_t dt = hw_accum_ / mul;
+                hw_accum_ %= mul;
+                step_hardware(dt);
+            }
+        }
+    }
+
+    inline void flush_hw_from_cpu() {
+        if (hw_accum_ == 0u) return;
+        const std::uint32_t mul = effective_cpu_clock_mul();
+        if (mul <= 1u) {
+            const std::uint32_t dt = hw_accum_;
+            hw_accum_ = 0u;
+            step_hardware(dt);
+        } else {
+            const std::uint32_t dt = hw_accum_ / mul;
+            hw_accum_ %= mul;
+            if (dt > 0u) step_hardware(dt);
+        }
+    }
+
     // Called at loop back-edges in AOT code to keep timers/IRQs/CD-ROM synchronized.
     inline void consume_cycles(std::uint32_t n) {
         cpu.cycles += n;
         cpu.budget -= static_cast<std::int32_t>(n);
-        hw_accum_ += n;
-        if (hw_accum_ >= 128u) {
-            const std::uint32_t dt = hw_accum_;
-            hw_accum_ = 0;
-            step_hardware(dt);
-        }
+        advance_hw_from_cpu(n);
     }
 
     inline bool should_yield() const noexcept {

@@ -111,7 +111,9 @@ public:
     bool direct_present_active() const noexcept;
     bool present_direct(int dst_x, int dst_y, int dst_w, int dst_h, int win_w, int win_h,
                         bool linear_filter, float brightness, float contrast, float scanlines,
-                        const std::uint32_t *ui_rgba, int ui_w, int ui_h, int ui_dst_h, bool ui_dirty) const;
+                        const std::uint32_t *ui_rgba = nullptr, int ui_w = 0, int ui_h = 0,
+                        int ui_dst_h = 0, bool ui_dirty = false,
+                        const std::uint32_t *override_rgba = nullptr, int override_w = 0, int override_h = 0) const;
     bool is_hdr_active() const noexcept;
     bool is_hdr_display_supported() const noexcept;
 

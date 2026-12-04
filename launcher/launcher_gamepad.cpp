@@ -96,94 +96,122 @@ GamepadSample sample_system_gamepad() {
             }
         }
     }
-    // 2. Native WinMM HID fallback across all 16 slots (PS5 DualSense, DS4, Switch Pro, DirectInput gamepads)
-    for (UINT id = 0; id < 16; ++id) {
+    // 2. Native WinMM HID fallback across slots 0..15 (PS5 DualSense, DS4, Switch Pro, DirectInput gamepads)
+    // Cache the connected slot & JOYCAPSW so idle polling with 0 controllers only scans every 500 ms.
+    static int s_winmm_slot = -1;
+    static JOYCAPSW s_winmm_caps{};
+    static bool s_winmm_has_caps = false;
+    static ULONGLONG s_winmm_last_scan_ms = 0;
+
+    auto decode_winmm = [&](UINT id, const JOYINFOEX &ji, const JOYCAPSW &caps, bool has_caps) {
+        out.connected = true;
+        out.is_winmm = true;
+        out.is_sony = has_caps && (caps.wMid == 0x054Cu);       // Sony Interactive Entertainment (DS4 / DualSense)
+        const bool is_nintendo = has_caps && (caps.wMid == 0x057Eu);  // Nintendo (Switch Pro / Joy-Con / Switch-mode pads)
+        const bool is_switch_wired_hid =
+            has_caps && caps.wNumButtons == 14u &&
+            (caps.wMid == 0x0E6Fu || caps.wMid == 0x0F0Du || caps.wMid == 0x20D6u);  // PDP / HORI / PowerA Switch USB HID
+        (void)id;
+
+        const DWORD btn = ji.dwButtons;
+        // Reject uninitialized or noisy WinMM HID reports (e.g., Switch Pro over USB
+        // without the 0x80 handshake, which streams raw status packets as stuck/garbage bits).
+        if (std::popcount(static_cast<std::uint32_t>(btn)) >= 5) {
+            return;
+        }
+        if (is_nintendo && ji.dwXpos == 0u && ji.dwYpos == 0u) {
+            return;
+        }
+
+        // POV hat (hundredths of a degree; 65535 = centered)
+        if (ji.dwPOV != 65535u && ji.dwPOV <= 36000u) {
+            if (ji.dwPOV <= 4500u || ji.dwPOV >= 31500u) out.mask |= GP_UP;
+            if (ji.dwPOV >= 4500u && ji.dwPOV <= 13500u) out.mask |= GP_RIGHT;
+            if (ji.dwPOV >= 13500u && ji.dwPOV <= 22500u) out.mask |= GP_DOWN;
+            if (ji.dwPOV >= 22500u && ji.dwPOV <= 31500u) out.mask |= GP_LEFT;
+        }
+        // Left stick (respect reported axis caps; default 0..65535, center ~32768)
+        if (!has_caps || caps.wNumAxes >= 2) {
+            const DWORD xmin = (has_caps && caps.wXmax > caps.wXmin) ? caps.wXmin : 0u;
+            const DWORD xmax = (has_caps && caps.wXmax > caps.wXmin) ? caps.wXmax : 65535u;
+            const DWORD ymin = (has_caps && caps.wYmax > caps.wYmin) ? caps.wYmin : 0u;
+            const DWORD ymax = (has_caps && caps.wYmax > caps.wYmin) ? caps.wYmax : 65535u;
+            const DWORD xlo = xmin + static_cast<DWORD>((static_cast<std::uint64_t>(xmax - xmin) * 275u) / 1000u);
+            const DWORD xhi = xmin + static_cast<DWORD>((static_cast<std::uint64_t>(xmax - xmin) * 725u) / 1000u);
+            const DWORD ylo = ymin + static_cast<DWORD>((static_cast<std::uint64_t>(ymax - ymin) * 275u) / 1000u);
+            const DWORD yhi = ymin + static_cast<DWORD>((static_cast<std::uint64_t>(ymax - ymin) * 725u) / 1000u);
+            if (ji.dwYpos < ylo) out.mask |= GP_UP;
+            if (ji.dwYpos > yhi) out.mask |= GP_DOWN;
+            if (ji.dwXpos < xlo) out.mask |= GP_LEFT;
+            if (ji.dwXpos > xhi) out.mask |= GP_RIGHT;
+        }
+
+        if (out.is_sony) {
+            // DS4/DualSense Windows HID: bit0=Square, bit1=Cross, bit2=Circle, bit3=Triangle, bit4=L1, bit5=R1, bit9=Options
+            if (btn & (1u << 0)) out.mask |= GP_X;
+            if (btn & (1u << 1)) out.mask |= GP_A;
+            if (btn & (1u << 2)) out.mask |= GP_B;
+            if (btn & (1u << 3)) out.mask |= GP_Y;
+            if (btn & (1u << 4)) out.mask |= GP_LB;
+            if (btn & (1u << 5)) out.mask |= GP_RB;
+            if (btn & (1u << 9)) out.mask |= GP_START;
+        } else if (is_nintendo) {
+            // Nintendo Switch Pro Windows HID: bit0=B, bit1=A, bit2=Y, bit3=X, bit4=L, bit5=R, bit6=ZL, bit7=ZR, bit9=Plus(+)
+            if (btn & (1u << 0)) out.mask |= GP_B;
+            if (btn & (1u << 1)) out.mask |= GP_A;
+            if (btn & (1u << 2)) out.mask |= GP_Y;
+            if (btn & (1u << 3)) out.mask |= GP_X;
+            if (btn & (1u << 4)) out.mask |= GP_LB;
+            if (btn & (1u << 5)) out.mask |= GP_RB;
+            if (btn & (1u << 9)) out.mask |= GP_START;
+        } else if (is_switch_wired_hid) {
+            // Licensed Switch 14-button USB HID (PDP 0x0E6F / HORI 0x0F0D / PowerA 0x20D6):
+            // bit0=Y, bit1=B, bit2=A, bit3=X, bit4=L, bit5=R, bit6=ZL, bit7=ZR, bit8=Minus, bit9=Plus(+)
+            if (btn & (1u << 0)) out.mask |= GP_X;
+            if (btn & (1u << 1)) out.mask |= GP_B;
+            if (btn & (1u << 2)) out.mask |= GP_A;
+            if (btn & (1u << 3)) out.mask |= GP_Y;
+            if (btn & (1u << 4)) out.mask |= GP_LB;
+            if (btn & (1u << 5)) out.mask |= GP_RB;
+            if (btn & (1u << 9)) out.mask |= GP_START;
+        } else {
+            // Standard DirectInput pad: bit0=A, bit1=B, bit2=X, bit3=Y, bit4=LB, bit5=RB, bit7=Start
+            if (btn & (1u << 0)) out.mask |= GP_A;
+            if (btn & (1u << 1)) out.mask |= GP_B;
+            if (btn & (1u << 2)) out.mask |= GP_X;
+            if (btn & (1u << 3)) out.mask |= GP_Y;
+            if (btn & (1u << 4)) out.mask |= GP_LB;
+            if (btn & (1u << 5)) out.mask |= GP_RB;
+            if (btn & (1u << 7)) out.mask |= GP_START;
+        }
+    };
+
+    if (s_winmm_slot >= 0) {
         JOYINFOEX ji{};
         ji.dwSize = sizeof(ji);
         ji.dwFlags = JOY_RETURNALL;
-        if (joyGetPosEx(id, &ji) == JOYERR_NOERROR) {
-            out.connected = true;
-            out.is_winmm = true;
-            JOYCAPSW caps{};
-            const bool has_caps = (joyGetDevCapsW(id, &caps, sizeof(caps)) == JOYERR_NOERROR);
-            out.is_sony = has_caps && (caps.wMid == 0x054Cu);       // Sony Interactive Entertainment (DS4 / DualSense)
-            const bool is_nintendo = has_caps && (caps.wMid == 0x057Eu);  // Nintendo (Switch Pro / Joy-Con / Switch-mode pads)
-            const bool is_switch_wired_hid =
-                has_caps && caps.wNumButtons == 14u &&
-                (caps.wMid == 0x0E6Fu || caps.wMid == 0x0F0Du || caps.wMid == 0x20D6u);  // PDP / HORI / PowerA Switch USB HID
-
-            const DWORD btn = ji.dwButtons;
-            // Reject uninitialized or noisy WinMM HID reports (e.g., Switch Pro over USB
-            // without the 0x80 handshake, which streams raw status packets as stuck/garbage bits).
-            if (std::popcount(static_cast<std::uint32_t>(btn)) >= 5) {
-                return out;
-            }
-            if (is_nintendo && ji.dwXpos == 0u && ji.dwYpos == 0u) {
-                return out;
-            }
-
-            // POV hat (hundredths of a degree; 65535 = centered)
-            if (ji.dwPOV != 65535u && ji.dwPOV <= 36000u) {
-                if (ji.dwPOV <= 4500u || ji.dwPOV >= 31500u) out.mask |= GP_UP;
-                if (ji.dwPOV >= 4500u && ji.dwPOV <= 13500u) out.mask |= GP_RIGHT;
-                if (ji.dwPOV >= 13500u && ji.dwPOV <= 22500u) out.mask |= GP_DOWN;
-                if (ji.dwPOV >= 22500u && ji.dwPOV <= 31500u) out.mask |= GP_LEFT;
-            }
-            // Left stick (respect reported axis caps; default 0..65535, center ~32768)
-            if (!has_caps || caps.wNumAxes >= 2) {
-                const DWORD xmin = (has_caps && caps.wXmax > caps.wXmin) ? caps.wXmin : 0u;
-                const DWORD xmax = (has_caps && caps.wXmax > caps.wXmin) ? caps.wXmax : 65535u;
-                const DWORD ymin = (has_caps && caps.wYmax > caps.wYmin) ? caps.wYmin : 0u;
-                const DWORD ymax = (has_caps && caps.wYmax > caps.wYmin) ? caps.wYmax : 65535u;
-                const DWORD xlo = xmin + static_cast<DWORD>((static_cast<std::uint64_t>(xmax - xmin) * 275u) / 1000u);
-                const DWORD xhi = xmin + static_cast<DWORD>((static_cast<std::uint64_t>(xmax - xmin) * 725u) / 1000u);
-                const DWORD ylo = ymin + static_cast<DWORD>((static_cast<std::uint64_t>(ymax - ymin) * 275u) / 1000u);
-                const DWORD yhi = ymin + static_cast<DWORD>((static_cast<std::uint64_t>(ymax - ymin) * 725u) / 1000u);
-                if (ji.dwYpos < ylo) out.mask |= GP_UP;
-                if (ji.dwYpos > yhi) out.mask |= GP_DOWN;
-                if (ji.dwXpos < xlo) out.mask |= GP_LEFT;
-                if (ji.dwXpos > xhi) out.mask |= GP_RIGHT;
-            }
-
-            if (out.is_sony) {
-                // DS4/DualSense Windows HID: bit0=Square, bit1=Cross, bit2=Circle, bit3=Triangle, bit4=L1, bit5=R1, bit9=Options
-                if (btn & (1u << 0)) out.mask |= GP_X;
-                if (btn & (1u << 1)) out.mask |= GP_A;
-                if (btn & (1u << 2)) out.mask |= GP_B;
-                if (btn & (1u << 3)) out.mask |= GP_Y;
-                if (btn & (1u << 4)) out.mask |= GP_LB;
-                if (btn & (1u << 5)) out.mask |= GP_RB;
-                if (btn & (1u << 9)) out.mask |= GP_START;
-            } else if (is_nintendo) {
-                // Nintendo Switch Pro Windows HID: bit0=B, bit1=A, bit2=Y, bit3=X, bit4=L, bit5=R, bit6=ZL, bit7=ZR, bit9=Plus(+)
-                if (btn & (1u << 0)) out.mask |= GP_B;
-                if (btn & (1u << 1)) out.mask |= GP_A;
-                if (btn & (1u << 2)) out.mask |= GP_Y;
-                if (btn & (1u << 3)) out.mask |= GP_X;
-                if (btn & (1u << 4)) out.mask |= GP_LB;
-                if (btn & (1u << 5)) out.mask |= GP_RB;
-                if (btn & (1u << 9)) out.mask |= GP_START;
-            } else if (is_switch_wired_hid) {
-                // Licensed Switch 14-button USB HID (PDP 0x0E6F / HORI 0x0F0D / PowerA 0x20D6):
-                // bit0=Y, bit1=B, bit2=A, bit3=X, bit4=L, bit5=R, bit6=ZL, bit7=ZR, bit8=Minus, bit9=Plus(+)
-                if (btn & (1u << 0)) out.mask |= GP_X;
-                if (btn & (1u << 1)) out.mask |= GP_B;
-                if (btn & (1u << 2)) out.mask |= GP_A;
-                if (btn & (1u << 3)) out.mask |= GP_Y;
-                if (btn & (1u << 4)) out.mask |= GP_LB;
-                if (btn & (1u << 5)) out.mask |= GP_RB;
-                if (btn & (1u << 9)) out.mask |= GP_START;
-            } else {
-                // Standard DirectInput pad: bit0=A, bit1=B, bit2=X, bit3=Y, bit4=LB, bit5=RB, bit7=Start
-                if (btn & (1u << 0)) out.mask |= GP_A;
-                if (btn & (1u << 1)) out.mask |= GP_B;
-                if (btn & (1u << 2)) out.mask |= GP_X;
-                if (btn & (1u << 3)) out.mask |= GP_Y;
-                if (btn & (1u << 4)) out.mask |= GP_LB;
-                if (btn & (1u << 5)) out.mask |= GP_RB;
-                if (btn & (1u << 7)) out.mask |= GP_START;
-            }
+        if (joyGetPosEx(static_cast<UINT>(s_winmm_slot), &ji) == JOYERR_NOERROR) {
+            decode_winmm(static_cast<UINT>(s_winmm_slot), ji, s_winmm_caps, s_winmm_has_caps);
             return out;
+        }
+        s_winmm_slot = -1;
+        s_winmm_has_caps = false;
+    }
+
+    const ULONGLONG now_ms = GetTickCount64();
+    if (now_ms - s_winmm_last_scan_ms >= 500ull) {
+        s_winmm_last_scan_ms = now_ms;
+        for (UINT id = 0; id < 16; ++id) {
+            JOYINFOEX ji{};
+            ji.dwSize = sizeof(ji);
+            ji.dwFlags = JOY_RETURNALL;
+            if (joyGetPosEx(id, &ji) == JOYERR_NOERROR) {
+                s_winmm_slot = static_cast<int>(id);
+                s_winmm_caps = {};
+                s_winmm_has_caps = (joyGetDevCapsW(id, &s_winmm_caps, sizeof(s_winmm_caps)) == JOYERR_NOERROR);
+                decode_winmm(id, ji, s_winmm_caps, s_winmm_has_caps);
+                return out;
+            }
         }
     }
     return out;
@@ -194,9 +222,9 @@ GamepadSample sample_system_gamepad() {
 
 namespace {
 bool is_navigable_hit_id(const std::string &id) {
-    if (id.empty()) return false;
+    if (LauncherApp::is_non_interactive_hit_id(id)) return false;
     if (id == "tb_min" || id == "tb_max" || id == "tb_close" ||
-        id == "win_min" || id == "win_close" || id == "lightbox_close") return false;
+        id == "win_min" || id == "win_close") return false;
     if (id.size() >= 7 && id.compare(id.size() - 7, 7, "_scroll") == 0) return false;
     return true;
 }
@@ -235,7 +263,7 @@ void LauncherApp::ensure_valid_focus() {
 }
 
 void LauncherApp::gamepad_switch_page(int delta) {
-    if (!lightbox_image_.empty()) return;
+    if (any_modal_open() || page_ == Page::SetupWizard || updates_page_active_) return;
     gamepad_nav_active_ = true;
     if (page_ == Page::Trilogy) {
         int cur_idx = static_cast<int>(active_game_);
@@ -248,12 +276,15 @@ void LauncherApp::gamepad_switch_page(int delta) {
         return;
     }
     if (page_ == Page::Library) return;
-    // Cycle only the valid per-game hub sidebar tabs (respecting [BETA] visibility for Co-op)
+    // Cycle only the valid per-game hub sidebar tabs (respecting [BETA] visibility for Tools & Co-op)
     std::vector<Page> sidebar_pages = {
         Page::Home, Page::Settings, Page::Trophies, Page::CardAlbum,
-        Page::SavesMedia, Page::Tools
+        Page::SavesMedia
     };
-    if (global_cfg_.experimental_beta) sidebar_pages.push_back(Page::Coop);
+    if (global_cfg_.experimental_beta) {
+        sidebar_pages.push_back(Page::Tools);
+        sidebar_pages.push_back(Page::Coop);
+    }
     sidebar_pages.push_back(Page::RingDojo);
     const int kTabCount = static_cast<int>(sidebar_pages.size());
     int cur_idx = 0;
@@ -284,6 +315,11 @@ void LauncherApp::gamepad_navigate(int dx, int dy) {
     if (dx == 0 && dy == 0) return;
     if (!lightbox_image_.empty()) return;
     gamepad_nav_active_ = true;
+    if (reader_open_ && dx != 0 && dy == 0) {
+        reader_turn_page(dx);
+        audio_.play(SoundCue::PageTurn);
+        return;
+    }
     ensure_valid_focus();
 
     const HitRegion *cur = nullptr;
@@ -306,7 +342,9 @@ void LauncherApp::gamepad_navigate(int dx, int dy) {
     // Horizontal input on a focused slider adjusts its value directly
     if (dx != 0 && dy == 0 && cur->is_slider && cur->on_drag) {
         const float scale_step = (active_game_ == GameId::Koudelka) ? (1.0f / 7.0f) : (1.0f / 11.0f);
-        const float step = (cur->id == "set_scale") ? scale_step : 0.05f;
+        const float step = (cur->id == "set_scale") ? scale_step
+                         : (cur->id == "set_mvol" && state_.settings.volume_boost) ? 0.025f
+                         : 0.05f;
         const float next_val = std::clamp(cur->slider_val + static_cast<float>(dx) * step, 0.0f, 1.0f);
         auto fn = cur->on_drag;
         fn(next_val);
@@ -349,14 +387,29 @@ void LauncherApp::gamepad_navigate(int dx, int dy) {
     // No neighbor in direction: scroll active scrollable page if vertical input
     if (dy != 0) {
         const float step = dy > 0 ? 72.0f : -72.0f;
-        if (page_ == Page::Settings) {
+        if (credit_proof_open_) {
+            credit_proof_scroll_ = std::clamp(credit_proof_scroll_ + step, 0.0f, credit_proof_max_scroll_);
+        } else if (page_ == Page::Settings) {
             settings_scroll_ = std::clamp(settings_scroll_ + step, 0.0f, settings_max_scroll_);
         } else if (page_ == Page::Trophies) {
-            trophy_scroll_ = std::max(0, trophy_scroll_ + (dy > 0 ? 2 : -2));
+            if (archives_subtab_ == 1) media_scroll_ = std::clamp(media_scroll_ + step, 0.0f, media_max_scroll_);
+            else trophy_scroll_ = std::max(0, trophy_scroll_ + (dy > 0 ? 2 : -2));
         } else if (page_ == Page::SavesMedia) {
             media_scroll_ = std::clamp(media_scroll_ + step, 0.0f, media_max_scroll_);
         } else if (page_ == Page::Tools && tools_subtab_ == 1) {
             tools_mods_scroll_ = std::clamp(tools_mods_scroll_ + step, 0.0f, tools_mods_max_scroll_);
+        } else if (page_ == Page::Library) {
+            library_scroll_ = std::clamp(library_scroll_ + step, 0.0f, library_max_scroll_);
+        } else if (page_ == Page::Links && links_subtab_ == 1) {
+            credits_scroll_ = std::clamp(credits_scroll_ + step, 0.0f, credits_max_scroll_);
+        } else if (page_ == Page::Links) {
+            links_scroll_ = std::clamp(links_scroll_ + step, 0.0f, links_max_scroll_);
+        } else if (page_ == Page::CardAlbum && card_inspect_id_.empty()) {
+            if (card_view_mode_ == 0) {
+                card_binder_spread_ = std::clamp(card_binder_spread_ + (dy > 0 ? 1 : -1), 0, card_binder_max_spread_);
+            } else if (card_view_mode_ == 1) {
+                card_deck_scroll_ = std::clamp(card_deck_scroll_ + step, 0.0f, card_deck_max_scroll_);
+            }
         }
     }
 }
@@ -375,64 +428,27 @@ bool LauncherApp::gamepad_activate() {
         if (h.id == focused_id_) { matched = h; found = true; break; }
     }
     if (!found || !matched.on_click) return false;
-    const bool silent_click = (matched.id == "home_play" || matched.id == "home_continue" ||
+    const bool silent_click = (LauncherApp::is_non_interactive_hit_id(matched.id) ||
+                               matched.id == "home_play" || matched.id == "home_continue" ||
                                matched.id.rfind("play_slot_", 0) == 0 || matched.id.rfind("nav_", 0) == 0 ||
                                matched.id.rfind("trilogy_card_", 0) == 0);
-    if (!silent_click) audio_.play(SoundCue::Click);
+    const std::uint64_t seq_before = audio_.play_seq();
     matched.on_click();
+    if (!silent_click && audio_.play_seq() == seq_before) audio_.play(SoundCue::Click);
     return true;
 }
 
 void LauncherApp::gamepad_back() {
     gamepad_nav_active_ = true;
-    {
-        std::lock_guard<std::mutex> lk(quick_upd_mu_);
-        if (quick_upd_open_) {
-            if (!quick_upd_running_) {
-                quick_upd_open_ = false;
-                audio_.play(SoundCue::Click);
-            }
-            return;
-        }
-    }
-    {
-        std::lock_guard<std::mutex> lk(bug_mu_);
-        if (bug_modal_open_) {
-            if (!bug_running_) {
-                bug_modal_open_ = false;
-                audio_.play(SoundCue::Click);
-            }
-            return;
-        }
-    }
-    if (lang_popup_open_) {
-        lang_popup_open_ = false;
-        audio_.play(SoundCue::Click);
-        return;
-    }
-    if (launcher_settings_open_) {
-        launcher_settings_open_ = false;
-        audio_.play(SoundCue::Click);
-        return;
-    }
-    if (credit_proof_open_) {
-        credit_proof_open_ = false;
-        audio_.play(SoundCue::Click);
-        return;
-    }
-    if (credits_rules_open_) {
-        credits_rules_open_ = false;
-        audio_.play(SoundCue::Click);
-        return;
-    }
-    if (!lightbox_image_.empty()) {
-        lightbox_image_.clear();
-        audio_.play(SoundCue::Click);
-        return;
-    }
     if (reader_open_) {
         close_library_reader();
-        audio_.play(SoundCue::Click);
+        audio_.play(SoundCue::Back);
+        return;
+    }
+    if (card_packs_modal_open_) {
+        card_packs_modal_open_ = false;
+        card_packs_edit_field_ = 0;
+        audio_.play(SoundCue::Back);
         return;
     }
     if (card_rules_open_) {
@@ -441,12 +457,73 @@ void LauncherApp::gamepad_back() {
             card_collection_.duel_rules_seen = true;
             card_collection_.save();
         }
-        audio_.play(SoundCue::Click);
+        audio_.play(SoundCue::Back);
         return;
     }
     if (!card_inspect_id_.empty()) {
         card_inspect_id_.clear();
-        audio_.play(SoundCue::Click);
+        audio_.play(SoundCue::Back);
+        return;
+    }
+    if (!lightbox_image_.empty()) {
+        lightbox_image_.clear();
+        audio_.play(SoundCue::Back);
+        return;
+    }
+    if (lang_popup_open_) {
+        lang_popup_open_ = false;
+        audio_.play(SoundCue::Back);
+        return;
+    }
+    if (credit_proof_open_) {
+        credit_proof_open_ = false;
+        audio_.play(SoundCue::Back);
+        return;
+    }
+    if (credits_rules_open_) {
+        credits_rules_open_ = false;
+        audio_.play(SoundCue::Back);
+        return;
+    }
+    {
+        std::lock_guard<std::mutex> lk(bug_mu_);
+        if (bug_modal_open_) {
+            if (!bug_running_) {
+                bug_modal_open_ = false;
+                audio_.play(SoundCue::Back);
+            }
+            return;
+        }
+    }
+    {
+        std::lock_guard<std::mutex> lk(quick_upd_mu_);
+        if (quick_upd_open_) {
+            if (!quick_upd_running_) {
+                quick_upd_open_ = false;
+                audio_.play(SoundCue::Back);
+            }
+            return;
+        }
+    }
+    if (dev_branch_modal_step_ > 0) {
+        dev_branch_modal_step_ = 0;
+        dev_branch_pending_.clear();
+        audio_.play(SoundCue::Back);
+        return;
+    }
+    if (launcher_settings_open_) {
+        launcher_settings_open_ = false;
+        audio_.play(SoundCue::Back);
+        return;
+    }
+    if (updates_page_active_) {
+        updates_page_active_ = false;
+        audio_.play(SoundCue::Back);
+        return;
+    }
+    if (mc_armed_delete_idx_ >= 0) {
+        mc_armed_delete_idx_ = -1;
+        audio_.play(SoundCue::Back);
         return;
     }
     if (page_ == Page::Library) {
@@ -472,7 +549,7 @@ void LauncherApp::gamepad_back() {
     }
     if (armed_delete_slot_ >= 0) {
         armed_delete_slot_ = -1;
-        audio_.play(SoundCue::Click);
+        audio_.play(SoundCue::Back);
         return;
     }
     if (page_ == Page::Home) {
@@ -497,7 +574,10 @@ bool LauncherApp::handle_card_duel_gamepad(std::uint32_t pressed, int dx, int dy
     if (page_ != Page::CardAlbum || card_view_mode_ != 2) return false;
     gamepad_nav_active_ = true;
 
-    // 1. Rules Grimoire Modal open -> A / B / Start closes it and begins Mulligan!
+    // 1. Rules Grimoire Modal / Card Packs Modal open -> let standard modal nav handle Card Packs; A / B / Start closes Rules!
+    if (card_packs_modal_open_) {
+        return false;
+    }
     if (card_rules_open_) {
         if (pressed & (GP_A | GP_B | GP_START)) {
             card_rules_open_ = false;
@@ -532,6 +612,17 @@ bool LauncherApp::handle_card_duel_gamepad(std::uint32_t pressed, int dx, int dy
             duel_gp_hand_idx_ = 0;
             duel_gp_zone_ = 0;
             audio_.play(SoundCue::CardSlam);
+            return true;
+        }
+        if (pressed & GP_B) {
+            audio_.stop_sfx();
+            if (npc_duel_mode_) {
+                if (hwnd_) PostMessageW(hwnd_, WM_CLOSE, 0, 0);
+            } else {
+                card_view_mode_ = 0;
+                sync_card_music(false);
+            }
+            audio_.play(SoundCue::Back);
             return true;
         }
         return true;
@@ -644,6 +735,17 @@ bool LauncherApp::handle_card_duel_gamepad(std::uint32_t pressed, int dx, int dy
                         return true;
                     }
                 }
+            }
+            if (pressed & GP_B) {
+                audio_.stop_sfx();
+                if (npc_duel_mode_) {
+                    if (hwnd_) PostMessageW(hwnd_, WM_CLOSE, 0, 0);
+                } else {
+                    card_view_mode_ = 0;
+                    sync_card_music(false);
+                }
+                audio_.play(SoundCue::Back);
+                return true;
             }
         } else {
             // Pillar 1..5 Targeting Mode
@@ -767,22 +869,11 @@ void LauncherApp::poll_gamepad() {
                 dirty = true;
             }
         } else if (pressed & GP_B) {
-            if (dev_branch_modal_step_ > 0) {
-                dev_branch_modal_step_ = 0;
-                dev_branch_pending_.clear();
-                audio_.play(SoundCue::Click);
-            } else if (lang_popup_open_) {
-                lang_popup_open_ = false;
-                audio_.play(SoundCue::Click);
-            } else if (launcher_settings_open_) {
-                launcher_settings_open_ = false;
-                audio_.play(SoundCue::Click);
-            } else {
-                gamepad_back();
-            }
+            gamepad_back();
             gp_action_cooldown_until_ = time_sec_ + 0.20f;
             dirty = true;
         } else if (pressed & GP_START) {
+            if (any_modal_open()) return;
             gamepad_nav_active_ = true;
             if (page_ == Page::Trilogy) {
                 if (gamepad_activate()) {
@@ -796,6 +887,7 @@ void LauncherApp::poll_gamepad() {
                 dirty = true;
             }
         } else if (pressed & GP_Y) {
+            if (any_modal_open() && !lang_popup_open_) return;
             gamepad_nav_active_ = true;
             if (page_ == Page::Trilogy || lang_popup_open_) {
                 nocturne::i18n::reload();
@@ -804,7 +896,7 @@ void LauncherApp::poll_gamepad() {
                 focused_id_.clear();
                 audio_.play(SoundCue::TabSwitch);
                 dirty = true;
-            } else if (page_ == Page::SavesMedia) {
+            } else if (page_ == Page::SavesMedia && global_cfg_.experimental_beta) {
                 saves_subtab_ = 1 - saves_subtab_;
                 media_scroll_ = 0.0f;
                 armed_delete_slot_ = -1;
@@ -812,7 +904,7 @@ void LauncherApp::poll_gamepad() {
                 audio_.play(SoundCue::TabSwitch);
                 dirty = true;
             } else if (page_ == Page::Tools) {
-                tools_subtab_ = (tools_subtab_ + 1) % 3;
+                tools_subtab_ = global_cfg_.experimental_beta ? (1 - tools_subtab_) : 0;
                 focused_id_.clear();
                 audio_.play(SoundCue::TabSwitch);
                 dirty = true;
@@ -823,9 +915,10 @@ void LauncherApp::poll_gamepad() {
                 dirty = true;
             }
         } else if (pressed & GP_X) {
+            if (any_modal_open()) return;
             gamepad_nav_active_ = true;
             if (page_ == Page::Tools && tools_subtab_ == 1) {
-                packs_view_mode_ = (packs_view_mode_ + 1) % 4;
+                packs_view_mode_ = (packs_view_mode_ + 1) % 5;
                 tools_mods_scroll_ = 0.0f;
                 config_mod_index_ = -1;
                 focused_id_.clear();

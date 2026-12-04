@@ -404,6 +404,27 @@ LauncherPaths resolve_paths(const std::filesystem::path &root_dir, GameId game) 
     return p;
 }
 
+void migrate_legacy_engine_binaries(const std::filesystem::path &root_dir) {
+    std::error_code ec;
+    const std::filesystem::path eng = root_dir / "engine";
+    if (!std::filesystem::is_directory(eng, ec)) return;
+    static constexpr const char *kPairs[3][2] = {
+        {"nocturne_ps2.exe", "nfg_ps2.exe"},
+        {"nocturne_psx.exe", "nfg_psx.exe"},
+        {"nocturne_texconv.exe", "nfg_texconv.exe"},
+    };
+    for (const auto &pair : kPairs) {
+        const std::filesystem::path legacy = eng / pair[0];
+        const std::filesystem::path modern = eng / pair[1];
+        if (!std::filesystem::is_regular_file(legacy, ec)) continue;
+        if (!std::filesystem::is_regular_file(modern, ec)) {
+            std::filesystem::rename(legacy, modern, ec);
+        } else {
+            std::filesystem::remove(legacy, ec);
+        }
+    }
+}
+
 GlobalLauncherConfig load_global_config(const std::filesystem::path &root_dir) {
     GlobalLauncherConfig cfg;
     bool channel_set = false;
@@ -623,6 +644,63 @@ UpdateCheckResult parse_update_check_json(const std::string &json) {
     return r;
 }
 
+namespace {
+std::string upsert_ini_settings_batch(const std::string &text,
+                                      const std::vector<std::pair<std::string, std::string>> &updates) {
+    std::unordered_map<std::string, std::size_t> key_index;
+    key_index.reserve(updates.size() * 2 + 8);
+    for (std::size_t i = 0; i < updates.size(); ++i) {
+        key_index[to_lower(updates[i].first)] = i;
+    }
+    std::vector<bool> replaced(updates.size(), false);
+    std::string out;
+    out.reserve(text.size() + updates.size() * 24 + 32);
+    std::size_t pos = 0;
+    while (pos < text.size()) {
+        const std::size_t nl = text.find('\n', pos);
+        const bool has_nl = (nl != std::string::npos);
+        std::string line = has_nl ? text.substr(pos, nl - pos) : text.substr(pos);
+        const bool has_cr = !line.empty() && line.back() == '\r';
+        if (has_cr) line.pop_back();
+
+        const std::string t = trim(line);
+        std::size_t match_idx = static_cast<std::size_t>(-1);
+        if (!t.empty() && t[0] != '#' && t[0] != ';') {
+            const std::size_t eq = t.find('=');
+            if (eq != std::string::npos) {
+                auto it = key_index.find(to_lower(trim(t.substr(0, eq))));
+                if (it != key_index.end()) match_idx = it->second;
+            }
+        }
+        if (match_idx != static_cast<std::size_t>(-1)) {
+            if (!replaced[match_idx]) {
+                out += updates[match_idx].first;
+                out += " = ";
+                out += updates[match_idx].second;
+                if (has_cr) out.push_back('\r');
+                if (has_nl) out.push_back('\n');
+                replaced[match_idx] = true;
+            }
+        } else {
+            out += line;
+            if (has_cr) out.push_back('\r');
+            if (has_nl) out.push_back('\n');
+        }
+        if (!has_nl) break;
+        pos = nl + 1;
+    }
+    for (std::size_t i = 0; i < updates.size(); ++i) {
+        if (replaced[i]) continue;
+        if (!out.empty() && out.back() != '\n') out.push_back('\n');
+        out += updates[i].first;
+        out += " = ";
+        out += updates[i].second;
+        out.push_back('\n');
+    }
+    return out;
+}
+}  // namespace
+
 std::string upsert_ini_setting(const std::string &text, const std::string &key, const std::string &value) {
     const std::string lower_key = to_lower(key);
     const std::string replacement = key + " = " + value;
@@ -792,6 +870,11 @@ Settings load_settings(const std::filesystem::path &keys_ini_path) {
         else if (k == "title_perf") s.title_perf = parse_bool(v, false);
         else if (k == "renderer") s.renderer = (vl == "sw" || vl == "cpu" || vl == "0") ? 0 : 1;
         else if (k == "pgxp") s.pgxp = parse_bool(v, false);
+        else if (k == "kdl_cpu_clock") {
+            if (vl == "2x" || vl == "1" || vl == "smooth") s.kdl_cpu_clock = 1;
+            else if (vl == "4x" || vl == "2" || vl == "ultra") s.kdl_cpu_clock = 2;
+            else s.kdl_cpu_clock = 0;
+        }
         else if (k == "kdl_pad_modern") s.kdl_pad_modern = parse_bool(v, false);
         else if (k == "filter_3d") {
             if (vl == "nearest" || vl == "0") s.filter_3d = 0;
@@ -872,10 +955,12 @@ Settings load_settings(const std::filesystem::path &keys_ini_path) {
 }
 
 bool save_settings(const std::filesystem::path &keys_ini_path, const Settings &s) {
-    std::string text = read_text_file(keys_ini_path);
-    if (text.empty()) text = default_keys_ini_template();
+    const std::string orig_text = read_text_file(keys_ini_path);
+    const std::string base_text = orig_text.empty() ? default_keys_ini_template() : orig_text;
     static const char *const kAspectWords[7] = {"4:3", "16:9", "stretch", "auto", "16:10", "21:9", "32:9"};
-    const auto set = [&](const char *k, const std::string &val) { text = upsert_ini_setting(text, k, val); };
+    std::vector<std::pair<std::string, std::string>> pairs;
+    pairs.reserve(72);
+    const auto set = [&](const char *k, std::string val) { pairs.emplace_back(k, std::move(val)); };
 
     set("settings_schema", "2");
     set("scale", std::to_string(std::clamp(s.scale, 1, 64)));
@@ -903,6 +988,10 @@ bool save_settings(const std::filesystem::path &keys_ini_path, const Settings &s
     set("title_perf", s.title_perf ? "on" : "off");
     set("renderer", s.renderer == 0 ? "cpu" : "d3d11");
     set("pgxp", s.pgxp ? "on" : "off");
+    {
+        static const char *const kClockKeys[3] = {"1x", "2x", "4x"};
+        set("kdl_cpu_clock", kClockKeys[std::clamp(s.kdl_cpu_clock, 0, 2)]);
+    }
     set("kdl_pad_modern", s.kdl_pad_modern ? "on" : "off");
     set("filter_3d", s.filter_3d == 0 ? "nearest" : (s.filter_3d == 1 ? "bilinear" : "sharp"));
     set("vram_budget", std::to_string(std::clamp(s.vram_budget, 0, 8192)));
@@ -971,6 +1060,12 @@ bool save_settings(const std::filesystem::path &keys_ini_path, const Settings &s
     set("launcher_hero_screenshot", s.launcher_hero_screenshot ? "on" : "off");
     set("launcher_fullscreen", s.launcher_fullscreen ? "on" : "off");
     set("cover_mode", (s.cover_mode == "auto") ? "auto" : "crest");
+
+    const std::string text = upsert_ini_settings_batch(base_text, pairs);
+    std::error_code ec;
+    if (!orig_text.empty() && text == orig_text && std::filesystem::is_regular_file(keys_ini_path, ec)) {
+        return true;
+    }
     return write_text_atomic(keys_ini_path, text);
 }
 
@@ -1102,7 +1197,7 @@ void load_trophies(LauncherState &state) {
     }
 }
 
-void load_save_slots(LauncherState &state) {
+void load_save_slots(LauncherState &state, bool load_thumbnails) {
     state.occupied_slots = 0;
     state.latest_slot = -1;
     std::filesystem::file_time_type latest_time{};
@@ -1159,26 +1254,28 @@ void load_save_slots(LauncherState &state) {
                 }
             }
 
-            std::ifstream tf(thumb_path, std::ios::binary);
-            if (tf) {
-                std::vector<std::uint8_t> raw((std::istreambuf_iterator<char>(tf)), std::istreambuf_iterator<char>());
-                static constexpr char kMagic[8] = {'P', 'S', '2', 'T', 'H', 'B', '1', 0};
-                if (raw.size() >= 16 && std::memcmp(raw.data(), kMagic, 8) == 0) {
-                    std::uint32_t tw = 0, th = 0;
-                    std::memcpy(&tw, raw.data() + 8, 4);
-                    std::memcpy(&th, raw.data() + 12, 4);
-                    if (tw > 0 && th > 0 && tw <= 512 && th <= 512 &&
-                        raw.size() >= 16u + static_cast<std::size_t>(tw) * th * 3u) {
-                        slot.has_thumb = true;
-                        slot.thumb_w = static_cast<int>(tw);
-                        slot.thumb_h = static_cast<int>(th);
-                        slot.thumb_bgra.resize(static_cast<std::size_t>(tw) * th);
-                        const std::uint8_t *src = raw.data() + 16;
-                        for (std::size_t i = 0; i < slot.thumb_bgra.size(); ++i) {
-                            const std::uint32_t r = src[i * 3 + 0];
-                            const std::uint32_t g = src[i * 3 + 1];
-                            const std::uint32_t b = src[i * 3 + 2];
-                            slot.thumb_bgra[i] = b | (g << 8) | (r << 16) | 0xFF000000u;
+            if (load_thumbnails) {
+                std::ifstream tf(thumb_path, std::ios::binary);
+                if (tf) {
+                    std::vector<std::uint8_t> raw((std::istreambuf_iterator<char>(tf)), std::istreambuf_iterator<char>());
+                    static constexpr char kMagic[8] = {'P', 'S', '2', 'T', 'H', 'B', '1', 0};
+                    if (raw.size() >= 16 && std::memcmp(raw.data(), kMagic, 8) == 0) {
+                        std::uint32_t tw = 0, th = 0;
+                        std::memcpy(&tw, raw.data() + 8, 4);
+                        std::memcpy(&th, raw.data() + 12, 4);
+                        if (tw > 0 && th > 0 && tw <= 512 && th <= 512 &&
+                            raw.size() >= 16u + static_cast<std::size_t>(tw) * th * 3u) {
+                            slot.has_thumb = true;
+                            slot.thumb_w = static_cast<int>(tw);
+                            slot.thumb_h = static_cast<int>(th);
+                            slot.thumb_bgra.resize(static_cast<std::size_t>(tw) * th);
+                            const std::uint8_t *src = raw.data() + 16;
+                            for (std::size_t i = 0; i < slot.thumb_bgra.size(); ++i) {
+                                const std::uint32_t r = src[i * 3 + 0];
+                                const std::uint32_t g = src[i * 3 + 1];
+                                const std::uint32_t b = src[i * 3 + 2];
+                                slot.thumb_bgra[i] = b | (g << 8) | (r << 16) | 0xFF000000u;
+                            }
                         }
                     }
                 }
@@ -1236,23 +1333,168 @@ void load_screenshots(LauncherState &state) {
     }
 }
 
-void load_dc_upgrade_status(const std::filesystem::path &game_dir, bool &upgraded, std::string &edition) {
-    upgraded = false;
-    edition.clear();
-    const std::string text = read_text_file(game_dir / "dc_upgrade.json");
-    if (text.empty()) return;
-    if (text.find("\"installed\"") == std::string::npos || text.find("true") == std::string::npos) return;
-    upgraded = true;
-    const std::size_t ek = text.find("\"edition\"");
-    if (ek != std::string::npos) {
-        const std::size_t col = text.find(':', ek + 9);
-        const std::size_t q1 = (col != std::string::npos) ? text.find('"', col + 1) : std::string::npos;
-        const std::size_t q2 = (q1 != std::string::npos) ? text.find('"', q1 + 1) : std::string::npos;
-        if (q1 != std::string::npos && q2 != std::string::npos && q2 > q1 + 1) {
-            edition = to_lower(text.substr(q1 + 1, q2 - q1 - 1));
+std::string detect_covenant_base_serial(const std::filesystem::path &game_dir) {
+    const std::filesystem::path candidates[] = {
+        game_dir / "disc1_files" / "layer0" / "SYSTEM.CNF",
+        game_dir / "disc1_files" / "SYSTEM.CNF",
+        game_dir / "disc" / "SYSTEM.CNF",
+    };
+    for (const auto &cnf : candidates) {
+        const std::string raw = read_text_file(cnf);
+        if (raw.empty()) continue;
+        std::string up = raw;
+        for (char &ch : up) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+        for (std::size_t i = 0; i + 11 <= up.size(); ++i) {
+            const bool alpha4 = std::isalpha(static_cast<unsigned char>(up[i])) &&
+                                std::isalpha(static_cast<unsigned char>(up[i + 1])) &&
+                                std::isalpha(static_cast<unsigned char>(up[i + 2])) &&
+                                std::isalpha(static_cast<unsigned char>(up[i + 3]));
+            const bool sep = (up[i + 4] == '_' || up[i + 4] == '-');
+            const bool dig3 = std::isdigit(static_cast<unsigned char>(up[i + 5])) &&
+                              std::isdigit(static_cast<unsigned char>(up[i + 6])) &&
+                              std::isdigit(static_cast<unsigned char>(up[i + 7]));
+            const bool dot = (up[i + 8] == '.');
+            const bool dig2 = std::isdigit(static_cast<unsigned char>(up[i + 9])) &&
+                              std::isdigit(static_cast<unsigned char>(up[i + 10]));
+            if (alpha4 && sep && dig3 && dot && dig2) {
+                std::string ser = up.substr(i, 11);
+                ser[4] = '_';
+                return ser;
+            }
         }
     }
-    if (edition.empty()) edition = "regular";
+    return {};
+}
+
+static std::string extract_json_str_simple(const std::string &text, const char *key) {
+    const std::string needle = std::string("\"") + key + "\"";
+    std::size_t pos = text.find(needle);
+    if (pos == std::string::npos) return {};
+    const std::size_t col = text.find(':', pos + needle.size());
+    if (col == std::string::npos) return {};
+    const std::size_t q1 = text.find('"', col + 1);
+    if (q1 == std::string::npos) return {};
+    const std::size_t q2 = text.find('"', q1 + 1);
+    if (q2 == std::string::npos) return {};
+    return text.substr(q1 + 1, q2 - q1 - 1);
+}
+
+static bool json_bool_is_true(const std::string &text, const char *key) {
+    const std::string needle = std::string("\"") + key + "\"";
+    const std::size_t pos = text.find(needle);
+    if (pos == std::string::npos) return false;
+    const std::size_t col = text.find(':', pos + needle.size());
+    if (col == std::string::npos) return false;
+    std::size_t p = col + 1;
+    while (p < text.size() && (text[p] == ' ' || text[p] == '\t')) ++p;
+    return text.compare(p, 4, "true") == 0;
+}
+
+void load_dc_upgrade_status(const std::filesystem::path &game_dir, bool &upgraded, std::string &edition,
+                            bool *out_pack_v2, bool *out_has_regular, bool *out_has_undub) {
+    upgraded = false;
+    edition.clear();
+    if (out_pack_v2) *out_pack_v2 = false;
+    if (out_has_regular) *out_has_regular = false;
+    if (out_has_undub) *out_has_undub = false;
+
+    std::error_code ec;
+    const std::string text = read_text_file(game_dir / "dc_upgrade.json");
+    if (!text.empty()) {
+        const std::string fmt = to_lower(extract_json_str_simple(text, "pack_format"));
+        const bool pack_v2 = (fmt == "dc_pack_v2");
+        if (out_pack_v2) *out_pack_v2 = pack_v2;
+        if (pack_v2) {
+            const std::size_t av = text.find("\"available_editions\"");
+            std::string av_slice;
+            if (av != std::string::npos) {
+                const std::size_t lb = text.find('[', av);
+                const std::size_t rb = (lb != std::string::npos) ? text.find(']', lb) : std::string::npos;
+                if (lb != std::string::npos && rb != std::string::npos) {
+                    av_slice = to_lower(text.substr(lb, rb - lb + 1));
+                }
+            }
+            const bool has_reg = std::filesystem::is_regular_file(game_dir / "dc_pack" / "regular" / "disc1_manifest.tsv", ec) ||
+                                 (av_slice.find("\"regular\"") != std::string::npos);
+            const bool has_und = std::filesystem::is_regular_file(game_dir / "dc_pack" / "undub" / "disc1_manifest.tsv", ec) ||
+                                 (av_slice.find("\"undub\"") != std::string::npos);
+            if (out_has_regular) *out_has_regular = has_reg;
+            if (out_has_undub) *out_has_undub = has_und;
+        }
+        edition = to_lower(extract_json_str_simple(text, "edition"));
+        const bool is_installed = json_bool_is_true(text, "installed");
+        if (is_installed && edition != "off") {
+            upgraded = true;
+            if (edition.empty()) edition = "regular";
+        }
+        return;
+    }
+
+    const std::string ser = detect_covenant_base_serial(game_dir);
+    if (ser == "SLPS_732.14" || ser == "SLPS_732.15" ||
+        ser == "SLPM_732.14" || ser == "SLPM_732.15" || ser == "SLPM_658.88") {
+        upgraded = true;
+        edition = "jp_native";
+    }
+}
+
+bool switch_dc_pack_edition(const std::filesystem::path &game_dir, const std::string &new_edition) {
+    const std::string ed = to_lower(new_edition);
+    if (ed != "regular" && ed != "undub" && ed != "off") return false;
+    const std::filesystem::path json_path = game_dir / "dc_upgrade.json";
+    std::string text = read_text_file(json_path);
+    if (text.empty() || text.find("dc_pack_v2") == std::string::npos) return false;
+    std::error_code ec;
+    if (ed != "off") {
+        const bool disk_ok = std::filesystem::is_regular_file(game_dir / "dc_pack" / ed / "disc1_manifest.tsv", ec);
+        const bool list_ok = (text.find(std::string("\"") + ed + "\"") != std::string::npos);
+        if (!disk_ok && !list_ok) return false;
+    }
+
+    auto replace_str_field = [&](const std::string &key, const std::string &val) -> bool {
+        const std::string needle = std::string("\"") + key + "\"";
+        const std::size_t pos = text.find(needle);
+        if (pos == std::string::npos) return false;
+        const std::size_t col = text.find(':', pos + needle.size());
+        const std::size_t q1 = (col != std::string::npos) ? text.find('"', col + 1) : std::string::npos;
+        const std::size_t q2 = (q1 != std::string::npos) ? text.find('"', q1 + 1) : std::string::npos;
+        if (q1 == std::string::npos || q2 == std::string::npos) return false;
+        text.replace(q1 + 1, q2 - q1 - 1, val);
+        return true;
+    };
+    auto replace_bool_field = [&](const std::string &key, bool val) -> bool {
+        const std::string needle = std::string("\"") + key + "\"";
+        const std::size_t pos = text.find(needle);
+        if (pos == std::string::npos) return false;
+        const std::size_t col = text.find(':', pos + needle.size());
+        if (col == std::string::npos) return false;
+        std::size_t s = col + 1;
+        while (s < text.size() && (text[s] == ' ' || text[s] == '\t')) ++s;
+        std::size_t e = s;
+        while (e < text.size() && std::isalpha(static_cast<unsigned char>(text[e]))) ++e;
+        if (e <= s) return false;
+        text.replace(s, e - s, val ? "true" : "false");
+        return true;
+    };
+
+    if (!replace_str_field("edition", ed)) return false;
+    replace_bool_field("installed", ed != "off");
+
+    const std::filesystem::path tmp_path = game_dir / "dc_upgrade.json.tmp";
+    {
+        std::ofstream out(tmp_path, std::ios::binary | std::ios::trunc);
+        if (!out.is_open()) return false;
+        out.write(text.data(), static_cast<std::streamsize>(text.size()));
+        out.flush();
+        if (!out) return false;
+    }
+    std::filesystem::rename(tmp_path, json_path, ec);
+    if (ec) {
+        std::filesystem::copy_file(tmp_path, json_path, std::filesystem::copy_options::overwrite_existing, ec);
+        std::filesystem::remove(tmp_path, ec);
+        return !ec;
+    }
+    return true;
 }
 
 void evaluate_health(LauncherState &state) {
@@ -1260,10 +1502,16 @@ void evaluate_health(LauncherState &state) {
     std::error_code ec;
     const GameProfile &prof = game_profile(state.game_id);
     if (state.game_id == GameId::Covenant) {
-        load_dc_upgrade_status(state.paths.game_dir, state.dc_upgraded, state.dc_edition);
+        state.covenant_base_serial = detect_covenant_base_serial(state.paths.game_dir);
+        load_dc_upgrade_status(state.paths.game_dir, state.dc_upgraded, state.dc_edition,
+                               &state.dc_pack_v2, &state.dc_has_regular, &state.dc_has_undub);
     } else {
+        state.covenant_base_serial.clear();
         state.dc_upgraded = false;
         state.dc_edition.clear();
+        state.dc_pack_v2 = false;
+        state.dc_has_regular = false;
+        state.dc_has_undub = false;
     }
     const auto add = [&](const char *lbl, bool ok, const std::string &det) {
         state.health.push_back({lbl, det, ok});
@@ -1295,9 +1543,11 @@ void evaluate_health(LauncherState &state) {
 
     if (state.game_id == GameId::Covenant && state.dc_upgraded) {
         add("Director's Cut Upgrade", true,
-            state.dc_edition == "undub"
-                ? "Active — Director's Cut (UnDub: JP Voices / EN Subtitles)"
-                : "Active — Director's Cut (English Dub + Bonus Content)");
+            state.dc_edition == "jp_native"
+                ? "Active — Native Japanese Director's Cut"
+                : (state.dc_edition == "undub"
+                       ? "Active — Director's Cut (UnDub: JP Voices / EN Subtitles)"
+                       : "Active — Director's Cut (English Dub + Bonus Content)"));
     }
 
     const bool sdl_ok = std::filesystem::is_regular_file(state.paths.root_dir / "SDL2.dll", ec);
@@ -1437,7 +1687,7 @@ std::array<TrilogyCardSummary, static_cast<std::size_t>(GameId::Count)> load_tri
         tmp.settings = load_settings(tmp.paths.keys_ini);
         load_screenshots(tmp);
         load_trophies(tmp);
-        load_save_slots(tmp);
+        load_save_slots(tmp, false);
         load_playtime(tmp);
         load_mods(tmp);
 

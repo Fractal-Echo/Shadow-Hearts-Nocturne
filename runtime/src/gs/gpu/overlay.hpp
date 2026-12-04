@@ -32,6 +32,8 @@ std::uint32_t active_scale();
 std::uint32_t allocated_scale_limit();
 bool set_live_scale(std::uint32_t new_scale);
 double recent_submit_ms();
+bool half_res_postfx_active();
+std::uint32_t active_frame_latency();
 std::uint32_t max_safe_scale();
 std::uint64_t estimate_vram_bytes(std::uint32_t scale);
 std::string active_present_mode();

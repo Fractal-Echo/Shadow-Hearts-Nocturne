@@ -82,6 +82,7 @@ constexpr const char *kPsxVisualPresetKeys[5] = {
 struct PsxVideoExtras {
     bool hw_renderer = true;
     bool pgxp = false;
+    int kdl_cpu_clock = 0;        // [BETA] 0=1x Stock, 1=2x Smooth, 2=4x Ultra
     bool kdl_pad_modern = false;  // [BETA] Swaps Circle/Cross (Circle=Action, Cross=Cancel)
     bool vsync = false;   // false = DXGI ALLOW_TEARING unlocked FPS (safe on 30Hz TVs)
     int hdr_mode = 0;     // 0=Off, 1=Auto (Windows HDR), 2=On (scRGB R16G16B16A16F)
@@ -95,7 +96,7 @@ struct PsxVideoExtras {
     int scale = 1;        // 1..8 (1 = Native 1x stock)
     int bloom = 0;        // 0..100% Gothic Candlelight HDR Bloom
     bool fxaa = false;    // FXAA 3.11-Lite post-process anti-aliasing
-    int vignette = 0;     // 0..75% Filmic Gothic Vignette
+    int vignette = 0;     // 0..100% Filmic Gothic Vignette
     nocturne::hotkeys::HotkeyConfig hotkeys;
 };
 
@@ -130,6 +131,7 @@ constexpr const char *kPsxFilter3dKeys[3] = {
 inline void parse_psx_video_extras(const std::string &text, const keymap::Config &base_cfg, PsxVideoExtras &vex) {
     vex.hw_renderer = true;
     vex.pgxp = false;
+    vex.kdl_cpu_clock = 0;
     vex.vsync = false;
     vex.hdr_mode = 0;
     vex.hdr_peak_nits = 800;
@@ -167,6 +169,10 @@ inline void parse_psx_video_extras(const std::string &text, const keymap::Config
             vex.hw_renderer = !(v == "sw" || v == "cpu" || v == "0" || v == "false" || v == "software");
         } else if (k == "pgxp") {
             vex.pgxp = !(v == "0" || v == "off" || v == "false");
+        } else if (k == "kdl_cpu_clock") {
+            if (v == "2x" || v == "1" || v == "smooth") vex.kdl_cpu_clock = 1;
+            else if (v == "4x" || v == "2" || v == "ultra") vex.kdl_cpu_clock = 2;
+            else vex.kdl_cpu_clock = 0;
         } else if (k == "kdl_pad_modern") {
             vex.kdl_pad_modern = !(v == "0" || v == "off" || v == "false");
         } else if (k == "vsync") {
@@ -190,10 +196,10 @@ inline void parse_psx_video_extras(const std::string &text, const keymap::Config
             vex.fmv_sharpness = std::clamp(std::atoi(v.c_str()), 0, 100);
         } else if (k == "psx_bloom" || k == "bloom") {
             vex.bloom = std::clamp(std::atoi(v.c_str()), 0, 100);
-        } else if (k == "psx_fxaa" || k == "fxaa") {
-            vex.fxaa = (v == "1" || v == "on" || v == "true");
+        } else if (k == "psx_fxaa" || k == "fxaa" || k == "aa_mode") {
+            vex.fxaa = (v == "1" || v == "2" || v == "on" || v == "true" || v == "fast" || v == "quality" || v == "high");
         } else if (k == "psx_vignette" || k == "vignette") {
-            vex.vignette = std::clamp(std::atoi(v.c_str()), 0, 75);
+            vex.vignette = std::clamp(std::atoi(v.c_str()), 0, 100);
         } else if (k == "filter_3d") {
             if (v == "0" || v == "nearest") vex.filter_3d = 0;
             else if (v == "1" || v == "bilinear" || v == "linear") vex.filter_3d = 1;
@@ -246,64 +252,7 @@ inline std::vector<int> psx_visible_video_rows(bool beta_on) {
     return rows;
 }
 
-inline int psx_visible_tab_count(bool beta_on) noexcept {
-    return beta_on ? kPsxTabCount : (kPsxTabCount - 1);  // Hide MODS tab when Beta OFF
-}
-
-inline int psx_tab_row_count(int tab, int trophy_total = kPsxTrophiesRowCount, int mod_total = 0, bool beta_on = false) noexcept {
-    switch (tab) {
-    case 0: return beta_on ? kPsxVideoRowCount : (kPsxVideoRowCount - 5);  // Hide PGXP, HDR x3, FMV Enhancer when Beta OFF
-    case 1: return 6;                                   // Audio (+Volume Boost)
-    case 2: return 7;                                   // Save States + Photo Mode + Screenshot + Flush + Bug Snapshot
-    case 3: return kPsxControlsRowCount;                // Controls (scrollable)
-    case 4: return std::max(1, trophy_total);           // Trophies (scrollable)
-    case 5: return beta_on ? 8 : 5;                     // Disc & System (+Beta toggle; Turbo + Modern Pad only when Beta ON)
-    case 6: return std::max(1, mod_total);              // Gameplay Mods (scrollable)
-    default: return 8;
-    }
-}
-
-inline bool psx_tab_is_scrollable(int tab) noexcept {
-    return tab == 0 || tab == 3 || tab == 4 || tab == 6;
-}
-
-inline bool psx_row_is_stepper(int tab, int row, bool beta_on = false) noexcept {
-    if (tab == 0) return true;        // All Video rows support < / >
-    if (tab == 1) return true;        // All 5 Audio rows support < / >
-    if (tab == 2) return (row == 0);  // Active Save Slot
-    if (tab == 3) return false;       // Controls rows capture keys / reset defaults
-    if (tab == 4) return false;       // Trophies rows display trophy progress
-    if (tab == 5) return beta_on ? (row <= 5) : (row <= 2);  // Active Disc, Fast Disc, Beta toggle [, Turbo toggle, Turbo speed, Modern Pad]
-    return false;
-}
-
-struct PsxMenuLayout {
-    UiRect modal;
-    UiRect close_btn;
-    UiRect tabs[kPsxTabCount];
-    UiRect rows[kPsxMaxVisibleRows];
-    UiRect left_btn[kPsxMaxVisibleRows];
-    UiRect right_btn[kPsxMaxVisibleRows];
-    UiRect preview_card;
-    int tab_count = kPsxTabCount;
-    int row_count = 0;      // visible row count (<= kPsxMaxVisibleRows)
-    int total_rows = 0;     // total rows in this tab
-    int scroll_offset = 0;  // first visible row index
-};
-
-
-PsxMenuLayout compute_psx_menu_layout(int sw, int sh, int tab, int scroll_offset = 0,
-                                      int trophy_total = kPsxTrophiesRowCount, int mod_total = 0,
-                                      bool beta_on = false);
-
 std::string format_psx_disc_serial(const psx::Cdrom &cdrom);
-
-void draw_quick_menu_overlay(ui_draw::Surface &surf, int tab, int cursor, int scroll_offset,
-                             int hover_tab, int hover_row, bool hover_close, int capturing_key_row,
-                             const keymap::Config &cfg, const PsxVideoExtras &vex, const psx::System &sys,
-                             const psx::Gpu &gpu, bool turbo_toggle, const PsxSlotPreview &slot_prev,
-                             const psx_ach::Tracker &trophies, const std::vector<mod_engine::InstalledMod> &mods,
-                             const std::string &toast_msg, int mod_settings_idx = -1);
 
 const nocturne::build_stamp::HudBuildInfo &psx_hud_build_info();
 

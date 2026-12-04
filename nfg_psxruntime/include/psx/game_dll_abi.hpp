@@ -14,7 +14,7 @@
 
 namespace psx {
 
-inline constexpr std::uint32_t kPsxGameAbiVersion = 3u;
+inline constexpr std::uint32_t kPsxGameAbiVersion = 4u;
 
 struct PsxGameHost {
     std::uint32_t abi_version;
@@ -67,6 +67,7 @@ inline constexpr std::uint64_t psx_game_dll_layout() noexcept {
     mix(sizeof(Hardware));
     mix(sizeof(Cdrom));
     mix(sizeof(Bios));
+    mix(sizeof(pgxp::State));
     mix(sizeof(AotEntry));
     mix(sizeof(PsxGameHost));
     return h;

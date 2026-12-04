@@ -35,10 +35,8 @@ void LauncherApp::render_trophies(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
         const D2D1_RECT_F cr{cx0, cy0, cx0 + card_w, cy0 + card_h};
         const D2D1_ROUNDED_RECT crr = D2D1::RoundedRect(cr, 14.0f, 14.0f);
         fill_hgrad_rounded(rt, crr, pal.card_bg, lerp_col(pal.card_bg, pal.bg_bot, 0.45f));
-        ID2D1SolidColorBrush *b = nullptr;
-        if (SUCCEEDED(rt->CreateSolidColorBrush(with_a(pal.border_hi, 0.72f), &b)) && b) {
+        if (ID2D1SolidColorBrush *b = solid_brush(rt, with_a(pal.border_hi, 0.72f))) {
             rt->DrawRoundedRectangle(crr, b, 1.4f);
-            b->Release();
         }
         const float mcx = (cr.left + cr.right) * 0.5f;
         const float mcy = cr.top + 78.0f;
@@ -72,42 +70,56 @@ void LauncherApp::render_trophies(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
     }
 
     const int pct = tot > 0 ? (state_.trophies_unlocked * 100 / tot) : 0;
-    draw_text(rt, "Trophy Gallery", fmt_h1_, D2D1::RectF(x, y, x + 280, y + 30), pal.accent);
-    draw_text(rt, std::to_string(state_.trophies_unlocked) + " / " + std::to_string(tot) + " Unlocked  (" + std::to_string(pct) + "%)",
-              fmt_body_, D2D1::RectF(x + 186, y + 6, x + 440, y + 28), pal.text_dim);
+    const bool wrap_filters = (w < 820.0f);
+    draw_text(rt, nocturne::i18n::tr("launcher.trophies.title", "Trophy Gallery"), fmt_h1_, D2D1::RectF(x, y, x + 210, y + 30), pal.accent);
+    draw_text(rt, std::to_string(state_.trophies_unlocked) + " / " + std::to_string(tot) + " " +
+                  nocturne::i18n::tr("launcher.trophies.unlocked_lbl", "Unlocked") + "  (" + std::to_string(pct) + "%)",
+              fmt_body_, D2D1::RectF(x + 214, y + 6, wrap_filters ? (x + w) : (x + w - 380.0f), y + 28), pal.text_dim);
 
-    float rx = x + w;
-    const auto top_pill = [&](const std::string &id, float pw, const std::string &lbl, bool active, D2D1_COLOR_F active_c, std::function<void()> fn) {
+    const float pill_y = wrap_filters ? (y + 34.0f) : (y + 2.0f);
+    float rx = wrap_filters ? (x + 122.0f + 52.0f + 78.0f * 2.0f + 24.0f) : (x + w);
+    const auto top_pill = [&](const std::string &id, float pw, const std::string &lbl, const std::string &tip, bool active, D2D1_COLOR_F active_c, std::function<void()> fn) {
         rx -= pw;
-        const D2D1_RECT_F r{rx, y + 2, rx + pw, y + 28};
+        const D2D1_RECT_F r{rx, pill_y, rx + pw, pill_y + 26.0f};
         const bool hov = (hovered_id_ == id);
-        ID2D1SolidColorBrush *b = nullptr;
-        if (SUCCEEDED(rt->CreateSolidColorBrush(active ? with_a(active_c, 0.35f) : (hov ? pal.card_hover : pal.card_bg), &b)) && b) {
+        if (ID2D1SolidColorBrush *b = solid_brush(rt, active ? with_a(active_c, 0.35f) : (hov ? pal.card_hover : pal.card_bg))) {
             rt->FillRoundedRectangle(D2D1::RoundedRect(r, 13, 13), b);
-            b->Release();
         }
-        if (SUCCEEDED(rt->CreateSolidColorBrush(active ? active_c : pal.border, &b)) && b) {
+        if (ID2D1SolidColorBrush *b = solid_brush(rt, active ? active_c : pal.border)) {
             rt->DrawRoundedRectangle(D2D1::RoundedRect(r, 13, 13), b, active ? 1.4f : 1.0f);
-            b->Release();
         }
         draw_text(rt, lbl, fmt_small_, r, active ? col_rgba(255, 252, 244) : pal.text_dim,
                   DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
         hits_.push_back({id, r, std::move(fn), nullptr, false});
+        register_tooltip(r, tip);
         rx -= 8.0f;
     };
 
-    top_pill("tr_sec", 122.0f, reveal_secrets_ ? "Secrets: Shown" : "Reveal Secrets", reveal_secrets_, col_rgba(110, 231, 200), [this]() {
+    top_pill("tr_sec", 122.0f,
+             reveal_secrets_ ? nocturne::i18n::tr("launcher.trophies.secrets_shown", "Secrets: Shown")
+                             : nocturne::i18n::tr("launcher.trophies.reveal_secrets", "Reveal Secrets"),
+             nocturne::i18n::tr("launcher.tooltip.tr_sec", "Reveal or mask hidden secret trophy titles and unlock descriptions."),
+             reveal_secrets_, col_rgba(110, 231, 200), [this]() {
         reveal_secrets_ = !reveal_secrets_;
     });
-    static const char *const kStLbl[3] = {"All", "Unlocked", "Locked"};
+    const std::string st_lbl[3] = {
+        nocturne::i18n::tr("launcher.trophies.filter_all", "All"),
+        nocturne::i18n::tr("launcher.trophies.filter_unlocked", "Unlocked"),
+        nocturne::i18n::tr("launcher.trophies.filter_locked", "Locked")
+    };
+    const std::string st_tip[3] = {
+        nocturne::i18n::tr("launcher.tooltip.tr_st_all", "Show all trophies in the selected tier."),
+        nocturne::i18n::tr("launcher.tooltip.tr_st_unlocked", "Show only unlocked trophies."),
+        nocturne::i18n::tr("launcher.tooltip.tr_st_locked", "Show only still-locked trophies.")
+    };
     for (int st = 2; st >= 0; --st) {
-        top_pill("tr_st_" + std::to_string(st), st == 0 ? 52.0f : 78.0f, kStLbl[st], trophy_status_ == st, pal.accent, [this, st]() {
+        top_pill("tr_st_" + std::to_string(st), st == 0 ? 52.0f : 78.0f, st_lbl[st], st_tip[st], trophy_status_ == st, pal.accent, [this, st]() {
             trophy_status_ = st;
             trophy_selected_ = 0;
             trophy_scroll_ = 0;
         });
     }
-    y += 40.0f;
+    y += wrap_filters ? 70.0f : 40.0f;
 
     // 8-Tab Tier Strip (All -> Mark -> Sigil -> Crest -> Sovereign -> Follies -> Curiosities -> Covenant)
     const float tgap = 6.0f;
@@ -131,16 +143,12 @@ void LauncherApp::render_trophies(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
         if (active) {
             fill_hgrad_rounded(rt, rr, from_u32(gl_u), from_u32(gr_u));
         } else {
-            ID2D1SolidColorBrush *b = nullptr;
-            if (SUCCEEDED(rt->CreateSolidColorBrush(hovered_id_ == tid ? pal.card_hover : pal.card_bg, &b)) && b) {
+            if (ID2D1SolidColorBrush *b = solid_brush(rt, hovered_id_ == tid ? pal.card_hover : pal.card_bg)) {
                 rt->FillRoundedRectangle(rr, b);
-                b->Release();
             }
         }
-        ID2D1SolidColorBrush *b = nullptr;
-        if (SUCCEEDED(rt->CreateSolidColorBrush(active ? from_u32(bdr_u) : with_a(pal.border, 0.5f), &b)) && b) {
+        if (ID2D1SolidColorBrush *b = solid_brush(rt, active ? from_u32(bdr_u) : with_a(pal.border, 0.5f))) {
             rt->DrawRoundedRectangle(rr, b, active ? 1.5f : 1.0f);
-            b->Release();
         }
         const int cu = (tab_spec.tier_filter < 0) ? state_.trophies_unlocked : state_.tier_unlocked[tab_spec.tier_filter];
         const int ct = (tab_spec.tier_filter < 0) ? tot : state_.tier_total[tab_spec.tier_filter];
@@ -153,6 +161,8 @@ void LauncherApp::render_trophies(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
             trophy_selected_ = 0;
             trophy_scroll_ = 0;
         }, nullptr, false});
+        register_tooltip(tr, nocturne::i18n::tr_fmt("launcher.tooltip.tr_tier_fmt",
+            "Filter by {0} tier ({1}/{2} unlocked).", {std::string(tab_spec.label), std::to_string(cu), std::to_string(ct)}));
     }
     y += 42.0f;
 
@@ -166,12 +176,12 @@ void LauncherApp::render_trophies(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
         filtered.push_back(i);
     }
     const int n = static_cast<int>(filtered.size());
-    const int vis = 7;
+    const float body_h = std::max(140.0f, area.bottom - y - 16.0f);
+    const int vis = std::clamp(static_cast<int>((body_h + 8.0f) / 68.0f), 3, 8);
     trophy_selected_ = n > 0 ? std::clamp(trophy_selected_, 0, n - 1) : 0;
     trophy_scroll_ = n > vis ? std::clamp(trophy_scroll_, 0, n - vis) : 0;
 
     // Two-column Trophy Deck + Right Showcase Inspector
-    const float body_h = area.bottom - y - 16.0f;
     const float col_gap = 16.0f;
     const float left_w = (w - col_gap) * 0.58f;
     const float right_x = x + left_w + col_gap;
@@ -182,7 +192,7 @@ void LauncherApp::render_trophies(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
     const float card_h = (body_h - card_gap * static_cast<float>(vis - 1)) / static_cast<float>(vis);
 
     if (n == 0) {
-        draw_text(rt, "No trophies match the current filter.", fmt_h2_, D2D1::RectF(x + 16, y + 24, x + card_w, y + 60), pal.text_dim);
+        draw_text(rt, nocturne::i18n::tr("launcher.trophies.empty_filter", "No trophies match the current filter."), fmt_h2_, D2D1::RectF(x + 16, y + 24, x + card_w, y + 60), pal.text_dim);
     } else {
         for (int r = 0; r < std::min(n, vis); ++r) {
             const int idx = trophy_scroll_ + r;
@@ -203,16 +213,12 @@ void LauncherApp::render_trophies(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
             } else if (e.unlocked) {
                 fill_hgrad_rounded(rt, rr, with_a(gl, 0.72f), with_a(gr, 0.58f));
             } else {
-                ID2D1SolidColorBrush *b = nullptr;
-                if (SUCCEEDED(rt->CreateSolidColorBrush(hovered_id_ == cid ? pal.card_hover : pal.card_bg, &b)) && b) {
+                if (ID2D1SolidColorBrush *b = solid_brush(rt, hovered_id_ == cid ? pal.card_hover : pal.card_bg)) {
                     rt->FillRoundedRectangle(rr, b);
-                    b->Release();
                 }
             }
-            ID2D1SolidColorBrush *b = nullptr;
-            if (SUCCEEDED(rt->CreateSolidColorBrush(sel ? pal.border_hi : (e.unlocked ? with_a(bdr, 0.75f) : with_a(pal.border, 0.45f)), &b)) && b) {
+            if (ID2D1SolidColorBrush *b = solid_brush(rt, sel ? pal.border_hi : (e.unlocked ? with_a(bdr, 0.75f) : with_a(pal.border, 0.45f)))) {
                 rt->DrawRoundedRectangle(rr, b, sel ? 1.8f : 1.0f);
-                b->Release();
             }
 
             // Medallion
@@ -226,25 +232,22 @@ void LauncherApp::render_trophies(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
             if (e.unlocked) {
                 const std::string dt = e.unlocked_at.size() >= 10 ? e.unlocked_at.substr(0, 10) : "UNLOCKED";
                 const D2D1_RECT_F dr{right_limit - 82.0f, cr.top + 8.0f, right_limit, cr.top + 26.0f};
-                if (SUCCEEDED(rt->CreateSolidColorBrush(col_rgba(20, 74, 56, 0.9f), &b)) && b) {
+                if (ID2D1SolidColorBrush *b = solid_brush(rt, col_rgba(20, 74, 56, 0.9f))) {
                     rt->FillRoundedRectangle(D2D1::RoundedRect(dr, 9, 9), b);
-                    b->Release();
                 }
                 draw_text(rt, dt, fmt_pill_, dr, pal.good, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
                 right_limit -= 88.0f;
             } else if (e.missable && !masked) {
                 const D2D1_RECT_F mr_rect{right_limit - 74.0f, cr.top + 8.0f, right_limit, cr.top + 26.0f};
-                if (SUCCEEDED(rt->CreateSolidColorBrush(col_rgba(92, 46, 16, 0.92f), &b)) && b) {
+                if (ID2D1SolidColorBrush *b = solid_brush(rt, col_rgba(92, 46, 16, 0.92f))) {
                     rt->FillRoundedRectangle(D2D1::RoundedRect(mr_rect, 9, 9), b);
-                    b->Release();
                 }
                 draw_text(rt, "MISSABLE", fmt_pill_, mr_rect, pal.warn, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
                 right_limit -= 80.0f;
             } else if (masked) {
                 const D2D1_RECT_F sr{right_limit - 62.0f, cr.top + 8.0f, right_limit, cr.top + 26.0f};
-                if (SUCCEEDED(rt->CreateSolidColorBrush(col_rgba(18, 56, 54, 0.9f), &b)) && b) {
+                if (ID2D1SolidColorBrush *b = solid_brush(rt, col_rgba(18, 56, 54, 0.9f))) {
                     rt->FillRoundedRectangle(D2D1::RoundedRect(sr, 9, 9), b);
-                    b->Release();
                 }
                 draw_text(rt, "SECRET", fmt_pill_, sr, col_rgba(162, 245, 222), DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
                 right_limit -= 68.0f;
@@ -263,10 +266,8 @@ void LauncherApp::render_trophies(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
 
     // Scrollbar
     const D2D1_RECT_F sb{x + card_w + 8.0f, y, x + card_w + 8.0f + sb_w, y + body_h};
-    ID2D1SolidColorBrush *sbr = nullptr;
-    if (SUCCEEDED(rt->CreateSolidColorBrush(col_rgba(22, 24, 38, 0.88f), &sbr)) && sbr) {
+    if (ID2D1SolidColorBrush *sbr = solid_brush(rt, col_rgba(22, 24, 38, 0.88f))) {
         rt->FillRoundedRectangle(D2D1::RoundedRect(sb, 4, 4), sbr);
-        sbr->Release();
     }
     if (n > vis) {
         const float th = std::max(28.0f, body_h * static_cast<float>(vis) / static_cast<float>(n));
@@ -280,13 +281,11 @@ void LauncherApp::render_trophies(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
     // Right Showcase Inspector Panel
     const D2D1_RECT_F insp{right_x, y, right_x + right_w, y + body_h};
     const D2D1_ROUNDED_RECT irr = D2D1::RoundedRect(insp, 11, 11);
-    if (SUCCEEDED(rt->CreateSolidColorBrush(pal.card_bg, &sbr)) && sbr) {
+    if (ID2D1SolidColorBrush *sbr = solid_brush(rt, pal.card_bg)) {
         rt->FillRoundedRectangle(irr, sbr);
-        sbr->Release();
     }
-    if (SUCCEEDED(rt->CreateSolidColorBrush(with_a(pal.border, 0.65f), &sbr)) && sbr) {
+    if (ID2D1SolidColorBrush *sbr = solid_brush(rt, with_a(pal.border, 0.65f))) {
         rt->DrawRoundedRectangle(irr, sbr, 1.2f);
-        sbr->Release();
     }
 
     if (n > 0) {
@@ -309,7 +308,7 @@ void LauncherApp::render_trophies(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
         draw_text(rt, sub_meta, fmt_small_, D2D1::RectF(insp.left + 16, mcy + 78, insp.right - 16, mcy + 98),
                   e.unlocked ? pal.good : (e.missable && !masked ? pal.warn : pal.text_dim), DWRITE_TEXT_ALIGNMENT_CENTER);
 
-        draw_text(rt, masked ? "Explore 1915 Europe & Japan or click Reveal Secrets to unveil its unlock condition." : e.description,
+        draw_text(rt, masked ? ("Explore " + std::string(game_profile(active_game_).era_subtitle) + " or click Reveal Secrets to unveil its unlock condition.") : e.description,
                   fmt_body_, D2D1::RectF(insp.left + 20, mcy + 108, insp.right - 20, mcy + 178), pal.text,
                   DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_NEAR, false);
 
@@ -321,9 +320,8 @@ void LauncherApp::render_trophies(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
             draw_text(rt, "CAPTURED MOMENT", fmt_pill_, D2D1::RectF(insp.left + 20, bot_y, insp.right - 20, bot_y + 18), pal.accent);
             const D2D1_RECT_F fr{insp.left + 20, bot_y + 22, insp.right - 20, insp.bottom - 18};
             rt->DrawBitmap(shot, fr, 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
-            if (SUCCEEDED(rt->CreateSolidColorBrush(bdr, &sbr)) && sbr) {
+            if (ID2D1SolidColorBrush *sbr = solid_brush(rt, bdr)) {
                 rt->DrawRectangle(fr, sbr, 1.4f);
-                sbr->Release();
             }
         } else {
             draw_text(rt, "TIER MASTERY BREAKDOWN", fmt_pill_, D2D1::RectF(insp.left + 20, bot_y, insp.right - 20, bot_y + 18), pal.accent);
@@ -336,9 +334,8 @@ void LauncherApp::render_trophies(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                 achievements::catalog_theme_colors(static_cast<achievements::Tier>(ti), state_.settings.toast_theme, mgl, mgr, mbdr, macc);
                 draw_text(rt, kNam[k], fmt_small_, D2D1::RectF(insp.left + 20, my, insp.left + 96, my + 18), from_u32(macc));
                 const D2D1_RECT_F mb{insp.left + 98, my + 5, insp.right - 66, my + 13};
-                if (SUCCEEDED(rt->CreateSolidColorBrush(col_rgba(20, 22, 36), &sbr)) && sbr) {
+                if (ID2D1SolidColorBrush *sbr = solid_brush(rt, col_rgba(20, 22, 36))) {
                     rt->FillRoundedRectangle(D2D1::RoundedRect(mb, 4, 4), sbr);
-                    sbr->Release();
                 }
                 const float rat = state_.tier_total[ti] > 0 ? static_cast<float>(state_.tier_unlocked[ti]) / static_cast<float>(state_.tier_total[ti]) : 0.0f;
                 if (rat > 0.001f) {
@@ -358,6 +355,7 @@ void LauncherApp::trigger_ring_dojo_press() {
     const DojoGrade g = ring_dojo_.trigger_press();
     if (g == DojoGrade::Perfect) audio_.play(SoundCue::LaunchPlay);
     else if (g == DojoGrade::Hit) audio_.play(SoundCue::TabSwitch);
+    else if (g == DojoGrade::Miss) audio_.play(SoundCue::RingMiss);
     if (ring_dojo_.best_streak() > global_cfg_.dojo_best_streak ||
         ring_dojo_.best_perfect_streak() > global_cfg_.dojo_best_perfect) {
         global_cfg_.dojo_best_streak = std::max(global_cfg_.dojo_best_streak, ring_dojo_.best_streak());
@@ -385,15 +383,12 @@ void LauncherApp::render_ring_dojo(ID2D1RenderTarget *rt, D2D1_RECT_F area, cons
     const float right_w = x1 - rx0;
 
     auto draw_panel = [&](D2D1_RECT_F r) {
-        ID2D1SolidColorBrush *br = nullptr;
         const D2D1_ROUNDED_RECT rr = D2D1::RoundedRect(r, 11.0f, 11.0f);
-        if (SUCCEEDED(rt->CreateSolidColorBrush(pal.card_bg, &br)) && br) {
+        if (ID2D1SolidColorBrush *br = solid_brush(rt, pal.card_bg)) {
             rt->FillRoundedRectangle(rr, br);
-            br->Release();
         }
-        if (SUCCEEDED(rt->CreateSolidColorBrush(pal.border, &br)) && br) {
+        if (ID2D1SolidColorBrush *br = solid_brush(rt, pal.border)) {
             rt->DrawRoundedRectangle(rr, br, 1.1f);
-            br->Release();
         }
     };
 
@@ -412,36 +407,50 @@ void LauncherApp::render_ring_dojo(ID2D1RenderTarget *rt, D2D1_RECT_F area, cons
         return D2D1::Point2F(cx + std::cos(a) * r, cy + std::sin(a) * r);
     };
 
+    int wedge_slot = 0;
     auto fill_wedge = [&](float a0, float a1, D2D1_COLOR_F col) {
-        if (a1 <= a0 || !d2d_factory_) return;
-        ID2D1PathGeometry *geo = nullptr;
-        if (FAILED(d2d_factory_->CreatePathGeometry(&geo)) || !geo) return;
-        ID2D1GeometrySink *sink = nullptr;
-        if (SUCCEEDED(geo->Open(&sink)) && sink) {
-            const float rad_w = outer_r - 6.0f;
-            sink->BeginFigure(D2D1::Point2F(cx, cy), D2D1_FIGURE_BEGIN_FILLED);
-            sink->AddLine(deg_pt(a0, rad_w));
-            sink->AddArc(D2D1::ArcSegment(
-                deg_pt(a1, rad_w), D2D1::SizeF(rad_w, rad_w), 0.0f,
-                D2D1_SWEEP_DIRECTION_CLOCKWISE,
-                (a1 - a0 > 180.0f) ? D2D1_ARC_SIZE_LARGE : D2D1_ARC_SIZE_SMALL));
-            sink->EndFigure(D2D1_FIGURE_END_CLOSED);
-            sink->Close();
-            sink->Release();
-            ID2D1SolidColorBrush *br = nullptr;
-            if (SUCCEEDED(rt->CreateSolidColorBrush(col, &br)) && br) {
-                rt->FillGeometry(geo, br);
-                br->Release();
+        const int idx = wedge_slot++;
+        if (a1 <= a0 || !d2d_factory_ || idx >= 6) return;
+        DojoWedgeCache &wc = dojo_wedge_cache_[idx];
+        const float rad_w = outer_r - 6.0f;
+        if (!wc.geo || wc.cx != cx || wc.cy != cy || wc.r != rad_w || wc.a0 != a0 || wc.a1 != a1) {
+            if (wc.geo) {
+                wc.geo->Release();
+                wc.geo = nullptr;
+            }
+            if (SUCCEEDED(d2d_factory_->CreatePathGeometry(&wc.geo)) && wc.geo) {
+                ID2D1GeometrySink *sink = nullptr;
+                if (SUCCEEDED(wc.geo->Open(&sink)) && sink) {
+                    sink->BeginFigure(D2D1::Point2F(cx, cy), D2D1_FIGURE_BEGIN_FILLED);
+                    sink->AddLine(deg_pt(a0, rad_w));
+                    sink->AddArc(D2D1::ArcSegment(
+                        deg_pt(a1, rad_w), D2D1::SizeF(rad_w, rad_w), 0.0f,
+                        D2D1_SWEEP_DIRECTION_CLOCKWISE,
+                        (a1 - a0 > 180.0f) ? D2D1_ARC_SIZE_LARGE : D2D1_ARC_SIZE_SMALL));
+                    sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+                    sink->Close();
+                    sink->Release();
+                    wc.cx = cx;
+                    wc.cy = cy;
+                    wc.r = rad_w;
+                    wc.a0 = a0;
+                    wc.a1 = a1;
+                } else {
+                    wc.geo->Release();
+                    wc.geo = nullptr;
+                }
             }
         }
-        geo->Release();
+        if (wc.geo) {
+            if (ID2D1SolidColorBrush *br = solid_brush(rt, col)) {
+                rt->FillGeometry(wc.geo, br);
+            }
+        }
     };
 
-    ID2D1SolidColorBrush *br = nullptr;
     // Obsidian base disc + brass rim
-    if (SUCCEEDED(rt->CreateSolidColorBrush(col_rgba(11, 10, 20, 0.96f), &br)) && br) {
+    if (ID2D1SolidColorBrush *br = solid_brush(rt, col_rgba(11, 10, 20, 0.96f))) {
         rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), outer_r, outer_r), br);
-        br->Release();
     }
 
     // Draw Hit (emerald) and Perfect Strike (crimson) wedges
@@ -462,43 +471,36 @@ void LauncherApp::render_ring_dojo(ID2D1RenderTarget *rt, D2D1_RECT_F area, cons
     }
 
     // Radial tick marks every 30 degrees
-    if (SUCCEEDED(rt->CreateSolidColorBrush(with_a(pal.border, 0.45f), &br)) && br) {
+    if (ID2D1SolidColorBrush *br = solid_brush(rt, with_a(pal.border, 0.45f))) {
         for (int deg = 0; deg < 360; deg += 30) {
             rt->DrawLine(deg_pt(static_cast<float>(deg), outer_r - 12.0f),
                          deg_pt(static_cast<float>(deg), outer_r - 2.0f), br, 1.2f);
         }
-        br->Release();
     }
 
     // Double gilded brass outer ring
-    if (SUCCEEDED(rt->CreateSolidColorBrush(pal.accent, &br)) && br) {
+    if (ID2D1SolidColorBrush *br = solid_brush(rt, pal.accent)) {
         rt->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), outer_r, outer_r), br, 3.0f);
-        br->Release();
     }
-    if (SUCCEEDED(rt->CreateSolidColorBrush(with_a(pal.border_hi, 0.60f), &br)) && br) {
+    if (ID2D1SolidColorBrush *br = solid_brush(rt, with_a(pal.border_hi, 0.60f))) {
         rt->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), outer_r - 6.0f, outer_r - 6.0f), br, 1.2f);
-        br->Release();
     }
 
     // Rotating glowing golden needle
     const D2D1_POINT_2F tip = deg_pt(ring_dojo_.needle_deg(), outer_r - 3.0f);
-    if (SUCCEEDED(rt->CreateSolidColorBrush(col_rgba(255, 226, 128, 0.38f), &br)) && br) {
+    if (ID2D1SolidColorBrush *br = solid_brush(rt, col_rgba(255, 226, 128, 0.38f))) {
         rt->DrawLine(D2D1::Point2F(cx, cy), tip, br, 7.0f);
-        br->Release();
     }
-    if (SUCCEEDED(rt->CreateSolidColorBrush(col_rgba(255, 242, 188, 1.0f), &br)) && br) {
+    if (ID2D1SolidColorBrush *br = solid_brush(rt, col_rgba(255, 242, 188, 1.0f))) {
         rt->DrawLine(D2D1::Point2F(cx, cy), tip, br, 2.6f);
-        br->Release();
     }
 
     // Center gothic hub medallion
-    if (SUCCEEDED(rt->CreateSolidColorBrush(col_rgba(22, 16, 32, 0.98f), &br)) && br) {
+    if (ID2D1SolidColorBrush *br = solid_brush(rt, col_rgba(22, 16, 32, 0.98f))) {
         rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), inner_r, inner_r), br);
-        br->Release();
     }
-    if (SUCCEEDED(rt->CreateSolidColorBrush(pal.accent, &br)) && br) {
+    if (ID2D1SolidColorBrush *br = solid_brush(rt, pal.accent)) {
         rt->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), inner_r, inner_r), br, 2.0f);
-        br->Release();
     }
 
     // Clickable hit region over the entire Judgment Ring
@@ -522,25 +524,34 @@ void LauncherApp::render_ring_dojo(ID2D1RenderTarget *rt, D2D1_RECT_F area, cons
     // --- RIGHT PANEL: 6 Modes, Millisecond Timing Graph & Live Game HUD Toggles ---
     const D2D1_RECT_F right_card{rx0, y, rx0 + right_w, area.bottom - 18.0f};
     draw_panel(right_card);
-    float ry = right_card.top + 14.0f;
+    const D2D1_RECT_F rclip{right_card.left + 4.0f, right_card.top + 4.0f, right_card.right - 4.0f, right_card.bottom - 4.0f};
+    rt->PushAxisAlignedClip(rclip, D2D1_ANTIALIAS_MODE_ALIASED);
+    has_clip_rect_ = true;
+    active_clip_rect_ = rclip;
+    const float rc_h = right_card.bottom - right_card.top;
+    const bool dojo_compact = (rc_h < 510.0f);
+    float ry = right_card.top + (dojo_compact ? 10.0f : 14.0f);
 
     draw_text(rt, "PRACTICE RING MODE", fmt_card_title_, D2D1::RectF(rx0 + 16, ry, right_card.right - 16, ry + 22), pal.accent);
-    ry += 28.0f;
+    ry += dojo_compact ? 22.0f : 28.0f;
     const float mw = (right_w - 40.0f) * 0.5f;
+    const float mode_step = dojo_compact ? 28.0f : 34.0f;
     for (int m = 0; m < static_cast<int>(DojoMode::Count); ++m) {
         const auto dm = static_cast<DojoMode>(m);
         const bool sel = (ring_dojo_.mode() == dm);
         const float bx = rx0 + 16.0f + (m % 2) * (mw + 8.0f);
-        const float by = ry + (m / 2) * 34.0f;
-        draw_button(rt, "dojo_mode_" + std::to_string(m), D2D1::RectF(bx, by, bx + mw, by + 28.0f),
+        const float by = ry + (m / 2) * mode_step;
+        draw_button(rt, "dojo_mode_" + std::to_string(m), D2D1::RectF(bx, by, bx + mw, by + (dojo_compact ? 24.0f : 28.0f)),
                     dojo_mode_name(dm), sel ? with_a(pal.accent_crimson, 0.65f) : pal.card_hover,
                     sel ? pal.border_hi : pal.border, sel ? pal.accent : pal.text, false,
                     [this, dm]() { ring_dojo_.set_mode(dm); audio_.play(SoundCue::TabSwitch); });
     }
-    ry += 108.0f;
-    draw_text(rt, dojo_mode_desc(ring_dojo_.mode()), fmt_small_,
-              D2D1::RectF(rx0 + 16, ry, right_card.right - 16, ry + 34.0f), pal.text_dim);
-    ry += 40.0f;
+    ry += mode_step * 3.0f + (dojo_compact ? 4.0f : 6.0f);
+    if (!dojo_compact) {
+        draw_text(rt, dojo_mode_desc(ring_dojo_.mode()), fmt_small_,
+                  D2D1::RectF(rx0 + 16, ry, right_card.right - 16, ry + 34.0f), pal.text_dim);
+        ry += 40.0f;
+    }
 
     // Session & Personal Best telemetry
     char stat1[128], stat2[128];
@@ -551,20 +562,19 @@ void LauncherApp::render_ring_dojo(ID2D1RenderTarget *rt, D2D1_RECT_F area, cons
                   ring_dojo_.streak(), ring_dojo_.best_streak(),
                   ring_dojo_.perfect_streak(), ring_dojo_.best_perfect_streak());
     draw_text(rt, "PRECISION TELEMETRY", fmt_card_title_, D2D1::RectF(rx0 + 16, ry, right_card.right - 16, ry + 20), pal.accent);
-    ry += 24.0f;
-    draw_text(rt, stat1, fmt_small_, D2D1::RectF(rx0 + 16, ry, right_card.right - 16, ry + 18), pal.text); ry += 20.0f;
-    draw_text(rt, stat2, fmt_small_, D2D1::RectF(rx0 + 16, ry, right_card.right - 16, ry + 18), pal.text_dim); ry += 24.0f;
+    ry += 22.0f;
+    draw_text(rt, stat1, fmt_small_, D2D1::RectF(rx0 + 16, ry, right_card.right - 16, ry + 18), pal.text); ry += 18.0f;
+    draw_text(rt, stat2, fmt_small_, D2D1::RectF(rx0 + 16, ry, right_card.right - 16, ry + 18), pal.text_dim); ry += dojo_compact ? 20.0f : 24.0f;
 
     // Visual Timing Offset History Graph (-40 ms Early <-- 0 ms Perfect --> +40 ms Late)
-    const D2D1_RECT_F gbox{rx0 + 16, ry, right_card.right - 16, ry + 78.0f};
-    if (SUCCEEDED(rt->CreateSolidColorBrush(col_rgba(12, 11, 22, 0.90f), &br)) && br) {
+    const float gbox_h = dojo_compact ? 50.0f : 78.0f;
+    const D2D1_RECT_F gbox{rx0 + 16, ry, right_card.right - 16, ry + gbox_h};
+    if (ID2D1SolidColorBrush *br = solid_brush(rt, col_rgba(12, 11, 22, 0.90f))) {
         rt->FillRoundedRectangle(D2D1::RoundedRect(gbox, 6, 6), br);
-        br->Release();
     }
     const float mid_y = (gbox.top + gbox.bottom) * 0.5f;
-    if (SUCCEEDED(rt->CreateSolidColorBrush(with_a(pal.accent, 0.55f), &br)) && br) {
+    if (ID2D1SolidColorBrush *br = solid_brush(rt, with_a(pal.accent, 0.55f))) {
         rt->DrawLine(D2D1::Point2F(gbox.left + 8, mid_y), D2D1::Point2F(gbox.right - 8, mid_y), br, 1.0f);
-        br->Release();
     }
     const auto &hist = ring_dojo_.history();
     const float slot_w = (gbox.right - gbox.left - 24.0f) / 14.0f;
@@ -576,33 +586,43 @@ void LauncherApp::render_ring_dojo(ID2D1RenderTarget *rt, D2D1_RECT_F area, cons
         const D2D1_COLOR_F bc = (hist[i].grade == DojoGrade::Perfect) ? col_rgba(255, 218, 88)
                               : (hist[i].grade == DojoGrade::Hit) ? col_rgba(88, 216, 148)
                               : col_rgba(232, 74, 82);
-        if (SUCCEEDED(rt->CreateSolidColorBrush(bc, &br)) && br) {
+        if (ID2D1SolidColorBrush *br = solid_brush(rt, bc)) {
             rt->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(bx + 2, y0, bx + slot_w - 4, y0 + h_px), 2, 2), br);
-            br->Release();
         }
     }
     draw_text(rt, "EARLY (-ms)", fmt_small_, D2D1::RectF(gbox.left + 8, gbox.top + 3, gbox.left + 110, gbox.top + 18), pal.text_dim);
     draw_text(rt, "LATE (+ms)", fmt_small_, D2D1::RectF(gbox.left + 8, gbox.bottom - 18, gbox.left + 110, gbox.bottom - 3), pal.text_dim);
-    ry += 90.0f;
+    ry += gbox_h + (dojo_compact ? 6.0f : 12.0f);
 
-    // Live In-Game Battle Ring HUD & Strict Ring Challenge toggles
-    draw_toggle_row(rt, "dojo_ring_hud", rx0 + 10, ry, right_w - 20, "In-Game Battle Ring Streak HUD",
-                    "Shows live Hit % & Perfect count in the corner during SH2/SH3 battles",
-                    state_.settings.ring_hud, pal, [this](bool v) {
-                        state_.settings.ring_hud = v;
-                        persist_settings(v ? "Battle Ring Streak HUD: ON" : "Battle Ring Streak HUD: OFF");
-                    });
-    ry += 46.0f;
-    draw_toggle_row(rt, "dojo_strict_ring", rx0 + 10, ry, right_w - 20, "Strict Ring Challenge Mode",
-                    "Tracks an unbroken zero-miss Judgment Ring challenge badge live in-game",
-                    state_.settings.strict_ring_challenge, pal, [this](bool v) {
-                        state_.settings.strict_ring_challenge = v;
-                        persist_settings(v ? "Strict Ring Challenge: ON" : "Strict Ring Challenge: OFF");
-                    });
-    ry += 50.0f;
-    draw_button(rt, "dojo_reset_btn", D2D1::RectF(rx0 + 16, ry, right_card.right - 16, ry + 30.0f),
+    if (active_game_ == GameId::Covenant || active_game_ == GameId::FromTheNewWorld) {
+        // Live In-Game Battle Ring HUD & Strict Ring Challenge toggles
+        draw_toggle_row(rt, "dojo_ring_hud", rx0 + 10, ry, right_w - 20, "In-Game Battle Ring Streak HUD",
+                        "Shows live Hit % & Perfect count in the corner during SH2/SH3 battles",
+                        state_.settings.ring_hud, pal, [this](bool v) {
+                            state_.settings.ring_hud = v;
+                            persist_settings(v ? "Battle Ring Streak HUD: ON" : "Battle Ring Streak HUD: OFF");
+                        });
+        ry += dojo_compact ? 42.0f : 46.0f;
+        draw_toggle_row(rt, "dojo_strict_ring", rx0 + 10, ry, right_w - 20, "Strict Ring Challenge Mode",
+                        "Tracks an unbroken zero-miss Judgment Ring challenge badge live in-game",
+                        state_.settings.strict_ring_challenge, pal, [this](bool v) {
+                            state_.settings.strict_ring_challenge = v;
+                            persist_settings(v ? "Strict Ring Challenge: ON" : "Strict Ring Challenge: OFF");
+                        });
+        ry += dojo_compact ? 44.0f : 50.0f;
+    } else {
+        draw_text(rt,
+                  active_game_ == GameId::Koudelka
+                      ? "Koudelka uses tactical grid battles; practice Shadow Hearts Judgment Rings here in the Dojo."
+                      : "In-game Ring Streak HUD telemetry is active for Covenant & From the New World.",
+                  fmt_small_, D2D1::RectF(rx0 + 14, ry + 4.0f, right_card.right - 14, ry + 42.0f), pal.text_dim);
+        ry += dojo_compact ? 42.0f : 54.0f;
+    }
+    draw_button(rt, "dojo_reset_btn", D2D1::RectF(rx0 + 16, std::min(ry, right_card.bottom - 36.0f), right_card.right - 16, std::min(ry, right_card.bottom - 36.0f) + 30.0f),
                 "Reset Session Stats", pal.card_hover, pal.border, pal.text_dim, false,
                 [this]() { ring_dojo_.reset_stats(); });
+    has_clip_rect_ = false;
+    rt->PopAxisAlignedClip();
 }
 
 

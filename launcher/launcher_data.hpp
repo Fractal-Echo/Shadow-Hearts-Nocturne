@@ -116,6 +116,7 @@ struct Settings {
     // Koudelka PS1 hardware renderer settings
     int renderer = 1;               // 1 = D3D11 Hardware GPU (auto CPU fallback), 0 = Software CPU
     bool pgxp = false;              // PGXP subpixel vertex precision (opt-in enhancement)
+    int kdl_cpu_clock = 0;          // [BETA] Koudelka CPU headroom: 0=1x Stock, 1=2x Smooth, 2=4x Ultra
     bool kdl_pad_modern = false;    // [BETA] Koudelka modernized gamepad layout (Circle=Action, Cross=Cancel)
     int filter_3d = 2;              // 0 = Nearest (stock), 1 = Bilinear, 2 = Sharp-3D (default)
     // Wave G: Expert Engine & GPU Controls (persisted in keys.ini & exported to PS2_* env vars)
@@ -440,10 +441,15 @@ struct LauncherState {
     bool ready_to_play = false;
     bool dc_upgraded = false;
     std::string dc_edition;
+    std::string covenant_base_serial;
+    bool dc_pack_v2 = false;
+    bool dc_has_regular = false;
+    bool dc_has_undub = false;
 };
 
 // Resolve per-game paths given the directory containing Shadow Hearts Nocturne.exe
 LauncherPaths resolve_paths(const std::filesystem::path &root_dir, GameId game = GameId::Covenant);
+void migrate_legacy_engine_binaries(const std::filesystem::path &root_dir);
 std::filesystem::path default_screenshots_folder(GameId game = GameId::Covenant);
 std::string sanitize_filename(const std::string &name);
 
@@ -467,7 +473,7 @@ void refresh_all(LauncherState &state);
 
 // Individual refresh helpers (also directly unit-testable)
 void load_trophies(LauncherState &state);
-void load_save_slots(LauncherState &state);
+void load_save_slots(LauncherState &state, bool load_thumbnails = true);
 void load_screenshots(LauncherState &state);
 void load_texture_packs(LauncherState &state);
 void load_video_packs(LauncherState &state);
@@ -476,7 +482,11 @@ void load_cheats(LauncherState &state);
 bool toggle_cheat(LauncherState &state, std::size_t index);
 bool import_cheat_file(const LauncherPaths &paths, const std::filesystem::path &src_path, std::string *out_msg = nullptr);
 void load_playtime(LauncherState &state);
-void load_dc_upgrade_status(const std::filesystem::path &game_dir, bool &upgraded, std::string &edition);
+std::string detect_covenant_base_serial(const std::filesystem::path &game_dir);
+void load_dc_upgrade_status(const std::filesystem::path &game_dir, bool &upgraded, std::string &edition,
+                            bool *out_pack_v2 = nullptr, bool *out_has_regular = nullptr,
+                            bool *out_has_undub = nullptr);
+bool switch_dc_pack_edition(const std::filesystem::path &game_dir, const std::string &new_edition);
 void evaluate_health(LauncherState &state);
 
 // Playtime session recording

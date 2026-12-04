@@ -493,7 +493,8 @@ void run_interpreter(System &sys, std::uint32_t stop_pc) {
 
         // Take hardware IRQ only when not inside a branch delay slot
         if (__builtin_expect(!c.next_in_delay_slot && c.irq_enabled(), 0)) {
-            if (hw_batch > 0) { sys.step_hardware(hw_batch); hw_batch = 0; }
+            if (hw_batch > 0) { sys.advance_hw_from_cpu(hw_batch); hw_batch = 0; }
+            sys.flush_hw_from_cpu();
             sys.bios.handle_irq_exception(sys);
             last_delay_pc = 0;
             continue;
@@ -505,7 +506,7 @@ void run_interpreter(System &sys, std::uint32_t stop_pc) {
             const std::uint32_t phys = virt_to_phys(c.pc);
             if (phys < kRamSize && ((aot_bits[phys >> 8] >> ((phys >> 2) & 63u)) & 1ull)) {
                 if (AotFn fn = sys.lookup_aot(c.pc)) {
-                    if (hw_batch > 0) { sys.step_hardware(hw_batch); hw_batch = 0; }
+                    if (hw_batch > 0) { sys.advance_hw_from_cpu(hw_batch); hw_batch = 0; }
                     ++sys.aot_hits;
                     fn(sys);
                     last_delay_pc = 0;
@@ -560,7 +561,7 @@ void run_interpreter(System &sys, std::uint32_t stop_pc) {
                         step_instruction_inline(sys);
                         ++hw_batch;
                         if (hw_batch >= 64u) {
-                            sys.step_hardware(hw_batch);
+                            sys.advance_hw_from_cpu(hw_batch);
                             hw_batch = 0;
                         }
                         if (c.halted || (!c.next_in_delay_slot && c.irq_enabled())) {
@@ -574,17 +575,18 @@ void run_interpreter(System &sys, std::uint32_t stop_pc) {
                         c.hi == saved_hi && c.lo == saved_lo &&
                         std::memcmp(saved_r, c.r, sizeof(saved_r)) == 0) {
                         if (hw_batch > 0) {
-                            sys.step_hardware(hw_batch);
+                            sys.advance_hw_from_cpu(hw_batch);
                             hw_batch = 0;
                         }
-                        const std::uint32_t max_iters = std::max<std::uint32_t>(1u, 64u / loop_len);
+                        const std::uint32_t max_iters = std::max<std::uint32_t>(
+                            1u, (64u * std::max<std::uint32_t>(1u, sys.effective_cpu_clock_mul())) / loop_len);
                         while (!c.halted && c.budget >= static_cast<std::int32_t>(loop_len) && !c.irq_enabled()) {
                             const std::uint32_t avail_iters = static_cast<std::uint32_t>(c.budget) / loop_len;
                             const std::uint32_t iters = std::min<std::uint32_t>(avail_iters, max_iters);
                             const std::uint32_t step = iters * loop_len;
                             c.cycles += step;
                             c.budget -= static_cast<std::int32_t>(step);
-                            sys.step_hardware(step);
+                            sys.advance_hw_from_cpu(step);
                         }
                     }
                     continue;
@@ -602,14 +604,15 @@ void run_interpreter(System &sys, std::uint32_t stop_pc) {
         }
         ++hw_batch;
         if (hw_batch >= 64u) {
-            sys.step_hardware(hw_batch);
+            sys.advance_hw_from_cpu(hw_batch);
             hw_batch = 0;
         }
     }
 
     if (hw_batch > 0) {
-        sys.step_hardware(hw_batch);
+        sys.advance_hw_from_cpu(hw_batch);
     }
+    sys.flush_hw_from_cpu();
 }
 
 void dispatch(System &sys, std::uint32_t target_pc) {

@@ -1,6 +1,7 @@
 // NFG PS1 Host UI, Save-State Thumbnails, Debug HUD & Input Helpers (extracted from host/psx_main.cpp)
 
 #include "psx_host_ui.hpp"
+#include "win_perf.hpp"
 
 #include "psx/state.hpp"
 
@@ -255,59 +256,6 @@ void apply_post_fx(std::vector<std::uint32_t> &rgba, int w, int h, const keymap:
     }
 }
 
-PsxMenuLayout compute_psx_menu_layout(int sw, int sh, int tab, int scroll_offset,
-                                      int trophy_total, int mod_total,
-                                      bool beta_on) {
-    PsxMenuLayout L{};
-    L.tab_count = psx_visible_tab_count(beta_on);
-    L.total_rows = psx_tab_row_count(tab, trophy_total, mod_total, beta_on);
-    L.row_count = std::min(L.total_rows, kPsxMaxVisibleRows);
-    const int max_scroll = std::max(0, L.total_rows - L.row_count);
-    L.scroll_offset = std::clamp(scroll_offset, 0, max_scroll);
-
-    const int mw = std::clamp(sw - 48, 300, 740);
-    const int mh = std::clamp(sh - 40, 260, 560);
-    const int mx = (sw - mw) / 2;
-    const int my = (sh - mh) / 2;
-    L.modal = {mx, my, mw, mh};
-    L.close_btn = {mx + mw - 102, my + 14, 84, 30};
-
-    const int tab_y = my + 64;
-    const int tab_h = 34;
-    const int tab_gap = 6;
-    const int tab_total_w = mw - 36;
-    const int tab_w = (tab_total_w - tab_gap * (L.tab_count - 1)) / std::max(1, L.tab_count);
-    for (int t = 0; t < L.tab_count; ++t) {
-        L.tabs[t] = {mx + 18 + t * (tab_w + tab_gap), tab_y, tab_w, tab_h};
-    }
-
-    const int row_y0 = tab_y + tab_h + 14;
-    const int footer_y = my + mh - 36;
-    int avail_h = std::max(120, footer_y - row_y0 - 8);
-    // On Save States tab, reserve room below the 5 action rows for the 160x112 slot preview card
-    const int preview_reserve = (tab == 2 && avail_h >= 270) ? 132 : 0;
-    const int rows_avail_h = std::max(120, avail_h - preview_reserve);
-    const int row_h = std::clamp(rows_avail_h / std::max(1, L.row_count), 32, (tab == 2 && preview_reserve > 0) ? 40 : 46);
-    const int btn_w = 34;
-    const int val_span = std::min(250, mw / 2 - 20);
-    for (int i = 0; i < L.row_count; ++i) {
-        const int ry = row_y0 + i * row_h;
-        L.rows[i] = {mx + 18, ry, mw - 36, row_h - 5};
-        const int abs_row = L.scroll_offset + i;
-        if (psx_row_is_stepper(tab, abs_row, beta_on)) {
-            const int rx_end = mx + mw - 24;
-            L.right_btn[i] = {rx_end - btn_w, ry + 3, btn_w, row_h - 11};
-            L.left_btn[i] = {rx_end - val_span, ry + 3, btn_w, row_h - 11};
-        }
-    }
-    if (tab == 2 && preview_reserve > 0) {
-        const int py = row_y0 + L.row_count * row_h + 6;
-        const int ph = std::max(96, footer_y - py - 6);
-        L.preview_card = {mx + 18, py, mw - 36, ph};
-    }
-    return L;
-}
-
 // Format active PS1 disc serial (e.g. "SLES_028.99" -> "SLES-02899"), falling back to NTSC-U Koudelka serials.
 std::string format_psx_disc_serial(const psx::Cdrom &cdrom) {
     const std::string raw = cdrom.active_boot_exe();
@@ -324,476 +272,6 @@ std::string format_psx_disc_serial(const psx::Cdrom &cdrom) {
     }
     const int ad = cdrom.active_disc();
     return ad == 1 ? "SLUS-01051" : (ad == 2 ? "SLUS-01100" : (ad == 3 ? "SLUS-01101" : "SLUS-01102"));
-}
-
-void draw_quick_menu_overlay(ui_draw::Surface &surf, int tab, int cursor, int scroll_offset,
-                             int hover_tab, int hover_row, bool hover_close, int capturing_key_row,
-                             const keymap::Config &cfg, const PsxVideoExtras &vex, const psx::System &sys,
-                             const psx::Gpu &gpu, bool turbo_toggle, const PsxSlotPreview &slot_prev,
-                             const psx_ach::Tracker &trophies, const std::vector<mod_engine::InstalledMod> &mods,
-                             const std::string &toast_msg, int mod_settings_idx) {
-    using namespace ui_draw;
-    const int sw = surf.width;
-    const int sh = surf.height;
-
-    // Dark translucent Gothic backdrop
-    surf.fill_rect(0, 0, sw, sh, rgba(8, 6, 12, 195));
-
-    const bool beta_on = (cfg.experimental_beta != 0);
-    const bool in_mod_cfg = (tab == 6 && mod_settings_idx >= 0 && mod_settings_idx < static_cast<int>(mods.size()));
-    const int mod_rows_total = in_mod_cfg
-        ? (static_cast<int>(mods[static_cast<std::size_t>(mod_settings_idx)].settings.size()) + 2)
-        : static_cast<int>(mods.size());
-    const PsxMenuLayout L = compute_psx_menu_layout(sw, sh, tab, scroll_offset, trophies.total_count(), mod_rows_total, beta_on);
-    const int mx = L.modal.x, my = L.modal.y, mw = L.modal.w, mh = L.modal.h;
-
-    surf.fill_gradient_rounded_rect(mx, my, mw, mh, 12.0f, rgba(24, 17, 28, 248), rgba(14, 10, 18, 248));
-    surf.stroke_rounded_rect(mx, my, mw, mh, 12.0f, 1.5f, rgba(196, 154, 88, 230));
-
-    // Gothic Header
-    draw_text(surf, mx + 22, my + 12, FontStyle::Serif, 20, true,
-              "KOUDELKA (1898 PREQUEL) — QUICK MENU", rgba(240, 210, 145));
-    char sub[256];
-    if (beta_on) {
-        std::snprintf(sub, sizeof(sub), "Disc %d/4  •  %s %dx  •  Slot %d  •  [BETA] Experimental Mode — Use at your own risk",
-                      sys.cdrom.active_disc(),
-                      gpu.is_hw_renderer_active() ? "D3D11" : "SW",
-                      gpu.scale, cfg.save_slot);
-    } else {
-        std::snprintf(sub, sizeof(sub), "Disc %d/4  •  %s %dx (%dx%d)  •  Slot %d  •  Trophies %d/%d",
-                      sys.cdrom.active_disc(),
-                      gpu.is_hw_renderer_active() ? "D3D11" : "SW",
-                      gpu.scale, 320 * gpu.scale, 240 * gpu.scale,
-                      cfg.save_slot, trophies.unlocked_count(), trophies.total_count());
-    }
-    draw_text(surf, mx + 22, my + 38, FontStyle::Sans, 12, beta_on, sub,
-              beta_on ? rgba(245, 185, 88) : rgba(178, 168, 188));
-
-    // Close / Resume clickable pill button
-    surf.fill_rounded_rect(L.close_btn.x, L.close_btn.y, L.close_btn.w, L.close_btn.h, 6.0f,
-                           hover_close ? rgba(128, 42, 56, 235) : rgba(48, 30, 42, 225));
-    surf.stroke_rounded_rect(L.close_btn.x, L.close_btn.y, L.close_btn.w, L.close_btn.h, 6.0f, 1.0f,
-                             hover_close ? rgba(240, 198, 118, 240) : rgba(175, 138, 82, 180));
-    const auto cm = measure_text(FontStyle::Sans, 12, true, "Resume");
-    draw_text(surf, L.close_btn.x + (L.close_btn.w - cm.width) / 2, L.close_btn.y + 7,
-              FontStyle::Sans, 12, true, "Resume", rgba(245, 226, 185));
-
-    // Tab bar
-    static constexpr const char *kTabNames[kPsxTabCount] = {
-        "GRAPHICS", "AUDIO", "SAVES", "CONTROLS", "TROPHIES", "SYSTEM", "[BETA] MODS"
-    };
-    for (int t = 0; t < L.tab_count; ++t) {
-        const UiRect &tr = L.tabs[t];
-        const bool active = (t == tab);
-        const bool hov = (t == hover_tab);
-        surf.fill_rounded_rect(tr.x, tr.y, tr.w, tr.h, 7.0f,
-                               active ? rgba(102, 36, 52, 240)
-                                      : (hov ? rgba(54, 34, 48, 225) : rgba(28, 20, 34, 215)));
-        surf.stroke_rounded_rect(tr.x, tr.y, tr.w, tr.h, 7.0f, active ? 1.5f : 1.0f,
-                                 active ? rgba(232, 188, 110, 245) : rgba(140, 112, 74, 150));
-        const auto tm = measure_text(FontStyle::Sans, 11, true, kTabNames[t]);
-        draw_text(surf, tr.x + (tr.w - tm.width) / 2, tr.y + (tr.h - 15) / 2,
-                  FontStyle::Sans, 11, true, kTabNames[t],
-                  active ? rgba(255, 238, 195) : rgba(190, 182, 200));
-    }
-
-    std::string labels[kPsxMaxVisibleRows];
-    std::string vals[kPsxMaxVisibleRows];
-    char buf[96];
-
-    if (tab == 0) {
-        std::string all_labels[kPsxVideoRowCount];
-        std::string all_vals[kPsxVideoRowCount];
-        all_labels[0]  = "Renderer Backend";
-        all_labels[1]  = "Internal Resolution Scale";
-        all_labels[2]  = "PGXP Subpixel Precision";
-        all_labels[3]  = "3D Texture Filtering";
-        all_labels[4]  = "Aspect Ratio";
-        all_labels[5]  = "Display Mode";
-        all_labels[6]  = "Upscale Filter (2D / Output)";
-        all_labels[7]  = "Brightness";
-        all_labels[8]  = "Contrast";
-        all_labels[9]  = "CRT Scanlines";
-        all_labels[10] = nocturne::i18n::tr("qm.graphics.debug_hud", "Debug & Performance HUD (F10)");
-        all_labels[11] = "24-Bit Smooth De-Dither";
-        all_labels[12] = "Visual Preset";
-        all_labels[13] = "CAS Contrast Sharpening";
-        all_labels[14] = "AMD FSR 1.0 Upscaling (EASU)";
-        all_labels[15] = "VSync";
-        all_labels[16] = "Gothic Candlelight Bloom";
-        all_labels[17] = "FXAA Anti-Aliasing";
-        all_labels[18] = "Filmic Gothic Vignette";
-        all_labels[19] = nocturne::i18n::tr("qm.graphics.hdr_mode", "Native HDR Output (scRGB)");
-        all_labels[20] = nocturne::i18n::tr("qm.graphics.hdr_peak", "HDR Peak Brightness");
-        all_labels[21] = nocturne::i18n::tr("qm.graphics.hdr_paper_white", "HDR Paper White (UI)");
-        all_labels[22] = nocturne::i18n::tr("qm.graphics.fmv_upscale", "Real-Time FMV Enhancer");
-
-        all_vals[0] = gpu.is_hw_renderer_active() ? "Direct3D 11 (Hardware GPU)" : "Software (CPU Rasterizer)";
-        std::snprintf(buf, sizeof buf, "%dx (%dx%d)", gpu.scale, 320 * gpu.scale, 240 * gpu.scale);
-        all_vals[1] = buf;
-        all_vals[2] = gpu.pgxp_enabled ? "On (Subpixel + Persp UV)" : "Off (PS1 Integer GTE)";
-        all_vals[3] = kPsxFilter3dLabels[std::clamp(gpu.filter_3d, 0, 2)];
-        all_vals[4] = kPsxAspectLabels[std::clamp(vex.aspect_mode, 0, 6)];
-        all_vals[5] = cfg.fullscreen ? "Fullscreen" : "Windowed";
-        all_vals[6] = cfg.sharp_2d <= 0 ? "Smooth (Linear)" : "Crisp (Nearest)";
-        std::snprintf(buf, sizeof buf, "%+d%%", cfg.brightness); all_vals[7] = buf;
-        std::snprintf(buf, sizeof buf, "%d%%", cfg.contrast); all_vals[8] = buf;
-        if (cfg.scanlines == 0) all_vals[9] = "Off";
-        else { std::snprintf(buf, sizeof buf, "%d%%", cfg.scanlines); all_vals[9] = buf; }
-        {
-            const int pm = debug_hud::clamp_mode(cfg.perf_hud);
-            if (pm == 1) all_vals[10] = nocturne::i18n::tr("qm.graphics.debug_hud_compact", "Compact");
-            else if (pm == 2) all_vals[10] = nocturne::i18n::tr("qm.graphics.debug_hud_full", "Full");
-            else all_vals[10] = nocturne::i18n::tr("qm.common.off", "Off");
-        }
-        all_vals[11] = gpu.disable_dithering ? "On (Smooth 24-Bit)" : "Off (PS1 4x4 Bayer)";
-        all_vals[12] = kPsxVisualPresetLabels[std::clamp(gpu.visual_preset, 0, 4)];
-        all_vals[13] = gpu.cas_sharpening ? "On (Crisp Edges)" : "Off";
-        all_vals[14] = gpu.fsr_upscale ? "On (EASU Spatial)" : "Off";
-        all_vals[15] = gpu.vsync ? "On (Sync to Display)" : "Off (Low Latency)";
-        all_vals[16] = (vex.bloom <= 0) ? "Off" : (std::to_string(vex.bloom) + "%");
-        all_vals[17] = gpu.fxaa ? "On (Smooth 3D Edges)" : "Off";
-        all_vals[18] = (vex.vignette <= 0) ? "Off" : (std::to_string(vex.vignette) + "%");
-        {
-            const int hm = std::clamp(vex.hdr_mode, 0, 2);
-            if (hm == 0) {
-                all_vals[19] = nocturne::i18n::tr("qm.common.off", "Off");
-            } else if (hm == 1) {
-                all_vals[19] = gpu.is_hdr_active()
-                    ? nocturne::i18n::tr("qm.graphics.hdr_auto_on", "Auto (scRGB HDR Active)")
-                    : nocturne::i18n::tr("qm.graphics.hdr_auto_sdr", "Auto (SDR Display)");
-            } else {
-                all_vals[19] = gpu.is_hdr_active()
-                    ? nocturne::i18n::tr("qm.graphics.hdr_on_active", "On (scRGB HDR Active)")
-                    : nocturne::i18n::tr("qm.graphics.hdr_on_fallback", "On (SDR Fallback)");
-            }
-        }
-        all_vals[20] = std::to_string(std::clamp(vex.hdr_peak_nits, 400, 1600)) + " nits";
-        all_vals[21] = std::to_string(std::clamp(vex.hdr_paper_white, 80, 400)) + " nits";
-        {
-            const int fm = std::clamp(vex.fmv_upscale, 0, 3);
-            if (fm == 1) all_vals[22] = nocturne::i18n::tr("qm.graphics.fmv_standard", "Standard (Deblock + Upscale)");
-            else if (fm == 2) all_vals[22] = nocturne::i18n::tr("qm.graphics.fmv_strong", "Strong (Deep Deblock + Sharp)");
-            else if (fm == 3) all_vals[22] = nocturne::i18n::tr("qm.graphics.fmv_cinema", "Cinema (2-Pass Deblock)");
-            else all_vals[22] = nocturne::i18n::tr("qm.common.off", "Off");
-        }
-
-        const auto vis_rows = psx_visible_video_rows(beta_on);
-        for (int i = 0; i < L.row_count; ++i) {
-            const int vis_idx = L.scroll_offset + i;
-            if (vis_idx >= 0 && vis_idx < static_cast<int>(vis_rows.size())) {
-                const int orig_r = vis_rows[static_cast<std::size_t>(vis_idx)];
-                labels[i] = psx_video_row_is_beta(orig_r) ? ("[BETA] " + all_labels[orig_r]) : all_labels[orig_r];
-                vals[i] = all_vals[orig_r];
-            }
-        }
-    } else if (tab == 1) {
-        labels[0] = nocturne::i18n::tr("launcher.settings.master_vol", "Master Volume");
-        labels[1] = nocturne::i18n::tr("launcher.settings.volume_boost", "Allow Volume Boost (up to 200%)");
-        labels[2] = nocturne::i18n::tr("qm.audio.mute", "Mute Audio");
-        labels[3] = "BGM / FMV (XA) Volume";
-        labels[4] = "SFX / SPU Voice Volume";
-        labels[5] = "Audio Time-Stretch";
-        std::snprintf(buf, sizeof buf, "%d%%%s", cfg.master_volume, cfg.master_volume > 100 ? " [BOOST]" : ""); vals[0] = buf;
-        vals[1] = cfg.volume_boost ? nocturne::i18n::tr("qm.common.on", "On") : nocturne::i18n::tr("qm.common.off", "Off");
-        vals[2] = cfg.mute ? "Muted" : "Off";
-        std::snprintf(buf, sizeof buf, "%d%%", cfg.bgm_volume); vals[3] = buf;
-        std::snprintf(buf, sizeof buf, "%d%%", cfg.sfx_volume); vals[4] = buf;
-        vals[5] = cfg.audio_stretch != 0 ? "On" : "Off";
-    } else if (tab == 2) {
-        labels[0] = "Active Save Slot";
-        labels[1] = "Save State to Active Slot (Ctrl+Num 0-9)";
-        labels[2] = "Load State from Active Slot (Shift+Num 0-9)";
-        labels[3] = "Photo Mode (Free-Cam) (F4)";
-        labels[4] = "Take Clean Screenshot (F12)";
-        labels[5] = "Flush PS1 Memory Card Now";
-        labels[6] = nocturne::i18n::tr("qm.main.bug_snapshot", "Capture Bug Snapshot");
-        std::snprintf(buf, sizeof buf, "Slot %d (%s)", cfg.save_slot, slot_prev.exists ? "Saved" : "Empty"); vals[0] = buf;
-        std::snprintf(buf, sizeof buf, "slot_%d.state", cfg.save_slot); vals[1] = buf;
-        vals[2] = slot_prev.exists ? "Load & Resume" : "Empty";
-        vals[3] = "HUD Toggle & Tilt";
-        vals[4] = "PNG Capture";
-        vals[5] = "memcard.mcr";
-        vals[6] = "bug_reports/*.md";
-    } else if (tab == 3) {
-        const std::string unbound_lbl = nocturne::i18n::tr("qm.keys.unbound", "Unbound");
-        for (int i = 0; i < L.row_count; ++i) {
-            const int abs_row = L.scroll_offset + i;
-            if (abs_row < kPsxBindCount) {
-                const int act = kPsxBindActions[abs_row];
-                labels[i] = keymap::action_label(act);
-                if (capturing_key_row == abs_row) {
-                    vals[i] = "Press a key... (Esc cancels)";
-                } else {
-                    vals[i] = keymap::keys_text(cfg, act);
-                }
-            } else if (abs_row == kPsxQuickSaveKbRow || abs_row == kPsxQuickLoadKbRow) {
-                const bool is_qs = (abs_row == kPsxQuickSaveKbRow);
-                labels[i] = is_qs
-                    ? nocturne::i18n::tr("qm.keys.quicksave_kb", "Quick Save Hotkey (Optional)")
-                    : nocturne::i18n::tr("qm.keys.quickload_kb", "Quick Load Hotkey (Optional)");
-                if (capturing_key_row == abs_row) {
-                    vals[i] = nocturne::i18n::tr("qm.keys.press_chord", "Press key or chord... (Backspace/Del clears, Esc cancels)");
-                } else {
-                    const std::string &cur = is_qs ? g_psx_hotkeys.quicksave_kb : g_psx_hotkeys.quickload_kb;
-                    vals[i] = cur.empty() ? unbound_lbl : cur;
-                }
-            } else {
-                labels[i] = "Restore Default Keyboard Bindings";
-                vals[i] = "Reset keys.ini";
-            }
-        }
-    } else if (tab == 4) {
-        const auto &ents = trophies.entries();
-        for (int i = 0; i < L.row_count; ++i) {
-            const int abs_row = L.scroll_offset + i;
-            if (abs_row >= 0 && abs_row < static_cast<int>(ents.size())) {
-                const auto &e = ents[static_cast<std::size_t>(abs_row)];
-                const bool masked = e.secret && !e.unlocked;
-                labels[i] = masked ? "Secret Trophy" : e.title;
-                if (e.unlocked) {
-                    vals[i] = std::string(achievements::catalog_tier_short(e.tier)) + "  •  UNLOCKED";
-                } else if (!masked && !e.progress_text.empty()) {
-                    vals[i] = e.progress_text;
-                } else {
-                    vals[i] = achievements::catalog_tier_short(e.tier);
-                }
-            }
-        }
-    } else if (tab == 5) {
-        const int ad = sys.cdrom.active_disc();
-        const std::string ser = format_psx_disc_serial(sys.cdrom);
-        labels[0] = "Active Disc (1-4)";
-        labels[1] = "Fast Disc Loading (16x Data)";
-        labels[2] = nocturne::i18n::tr("qm.beta.toggle", "Experimental / Beta Features");
-        std::snprintf(buf, sizeof buf, "Disc %d (%s)", ad, ser.c_str());
-        vals[0] = buf;
-        vals[1] = sys.cdrom.fast_loading() ? "On (Auto 1x/2x XA/FMV)" : "Off (1x/2x PS1 CD)";
-        vals[2] = beta_on
-            ? nocturne::i18n::tr("qm.beta.on_val", "ON (Use at your own risk)")
-            : nocturne::i18n::tr("qm.beta.off_val", "Off (Greenlit Only)");
-        if (beta_on) {
-            labels[3] = "[BETA] Turbo / Fast-Forward (F3)";
-            labels[4] = "[BETA] Turbo Speed Multiplier";
-            labels[5] = "[BETA] " + nocturne::i18n::tr("launcher.settings.kdl_pad_modern", "Modernized Gamepad Layout");
-            labels[6] = "Resume Game";
-            labels[7] = "Save Memcard & Quit";
-            vals[3] = turbo_toggle ? "On" : "Off";
-            if (cfg.turbo_speed <= 0) vals[4] = "Max";
-            else if (cfg.turbo_speed == 15) vals[4] = "1.5x";
-            else { std::snprintf(buf, sizeof buf, "%dx", std::clamp(cfg.turbo_speed, 2, 4)); vals[4] = buf; }
-            vals[5] = vex.kdl_pad_modern ? "Modern (A/Cross=Confirm)" : "Classic PS1";
-            vals[6] = "F1 / Esc";
-            vals[7] = "Exit";
-        } else {
-            labels[3] = "Resume Game";
-            labels[4] = "Save Memcard & Quit";
-            vals[3] = "F1 / Esc";
-            vals[4] = "Exit";
-        }
-    } else {  // tab == 6: MODS (list or drill-in per-mod settings sub-screen)
-        if (in_mod_cfg) {
-            const auto &m = mods[static_cast<std::size_t>(mod_settings_idx)];
-            const int nset = static_cast<int>(m.settings.size());
-            for (int i = 0; i < L.row_count; ++i) {
-                const int abs_row = L.scroll_offset + i;
-                if (abs_row >= 0 && abs_row < nset) {
-                    const auto &sd = m.settings[static_cast<std::size_t>(abs_row)];
-                    labels[i] = sd.label;
-                    vals[i] = "< " + mod_engine::format_mod_setting_value(sd) + " >";
-                } else if (abs_row == nset) {
-                    labels[i] = "Reset to Defaults";
-                    vals[i] = "Restore";
-                } else if (abs_row == nset + 1) {
-                    labels[i] = "< Back to Mods List";
-                    vals[i] = m.name;
-                }
-            }
-        } else if (mods.empty()) {
-            labels[0] = "No mods installed in games/koudelka/mods/";
-            vals[0] = "Use Mod Studio";
-        } else {
-            for (int i = 0; i < L.row_count; ++i) {
-                const int abs_row = L.scroll_offset + i;
-                if (abs_row >= 0 && abs_row < static_cast<int>(mods.size())) {
-                    const auto &m = mods[static_cast<std::size_t>(abs_row)];
-                    labels[i] = std::to_string(abs_row + 1) + ". " + m.name + " v" + m.version;
-                    if (!m.settings.empty()) {
-                        vals[i] = std::string(m.enabled ? "ON" : "OFF") + "  •  Settings [->]";
-                    } else {
-                        vals[i] = (m.enabled ? "ON  •  " : "OFF  •  ") +
-                                  std::to_string(m.patch_count) + "P / " + std::to_string(m.script_count) + "L";
-                    }
-                }
-            }
-        }
-    }
-
-    for (int i = 0; i < L.row_count; ++i) {
-        const UiRect &rr = L.rows[i];
-        const int abs_row = L.scroll_offset + i;
-        const bool sel = (abs_row == cursor);
-        const bool hov = (i == hover_row);
-        const bool cap = (tab == 3 && capturing_key_row == abs_row);
-        if (cap) {
-            surf.fill_rounded_rect(rr.x, rr.y, rr.w, rr.h, 7.0f, rgba(132, 82, 28, 235));
-            surf.stroke_rounded_rect(rr.x, rr.y, rr.w, rr.h, 7.0f, 1.5f, rgba(255, 224, 130, 250));
-        } else if (sel) {
-            surf.fill_rounded_rect(rr.x, rr.y, rr.w, rr.h, 7.0f, rgba(96, 34, 50, 220));
-            surf.stroke_rounded_rect(rr.x, rr.y, rr.w, rr.h, 7.0f, 1.25f, rgba(226, 182, 108, 235));
-        } else if (hov) {
-            surf.fill_rounded_rect(rr.x, rr.y, rr.w, rr.h, 7.0f, rgba(52, 34, 46, 180));
-            surf.stroke_rounded_rect(rr.x, rr.y, rr.w, rr.h, 7.0f, 1.0f, rgba(165, 130, 82, 150));
-        } else {
-            surf.fill_rounded_rect(rr.x, rr.y, rr.w, rr.h, 7.0f, rgba(24, 18, 30, 140));
-        }
-
-        if (tab == 4 && abs_row >= 0 && abs_row < static_cast<int>(trophies.entries().size())) {
-            const auto &e = trophies.entries()[static_cast<std::size_t>(abs_row)];
-            const bool masked = e.secret && !e.unlocked;
-            std::uint32_t gl = 0, gr = 0, bd = 0, ac = 0;
-            achievements::catalog_theme_colors(e.tier, cfg.toast_theme, gl, gr, bd, ac);
-            draw_tier_medallion(surf, static_cast<float>(rr.x + 22), static_cast<float>(rr.y + rr.h / 2),
-                                12.0f, static_cast<int>(e.tier), gl, gr, bd, ac, e.unlocked, masked);
-            const auto vm = measure_text(FontStyle::Sans, 12, true, vals[i]);
-            const int title_max_w = std::max(120, rr.w - 64 - vm.width);
-            draw_text(surf, rr.x + 42, rr.y + 4, FontStyle::Sans, 13, sel || e.unlocked,
-                      fit_text_px(FontStyle::Sans, 13, sel || e.unlocked, labels[i], title_max_w),
-                      e.unlocked ? rgba(255, 236, 182) : (sel ? rgba(240, 234, 246) : rgba(196, 190, 208)));
-            const std::string desc = masked ? "Continue exploring Nemeton Monastery to reveal this secret." : e.description;
-            draw_text(surf, rr.x + 42, rr.y + 20, FontStyle::Sans, 10, false,
-                      fit_text_px(FontStyle::Sans, 10, false, desc, title_max_w),
-                      rgba(154, 148, 170));
-            draw_text(surf, rr.x + rr.w - 14 - vm.width, rr.y + (rr.h - 15) / 2, FontStyle::Sans, 12, true,
-                      vals[i], e.unlocked ? ac : rgba(162, 156, 178));
-            continue;
-        }
-
-        const int ty = rr.y + (rr.h - 17) / 2;
-        draw_text(surf, rr.x + 14, ty, FontStyle::Sans, 14, sel || cap,
-                  labels[i], (sel || cap) ? rgba(255, 240, 205) : rgba(218, 214, 224));
-
-        if (psx_row_is_stepper(tab, abs_row, beta_on)) {
-            const UiRect &lb = L.left_btn[i];
-            const UiRect &rb = L.right_btn[i];
-            const auto btn_bg = sel ? rgba(62, 24, 36, 230) : rgba(36, 26, 44, 210);
-            const auto btn_bd = sel ? rgba(226, 182, 108, 220) : rgba(130, 108, 76, 150);
-            surf.fill_rounded_rect(lb.x, lb.y, lb.w, lb.h, 5.0f, btn_bg);
-            surf.stroke_rounded_rect(lb.x, lb.y, lb.w, lb.h, 5.0f, 1.0f, btn_bd);
-            surf.fill_rounded_rect(rb.x, rb.y, rb.w, rb.h, 5.0f, btn_bg);
-            surf.stroke_rounded_rect(rb.x, rb.y, rb.w, rb.h, 5.0f, 1.0f, btn_bd);
-            draw_text(surf, lb.x + 12, lb.y + (lb.h - 16) / 2, FontStyle::Sans, 14, true, "<", rgba(240, 205, 130));
-            draw_text(surf, rb.x + 12, rb.y + (rb.h - 16) / 2, FontStyle::Sans, 14, true, ">", rgba(240, 205, 130));
-
-            const int mid_x = lb.x + lb.w;
-            const int mid_w = rb.x - mid_x;
-            const auto vm = measure_text(FontStyle::Sans, 13, true, vals[i]);
-            draw_text(surf, mid_x + (mid_w - vm.width) / 2, ty, FontStyle::Sans, 13, true,
-                      vals[i], sel ? rgba(248, 212, 132) : rgba(190, 182, 200));
-        } else {
-            const auto vm = measure_text(FontStyle::Sans, 13, true, vals[i]);
-            draw_text(surf, rr.x + rr.w - 16 - vm.width, ty, FontStyle::Sans, 13, true,
-                      vals[i], cap ? rgba(255, 245, 200) : (sel ? rgba(248, 212, 132) : rgba(175, 165, 186)));
-        }
-    }
-
-    // Subtle scroll bar for Controls & Trophies tabs
-    if (psx_tab_is_scrollable(tab) && L.total_rows > L.row_count && L.row_count > 0) {
-        const int sb_x = mx + mw - 12;
-        const int sb_y0 = L.rows[0].y;
-        const int sb_y1 = L.rows[L.row_count - 1].y + L.rows[L.row_count - 1].h;
-        const int sb_h = std::max(24, sb_y1 - sb_y0);
-        surf.fill_rounded_rect(sb_x, sb_y0, 5, sb_h, 2.5f, rgba(44, 34, 52, 180));
-        const int thumb_h = std::max(24, (sb_h * L.row_count) / L.total_rows);
-        const int max_s = std::max(1, L.total_rows - L.row_count);
-        const int thumb_y = sb_y0 + ((sb_h - thumb_h) * L.scroll_offset) / max_s;
-        surf.fill_rounded_rect(sb_x, thumb_y, 5, thumb_h, 2.5f, rgba(215, 174, 102, 220));
-    }
-
-    // Save-slot thumbnail + metadata preview card on SAVE STATES tab
-    if (tab == 2 && L.preview_card.h >= 90) {
-        const UiRect &pc = L.preview_card;
-        surf.fill_rounded_rect(pc.x, pc.y, pc.w, pc.h, 8.0f, rgba(18, 13, 24, 215));
-        surf.stroke_rounded_rect(pc.x, pc.y, pc.w, pc.h, 8.0f, 1.0f, rgba(155, 122, 74, 175));
-
-        const int pad = 10;
-        const int th_h = std::min(112, pc.h - pad * 2);
-        const int th_w = std::min(160, (th_h * 160) / 112);
-        const int th_x = pc.x + pad;
-        const int th_y = pc.y + (pc.h - th_h) / 2;
-
-        if (slot_prev.exists && !slot_prev.thumb_rgba.empty() && slot_prev.thumb_w > 0 && slot_prev.thumb_h > 0) {
-            surf.blit_rgba_fit(th_x, th_y, th_w, th_h,
-                               slot_prev.thumb_rgba.data(), slot_prev.thumb_w, slot_prev.thumb_h, 5.0f);
-            surf.stroke_rounded_rect(th_x, th_y, th_w, th_h, 5.0f, 1.0f, rgba(210, 170, 98, 210));
-        } else {
-            surf.fill_rounded_rect(th_x, th_y, th_w, th_h, 5.0f, rgba(28, 22, 36, 220));
-            surf.stroke_rounded_rect(th_x, th_y, th_w, th_h, 5.0f, 1.0f, rgba(105, 86, 66, 140));
-            const std::string ph_txt = slot_prev.exists ? "No Preview" : "Empty Slot";
-            const auto pm = measure_text(FontStyle::Sans, 12, false, ph_txt);
-            draw_text(surf, th_x + (th_w - pm.width) / 2, th_y + (th_h - 15) / 2,
-                      FontStyle::Sans, 12, false, ph_txt, rgba(140, 132, 152));
-        }
-
-        const int tx = th_x + th_w + 16;
-        int ty = pc.y + 14;
-        char hdr[96];
-        std::snprintf(hdr, sizeof hdr, "Slot %d  •  %s",
-                      cfg.save_slot, slot_prev.exists ? "Saved State" : "Empty");
-        draw_text(surf, tx, ty, FontStyle::Serif, 16, true, hdr,
-                  slot_prev.exists ? rgba(246, 214, 142) : rgba(168, 158, 180));
-        ty += 24;
-        if (slot_prev.exists) {
-            const std::string area_line = !slot_prev.area.empty()
-                ? slot_prev.area
-                : (slot_prev.disc > 0 ? ("Nemeton Monastery (Disc " + std::to_string(slot_prev.disc) + ")")
-                                      : "Koudelka Save State");
-            draw_text(surf, tx, ty, FontStyle::Sans, 13, false, area_line, rgba(224, 216, 232));
-            ty += 20;
-            std::string detail;
-            if (!slot_prev.timestamp.empty()) detail = slot_prev.timestamp;
-            if (!slot_prev.size_text.empty()) {
-                if (!detail.empty()) detail += "  •  ";
-                detail += slot_prev.size_text;
-            }
-            if (!detail.empty()) {
-                draw_text(surf, tx, ty, FontStyle::Sans, 12, false, detail, rgba(176, 166, 190));
-                ty += 20;
-            }
-            draw_text(surf, tx, ty, FontStyle::Sans, 11, false,
-                      "Ctrl+Num 0-9: Save  •  Shift+Num 0-9: Load  •  Left/Right: Switch Slot", rgba(145, 138, 162));
-        } else {
-            draw_text(surf, tx, ty, FontStyle::Sans, 13, false,
-                      "Press Ctrl+Num 0-9 or click Save State above to capture this slot.", rgba(182, 174, 196));
-            ty += 22;
-            draw_text(surf, tx, ty, FontStyle::Sans, 11, false,
-                      "Saves include a 160x112 preview shared with the Nocturne Launcher.", rgba(145, 138, 162));
-        }
-    }
-
-    std::string footer = toast_msg;
-    if (footer.empty()) {
-        if (tab == 3 && capturing_key_row >= 0) {
-            footer = "Listening for keyboard key...  •  Press Esc to cancel  •  Reserved keys (F1/F2/F11/Numpad 0-9) cannot be bound";
-        } else if (tab == 3) {
-            char fbuf[160];
-            std::snprintf(fbuf, sizeof fbuf,
-                          "Showing %d-%d of %d  •  Click or Enter to Rebind  •  Wheel / Arrows to Scroll  •  F1/Esc: Resume",
-                          L.scroll_offset + 1, L.scroll_offset + L.row_count, L.total_rows);
-            footer = fbuf;
-        } else if (tab == 4) {
-            char fbuf[180];
-            std::snprintf(fbuf, sizeof fbuf,
-                          "Trophies: %d/%d Unlocked  •  Showing %d-%d of %d  •  Wheel / Arrows to Scroll  •  F1/Esc: Resume",
-                          trophies.unlocked_count(), trophies.total_count(),
-                          L.scroll_offset + 1, L.scroll_offset + L.row_count, L.total_rows);
-            footer = fbuf;
-        } else {
-            footer = "Click / Tap  •  Q/E or L1/R1: Tabs  •  Arrows/D-Pad: Adjust  •  F4: Photo Mode  •  F1/Esc: Resume";
-        }
-    }
-    draw_text(surf, mx + 22, my + mh - 28, FontStyle::Sans, 11, !toast_msg.empty() || capturing_key_row >= 0,
-              footer, (!toast_msg.empty() || capturing_key_row >= 0) ? rgba(248, 214, 128) : rgba(158, 150, 170));
 }
 
 const nocturne::build_stamp::HudBuildInfo &psx_hud_build_info() {
@@ -847,11 +325,29 @@ debug_hud::Snapshot build_psx_debug_hud_snapshot(
                                       : (cur_ms <= 34.0 ? debug_hud::Tone::Warn : debug_hud::Tone::Bad);
         sec.rows.push_back({"Frame Time", buf, ms_tone});
 
+        const char *bneck = "PACED (60 Hz)";
+        debug_hud::Tone bneck_tone = debug_hud::Tone::Good;
+        if (turbo_active) {
+            bneck = "TURBO";
+            bneck_tone = debug_hud::Tone::Accent;
+        } else if (cpu_pct > 85.0 && cur_fps < 55.0) {
+            bneck = "CPU-BOUND";
+            bneck_tone = (cur_fps < 45.0) ? debug_hud::Tone::Bad : debug_hud::Tone::Warn;
+        } else if (fstats.hitches_10s >= 3) {
+            bneck = "HITCHES";
+            bneck_tone = debug_hud::Tone::Warn;
+        }
+        sec.rows.push_back({"Bottleneck", bneck, bneck_tone});
+
         std::snprintf(buf, sizeof(buf), "%.0f%% process  •  %.0f MB RAM", cpu_pct, ram_mb);
         sec.rows.push_back({"CPU / Memory", buf, cpu_pct > 85.0 ? debug_hud::Tone::Warn : debug_hud::Tone::Normal});
 
-        std::snprintf(buf, sizeof(buf), "frame #%llu  •  R3000A 33.87 MHz", static_cast<unsigned long long>(total_frames));
-        sec.rows.push_back({"Emulation", buf, debug_hud::Tone::Muted});
+        const std::uint32_t cpu_mul = sys.effective_cpu_clock_mul();
+        std::snprintf(buf, sizeof(buf), "frame #%llu  •  R3000A %.2f MHz (%ux)",
+                      static_cast<unsigned long long>(total_frames),
+                      33.8688 * static_cast<double>(cpu_mul),
+                      static_cast<unsigned>(cpu_mul));
+        sec.rows.push_back({"Emulation", buf, cpu_mul > 1u ? debug_hud::Tone::Accent : debug_hud::Tone::Muted});
         const debug_hud::Tone b_tone = binfo.mismatch ? debug_hud::Tone::Bad
                                      : (binfo.is_dev ? debug_hud::Tone::Warn : debug_hud::Tone::Good);
         sec.rows.push_back({"Build / Files", binfo.full_value, b_tone});
@@ -869,6 +365,16 @@ debug_hud::Snapshot build_psx_debug_hud_snapshot(
                       static_cast<unsigned long long>(gpu.primitives_drawn),
                       static_cast<unsigned long long>(gpu.vram_uploads));
         sec.rows.push_back({"PS1 GPU", buf, debug_hud::Tone::Normal});
+
+        const std::uint64_t aot_total = sys.aot_hits + sys.interp_fallbacks;
+        const double aot_pct = aot_total > 0u
+            ? (100.0 * static_cast<double>(sys.aot_hits) / static_cast<double>(aot_total))
+            : 100.0;
+        std::snprintf(buf, sizeof(buf), "AOT %.1f%%  •  GLB %s",
+                      aot_pct, gpu.model_swap_koudelka ? "ON" : "OFF");
+        sec.rows.push_back({"AOT / Models", buf,
+                            gpu.model_swap_koudelka ? debug_hud::Tone::Accent
+                                                    : (aot_pct < 90.0 ? debug_hud::Tone::Warn : debug_hud::Tone::Normal)});
 
         if (gpu.pgxp_enabled) {
             const std::uint64_t total_pgxp = gpu.pgxp_hits + gpu.pgxp_misses;
@@ -942,13 +448,23 @@ debug_hud::Snapshot build_psx_debug_hud_snapshot(
                       win_w, win_h, 320 * gpu.scale, 240 * gpu.scale, gpu.scale);
         sec.rows.push_back({"Resolution", buf, debug_hud::Tone::Normal});
 
-        std::snprintf(buf, sizeof(buf), "%s  •  VSync %s  •  %s",
+        std::snprintf(buf, sizeof(buf), "%s  •  %s  •  %s",
                       kPsxAspectLabels[std::clamp(vex.aspect_mode, 0, 6)],
-                      gpu.vsync ? "ON" : "OFF",
+                      gpu.vsync ? "VSync ON" : (gpu.is_hw_renderer_active() ? "Flip+Tear" : "VSync OFF"),
                       gpu.is_hdr_active()
                           ? "scRGB HDR"
                           : (gpu.is_24bit ? "24-bit FMV" : (gpu.disable_dithering ? "24-bit Smooth" : "15-bit Bayer")));
         sec.rows.push_back({"Display", buf, gpu.is_hdr_active() ? debug_hud::Tone::Good : debug_hud::Tone::Muted});
+
+        const double perf_freq = static_cast<double>(std::max<Uint64>(1u, SDL_GetPerformanceFrequency()));
+        const auto vram = win_perf::query_process_vram_mb(static_cast<double>(SDL_GetPerformanceCounter()) / perf_freq);
+        if (vram.valid) {
+            std::snprintf(buf, sizeof(buf), "%llu / %llu MB",
+                          static_cast<unsigned long long>(vram.used_mb),
+                          static_cast<unsigned long long>(vram.budget_mb));
+            const bool high_vram = vram.budget_mb > 0 && (vram.used_mb * 100u >= vram.budget_mb * 85u);
+            sec.rows.push_back({"VRAM", buf, high_vram ? debug_hud::Tone::Warn : debug_hud::Tone::Normal});
+        }
 
         std::string fx;
         if (gpu.pgxp_enabled) fx += "PGXP ";

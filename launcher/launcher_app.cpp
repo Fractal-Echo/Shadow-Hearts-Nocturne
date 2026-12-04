@@ -46,39 +46,11 @@ constexpr UINT kWmGameExited = WM_APP + 101;
 
 // XInput/WinMM HID gamepad polling & navigation live in launcher/launcher_gamepad.cpp.
 
-
-void draw_arc_band(ID2D1Factory *factory, ID2D1RenderTarget *rt, float cx, float cy,
-                   float r_inner, float r_outer, float a0, float a1, D2D1_COLOR_F col) {
-    ID2D1PathGeometry *geo = nullptr;
-    if (FAILED(factory->CreatePathGeometry(&geo)) || !geo) return;
-    ID2D1GeometrySink *sink = nullptr;
-    if (SUCCEEDED(geo->Open(&sink)) && sink) {
-        const D2D1_POINT_2F p0 = D2D1::Point2F(cx + std::cos(a0) * r_outer, cy + std::sin(a0) * r_outer);
-        const D2D1_POINT_2F p1 = D2D1::Point2F(cx + std::cos(a1) * r_outer, cy + std::sin(a1) * r_outer);
-        const D2D1_POINT_2F p2 = D2D1::Point2F(cx + std::cos(a1) * r_inner, cy + std::sin(a1) * r_inner);
-        const D2D1_POINT_2F p3 = D2D1::Point2F(cx + std::cos(a0) * r_inner, cy + std::sin(a0) * r_inner);
-        const D2D1_ARC_SIZE arc_sz = (std::fabs(a1 - a0) > kPi) ? D2D1_ARC_SIZE_LARGE : D2D1_ARC_SIZE_SMALL;
-        sink->BeginFigure(p0, D2D1_FIGURE_BEGIN_FILLED);
-        sink->AddArc(D2D1::ArcSegment(p1, D2D1::SizeF(r_outer, r_outer), 0.0f, D2D1_SWEEP_DIRECTION_CLOCKWISE, arc_sz));
-        sink->AddLine(p2);
-        sink->AddArc(D2D1::ArcSegment(p3, D2D1::SizeF(r_inner, r_inner), 0.0f, D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE, arc_sz));
-        sink->EndFigure(D2D1_FIGURE_END_CLOSED);
-        sink->Close();
-        sink->Release();
-
-        ID2D1SolidColorBrush *br = nullptr;
-        if (SUCCEEDED(rt->CreateSolidColorBrush(col, &br)) && br) {
-            rt->FillGeometry(geo, br);
-            br->Release();
-        }
-    }
-    geo->Release();
-}
-
 }  // namespace
 
 LauncherApp::LauncherApp(const std::filesystem::path &root_dir) {
     state_.paths.root_dir = root_dir;
+    migrate_legacy_engine_binaries(root_dir);
     global_cfg_ = load_global_config(root_dir);
     nocturne::i18n::init(root_dir, global_cfg_.ui_language);
     active_game_ = global_cfg_.last_game;
@@ -86,6 +58,7 @@ LauncherApp::LauncherApp(const std::filesystem::path &root_dir) {
     trilogy_summaries_ = load_trilogy_summaries(root_dir);
     refresh_all(state_);
     card_collection_.load(cards::Collection::default_path_for_root(root_dir));
+    card_packs_.scan(root_dir);
     audio_.set_enabled(global_cfg_.chimes);
     audio_.set_volume(state_.settings.chime_volume);
     page_ = global_cfg_.auto_enter_last_game ? Page::Home : Page::Trilogy;
@@ -117,6 +90,32 @@ LauncherApp::~LauncherApp() {
     credits_avatars_stop_.store(true, std::memory_order_release);
     if (credits_avatar_thread_.joinable()) {
         credits_avatar_thread_.join();
+    }
+    for (int i = 0; i < 3; ++i) {
+        if (jring_hit_geo_[i]) jring_hit_geo_[i]->Release();
+        jring_hit_geo_[i] = nullptr;
+        if (jring_perf_geo_[i]) jring_perf_geo_[i]->Release();
+        jring_perf_geo_[i] = nullptr;
+    }
+    if (jring_trail_geo_) {
+        jring_trail_geo_->Release();
+        jring_trail_geo_ = nullptr;
+    }
+    for (auto &dw : dojo_wedge_cache_) {
+        if (dw.geo) dw.geo->Release();
+        dw.geo = nullptr;
+    }
+    if (altar_rim_geo_) {
+        altar_rim_geo_->Release();
+        altar_rim_geo_ = nullptr;
+    }
+    if (altar_top_geo_) {
+        altar_top_geo_->Release();
+        altar_top_geo_ = nullptr;
+    }
+    if (hover_tooltip_layout_) {
+        hover_tooltip_layout_->Release();
+        hover_tooltip_layout_ = nullptr;
     }
     release_device_resources();
     const DWRITE_TRIMMING no_trim{DWRITE_TRIMMING_GRANULARITY_NONE, 0, 0};
@@ -204,6 +203,14 @@ void LauncherApp::clear_bitmap_caches() {
         solid_brush_->Release();
         solid_brush_ = nullptr;
     }
+    for (auto &g : linear_grad_cache_) {
+        if (g.brush) g.brush->Release();
+    }
+    linear_grad_cache_.clear();
+    for (auto &g : radial_grad_cache_) {
+        if (g.brush) g.brush->Release();
+    }
+    radial_grad_cache_.clear();
     for (auto &kv : image_cache_)
         if (kv.second) kv.second->Release();
     image_cache_.clear();
@@ -214,6 +221,36 @@ void LauncherApp::clear_bitmap_caches() {
     slot_thumb_cache_.clear();
     bitmap_cache_rt_ = nullptr;
 }
+
+namespace {
+inline bool color_eq(D2D1_COLOR_F a, D2D1_COLOR_F b) {
+    return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
+}
+
+ID2D1PathGeometry *build_unit_arc_band(ID2D1Factory *factory, float r_inner, float r_outer, float a0, float a1) {
+    if (!factory) return nullptr;
+    ID2D1PathGeometry *geo = nullptr;
+    if (FAILED(factory->CreatePathGeometry(&geo)) || !geo) return nullptr;
+    ID2D1GeometrySink *sink = nullptr;
+    if (SUCCEEDED(geo->Open(&sink)) && sink) {
+        const D2D1_POINT_2F p0 = D2D1::Point2F(std::cos(a0) * r_outer, std::sin(a0) * r_outer);
+        const D2D1_POINT_2F p1 = D2D1::Point2F(std::cos(a1) * r_outer, std::sin(a1) * r_outer);
+        const D2D1_POINT_2F p2 = D2D1::Point2F(std::cos(a1) * r_inner, std::sin(a1) * r_inner);
+        const D2D1_POINT_2F p3 = D2D1::Point2F(std::cos(a0) * r_inner, std::sin(a0) * r_inner);
+        const D2D1_ARC_SIZE arc_sz = (std::fabs(a1 - a0) > kPi) ? D2D1_ARC_SIZE_LARGE : D2D1_ARC_SIZE_SMALL;
+        sink->BeginFigure(p0, D2D1_FIGURE_BEGIN_FILLED);
+        sink->AddArc(D2D1::ArcSegment(p1, D2D1::SizeF(r_outer, r_outer), 0.0f, D2D1_SWEEP_DIRECTION_CLOCKWISE, arc_sz));
+        sink->AddLine(p2);
+        sink->AddArc(D2D1::ArcSegment(p3, D2D1::SizeF(r_inner, r_inner), 0.0f, D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE, arc_sz));
+        sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+        sink->Close();
+        sink->Release();
+        return geo;
+    }
+    geo->Release();
+    return nullptr;
+}
+}  // namespace
 
 ID2D1SolidColorBrush *LauncherApp::solid_brush(ID2D1RenderTarget *rt, D2D1_COLOR_F col) {
     if (!rt) return nullptr;
@@ -227,6 +264,120 @@ ID2D1SolidColorBrush *LauncherApp::solid_brush(ID2D1RenderTarget *rt, D2D1_COLOR
         solid_brush_->SetColor(col);
     }
     return solid_brush_;
+}
+
+ID2D1LinearGradientBrush *LauncherApp::linear_grad_brush(ID2D1RenderTarget *rt, const D2D1_GRADIENT_STOP *stops, UINT32 count,
+                                                          D2D1_POINT_2F p0, D2D1_POINT_2F p1) {
+    if (!rt || !stops || count == 0) return nullptr;
+    if (bitmap_cache_rt_ != rt) {
+        clear_bitmap_caches();
+        bitmap_cache_rt_ = rt;
+    }
+    std::uint64_t h = 14695981039346656037ull;
+    const auto mix_bytes = [&](const void *ptr, std::size_t n) {
+        const auto *b = static_cast<const std::uint8_t *>(ptr);
+        for (std::size_t i = 0; i < n; ++i) {
+            h ^= b[i];
+            h *= 1099511628211ull;
+        }
+    };
+    mix_bytes(&count, sizeof(count));
+    mix_bytes(stops, static_cast<std::size_t>(count) * sizeof(D2D1_GRADIENT_STOP));
+
+    for (auto &entry : linear_grad_cache_) {
+        if (entry.hash == h && entry.stops.size() == count &&
+            std::memcmp(entry.stops.data(), stops, static_cast<std::size_t>(count) * sizeof(D2D1_GRADIENT_STOP)) == 0) {
+            if (entry.brush) {
+                entry.brush->SetStartPoint(p0);
+                entry.brush->SetEndPoint(p1);
+            }
+            return entry.brush;
+        }
+    }
+
+    ID2D1GradientStopCollection *gsc = nullptr;
+    if (FAILED(rt->CreateGradientStopCollection(stops, count, &gsc)) || !gsc) return nullptr;
+    ID2D1LinearGradientBrush *br = nullptr;
+    const auto props = D2D1::LinearGradientBrushProperties(p0, p1);
+    if (SUCCEEDED(rt->CreateLinearGradientBrush(props, gsc, &br)) && br) {
+        if (linear_grad_cache_.size() >= 64) {
+            if (linear_grad_cache_.front().brush) linear_grad_cache_.front().brush->Release();
+            linear_grad_cache_.erase(linear_grad_cache_.begin());
+        }
+        CachedLinearGrad rec;
+        rec.hash = h;
+        rec.stops.assign(stops, stops + count);
+        rec.brush = br;
+        linear_grad_cache_.push_back(std::move(rec));
+    }
+    gsc->Release();
+    return br;
+}
+
+ID2D1RadialGradientBrush *LauncherApp::radial_grad_brush(ID2D1RenderTarget *rt, D2D1_COLOR_F center, D2D1_COLOR_F edge,
+                                                          D2D1_POINT_2F c, float rx, float ry) {
+    if (!rt) return nullptr;
+    if (bitmap_cache_rt_ != rt) {
+        clear_bitmap_caches();
+        bitmap_cache_rt_ = rt;
+    }
+    for (auto &entry : radial_grad_cache_) {
+        if (color_eq(entry.center, center) && color_eq(entry.edge, edge)) {
+            if (entry.brush) {
+                entry.brush->SetCenter(c);
+                entry.brush->SetRadiusX(rx);
+                entry.brush->SetRadiusY(ry);
+            }
+            return entry.brush;
+        }
+    }
+    D2D1_GRADIENT_STOP stops[2] = {{0.0f, center}, {1.0f, edge}};
+    ID2D1GradientStopCollection *gsc = nullptr;
+    if (FAILED(rt->CreateGradientStopCollection(stops, 2, &gsc)) || !gsc) return nullptr;
+    ID2D1RadialGradientBrush *br = nullptr;
+    const auto props = D2D1::RadialGradientBrushProperties(c, D2D1::Point2F(0, 0), rx, ry);
+    if (SUCCEEDED(rt->CreateRadialGradientBrush(props, gsc, &br)) && br) {
+        if (radial_grad_cache_.size() >= 32) {
+            if (radial_grad_cache_.front().brush) radial_grad_cache_.front().brush->Release();
+            radial_grad_cache_.erase(radial_grad_cache_.begin());
+        }
+        CachedRadialGrad rec;
+        rec.center = center;
+        rec.edge = edge;
+        rec.brush = br;
+        radial_grad_cache_.push_back(std::move(rec));
+    }
+    gsc->Release();
+    return br;
+}
+
+void LauncherApp::fill_hgrad_rounded(ID2D1RenderTarget *rt, D2D1_ROUNDED_RECT rr, D2D1_COLOR_F c0, D2D1_COLOR_F c1) {
+    const D2D1_GRADIENT_STOP stops[2] = {{0.0f, c0}, {1.0f, c1}};
+    if (ID2D1LinearGradientBrush *br = linear_grad_brush(
+            rt, stops, 2, D2D1::Point2F(rr.rect.left, rr.rect.top), D2D1::Point2F(rr.rect.right, rr.rect.bottom))) {
+        rt->FillRoundedRectangle(rr, br);
+    }
+}
+
+void LauncherApp::fill_radial_glow(ID2D1RenderTarget *rt, float cx, float cy, float rx, float ry, D2D1_COLOR_F center, D2D1_COLOR_F edge) {
+    if (ID2D1RadialGradientBrush *br = radial_grad_brush(rt, center, edge, D2D1::Point2F(cx, cy), rx, ry)) {
+        rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), rx, ry), br);
+    }
+}
+
+void LauncherApp::ensure_jring_geometries() {
+    if (!d2d_factory_ || jring_trail_geo_) return;
+    struct Zone { float a0, a1, p0, p1; };
+    static constexpr Zone kZones[3] = {
+        {-0.85f, -0.10f, -0.22f, -0.10f},
+        {1.15f, 1.85f, 1.73f, 1.85f},
+        {3.25f, 3.88f, 3.76f, 3.88f},
+    };
+    for (int i = 0; i < 3; ++i) {
+        if (!jring_hit_geo_[i]) jring_hit_geo_[i] = build_unit_arc_band(d2d_factory_, 0.58f, 0.80f, kZones[i].a0, kZones[i].a1);
+        if (!jring_perf_geo_[i]) jring_perf_geo_[i] = build_unit_arc_band(d2d_factory_, 0.58f, 0.80f, kZones[i].p0, kZones[i].p1);
+    }
+    jring_trail_geo_ = build_unit_arc_band(d2d_factory_, 0.16f, 0.84f, -0.24f, 0.0f);
 }
 
 void LauncherApp::release_device_resources() {
@@ -253,6 +404,23 @@ bool LauncherApp::ensure_hwnd_target() {
         rt_props.dpiY = static_cast<float>(dpi);
     }
     return SUCCEEDED(d2d_factory_->CreateHwndRenderTarget(rt_props, D2D1::HwndRenderTargetProperties(hwnd_, sz), &hwnd_rt_)) && hwnd_rt_;
+}
+
+bool LauncherApp::is_non_interactive_hit_id(const std::string &id) {
+    if (id.empty()) return true;
+    auto ends_with = [&](const char *suffix) -> bool {
+        const std::size_t slen = std::strlen(suffix);
+        return id.size() >= slen && id.compare(id.size() - slen, slen, suffix) == 0;
+    };
+    return ends_with("_backdrop") || ends_with("_guard") || ends_with("_body") ||
+           ends_with("_bg") || ends_with("_modal") || id == "lightbox_close";
+}
+
+bool LauncherApp::any_modal_open() const {
+    return !lightbox_image_.empty() || reader_open_ || launcher_settings_open_ ||
+           dev_branch_modal_step_ > 0 || bug_modal_open_ || quick_upd_open_ ||
+           card_rules_open_ || card_packs_modal_open_ || credits_rules_open_ ||
+           credit_proof_open_ || !card_inspect_id_.empty() || lang_popup_open_;
 }
 
 LauncherApp::Palette LauncherApp::palette_for_game(GameId id, int theme_override) const {
@@ -350,6 +518,7 @@ LauncherApp::Palette LauncherApp::current_palette() const {
 }
 
 void LauncherApp::select_game(GameId id, bool enter_hub) {
+    flush_pending_settings_save();
     const bool changed = (active_game_ != id || state_.game_id != id);
     active_game_ = id;
     state_.game_id = id;
@@ -381,11 +550,50 @@ void LauncherApp::select_game(GameId id, bool enter_hub) {
 }
 
 void LauncherApp::return_to_trilogy() {
+    flush_pending_settings_save();
     trilogy_summaries_ = load_trilogy_summaries(state_.paths.root_dir);
     page_ = Page::Trilogy;
     armed_delete_slot_ = -1;
     focused_id_ = "trilogy_card_" + std::to_string(static_cast<int>(active_game_));
 }
+
+namespace {
+ID2D1Bitmap *decode_wic_bitmap_scaled(ID2D1RenderTarget *rt, IWICImagingFactory *wic,
+                                      IWICBitmapDecoder *dec, int max_w, int max_h) {
+    if (!rt || !wic || !dec || max_w <= 0 || max_h <= 0) return nullptr;
+    ID2D1Bitmap *bmp = nullptr;
+    IWICBitmapFrameDecode *frame = nullptr;
+    IWICBitmapScaler *scaler = nullptr;
+    IWICFormatConverter *conv = nullptr;
+    if (SUCCEEDED(dec->GetFrame(0, &frame)) && frame) {
+        UINT sw = 0, sh = 0;
+        if (SUCCEEDED(frame->GetSize(&sw, &sh)) && sw > 0 && sh > 0) {
+            // Convert pixel format to 32bppPBGRA FIRST (grayscale/indexed/CMYK manga scans fail Fant scaling before conversion!)
+            if (SUCCEEDED(wic->CreateFormatConverter(&conv)) && conv &&
+                SUCCEEDED(conv->Initialize(frame, GUID_WICPixelFormat32bppPBGRA,
+                                           WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeCustom))) {
+                const double sc = std::min({1.0, static_cast<double>(max_w) / sw, static_cast<double>(max_h) / sh});
+                const UINT dw = std::max<UINT>(1u, static_cast<UINT>(sw * sc + 0.5));
+                const UINT dh = std::max<UINT>(1u, static_cast<UINT>(sh * sc + 0.5));
+                if (dw < sw || dh < sh) {
+                    if (SUCCEEDED(wic->CreateBitmapScaler(&scaler)) && scaler &&
+                        SUCCEEDED(scaler->Initialize(conv, dw, dh, WICBitmapInterpolationModeFant))) {
+                        rt->CreateBitmapFromWicBitmap(scaler, nullptr, &bmp);
+                    } else {
+                        rt->CreateBitmapFromWicBitmap(conv, nullptr, &bmp);
+                    }
+                } else {
+                    rt->CreateBitmapFromWicBitmap(conv, nullptr, &bmp);
+                }
+            }
+        }
+    }
+    if (conv) conv->Release();
+    if (scaler) scaler->Release();
+    if (frame) frame->Release();
+    return bmp;
+}
+}  // namespace
 
 ID2D1Bitmap *LauncherApp::load_bitmap_cached(ID2D1RenderTarget *rt, const std::filesystem::path &path, int max_w, int max_h) {
     if (!rt || !wic_factory_ || path.empty()) return nullptr;
@@ -405,38 +613,10 @@ ID2D1Bitmap *LauncherApp::load_bitmap_cached(ID2D1RenderTarget *rt, const std::f
 
     ID2D1Bitmap *bmp = nullptr;
     IWICBitmapDecoder *dec = nullptr;
-    IWICBitmapFrameDecode *frame = nullptr;
-    IWICBitmapScaler *scaler = nullptr;
-    IWICFormatConverter *conv = nullptr;
     if (SUCCEEDED(wic_factory_->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ,
                                                           WICDecodeMetadataCacheOnDemand, &dec)) && dec) {
-        if (SUCCEEDED(dec->GetFrame(0, &frame)) && frame) {
-            UINT sw = 0, sh = 0;
-            if (SUCCEEDED(frame->GetSize(&sw, &sh)) && sw > 0 && sh > 0) {
-                // Convert pixel format to 32bppPBGRA FIRST (grayscale/indexed/CMYK manga scans fail Fant scaling before conversion!)
-                if (SUCCEEDED(wic_factory_->CreateFormatConverter(&conv)) && conv &&
-                    SUCCEEDED(conv->Initialize(frame, GUID_WICPixelFormat32bppPBGRA,
-                                               WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeCustom))) {
-                    const double sc = std::min({1.0, static_cast<double>(max_w) / sw, static_cast<double>(max_h) / sh});
-                    const UINT dw = std::max<UINT>(1u, static_cast<UINT>(sw * sc + 0.5));
-                    const UINT dh = std::max<UINT>(1u, static_cast<UINT>(sh * sc + 0.5));
-                    if (dw < sw || dh < sh) {
-                        if (SUCCEEDED(wic_factory_->CreateBitmapScaler(&scaler)) && scaler &&
-                            SUCCEEDED(scaler->Initialize(conv, dw, dh, WICBitmapInterpolationModeFant))) {
-                            rt->CreateBitmapFromWicBitmap(scaler, nullptr, &bmp);
-                        } else {
-                            rt->CreateBitmapFromWicBitmap(conv, nullptr, &bmp);
-                        }
-                    } else {
-                        rt->CreateBitmapFromWicBitmap(conv, nullptr, &bmp);
-                    }
-                }
-            }
-        }
+        bmp = decode_wic_bitmap_scaled(rt, wic_factory_, dec, max_w, max_h);
     }
-    if (conv) conv->Release();
-    if (scaler) scaler->Release();
-    if (frame) frame->Release();
     if (dec) dec->Release();
     if (bmp) {
         while (image_cache_.size() >= kMaxCachedBitmaps && !image_cache_lru_.empty()) {
@@ -454,6 +634,126 @@ ID2D1Bitmap *LauncherApp::load_bitmap_cached(ID2D1RenderTarget *rt, const std::f
         image_cache_lru_pos_[key] = image_cache_lru_.begin();
     }
     return bmp;
+}
+
+ID2D1Bitmap *LauncherApp::load_bitmap_from_memory_cached(ID2D1RenderTarget *rt, const std::string &cache_key,
+                                                         const std::uint8_t *data, std::size_t size,
+                                                         int max_w, int max_h) {
+    if (!rt || !wic_factory_ || cache_key.empty()) return nullptr;
+    if (bitmap_cache_rt_ != rt) {
+        clear_bitmap_caches();
+        bitmap_cache_rt_ = rt;
+    }
+    const int capped_w = std::min(max_w, nfg::card_packs::kMaxW);
+    const int capped_h = std::min(max_h, nfg::card_packs::kMaxH);
+    const std::string full_key = cache_key + "#" + std::to_string(capped_w) + "x" + std::to_string(capped_h);
+    auto it = image_cache_.find(full_key);
+    if (it != image_cache_.end()) {
+        auto pos_it = image_cache_lru_pos_.find(full_key);
+        if (pos_it != image_cache_lru_pos_.end()) {
+            image_cache_lru_.splice(image_cache_lru_.begin(), image_cache_lru_, pos_it->second);
+        }
+        return it->second;
+    }
+    if (!data || size == 0 || size > 32ull * 1024ull * 1024ull) return nullptr;
+
+    ID2D1Bitmap *bmp = nullptr;
+    IWICStream *stream = nullptr;
+    IWICBitmapDecoder *dec = nullptr;
+    if (SUCCEEDED(wic_factory_->CreateStream(&stream)) && stream &&
+        SUCCEEDED(stream->InitializeFromMemory(reinterpret_cast<BYTE *>(const_cast<std::uint8_t *>(data)),
+                                               static_cast<DWORD>(size))) &&
+        SUCCEEDED(wic_factory_->CreateDecoderFromStream(stream, nullptr, WICDecodeMetadataCacheOnDemand, &dec)) && dec) {
+        bmp = decode_wic_bitmap_scaled(rt, wic_factory_, dec, capped_w, capped_h);
+    }
+    if (dec) dec->Release();
+    if (stream) stream->Release();
+    if (bmp) {
+        while (image_cache_.size() >= kMaxCachedBitmaps && !image_cache_lru_.empty()) {
+            const std::string oldest = image_cache_lru_.back();
+            image_cache_lru_.pop_back();
+            image_cache_lru_pos_.erase(oldest);
+            auto ev = image_cache_.find(oldest);
+            if (ev != image_cache_.end()) {
+                if (ev->second) ev->second->Release();
+                image_cache_.erase(ev);
+            }
+        }
+        image_cache_[full_key] = bmp;
+        image_cache_lru_.push_front(full_key);
+        image_cache_lru_pos_[full_key] = image_cache_lru_.begin();
+    }
+    return bmp;
+}
+
+ID2D1Bitmap *LauncherApp::load_card_art_bitmap(ID2D1RenderTarget *rt, const cards::CardDef &def,
+                                                int max_w, int max_h, std::string *out_artist) {
+    const int capped_w = std::min(max_w, nfg::card_packs::kMaxW);
+    const int capped_h = std::min(max_h, nfg::card_packs::kMaxH);
+    const auto probe = card_packs_.resolve_card(def, /*load_bytes=*/false);
+    if (out_artist) {
+        *out_artist = probe.found ? probe.artist : std::string{};
+    }
+    if (probe.found) {
+        if (probe.from_archive) {
+            const std::string ckey = "cpack:" + probe.pack_id + ":" + def.id;
+            const std::string full_key = ckey + "#" + std::to_string(capped_w) + "x" + std::to_string(capped_h);
+            auto it = image_cache_.find(full_key);
+            if (it != image_cache_.end()) {
+                auto pos_it = image_cache_lru_pos_.find(full_key);
+                if (pos_it != image_cache_lru_pos_.end()) {
+                    image_cache_lru_.splice(image_cache_lru_.begin(), image_cache_lru_, pos_it->second);
+                }
+                return it->second;
+            }
+            const auto full = card_packs_.resolve_card(def, /*load_bytes=*/true);
+            if (full.found && !full.bytes.empty()) {
+                if (ID2D1Bitmap *bmp = load_bitmap_from_memory_cached(
+                        rt, ckey, full.bytes.data(), full.bytes.size(), capped_w, capped_h)) {
+                    return bmp;
+                }
+            }
+        } else if (!probe.disk_path.empty()) {
+            if (ID2D1Bitmap *bmp = load_bitmap_cached(rt, probe.disk_path, capped_w, capped_h)) {
+                return bmp;
+            }
+        }
+        if (out_artist) out_artist->clear();
+    }
+    return load_bitmap_cached(rt, state_.paths.root_dir / def.art_rel_path, capped_w, capped_h);
+}
+
+ID2D1Bitmap *LauncherApp::load_card_back_bitmap(ID2D1RenderTarget *rt, int max_w, int max_h) {
+    const int capped_w = std::min(max_w, nfg::card_packs::kMaxW);
+    const int capped_h = std::min(max_h, nfg::card_packs::kMaxH);
+    const auto probe = card_packs_.resolve_card_back(/*load_bytes=*/false);
+    if (probe.found) {
+        if (probe.from_archive) {
+            const std::string ckey = "cpack_back:" + probe.pack_id;
+            const std::string full_key = ckey + "#" + std::to_string(capped_w) + "x" + std::to_string(capped_h);
+            auto it = image_cache_.find(full_key);
+            if (it != image_cache_.end()) {
+                auto pos_it = image_cache_lru_pos_.find(full_key);
+                if (pos_it != image_cache_lru_pos_.end()) {
+                    image_cache_lru_.splice(image_cache_lru_.begin(), image_cache_lru_, pos_it->second);
+                }
+                return it->second;
+            }
+            const auto full = card_packs_.resolve_card_back(/*load_bytes=*/true);
+            if (full.found && !full.bytes.empty()) {
+                if (ID2D1Bitmap *bmp = load_bitmap_from_memory_cached(
+                        rt, ckey, full.bytes.data(), full.bytes.size(), capped_w, capped_h)) {
+                    return bmp;
+                }
+            }
+        } else if (!probe.disk_path.empty()) {
+            if (ID2D1Bitmap *bmp = load_bitmap_cached(rt, probe.disk_path, capped_w, capped_h)) {
+                return bmp;
+            }
+        }
+    }
+    return load_bitmap_cached(rt, state_.paths.root_dir / "assets" / "cards" / "koudelka" / "card_back.png",
+                              capped_w, capped_h);
 }
 
 ID2D1Bitmap *LauncherApp::load_slot_bitmap_cached(ID2D1RenderTarget *rt, const SaveSlot &slot) {
@@ -515,14 +815,33 @@ bool LauncherApp::any_non_titlebar_hit_in_y_band(float y0, float y1) const {
 
 namespace {
 std::string tooltip_for_control_id(const std::string &id) {
+    std::string key = id;
     const char *fallback = nullptr;
+    auto m = [&](const char *k, const char *fb) {
+        key = k;
+        fallback = fb;
+    };
     if (id == "set_scale") fallback = "Multiplies the original PS1/PS2 internal rendering resolution (e.g. 4x = ~1440p/4K crispness). Higher values sharpen 3D geometry and text at higher GPU cost.";
     else if (id == "set_aspect") fallback = "Output aspect ratio. Auto matches your monitor; 16:9 / 21:9 / 32:9 work best with True Hor+ Widescreen enabled.";
     else if (id == "set_api") fallback = "Selects the GPU backend. Auto tries Vulkan first and falls back to Direct3D 12 automatically.";
     else if (id == "set_pm") fallback = "Mailbox: low-latency tear-free VSync (recommended). Fifo: standard locked VSync. Immediate: uncapped lowest latency (may tear).";
     else if (id == "set_kdl_rend") fallback = "D3D11 HW renders Koudelka at high resolution with PGXP and filters. CPU Soft uses authentic 1x PS1 software rasterization.";
     else if (id == "set_kdl_f3d") fallback = "Texture filtering for Koudelka's 3D characters and objects. Nearest = crisp PS1 pixels; Sharp = clean HD edges without blur.";
-    else if (id == "set_kdl_preset") fallback = "Color & post-processing look for Koudelka (Raw PS1, atmospheric Noir, Crisp HD, or Vibrant).";
+    else if (id == "set_kdl_preset") fallback = "Color & post-processing look for Koudelka (Raw PS1, atmospheric Noir, Crisp HD, Vibrant, or Candle).";
+    else if (id == "set_kdl_vsync") fallback = "Synchronizes Koudelka frames to your monitor refresh rate. Turn Off for lowest input lag or VRR/G-Sync displays.";
+    else if (id == "set_kdl_pgxp") fallback = "Sub-pixel vertex snapping that eliminates classic PS1 polygon wobble and texture swimming.";
+    else if (id == "set_kdl_cpu_clock") fallback = "[BETA] Gives Koudelka's R3000A extra CPU cycle headroom per frame while keeping VBlank, timers, audio, and FMVs locked at 1x speed.";
+    else if (id == "set_kdl_dedither") fallback = "Reconstructs smooth 24-bit color gradients instead of classic PS1 15-bit checkerboard dithering.";
+    else if (id == "set_kdl_s2d") fallback = "Chooses Linear smooth or Nearest crisp scaling on Koudelka 2D menus and portraits.";
+    else if (id == "set_kdl_anisotropy") fallback = "Sharpens angled 3D floor and wall textures in Koudelka.";
+    else if (id == "set_kdl_fmv_up") fallback = "[BETA] Real-time GPU video enhancer for Koudelka FMVs (deblocking + edge detail sharpening).";
+    else if (id == "set_kdl_hdr_mode") fallback = "[BETA] Native 16-bit linear scRGB HDR output for HDR-capable Windows displays.";
+    else if (id == "set_kdl_hdr_peak") fallback = "[BETA] Peak HDR luminance target for spell highlights and candlelight (400-1600 nits).";
+    else if (id == "set_kdl_hdr_pw") fallback = "[BETA] Reference diffuse white luminance for menus and HUD in HDR mode (80-400 nits).";
+    else if (id == "set_kdl_fsr") fallback = "AMD FSR 1.0 EASU edge-adaptive spatial upscaling for crisper fullscreen D3D11 presentation.";
+    else if (id == "set_kdl_cas") fallback = "AMD Contrast Adaptive Sharpening to bring out surface detail without halo artifacts.";
+    else if (id == "set_kdl_fxaa") fallback = "Post-process FXAA anti-aliasing to smooth jagged polygon edges on Koudelka 3D models.";
+    else if (id == "set_kdl_pad_modern") fallback = "[BETA] Swaps A/Cross (Confirm) and B/Circle (Cancel) on Koudelka controllers.";
     else if (id == "set_hud_anchor") fallback = "Keeps 2D menus, battle HUD, and the Judgment Ring centered in a clean 4:3/16:9 safe zone on widescreen/ultrawide displays.";
     else if (id == "set_lod_bias") fallback = "Adjusts PS2 mipmap sharpness. Slightly negative values (-0.5) sharpen distant textures; too low can cause shimmering.";
     else if (id == "set_turbo") fallback = "Fast-forward multiplier when holding Tab / F3 / Select+R2 (or toggling L3). Max runs uncapped.";
@@ -532,9 +851,13 @@ std::string tooltip_for_control_id(const std::string &id) {
     else if (id == "set_cas") fallback = "AMD Contrast Adaptive Sharpening strength. Adds crisp detail without ringing artifacts.";
     else if (id == "set_aa") fallback = "Post-process anti-aliasing to smooth jagged polygon edges (Off, Fast FXAA, or Quality FXAA).";
     else if (id == "set_s2d") fallback = "Controls 2D text, HUD, and portrait scaling sharpness (HD Crisp-AA gives the cleanest edges).";
+    else if (id == "set_s3d") fallback = "Applies sharp-bilinear filtering to 3D character and world textures.";
+    else if (id == "set_deint") fallback = "Blends odd/even interlaced 480i PS2 fields to eliminate combing flicker.";
     else if (id == "set_crt_mask") fallback = "Optional subtle CRT phosphor grille overlay (Aperture or Shadow Mask).";
+    else if (id == "set_scanlines") fallback = "[BETA] Optional subtle horizontal CRT scanline overlay (0% = Off).";
     else if (id == "set_ssao") fallback = "Screen-Space Ambient Occlusion adds soft contact shadows in corners and creases.";
     else if (id == "set_ssgi") fallback = "Screen-Space Global Illumination adds subtle bounced lighting from bright surfaces (heavier GPU cost).";
+    else if (id == "set_filmic") fallback = "[BETA] Cinematic contrast tone-mapping curve in blit.wgsl.";
     else if (id == "set_bloom") fallback = "Soft glow around bright spells, lamps, and highlights.";
     else if (id == "set_vig") fallback = "Subtle dark gothic frame around the screen edges.";
     else if (id == "set_bright") fallback = "Adjusts overall screen brightness offset.";
@@ -543,9 +866,25 @@ std::string tooltip_for_control_id(const std::string &id) {
     else if (id == "set_sat") fallback = "Adjusts overall color saturation (100% = original colors).";
     else if (id == "set_temp") fallback = "Shifts color temperature cooler (blue) or warmer (amber).";
     else if (id == "set_grain") fallback = "Adds subtle animated cinematic film grain.";
+    else if (id == "set_true_ws") fallback = "Widens the 3D camera Hor+ projection cleanly on widescreen and ultrawide displays.";
+    else if (id == "set_bin") fallback = "Enables GPU shared-memory tile binning for faster high-scale PS2 rendering.";
+    else if (id == "set_adapt") fallback = "Steps down internal battle resolution only under heavy spell effects to hold 60 FPS.";
+    else if (id == "set_hud") fallback = "Shows the F10 corner FPS, frame-time, and Turbo telemetry overlay in-game.";
+    else if (id == "set_gpu_submit") fallback = "Moves GPU command submission onto a dedicated background thread.";
+    else if (id == "set_title_perf") fallback = "Shows live FPS and frame-time metrics in the game window titlebar.";
+    else if (id == "set_fast") fallback = "Eliminates emulated CD/DVD seek delays for near-instant area transitions and battles.";
+    else if (id == "set_autosave") fallback = "Automatically saves a rolling Area Autosave whenever entering a new area.";
+    else if (id == "set_turbo_ring_pause") fallback = "[BETA] Automatically suspends F3/L3 fast-forward during Judgment Rings and restores it afterward.";
+    else if (id == "set_power_save") fallback = "Pauses or throttles rendering when minimized/unfocused to save power (disabled during Co-op).";
+    else if (id == "set_vol_boost") fallback = "Unlocks Master Volume up to 200% with a soft-knee limiter to prevent harsh clipping.";
+    else if (id == "set_audio_stretch") fallback = "Smooths tiny frame-pacing variations to prevent audio pops and crackles.";
+    else if (id == "set_hw_rast") fallback = "[BETA] Experimental native hardware rasterizer path (OFF uses the primary compute GS renderer).";
+    else if (id == "set_dual_blend") fallback = "Uses exact dual-source PS2 GS alpha-blend math on supporting GPUs.";
+    else if (id == "set_vram_guard") fallback = "Proactively evicts unused HD textures to prevent VRAM OOM stutters.";
+    else if (id == "set_hot_reload") fallback = "Watches texture_packs/ and reloads edited PNG replacement textures while playing.";
     else if (id == "set_mvol") fallback = "Master audio volume across the game and launcher.";
-    else if (id == "set_bgm") fallback = "Music and voice volume (PS2 SPU2 Core 0).";
-    else if (id == "set_sfx") fallback = "Sound effects volume (PS2 SPU2 Core 1).";
+    else if (id == "set_bgm") fallback = "Music and voice audio volume (PS1 SPU1 / PS2 SPU2).";
+    else if (id == "set_sfx") fallback = "Sound effects audio volume (PS1 SPU1 / PS2 SPU2).";
     else if (id == "set_cvol") fallback = "Launcher click chimes and in-game Trophy unlock chime volume.";
     else if (id == "set_preset_0") fallback = "Nocturne Turbo: Vulkan 4x scale, FSR Quality, CAS sharpening, and adaptive battle scaling for smooth high-FPS play.";
     else if (id == "set_preset_1") fallback = "Balanced 1080p: Vulkan 3x scale with Fast FXAA and subtle CAS sharpening — great default for most GPUs.";
@@ -569,8 +908,129 @@ std::string tooltip_for_control_id(const std::string &id) {
     else if (id == "mod_fmv_dump_all") fallback = "Extracts playable .mp4 cutscenes (with 48 kHz audio) from your unpacked disc(s) into dumps/fmv/.";
     else if (id == "mod_fmv_upscale") fallback = "AI-upscales already-dumped .mp4 cutscenes from dumps/fmv/ into video_packs/.";
     else if (id == "mod_import_zip") fallback = "Imports a .zip or .nocturne-mod archive containing a gameplay mod, HD texture pack, or HD video pack.";
+    else if (id == "home_play") fallback = "Launch this title from boot (or open Setup Walkthrough if disc files are missing).";
+    else if (id == "home_continue") fallback = "Launch directly into your newest save state slot.";
+    else if (id == "home_mode") fallback = "Toggle whether the game launches Fullscreen or Windowed by default.";
+    else if (id == "home_shots") fallback = "Browse your in-game F12 screenshots and unlocked trophy moments.";
+    else if (id == "home_manual") fallback = "Open (or import) the PDF/CBZ instruction booklet for this game.";
+    else if (id == "home_change_cover") fallback = "Choose custom PNG/JPG/WebP cover artwork for this game tile.";
+    else if (id == "home_cover_mode") fallback = "Switch between your custom Cover Art image and the procedural Gothic Crest.";
+    else if (id == "home_restore_cover") fallback = "Restore the default procedural Gothic Crest cover artwork.";
+    else if (id.rfind("play_slot_", 0) == 0) m("play_slot", "Boot the game straight into this save state slot.");
+    else if (id.rfind("del_slot_", 0) == 0) m("del_slot", "Delete this save state slot (click Confirm? again to erase).");
+    else if (id == "tr_back_home") fallback = "Return to the selected game's Home page.";
+    else if (id == "tr_back_trilogy") fallback = "Return to the 1898-1929 Soul Chronicle Hub.";
+    else if (id == "dojo_spin_btn") fallback = "Start or strike the practice Judgment Ring (Space / Click / A button).";
+    else if (id.rfind("dojo_mode_", 0) == 0) m("dojo_mode", "Switch practice Judgment Ring speed and hit-zone difficulty.");
+    else if (id == "dojo_reset_btn") fallback = "Reset current Dojo session hit-rate and streak counters.";
+    else if (id == "coop_tog_public") fallback = "List this waiting room in the Public Room Browser or keep it Private (Code Only).";
+    else if (id == "coop_host_btn") fallback = "Host a new Turn-Authority Co-op lobby room.";
+    else if (id == "coop_join_btn") fallback = "Join an active Co-op lobby using a 6-character Room Code or IP:Port.";
+    else if (id == "coop_copy_code") fallback = "Copy this lobby's 6-character Room Code to the clipboard.";
+    else if (id == "coop_leave_btn") fallback = "Disconnect from the current Co-op lobby room.";
+    else if (id == "coop_chat_send") fallback = "Send your chat message to connected lobby partners.";
+    else if (id == "coop_pub_refresh") fallback = "Refresh public relay rooms and LAN discovery list.";
+    else if (id.rfind("coop_flt_", 0) == 0) m("coop_flt", "Filter public Co-op rooms by game title.");
+    else if (id.rfind("coop_pub_", 0) == 0) m("coop_pub", "Join this public Co-op lobby room.");
+    else if (id.rfind("coop_lan_", 0) == 0) m("coop_lan", "Join this LAN Co-op room directly.");
+    else if (id.rfind("coop_kick_", 0) == 0) m("coop_kick", "Disconnect this player from the waiting room.");
+    else if (id.rfind("coop_slot_", 0) == 0) m("coop_slot", "Cycle which Co-op player owns this party character's turns.");
+    else if (id == "coop_tog_auto") fallback = "Automatically hand controller authority to each party member's assigned player on battle turns.";
+    else if (id == "coop_tog_relay") fallback = "Allow mid-combo Baton Pass handoffs so players chain Judgment Ring Combos together.";
+    else if (id == "coop_tog_hud") fallback = "Show Turn Spotlight indicator and partner callout banners in-game.";
+    else if (id == "coop_tog_mc") fallback = "Keep Co-op saves mirrored to an isolated Co-op memory card away from your solo save.";
+    else if (id == "coop_launch_btn") fallback = "Launch the game together with all connected lobby partners.";
+    else if (id == "coop_ready_btn") fallback = "Toggle your Ready status for the room host.";
+    else if (id == "lib_back_quad") fallback = "Return to the 1898-1929 Soul Chronicle Hub.";
+    else if (id == "lib_hide_unshelved") fallback = "Show only books/comics currently saved in your library/ folder.";
+    else if (id == "lib_anim_tog") fallback = "Toggle leather tome cover-open and page-turn animations.";
+    else if (id == "lib_import_custom") fallback = "Import any PDF or CBZ book, guide, or manga into Custom shelves.";
+    else if (id == "lib_open_dir") fallback = "Open your local library/ folder in File Explorer.";
+    else if (id.rfind("lib_flt_", 0) == 0) m("lib_flt", "Filter library shelves by category.");
+    else if (id.rfind("lib_rep_", 0) == 0) m("lib_rep", "Replace or import the PDF/CBZ file backing this tome slot.");
+    else if (id.rfind("lib_rm_", 0) == 0) m("lib_rm", "Remove this tome file from the Library (click Confirm? to delete).");
+    else if (id == "rdr_prev") fallback = "Previous page (Left Arrow / Mouse Wheel Up).";
+    else if (id == "rdr_next") fallback = "Next page (Right Arrow / Mouse Wheel Down).";
+    else if (id == "rdr_spread") fallback = "Toggle single-page vs two-page book spread view.";
+    else if (id == "rdr_dir") fallback = "Switch page reading order between Left-to-Right and Right-to-Left (Manga).";
+    else if (id == "rdr_zoom") fallback = "Cycle zoom level (Fit, 125%, 150%, 200%). Drag while zoomed to pan.";
+    else if (id == "rdr_anim") fallback = "Toggle 3D page-turn animations inside the reader.";
+    else if (id == "rdr_ext") fallback = "Open this document in your default Windows PDF/CBZ viewer.";
+    else if (id == "rdr_close") fallback = "Close the Tome Reader and return to the Library (Esc).";
+    else if (id == "tool_tab_health") fallback = "Check disc hashes, game DLL status, save backups, and runtime caches.";
+    else if (id == "tool_tab_updates") fallback = "Open Unified Updates & Release Channel controls in Settings.";
+    else if (id == "tool_refresh") fallback = "Rescan discs, packs, mods, and cache status on disk.";
+    else if (id.rfind("pkm_tab_", 0) == 0) m("pkm_tab", "Switch between Texture Packs, Video Packs, Mods, Mod Catalog, and Cheats.");
+    else if (id == "cat_refresh") fallback = "Refresh the offline & online Mod / Pack catalog.";
+    else if (id.rfind("cat_inst_", 0) == 0) m("cat_inst", "Install or open this Mod Catalog entry.");
+    else if (id == "cheat_import_btn") fallback = "Import a .pnach (PS2) or .cht (PS1) cheat file for this game.";
+    else if (id == "cheat_open_dir") fallback = "Open this game's cheats/ folder in File Explorer.";
+    else if (id.rfind("cheat_tog_", 0) == 0) m("cheat_tog", "Toggle this cheat entry (pauses achievements while active).");
+    else if (id == "mod_cfg_back") fallback = "Return to the installed Mods list.";
+    else if (id == "mod_cfg_reset") fallback = "Reset all configurable options for this mod back to defaults.";
+    else if (id.rfind("mcfg_", 0) == 0) m("mcfg", "Adjust this mod configuration option (live updates keys/config).");
+    else if (id.rfind("pk_tog_", 0) == 0) m("pk_tog", "Enable or disable this pack/mod in the load order.");
+    else if (id.rfind("pk_cfg_", 0) == 0) m("pk_cfg", "Configure mod-specific options.");
+    else if (id.rfind("pk_exp_", 0) == 0) m("pk_exp", "Open this pack/mod folder in File Explorer.");
+    else if (id.rfind("pk_up_", 0) == 0) m("pk_up", "Move this pack/mod higher in priority order.");
+    else if (id.rfind("pk_dn_", 0) == 0) m("pk_dn", "Move this pack/mod lower in priority order.");
+    else if (id.rfind("pk_cp_", 0) == 0) m("pk_cp", "Copy this mod/pack folder name to clipboard.");
+    else if (id.rfind("pk_del_", 0) == 0) m("pk_del", "Delete this mod/pack folder (click twice to confirm).");
+    else if (id == "mod_convert_pcsx2_dds") fallback = "Convert an existing PCSX2 .dds/.png HD texture folder into Nocturne's hash format.";
+    else if (id.rfind("mod_fmv_scale_", 0) == 0) m("mod_fmv_scale", "Select AI video upscaling resolution multiplier (2x / 3x / 4x).");
+    else if (id == "mod_dir_texpacks") fallback = "Open texture_packs/ in File Explorer.";
+    else if (id == "mod_dir_vidpacks") fallback = "Open video_packs/ in File Explorer.";
+    else if (id == "mod_dir_mods") fallback = "Open mods/ (or dumps/) in File Explorer.";
+    else if (id == "mod_new_scaffold") fallback = "Create a starter Lua/file-override mod template inside mods/.";
+    else if (id == "cred_rules_close") fallback = "Close the Credits Rules & Badges modal (Esc).";
+    else if (id == "cred_rules_req") fallback = "Open the GitHub Issue Form to request Credits recognition or link Reddit/GitHub handles.";
+    else if (id == "cred_rules_reddit") fallback = "Open r/ShadowHeartsNocturne on Reddit.";
+    else if (id == "cred_rules_gh") fallback = "Open Shadow Hearts: Nocturne GitHub Issues & PRs.";
+    else if (id == "lang_open_folder") fallback = "Open assets/lang/ to inspect or contribute community translation JSON files.";
+    else if (id == "album_back") fallback = "Return to the Soul Chronicle Hub.";
+    else if (id.rfind("card_mode_", 0) == 0) m("card_mode", "Switch Soul Tarot between Collector Binder, Deck Builder, and Judgment Ring Duel.");
+    else if (id == "card_music_toggle") fallback = "Play or pause background Soul Tarot tabletop music.";
+    else if (id == "card_music_next") fallback = "Skip to the next Soul Tarot tabletop track.";
+    else if (id.rfind("card_gfilt_", 0) == 0) m("card_gfilt", "Filter Soul Tarot cards by Shadow Hearts / Koudelka title.");
+    else if (id.rfind("card_cfilt_", 0) == 0) m("card_cfilt", "Filter Soul Tarot cards by Arcana / Element category.");
+    else if (id.rfind("card_rfilt_", 0) == 0) m("card_rfilt", "Filter Soul Tarot cards by rarity tier.");
+    else if (id.rfind("card_ofilt_", 0) == 0) m("card_ofilt", "Filter cards by Owned, Missing, or All.");
+    else if (id == "binder_prev") fallback = "Previous collector binder spread.";
+    else if (id == "binder_next") fallback = "Next collector binder spread.";
+    else if (id.rfind("deck_add_", 0) == 0) m("deck_add", "Add a copy of this card to your active Duel deck.");
+    else if (id.rfind("deck_rem_", 0) == 0) m("deck_rem", "Remove this card from your active Duel deck.");
+    else if (id == "deck_autofill") fallback = "Automatically fill remaining Duel deck slots with your strongest cards.";
+    else if (id == "deck_clear") fallback = "Clear all cards from the current Duel deck.";
+    else if (id == "deck_play_now") fallback = "Start a Judgment Ring Card Duel using your current deck.";
+    else if (id == "duel_opp_prev" || id == "duel_opp_next") m("duel_opp_nav", "Switch opponent deck and AI persona.");
+    else if (id.rfind("duel_diff_", 0) == 0) m("duel_diff", "Select AI difficulty level for the Judgment Ring Card Duel.");
+    else if (id == "duel_deck_mode") fallback = "Switch between your unlocked Collector Deck and the Trial Starter Deck.";
+    else if (id == "duel_live_ring") fallback = "Toggle live Judgment Ring attack timing challenges during combat.";
+    else if (id == "duel_rules_btn") fallback = "View Soul Tarot Card Duel rules, node lanes, and Judgment Ring bonuses.";
+    else if (id == "duel_restart") fallback = "Restart the current Card Duel match.";
+    else if (id == "duel_ring_strike") fallback = "Strike the Card Duel Judgment Ring! (Space / Click)";
+    else if (id == "mulligan_confirm") fallback = "Keep selected starting cards and begin Turn 1.";
+    else if (id == "duel_channel_btn") fallback = "Channel Soul Energy to draw an extra card or empower your hand.";
+    else if (id == "duel_sweep_btn") fallback = "Advance combat / sweep surviving lane attackers.";
+    else if (id == "duel_rematch_btn" || id == "duel_banner_rematch") m("duel_rematch", "Play another Card Duel match against this opponent.");
+    else if (id == "duel_banner_return_game") fallback = "Return to the running game with your Duel reward result.";
+    else if (id == "duel_banner_next") fallback = "Challenge the next Soul Tarot opponent.";
+    else if (id == "duel_banner_binder") fallback = "Open your Soul Tarot Collector Binder to inspect new cards.";
+    else if (id == "card_insp_flip_btn") fallback = "Flip card between front artwork and lore/effect details.";
+    else if (id == "card_insp_close") fallback = "Close Card Inspector (Esc).";
+    else if (id.rfind("card_fin_", 0) == 0) m("card_fin", "Preview unlocked finish variants (Standard, Silver, Foil, Prismatic).");
+    else if (id == "card_insp_add_deck") fallback = "Add or remove this card in your active Duel deck.";
+    else if (id == "card_packs_btn") fallback = "Manage installed .nctp / .zip card art packs, artist credits, and the 1-Click .nctp Pack Builder.";
+    else if (id == "cpack_open_dir") fallback = "Open assets/cards/packs/ in File Explorer.";
+    else if (id == "cpack_reload") fallback = "Rescan assets/cards/packs/ for new .nctp, .zip, or folder packs.";
+    else if (id == "cpack_browse") fallback = "Choose a folder of custom card PNG/JPG/WebP images to validate and bundle into a .nctp pack.";
+    else if (id == "cpack_build") fallback = "Package matched 5:8 card images and your Artist Credit into a portable .nctp pack.";
+    else if (id.rfind("cpack_up_", 0) == 0) m("cpack_up", "Move this card art pack higher in load priority.");
+    else if (id.rfind("cpack_down_", 0) == 0) m("cpack_down", "Move this card art pack lower in load priority.");
+    else if (id.rfind("cpack_toggle_", 0) == 0) m("cpack_toggle", "Enable or disable this card art pack.");
+    else if (id == "cpack_close") fallback = "Close the Card Art Packs modal (Esc).";
     if (!fallback) return {};
-    return nocturne::i18n::tr("launcher.tooltip." + id, fallback);
+    return nocturne::i18n::tr("launcher.tooltip." + key, fallback);
 }
 }  // namespace
 
@@ -676,17 +1136,11 @@ void LauncherApp::draw_segmented_row(ID2D1RenderTarget *rt, const std::string &i
         const D2D1_ROUNDED_RECT rr = D2D1::RoundedRect(pr, 6.0f, 6.0f);
         if (sel) {
             fill_hgrad_rounded(rt, rr, with_a(pal.accent_crimson, 0.85f), with_a(pal.accent, 0.72f));
-        } else {
-            ID2D1SolidColorBrush *br = nullptr;
-            if (SUCCEEDED(rt->CreateSolidColorBrush(hov ? pal.card_hover : col_rgba(22, 24, 38, 0.9f), &br)) && br) {
-                rt->FillRoundedRectangle(rr, br);
-                br->Release();
-            }
+        } else if (ID2D1SolidColorBrush *br = solid_brush(rt, hov ? pal.card_hover : col_rgba(22, 24, 38, 0.9f))) {
+            rt->FillRoundedRectangle(rr, br);
         }
-        ID2D1SolidColorBrush *bbr = nullptr;
-        if (SUCCEEDED(rt->CreateSolidColorBrush(sel ? pal.border_hi : pal.border, &bbr)) && bbr) {
+        if (ID2D1SolidColorBrush *bbr = solid_brush(rt, sel ? pal.border_hi : pal.border)) {
             rt->DrawRoundedRectangle(rr, bbr, sel ? 1.4f : 1.0f);
-            bbr->Release();
         }
         draw_text(rt, opts[static_cast<std::size_t>(i)], fmt_small_, pr, sel ? col_rgba(255, 252, 244) : pal.text_dim,
                   DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true);
@@ -789,20 +1243,18 @@ void LauncherApp::draw_medallion_d2d(ID2D1RenderTarget *rt, float cx, float cy, 
                                      D2D1_COLOR_F gl, D2D1_COLOR_F gr, D2D1_COLOR_F bdr, D2D1_COLOR_F acc,
                                      bool unlocked, bool masked) {
     if (unlocked) fill_radial_glow(rt, cx, cy, r * 1.25f, r * 1.25f, with_a(acc, 0.30f), with_a(acc, 0.0f));
-    ID2D1SolidColorBrush *br = nullptr;
     const D2D1_COLOR_F core = unlocked ? lerp_col(gl, gr, 0.4f) : col_rgba(18, 20, 32, 0.95f);
-    if (SUCCEEDED(rt->CreateSolidColorBrush(core, &br)) && br) {
+    if (ID2D1SolidColorBrush *br = solid_brush(rt, core)) {
         rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), r, r), br);
-        br->Release();
     }
     const D2D1_COLOR_F ring_c = unlocked ? bdr : with_a(bdr, 0.38f);
     const D2D1_COLOR_F emb_c = unlocked ? acc : col_rgba(130, 138, 158, 0.65f);
-    if (SUCCEEDED(rt->CreateSolidColorBrush(ring_c, &br)) && br) {
+    if (ID2D1SolidColorBrush *br = solid_brush(rt, ring_c)) {
         rt->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), r - 1.5f, r - 1.5f), br, std::max(1.5f, r * 0.08f));
         rt->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), r * 0.80f, r * 0.80f), br, 1.0f);
-        br->Release();
     }
-    if (!SUCCEEDED(rt->CreateSolidColorBrush(emb_c, &br)) || !br) return;
+    ID2D1SolidColorBrush *br = solid_brush(rt, emb_c);
+    if (!br) return;
 
     const float e = r * 0.48f;
     const float lw = std::max(1.4f, r * 0.085f);
@@ -866,7 +1318,6 @@ void LauncherApp::draw_medallion_d2d(ID2D1RenderTarget *rt, float cx, float cy, 
             break;
         }
     }
-    br->Release();
 }
 
 void LauncherApp::render_judgment_ring(ID2D1RenderTarget *rt, float cx, float cy, float radius, float alpha, const Palette &pal) {
@@ -874,9 +1325,7 @@ void LauncherApp::render_judgment_ring(ID2D1RenderTarget *rt, float cx, float cy
     fill_radial_glow(rt, cx, cy, radius * 1.35f, radius * 1.35f, with_a(pal.accent_crimson, 0.22f * alpha), with_a(pal.accent_crimson, 0.0f));
     fill_radial_glow(rt, cx, cy, radius * 0.72f, radius * 0.72f, with_a(pal.accent, 0.14f * alpha), with_a(pal.accent, 0.0f));
 
-    ID2D1SolidColorBrush *brass = nullptr;
-    rt->CreateSolidColorBrush(with_a(pal.accent, 0.42f * alpha), &brass);
-    if (brass) {
+    if (ID2D1SolidColorBrush *brass = solid_brush(rt, with_a(pal.accent, 0.42f * alpha))) {
         rt->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), radius, radius), brass, 2.2f);
         rt->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), radius * 0.82f, radius * 0.82f), brass, 1.4f);
         rt->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), radius * 0.56f, radius * 0.56f), brass, 1.2f);
@@ -900,32 +1349,47 @@ void LauncherApp::render_judgment_ring(ID2D1RenderTarget *rt, float cx, float cy
                          D2D1::Point2F(cx + std::cos(ang) * r1, cy + std::sin(ang) * r1),
                          brass, (k % 2 == 0) ? 1.4f : 0.9f);
         }
-        brass->Release();
     }
 
-    // Glowing Crimson Hit Zones + Radiant Golden Perfect Strike Zones
-    const float zone_off = time_sec_ * 0.06f;
-    const float r_in = radius * 0.58f, r_out = radius * 0.80f;
-    struct Zone { float a0, a1, p0, p1; };
-    const Zone zones[3] = {
-        {-0.85f, -0.10f, -0.22f, -0.10f},
-        {1.15f, 1.85f, 1.73f, 1.85f},
-        {3.25f, 3.88f, 3.76f, 3.88f},
-    };
-    for (const Zone &z : zones) {
-        draw_arc_band(d2d_factory_, rt, cx, cy, r_in, r_out, z.a0 + zone_off, z.a1 + zone_off, with_a(pal.accent_crimson, 0.42f * alpha));
-        draw_arc_band(d2d_factory_, rt, cx, cy, r_in, r_out, z.p0 + zone_off, z.p1 + zone_off, with_a(pal.accent, 0.72f * alpha));
+    // Glowing Crimson Hit Zones + Radiant Golden Perfect Strike Zones (cached unit geometries + transform)
+    ensure_jring_geometries();
+    const float zone_off_deg = (time_sec_ * 0.06f) * (180.0f / kPi);
+    D2D1::Matrix3x2F prev_xf;
+    rt->GetTransform(&prev_xf);
+    {
+        const D2D1::Matrix3x2F zxf = D2D1::Matrix3x2F::Scale(radius, radius) *
+                                     D2D1::Matrix3x2F::Rotation(zone_off_deg) *
+                                     D2D1::Matrix3x2F::Translation(cx, cy);
+        rt->SetTransform(zxf * prev_xf);
+        if (ID2D1SolidColorBrush *hbr = solid_brush(rt, with_a(pal.accent_crimson, 0.42f * alpha))) {
+            for (int i = 0; i < 3; ++i) {
+                if (jring_hit_geo_[i]) rt->FillGeometry(jring_hit_geo_[i], hbr);
+            }
+        }
+        if (ID2D1SolidColorBrush *pbr = solid_brush(rt, with_a(pal.accent, 0.72f * alpha))) {
+            for (int i = 0; i < 3; ++i) {
+                if (jring_perf_geo_[i]) rt->FillGeometry(jring_perf_geo_[i], pbr);
+            }
+        }
     }
 
     // Sweeping luminous Judgment Ring needle!
     const float needle = time_sec_ * 0.65f - 0.6f;
-    draw_arc_band(d2d_factory_, rt, cx, cy, radius * 0.16f, radius * 0.84f, needle - 0.24f, needle, with_a(pal.accent, 0.16f * alpha));
-    ID2D1SolidColorBrush *nbr = nullptr;
-    if (SUCCEEDED(rt->CreateSolidColorBrush(with_a(col_rgba(255, 250, 232), 0.88f * alpha), &nbr)) && nbr) {
+    if (jring_trail_geo_) {
+        const D2D1::Matrix3x2F nxf = D2D1::Matrix3x2F::Scale(radius, radius) *
+                                     D2D1::Matrix3x2F::Rotation(needle * (180.0f / kPi)) *
+                                     D2D1::Matrix3x2F::Translation(cx, cy);
+        rt->SetTransform(nxf * prev_xf);
+        if (ID2D1SolidColorBrush *tbr = solid_brush(rt, with_a(pal.accent, 0.16f * alpha))) {
+            rt->FillGeometry(jring_trail_geo_, tbr);
+        }
+    }
+    rt->SetTransform(prev_xf);
+
+    if (ID2D1SolidColorBrush *nbr = solid_brush(rt, with_a(col_rgba(255, 250, 232), 0.88f * alpha))) {
         rt->DrawLine(D2D1::Point2F(cx - std::cos(needle) * radius * 0.12f, cy - std::sin(needle) * radius * 0.12f),
                      D2D1::Point2F(cx + std::cos(needle) * radius * 0.94f, cy + std::sin(needle) * radius * 0.94f), nbr, 2.4f);
         rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), radius * 0.065f, radius * 0.065f), nbr);
-        nbr->Release();
     }
 }
 
@@ -967,15 +1431,14 @@ void LauncherApp::render_background(ID2D1RenderTarget *rt, float w, float h, con
     }
     render_judgment_ring(rt, ring_cx, ring_cy, ring_r, ring_alpha, pal);
 
-    // Subtle drifting soul embers
-    ID2D1SolidColorBrush *ebr = nullptr;
-    for (const Ember &em : embers_) {
-        const float pulse = 0.65f + 0.35f * std::sin(time_sec_ * 2.1f + em.phase);
-        const D2D1_COLOR_F ec = lerp_col(pal.accent, pal.accent_crimson, 0.35f + 0.35f * std::sin(em.phase));
+    // Subtle drifting soul embers (reuses cached solid_brush_)
+    if (ID2D1SolidColorBrush *ebr = solid_brush(rt, pal.accent)) {
         const float em_mul = (page_ == Page::Home || page_ == Page::Trilogy) ? 0.9f : 0.45f;
-        if (SUCCEEDED(rt->CreateSolidColorBrush(with_a(ec, em.alpha * pulse * em_mul), &ebr)) && ebr) {
+        for (const Ember &em : embers_) {
+            const float pulse = 0.65f + 0.35f * std::sin(time_sec_ * 2.1f + em.phase);
+            const D2D1_COLOR_F ec = lerp_col(pal.accent, pal.accent_crimson, 0.35f + 0.35f * std::sin(em.phase));
+            ebr->SetColor(with_a(ec, em.alpha * pulse * em_mul));
             rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(em.x, em.y), em.radius, em.radius), ebr);
-            ebr->Release();
         }
     }
 }
@@ -1073,14 +1536,11 @@ void LauncherApp::render_focus_ring(ID2D1RenderTarget *rt, const Palette &pal) {
         const float pulse = 0.72f + 0.28f * std::sin(time_sec_ * 4.5f);
         const D2D1_RECT_F outer{h.rect.left - 3.5f, h.rect.top - 3.5f, h.rect.right + 3.5f, h.rect.bottom + 3.5f};
         const D2D1_RECT_F inner{h.rect.left - 1.5f, h.rect.top - 1.5f, h.rect.right + 1.5f, h.rect.bottom + 1.5f};
-        ID2D1SolidColorBrush *b = nullptr;
-        if (SUCCEEDED(rt->CreateSolidColorBrush(with_a(pal.accent_crimson, 0.36f * pulse), &b)) && b) {
+        if (ID2D1SolidColorBrush *b = solid_brush(rt, with_a(pal.accent_crimson, 0.36f * pulse))) {
             rt->DrawRoundedRectangle(D2D1::RoundedRect(outer, 10.0f, 10.0f), b, 3.2f);
-            b->Release();
         }
-        if (SUCCEEDED(rt->CreateSolidColorBrush(with_a(col_rgba(248, 218, 142), 0.92f * pulse), &b)) && b) {
+        if (ID2D1SolidColorBrush *b = solid_brush(rt, with_a(col_rgba(248, 218, 142), 0.92f * pulse))) {
             rt->DrawRoundedRectangle(D2D1::RoundedRect(inner, 8.5f, 8.5f), b, 2.0f);
-            b->Release();
         }
         return;
     }
@@ -1092,10 +1552,8 @@ void LauncherApp::render_status_toast(ID2D1RenderTarget *rt, float w, float h, c
     const D2D1_RECT_F r{w - tw - 24.0f, h - 54.0f, w - 24.0f, h - 18.0f};
     const D2D1_ROUNDED_RECT rr = D2D1::RoundedRect(r, 10, 10);
     fill_hgrad_rounded(rt, rr, col_rgba(24, 18, 36, 0.96f), col_rgba(52, 22, 38, 0.96f));
-    ID2D1SolidColorBrush *b = nullptr;
-    if (SUCCEEDED(rt->CreateSolidColorBrush(pal.border_hi, &b)) && b) {
+    if (ID2D1SolidColorBrush *b = solid_brush(rt, pal.border_hi)) {
         rt->DrawRoundedRectangle(rr, b, 1.4f);
-        b->Release();
     }
     draw_text(rt, status_toast_, fmt_body_, r, pal.text, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
 }
@@ -1116,30 +1574,36 @@ void LauncherApp::register_tooltip(D2D1_RECT_F rect, const std::string &text) {
 }
 
 void LauncherApp::render_hover_tooltip(ID2D1RenderTarget *rt, float w, float h, const Palette &pal) {
-    if (!lightbox_image_.empty() || !card_inspect_id_.empty() || reader_open_) return;
+    if (!lightbox_image_.empty()) return;
     if (hover_credit_active_) {
         render_credit_hover_card(rt, w, h, pal);
         return;
     }
     if (hover_tooltip_text_.empty() || !dwrite_factory_ || !fmt_small_) return;
 
-    const std::wstring ws = utf8_to_wide(hover_tooltip_text_);
-    if (ws.empty()) return;
-
     constexpr float kMaxTextW = 360.0f;
     constexpr float kPadX = 12.0f;
     constexpr float kPadY = 8.0f;
-    IDWriteTextLayout *layout = nullptr;
-    if (FAILED(dwrite_factory_->CreateTextLayout(ws.c_str(), static_cast<UINT32>(ws.size()),
-                                                 fmt_small_, kMaxTextW, 240.0f, &layout)) || !layout) {
-        return;
+    if (!hover_tooltip_layout_ || hover_tooltip_layout_text_ != hover_tooltip_text_) {
+        if (hover_tooltip_layout_) {
+            hover_tooltip_layout_->Release();
+            hover_tooltip_layout_ = nullptr;
+        }
+        hover_tooltip_layout_text_.clear();
+        const std::wstring ws = utf8_to_wide(hover_tooltip_text_);
+        if (ws.empty()) return;
+        if (FAILED(dwrite_factory_->CreateTextLayout(ws.c_str(), static_cast<UINT32>(ws.size()),
+                                                     fmt_small_, kMaxTextW, 240.0f, &hover_tooltip_layout_)) ||
+            !hover_tooltip_layout_) {
+            return;
+        }
+        hover_tooltip_layout_->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
+        hover_tooltip_layout_->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+        hover_tooltip_layout_->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+        hover_tooltip_layout_->GetMetrics(&hover_tooltip_metrics_);
+        hover_tooltip_layout_text_ = hover_tooltip_text_;
     }
-    layout->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
-    layout->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
-    layout->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
-
-    DWRITE_TEXT_METRICS tm{};
-    layout->GetMetrics(&tm);
+    const DWRITE_TEXT_METRICS &tm = hover_tooltip_metrics_;
     const float box_w = std::min(kMaxTextW, std::max(120.0f, tm.widthIncludingTrailingWhitespace)) + kPadX * 2.0f;
     const float box_h = std::min(240.0f, std::max(22.0f, tm.height)) + kPadY * 2.0f;
 
@@ -1160,9 +1624,8 @@ void LauncherApp::render_hover_tooltip(ID2D1RenderTarget *rt, float w, float h, 
         rt->DrawRoundedRectangle(D2D1::RoundedRect(box, 8.0f, 8.0f), bd, 1.2f);
     }
     if (ID2D1SolidColorBrush *tb = solid_brush(rt, pal.text)) {
-        rt->DrawTextLayout(D2D1::Point2F(tx + kPadX, ty + kPadY), layout, tb, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        rt->DrawTextLayout(D2D1::Point2F(tx + kPadX, ty + kPadY), hover_tooltip_layout_, tb, D2D1_DRAW_TEXT_OPTIONS_CLIP);
     }
-    layout->Release();
 }
 
 void LauncherApp::render_lang_popup(ID2D1RenderTarget *rt, float w, float h, const Palette &pal) {
@@ -1212,7 +1675,7 @@ void LauncherApp::render_lang_popup(ID2D1RenderTarget *rt, float w, float h, con
             }
         }
         const D2D1_RECT_F fl{rr.left + 8.0f, rr.top + 7.0f, rr.left + 32.0f, rr.bottom - 7.0f};
-        draw_flag_icon(rt, fl, L.code);
+        draw_flag_icon(rt, solid_brush(rt, pal.text), fl, L.code);
         draw_text(rt, L.native_name + (is_cur ? "  ✓" : ""), fmt_body_,
                   D2D1::RectF(fl.right + 10.0f, rr.top, rr.right - 8.0f, rr.bottom),
                   is_cur ? col_rgba(255, 250, 236) : pal.text,
@@ -1227,6 +1690,7 @@ void LauncherApp::render_lang_popup(ID2D1RenderTarget *rt, float w, float h, con
             lang_popup_open_ = false;
             show_toast(nocturne::i18n::tr_fmt("launcher.lang_changed_toast", "Language: {0}", {nname}));
         }, nullptr, false});
+        register_tooltip(rr, nname);
         ry += row_h;
     }
 
@@ -1280,61 +1744,65 @@ void LauncherApp::render_frame(ID2D1RenderTarget *rt, float w, float h) {
     rt->BeginDraw();
     rt->Clear(pal.bg_top);
     rt->PushAxisAlignedClip(D2D1::RectF(0.0f, 0.0f, w, h), D2D1_ANTIALIAS_MODE_ALIASED);
-    render_background(rt, w, h, pal);
-    render_titlebar(rt, w, pal);
+    const bool opaque_overlay = reader_open_ || !lightbox_image_.empty();
+    if (!opaque_overlay) {
+        render_background(rt, w, h, pal);
+        render_titlebar(rt, w, pal);
 
-    if (page_ != Page::CardAlbum && !audio_.current_music_path().empty()) {
-        audio_.stop_music();
-    }
-    if (page_ == Page::Trilogy) {
-        render_trilogy(rt, D2D1::RectF(0.0f, kTitlebarH, w, h), pal);
-    } else if (page_ == Page::Library && card_album_from_trilogy_) {
-        render_library(rt, D2D1::RectF(0.0f, kTitlebarH, w, h), pal);
-    } else if (page_ == Page::CardAlbum && card_album_from_trilogy_) {
-        render_card_album(rt, D2D1::RectF(0.0f, kTitlebarH, w, h), pal);
-    } else if (page_ == Page::Links && card_album_from_trilogy_) {
-        render_links(rt, D2D1::RectF(0.0f, kTitlebarH, w, h), pal);
-    } else if (page_ == Page::SetupWizard) {
-        render_setup_wizard(rt, D2D1::RectF(0.0f, kTitlebarH, w, h), pal);
-    } else {
-        render_sidebar(rt, h, pal);
-        const D2D1_RECT_F content{kSidebarW, kTitlebarH, w, h};
-        if (updates_page_active_) {
-            render_updates_view(rt, content, pal);
+        if (page_ != Page::CardAlbum && !audio_.current_music_path().empty()) {
+            audio_.stop_music();
+        }
+        if (page_ == Page::Trilogy) {
+            render_trilogy(rt, D2D1::RectF(0.0f, kTitlebarH, w, h), pal);
+        } else if (page_ == Page::Library && card_album_from_trilogy_) {
+            render_library(rt, D2D1::RectF(0.0f, kTitlebarH, w, h), pal);
+        } else if (page_ == Page::CardAlbum && card_album_from_trilogy_) {
+            render_card_album(rt, D2D1::RectF(0.0f, kTitlebarH, w, h), pal);
+        } else if (page_ == Page::Links && card_album_from_trilogy_) {
+            render_links(rt, D2D1::RectF(0.0f, kTitlebarH, w, h), pal);
+        } else if (page_ == Page::SetupWizard) {
+            render_setup_wizard(rt, D2D1::RectF(0.0f, kTitlebarH, w, h), pal);
         } else {
-            switch (page_) {
-            case Page::Home: render_home(rt, content, pal); break;
-            case Page::Settings: render_settings(rt, content, pal); break;
-            case Page::Trophies:
-            case Page::RingDojo:
-            case Page::Library:
-                render_archives(rt, content, pal);
-                break;
-            case Page::CardAlbum:
-                render_card_album(rt, content, pal);
-                break;
-            case Page::SavesMedia: render_saves_media(rt, content, pal); break;
-            case Page::Tools: render_tools(rt, content, pal); break;
-            case Page::Coop: render_coop_lobby(rt, content, pal); break;
-            case Page::Links: render_links(rt, content, pal); break;
-            default: break;
+            render_sidebar(rt, h, pal);
+            const D2D1_RECT_F content{kSidebarW, kTitlebarH, w, h};
+            if (updates_page_active_) {
+                render_updates_view(rt, content, pal);
+            } else {
+                switch (page_) {
+                case Page::Home: render_home(rt, content, pal); break;
+                case Page::Settings: render_settings(rt, content, pal); break;
+                case Page::Trophies:
+                case Page::RingDojo:
+                case Page::Library:
+                    render_archives(rt, content, pal);
+                    break;
+                case Page::CardAlbum:
+                    render_card_album(rt, content, pal);
+                    break;
+                case Page::SavesMedia: render_saves_media(rt, content, pal); break;
+                case Page::Tools: render_tools(rt, content, pal); break;
+                case Page::Coop: render_coop_lobby(rt, content, pal); break;
+                case Page::Links: render_links(rt, content, pal); break;
+                default: break;
+                }
             }
         }
-    }
 
+        render_launcher_settings_modal(rt, w, h, pal);
+        render_dev_branch_modal(rt, w, h, pal);
+        render_quick_update_modal(rt, w, h, pal);
+        render_bug_report_modal(rt, w, h, pal);
+        render_credits_rules_modal(rt, w, h, pal);
+        render_credit_proof_modal(rt, w, h, pal);
+        render_lang_popup(rt, w, h, pal);
+        render_card_inspector(rt, w, h, pal);
+        render_card_rules_modal(rt, w, h, pal);
+        render_card_packs_modal(rt, w, h, pal);
+    }
+    render_lightbox(rt, w, h, pal);
+    render_reader_overlay(rt, w, h, pal);
     render_focus_ring(rt, pal);
     render_status_toast(rt, w, h, pal);
-    render_launcher_settings_modal(rt, w, h, pal);
-    render_dev_branch_modal(rt, w, h, pal);
-    render_quick_update_modal(rt, w, h, pal);
-    render_bug_report_modal(rt, w, h, pal);
-    render_credits_rules_modal(rt, w, h, pal);
-    render_credit_proof_modal(rt, w, h, pal);
-    render_lang_popup(rt, w, h, pal);
-    render_lightbox(rt, w, h, pal);
-    render_card_inspector(rt, w, h, pal);
-    render_card_rules_modal(rt, w, h, pal);
-    render_reader_overlay(rt, w, h, pal);
     render_hover_tooltip(rt, w, h, pal);
 
     // Subtle outer gilded hairline border
@@ -1349,8 +1817,20 @@ void LauncherApp::render_frame(ID2D1RenderTarget *rt, float w, float h) {
 
 void LauncherApp::persist_settings(const std::string &toast_msg) {
     state_.settings.experimental_beta = global_cfg_.experimental_beta;
-    save_settings(state_.paths.keys_ini, state_.settings);
+    if (!dragging_id_.empty()) {
+        settings_save_dirty_ = true;
+    } else {
+        settings_save_dirty_ = false;
+        save_settings(state_.paths.keys_ini, state_.settings);
+    }
     if (!toast_msg.empty()) show_toast(toast_msg);
+}
+
+void LauncherApp::flush_pending_settings_save() {
+    if (!settings_save_dirty_) return;
+    settings_save_dirty_ = false;
+    state_.settings.experimental_beta = global_cfg_.experimental_beta;
+    save_settings(state_.paths.keys_ini, state_.settings);
 }
 
 void LauncherApp::show_toast(const std::string &msg) {
@@ -1386,6 +1866,7 @@ void LauncherApp::launch_game_with_args(int load_slot, const std::string &extra_
     if (game_running_ || !state_.ready_to_play) return;
     game_launched_coop_ = is_coop;
     audio_.play(SoundCue::LaunchPlay);
+    flush_pending_settings_save();
     persist_settings();
 
     const GameProfile &prof = game_profile(active_game_);
@@ -1480,7 +1961,15 @@ void LauncherApp::set_page(Page p) { page_ = p; }
 void LauncherApp::set_trophy_tier(int tier_filter) { trophy_tier_ = std::clamp(tier_filter, -1, 6); }
 void LauncherApp::set_reveal_secrets(bool show) { reveal_secrets_ = show; }
 void LauncherApp::set_saves_subtab(int subtab) { saves_subtab_ = std::clamp(subtab, 0, 1); }
-void LauncherApp::set_tools_subtab(int subtab) { tools_subtab_ = std::clamp(subtab, 0, 2); }
+void LauncherApp::set_tools_subtab(int subtab) {
+    if (subtab == 2) {
+        tools_subtab_ = 0;
+        updates_page_active_ = true;
+        page_ = Page::Settings;
+        return;
+    }
+    tools_subtab_ = std::clamp(subtab, 0, 1);
+}
 
 bool LauncherApp::render_to_png(const std::filesystem::path &out_png, int width, int height) {
     if (!init_factories() || !wic_factory_) return false;
@@ -1657,18 +2146,31 @@ LRESULT LauncherApp::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (wp == kTimerAnimId) {
             if (IsIconic(hwnd)) return 0;
             const bool foreground = (GetForegroundWindow() == hwnd);
-            poll_gamepad();
-            poll_coop_lobby();
             const bool busy_anim = (page_ == Page::SetupWizard && (setup_building_ || setup_scanning_)) ||
                                    updates_page_active_ || quick_upd_open_ || bug_modal_open_ || mc_busy_ ||
                                    page_ == Page::RingDojo || page_ == Page::Coop;
             if (!foreground && !busy_anim) {
-                return 0;  // Pause 60 Hz background repaints when unfocused to save GPU/CPU
+                poll_coop_lobby();
+                return 0;  // Pause 60 Hz background repaints & gamepad polling when unfocused
             }
-            time_sec_ += 0.016f;
+            if (foreground) poll_gamepad();
+            poll_coop_lobby();
+            const bool high_rate_page =
+                busy_anim ||
+                page_ == Page::Home ||
+                page_ == Page::Trilogy ||
+                (page_ == Page::CardAlbum && ((card_view_mode_ == 2 && card_duel_started_) || card_binder_flip_t_ > 0.0f)) ||
+                !card_inspect_id_.empty() ||
+                credits_fetching_.load(std::memory_order_relaxed) ||
+                (!status_toast_.empty() && time_sec_ <= status_toast_until_);
+            if (!high_rate_page && ((++anim_tick_counter_ & 1u) != 0)) {
+                return 0;  // Drop static text/list pages to ~30 Hz idle cadence
+            }
+            const float anim_dt = high_rate_page ? 0.016f : 0.032f;
+            time_sec_ += anim_dt;
             for (Ember &em : embers_) {
-                em.x += em.vx * 0.016f;
-                em.y += em.vy * 0.016f;
+                em.x += em.vx * anim_dt;
+                em.y += em.vy * anim_dt;
                 if (em.y < -10.0f) { em.y = kWinH + 10.0f; em.x = std::fmod(em.x + 173.0f, kWinW); }
                 if (em.x < -10.0f) em.x = kWinW + 10.0f;
                 if (em.x > kWinW + 10.0f) em.x = -10.0f;
@@ -1681,11 +2183,11 @@ LRESULT LauncherApp::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 dojo_last_tick_ms_ = now_ms;
                 ring_dojo_.update(dt);
             } else if (page_ == Page::CardAlbum) {
-                constexpr float dt = 0.016f;
                 if (card_binder_flip_t_ > 0.0f) {
-                    card_binder_flip_t_ = std::max(0.0f, card_binder_flip_t_ - dt * 4.5f);
+                    card_binder_flip_t_ = std::max(0.0f, card_binder_flip_t_ - anim_dt * 4.5f);
                 }
                 if (card_view_mode_ == 2 && card_duel_started_) {
+                    constexpr float dt = 0.016f;
                     card_duel_.tick(dt);
                     duel_shake_ = std::max(0.0f, duel_shake_ - dt * 2.4f);
                     for (int ni = 0; ni < 5; ++ni) {
@@ -1710,6 +2212,25 @@ LRESULT LauncherApp::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         return 0;
     case WM_CHAR: {
+        if (card_packs_modal_open_ && card_packs_edit_field_ != 0) {
+            std::string *target = nullptr;
+            std::size_t max_len = 48;
+            if (card_packs_edit_field_ == 1) { target = &cpack_name_; max_len = 48; }
+            else if (card_packs_edit_field_ == 2) { target = &cpack_artist_; max_len = 36; }
+            else if (card_packs_edit_field_ == 3) { target = &cpack_version_; max_len = 16; }
+            if (target) {
+                const wchar_t ch = static_cast<wchar_t>(wp);
+                if (ch == L'\b') {
+                    if (!target->empty()) target->pop_back();
+                } else if (ch == L'\r' || ch == 27) {
+                    card_packs_edit_field_ = 0;
+                } else if (ch >= 32 && ch < 127 && target->size() < max_len) {
+                    target->push_back(static_cast<char>(ch));
+                }
+                InvalidateRect(hwnd, nullptr, FALSE);
+                return 0;
+            }
+        }
         if (page_ == Page::Coop && coop_edit_field_ != 0) {
             std::string *target = nullptr;
             std::size_t max_len = 48;
@@ -1810,7 +2331,7 @@ LRESULT LauncherApp::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         if (now_hov != hovered_id_) {
             hovered_id_ = now_hov;
-            if (!hovered_id_.empty()) {
+            if (!hovered_id_.empty() && !is_non_interactive_hit_id(hovered_id_)) {
                 gamepad_nav_active_ = false;
                 audio_.play(SoundCue::Hover);
             }
@@ -1840,9 +2361,16 @@ LRESULT LauncherApp::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 audio_.play(SoundCue::Click);
                 InvalidateRect(hwnd, nullptr, FALSE);
             } else if (matched.on_click) {
-                if (matched.id != "home_play" && matched.id.rfind("nav_", 0) != 0 && matched.id.rfind("trilogy_card_", 0) != 0)
-                    audio_.play(SoundCue::Click);
+                const std::uint64_t seq_before = audio_.play_seq();
                 matched.on_click();
+                if (audio_.play_seq() == seq_before &&
+                    !is_non_interactive_hit_id(matched.id) &&
+                    matched.id != "home_play" && matched.id != "home_continue" &&
+                    matched.id.rfind("play_slot_", 0) != 0 &&
+                    matched.id.rfind("nav_", 0) != 0 &&
+                    matched.id.rfind("trilogy_card_", 0) != 0) {
+                    audio_.play(SoundCue::Click);
+                }
                 if (page_ == Page::CardAlbum && card_view_mode_ == 2 && matched.id.rfind("duel_hand_", 0) == 0 &&
                     card_duel_selected_hand_ >= 0) {
                     card_duel_dragging_ = true;
@@ -1860,8 +2388,7 @@ LRESULT LauncherApp::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_RBUTTONDOWN: {
-        if (!lightbox_image_.empty() || reader_open_ || launcher_settings_open_ || bug_modal_open_ ||
-            quick_upd_open_ || card_rules_open_ || credits_rules_open_ || credit_proof_open_ || !card_inspect_id_.empty()) {
+        if (any_modal_open()) {
             return 0;
         }
         const D2D1_POINT_2F rpt = to_logical(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
@@ -1923,6 +2450,7 @@ LRESULT LauncherApp::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (!dragging_id_.empty()) {
             dragging_id_.clear();
             ReleaseCapture();
+            flush_pending_settings_save();
             InvalidateRect(hwnd, nullptr, FALSE);
         }
         return 0;
@@ -1940,12 +2468,21 @@ LRESULT LauncherApp::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         }
+        if (card_packs_modal_open_) {
+            if (card_packs_max_scroll_ > 1.0f) {
+                card_packs_scroll_ = std::clamp(card_packs_scroll_ - (delta > 0 ? 48.0f : -48.0f), 0.0f, card_packs_max_scroll_);
+                InvalidateRect(hwnd, nullptr, FALSE);
+            }
+            return 0;
+        }
         // Allow scrolling any hovered slider directly with the mouse wheel (main Settings tab and Launcher Settings modal).
         if (lightbox_image_.empty() && !lang_popup_open_ && !bug_modal_open_ && !quick_upd_open_ &&
-            !card_rules_open_ && !credits_rules_open_ && card_inspect_id_.empty()) {
+            dev_branch_modal_step_ <= 0 && !card_rules_open_ && !card_packs_modal_open_ && !credits_rules_open_ &&
+            !credit_proof_open_ && !reader_open_ && card_inspect_id_.empty()) {
             for (auto it = hits_.rbegin(); it != hits_.rend(); ++it) {
                 if (!it->is_slider || !it->on_drag || !pt_in(it->rect, mouse_pt_.x, mouse_pt_.y)) continue;
-                const float step = (it->id == "set_scale") ? (1.0f / 7.0f)
+                const float scale_step = (active_game_ == GameId::Koudelka) ? (1.0f / 7.0f) : (1.0f / 11.0f);
+                const float step = (it->id == "set_scale") ? scale_step
                                  : (it->id == "set_mvol" && state_.settings.volume_boost) ? 0.025f
                                  : 0.05f;
                 const float next_v = std::clamp(it->slider_val + (delta > 0 ? step : -step), 0.0f, 1.0f);
@@ -1956,8 +2493,7 @@ LRESULT LauncherApp::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 return 0;
             }
         }
-        if (!lightbox_image_.empty() || lang_popup_open_ || launcher_settings_open_ || bug_modal_open_ ||
-            quick_upd_open_ || card_rules_open_ || credits_rules_open_ || !card_inspect_id_.empty()) {
+        if (any_modal_open()) {
             return 0;
         }
         if (page_ == Page::Trilogy) {
@@ -1988,6 +2524,8 @@ LRESULT LauncherApp::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             library_scroll_ = std::clamp(library_scroll_ - (delta > 0 ? 64.0f : -64.0f), 0.0f, library_max_scroll_);
         } else if (page_ == Page::Links && links_subtab_ == 1) {
             credits_scroll_ = std::clamp(credits_scroll_ - (delta > 0 ? 60.0f : -60.0f), 0.0f, credits_max_scroll_);
+        } else if (page_ == Page::Links) {
+            links_scroll_ = std::clamp(links_scroll_ - (delta > 0 ? 54.0f : -54.0f), 0.0f, links_max_scroll_);
         } else if (page_ == Page::CardAlbum && card_inspect_id_.empty()) {
             if (card_view_mode_ == 0) {
                 card_binder_spread_ = std::clamp(card_binder_spread_ + (delta > 0 ? -1 : 1), 0, card_binder_max_spread_);
@@ -1999,7 +2537,14 @@ LRESULT LauncherApp::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_KEYDOWN:
-        if (page_ == Page::CardAlbum && card_inspect_id_.empty() && !card_rules_open_) {
+        if (card_packs_modal_open_ && card_packs_edit_field_ != 0) {
+            if (wp == VK_ESCAPE) {
+                card_packs_edit_field_ = 0;
+                InvalidateRect(hwnd, nullptr, FALSE);
+            }
+            return 0;  // Let WM_CHAR handle text input cleanly
+        }
+        if (page_ == Page::CardAlbum && card_inspect_id_.empty() && !card_rules_open_ && !card_packs_modal_open_) {
             if (card_view_mode_ == 0 && (wp == VK_LEFT || wp == VK_PRIOR)) {
                 card_binder_spread_ = std::max(0, card_binder_spread_ - 1);
                 InvalidateRect(hwnd, nullptr, FALSE);
@@ -2125,11 +2670,12 @@ LRESULT LauncherApp::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_ACTIVATE:
         if (LOWORD(wp) != WA_INACTIVE && page_ == Page::Tools && tools_subtab_ == 1) {
-            refresh_all(state_);
+            load_mods(state_);
             InvalidateRect(hwnd, nullptr, FALSE);
         }
         return 0;
     case WM_DESTROY:
+        flush_pending_settings_save();
         stop_anim_timer();
         release_device_resources();
         PostQuitMessage(0);

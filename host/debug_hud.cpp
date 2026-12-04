@@ -199,7 +199,7 @@ void draw_frame_graph_card(ui_draw::Surface &surf, int x, int y, int w, int max_
 
     char stat_buf[96];
     if (st.count > 0) {
-        std::snprintf(stat_buf, sizeof(stat_buf), "avg %.1fms  1%% %.0f fps", st.avg_ms, st.fps_1pct_low);
+        std::snprintf(stat_buf, sizeof(stat_buf), "avg %.1fms  1%% %.0f fps  jit %.1fms", st.avg_ms, st.fps_1pct_low, st.jitter_ms);
     } else {
         std::snprintf(stat_buf, sizeof(stat_buf), "collecting...");
     }
@@ -264,8 +264,8 @@ void draw_frame_graph_card(ui_draw::Surface &surf, int x, int y, int w, int max_
     // Footer legend
     char foot[128];
     if (st.count > 0) {
-        std::snprintf(foot, sizeof(foot), "min %.1fms  •  max %.1fms  •  target %.1fms (60 FPS)",
-                      st.min_ms, st.max_ms, target_ms > 1.0f ? target_ms : 16.667f);
+        std::snprintf(foot, sizeof(foot), "min %.1fms  •  max %.1fms  •  hitches %d  •  target %.1fms",
+                      st.min_ms, st.max_ms, st.hitches_10s, target_ms > 1.0f ? target_ms : 16.667f);
     } else {
         std::snprintf(foot, sizeof(foot), "target %.1fms (60 FPS)", target_ms > 1.0f ? target_ms : 16.667f);
     }
@@ -291,11 +291,22 @@ void FrameTimeHistory::clear() noexcept {
     ring_.fill(0.0f);
     write_pos_ = 0;
     count_ = 0;
+    hitch_frames_.fill(0u);
+    hitch_write_ = 0;
+    hitch_count_ = 0;
+    total_pushes_ = 0u;
 }
 
 void FrameTimeHistory::push(float frame_ms) noexcept {
     if (!std::isfinite(frame_ms) || frame_ms <= 0.0f) return;
-    ring_[static_cast<std::size_t>(write_pos_)] = std::clamp(frame_ms, 0.05f, 250.0f);
+    const float clamped = std::clamp(frame_ms, 0.05f, 250.0f);
+    ++total_pushes_;
+    if (clamped > 25.0f) {
+        hitch_frames_[static_cast<std::size_t>(hitch_write_)] = total_pushes_;
+        hitch_write_ = (hitch_write_ + 1) % static_cast<int>(hitch_frames_.size());
+        if (hitch_count_ < static_cast<int>(hitch_frames_.size())) ++hitch_count_;
+    }
+    ring_[static_cast<std::size_t>(write_pos_)] = clamped;
     write_pos_ = (write_pos_ + 1) % kCapacity;
     if (count_ < kCapacity) ++count_;
 }
@@ -329,8 +340,17 @@ FrameTimeHistory::Stats FrameTimeHistory::compute_stats() const noexcept {
     s.min_ms = mn;
     s.max_ms = mx;
     s.p99_ms = sorted[static_cast<std::size_t>(p99_idx)];
+    s.jitter_ms = std::max(0.0f, s.p99_ms - s.avg_ms);
     s.fps_avg = s.avg_ms > 0.05f ? (1000.0f / s.avg_ms) : 0.0f;
     s.fps_1pct_low = s.p99_ms > 0.05f ? (1000.0f / s.p99_ms) : 0.0f;
+    int recent_hitches = 0;
+    for (int i = 0; i < hitch_count_; ++i) {
+        const std::uint64_t fidx = hitch_frames_[static_cast<std::size_t>(i)];
+        if (fidx > 0u && total_pushes_ >= fidx && (total_pushes_ - fidx) <= 600u) {
+            ++recent_hitches;
+        }
+    }
+    s.hitches_10s = recent_hitches;
     return s;
 }
 

@@ -359,11 +359,94 @@ void test_bios_events_memcard_and_otc_dma() {
     sys.bios.handle_vector(sys, 0xB0u);
 }
 
+void test_wave4_inline_fastpath_and_cpu_headroom() {
+    // 1) Verify nfg_psxrecomp 2.0 emits inline psx::fast_* RAM & PGXP fast-paths (zero cross-DLL ALU/RAM overhead).
+    const std::vector<std::uint32_t> code = {
+        0x3C048001u,  // lui $a0, 0x8001
+        0x34841000u,  // ori $a0, $a0, 0x1000
+        0x24021234u,  // addiu $v0, $zero, 0x1234
+        0xAC820000u,  // sw  $v0, 0($a0)
+        0x8C830000u,  // lw  $v1, 0($a0)
+        0x00608021u,  // addu $s0, $v1, $zero
+        0x03E00008u,  // jr $ra
+        0x00000000u,  // nop
+    };
+    nfg_psxrecomp::PsxBinary bin;
+    bin.name = "wave4.exe";
+    bin.entry_pc = 0x80010000u;
+    bin.load_addr = 0x80010000u;
+    bin.text_size = static_cast<std::uint32_t>(code.size() * 4u);
+    bin.bytes.resize(bin.text_size);
+    std::memcpy(bin.bytes.data(), code.data(), bin.text_size);
+
+    const auto analysis = nfg_psxrecomp::analyze_binary(bin);
+    check_eq("wave4 codegen found 1 function", static_cast<std::uint32_t>(analysis.functions.size()), 1u);
+    if (!analysis.functions.empty()) {
+        const std::string cpp = nfg_psxrecomp::emit_function_cpp(bin, analysis.functions[0], analysis.function_starts);
+        auto require_substr = [&](const char *needle, const char *label) {
+            if (cpp.find(needle) == std::string::npos) {
+                std::fprintf(stderr, "[FAIL] %s (missing '%s')\n%s\n", label, needle, cpp.c_str());
+                ++g_failures;
+            }
+        };
+        require_substr("psx::fast_write32_reg(", "wave4 emits inline fast_write32_reg");
+        require_substr("psx::fast_read32_reg(", "wave4 emits inline fast_read32_reg");
+        require_substr("psx::fast_pgxp_clear_reg(", "wave4 emits inline fast_pgxp_clear_reg");
+        require_substr("psx::fast_pgxp_move_reg(", "wave4 emits inline fast_pgxp_move_reg");
+    }
+
+    // 2) Verify inline PGXP validity bitmask + fast_read32_reg / fast_write32_reg round-trip.
+    psx::System sys;
+    sys.reset();
+    psx::pgxp::state().enabled = true;
+    psx::pgxp::clear();
+    psx::pgxp::VertexData v{};
+    v.raw_xy = 0x007800A0u;
+    v.fx = 160.25f;
+    v.fy = 120.75f;
+    v.fz = 512.0f;
+    v.gte_slot = 0u;
+    psx::pgxp::state().cpu_reg[8] = v;
+    psx::pgxp::state().cpu_reg_valid_mask |= (1u << 8);
+
+    psx::fast_pgxp_move_reg(sys, 9u, 8u);
+    check_eq("fast_pgxp_move_reg sets dst valid bit", (psx::pgxp::state().cpu_reg_valid_mask >> 9) & 1u, 1u);
+    psx::fast_write32_reg(sys, 0x80012000u, 9u, 0x007800A0u);
+    psx::fast_pgxp_clear_reg(sys, 9u);
+    check_eq("fast_pgxp_clear_reg clears dst valid bit", (psx::pgxp::state().cpu_reg_valid_mask >> 9) & 1u, 0u);
+    const std::uint32_t got = psx::fast_read32_reg(sys, 0x80012000u, 10u);
+    check_eq("fast_read32_reg reads RAM word", got, 0x007800A0u);
+    check_eq("fast_read32_reg restores PGXP valid bit", (psx::pgxp::state().cpu_reg_valid_mask >> 10) & 1u, 1u);
+
+    // 3) Verify clean Zero-Slowdown CPU headroom (2x) keeps hardware frame cadence at exact 1x 564,480 cycles
+    //    while doubling CPU execution budget per frame (without touching timers/VBlank rate).
+    const std::vector<std::uint32_t> spin_code = {
+        0x1000FFFFu,  // b 0x80010000 (tight idle/spin loop at entry)
+        0x00000000u,  // nop
+    };
+    const auto spin_exe = make_psx_exe(0x80010000u, 0x80010000u, spin_code);
+    sys.load_psx_exe_bytes(spin_exe.data(), spin_exe.size());
+    sys.aot_enabled = false;
+    sys.set_cpu_clock_mul(2u);
+    check_eq("cpu_clock_mul accepts 2x", sys.cpu_clock_mul, 2u);
+    check_eq("effective_cpu_clock_mul is 2x outside .STR/.XA", sys.effective_cpu_clock_mul(), 2u);
+    sys.run_frame();
+    check_eq("2x CPU headroom still increments frame_count by 1", static_cast<std::uint32_t>(sys.frame_count), 1u);
+    const std::uint32_t timer0_cycles = static_cast<std::uint32_t>(sys.cpu.cycles & 0xFFFFFFFFull);
+    if (timer0_cycles < 564480u * 2u - 64u || timer0_cycles > 564480u * 2u + 64u) {
+        std::fprintf(stderr, "[FAIL] 2x headroom expected ~%u CPU cycles, got %u\n", 564480u * 2u, timer0_cycles);
+        ++g_failures;
+    }
+    sys.set_cpu_clock_mul(99u);
+    check_eq("invalid cpu_clock_mul clamps back to 1x", sys.cpu_clock_mul, 1u);
+}
+
 }  // namespace
 
 int main() {
     test_load_delay_unaligned_and_div();
     test_bios_events_memcard_and_otc_dma();
+    test_wave4_inline_fastpath_and_cpu_headroom();
 
     if (g_failures != 0) {
         std::fprintf(stderr, "nfg_psxrecomp_test FAILED (%d failure(s))\n", g_failures);

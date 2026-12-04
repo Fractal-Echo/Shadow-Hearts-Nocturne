@@ -1504,7 +1504,11 @@ void LauncherApp::render_credits_rules_modal(ID2D1RenderTarget *rt, float w, flo
     const float avail_h = (box.bottom - 52.0f) - y;
     const float leg_h = 56.0f;
     const float row_gap = 4.0f;
-    const float row_h = std::clamp((avail_h - leg_h - 8.0f - row_gap * 7.0f) / 7.0f, 48.0f, 64.0f);
+    const float row_h = std::clamp((avail_h - leg_h - 8.0f - row_gap * 7.0f) / 7.0f, 38.0f, 64.0f);
+    const D2D1_RECT_F rbody_clip{x0 - 4.0f, y - 2.0f, x1 + 4.0f, box.bottom - 50.0f};
+    rt->PushAxisAlignedClip(rbody_clip, D2D1_ANTIALIAS_MODE_ALIASED);
+    has_clip_rect_ = true;
+    active_clip_rect_ = rbody_clip;
 
     for (int i = 0; i < 7; ++i) {
         const D2D1_RECT_F rr{x0, y, x1, y + row_h};
@@ -1544,11 +1548,15 @@ void LauncherApp::render_credits_rules_modal(ID2D1RenderTarget *rt, float w, flo
         draw_text(rt, leg_b, fmt_small_, D2D1::RectF(leg.left + 12.0f, leg.top + 22.0f, leg.right - 12.0f, leg.bottom - 4.0f), pal.text_dim);
         register_tooltip(leg, leg_t + "\n" + leg_b);
     }
+    has_clip_rect_ = false;
+    rt->PopAxisAlignedClip();
 
     // Bottom quick links: Request Credit, Reddit & GitHub
-    const D2D1_RECT_F r_req{x0, box.bottom - 44.0f, x0 + 216.0f, box.bottom - 14.0f};
-    const D2D1_RECT_F r_red{r_req.right + 10.0f, box.bottom - 44.0f, r_req.right + 236.0f, box.bottom - 14.0f};
-    const D2D1_RECT_F r_gh{r_red.right + 10.0f, box.bottom - 44.0f, r_red.right + 218.0f, box.bottom - 14.0f};
+    const float link_gap = 8.0f;
+    const float link_w = (x1 - x0 - link_gap * 2.0f) / 3.0f;
+    const D2D1_RECT_F r_req{x0, box.bottom - 44.0f, x0 + link_w, box.bottom - 14.0f};
+    const D2D1_RECT_F r_red{r_req.right + link_gap, box.bottom - 44.0f, r_req.right + link_gap + link_w, box.bottom - 14.0f};
+    const D2D1_RECT_F r_gh{r_red.right + link_gap, box.bottom - 44.0f, x1, box.bottom - 14.0f};
     draw_button(rt, "cred_rules_req", r_req,
                 nocturne::i18n::tr("launcher.credits.petition_btn", "✎ Request Credit ↗"),
                 with_a(col_rgba(88, 202, 180), 0.22f), col_rgba(88, 202, 180), col_rgba(246, 252, 248), false, [this]() {

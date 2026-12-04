@@ -52,7 +52,7 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(SCRIPT_DIR)
 SECTOR = 2048
 PKF_ALPHABET = ".0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_"
-DC_UPGRADE_VERSION = "1.1"
+DC_UPGRADE_VERSION = "2.0"
 
 sys.path.insert(0, SCRIPT_DIR)
 import nocturne_ui as ui  # noqa: E402
@@ -890,12 +890,31 @@ def _patch_iso_dir_and_pvd(
 
 
 def ensure_us_baseline_backups(disc_dir: str) -> None:
-    """Snapshot pristine US metadata files on first upgrade so future re-runs are idempotent."""
+    """Snapshot pristine US metadata files (used by legacy v1.1 tests/compat)."""
     for rel in ("disc_manifest.tsv", "disc_meta.bin", os.path.join("layer0", "FIELD.BIN")):
         src = os.path.join(disc_dir, rel)
         bak = src + ".us_orig"
         if os.path.isfile(src) and not os.path.isfile(bak):
             shutil.copy2(src, bak)
+
+
+def restore_legacy_us_baseline_if_present(disc_dir: str) -> bool:
+    """Restore pristine US virtual-disc files if a legacy v1.1 in-place upgrade left `.us_orig` backups."""
+    restored = False
+    for rel in ("disc_manifest.tsv", "disc_meta.bin", os.path.join("layer0", "FIELD.BIN")):
+        src = os.path.join(disc_dir, rel)
+        bak = src + ".us_orig"
+        if os.path.isfile(bak):
+            os.replace(bak, src)
+            restored = True
+    for old_unidx in ("dc_shared.bin", "dc_disc.bin", "dc_pkfinfo.tbl"):
+        p = os.path.join(disc_dir, "unindexed", old_unidx)
+        if os.path.isfile(p):
+            try:
+                os.remove(p)
+            except OSError:
+                pass
+    return restored
 
 
 def _hardlink_or_copy(src: str, dst: str) -> None:
@@ -935,14 +954,27 @@ def apply_dc_upgrade_to_virtual_discs(
     edition: str,
     workers: int = 0,
     allow_online_translate: bool = True,
+    active_edition: Optional[str] = None,
 ) -> Dict[str, object]:
-    """Perform the clean-room Director's Cut upgrade on `disc1_files` (and `disc2_files`)."""
+    """Perform the clean-room, non-destructive Director's Cut upgrade into `dc_pack/`."""
     t0 = time.monotonic()
     d1_dir = os.path.join(game_dir, "disc1_files")
     d2_dir = os.path.join(game_dir, "disc2_files")
     has_d2 = bool(dc2_iso and os.path.isdir(d2_dir) and os.path.isfile(os.path.join(d2_dir, "disc_manifest.tsv")))
     if not os.path.isfile(os.path.join(d1_dir, "disc_manifest.tsv")):
         raise RuntimeError(f"Unpacked US Disc 1 not found in {d1_dir}. Build Covenant first!")
+
+    if edition not in ("regular", "undub", "both"):
+        raise ValueError(f"Unsupported Director's Cut edition: {edition!r}")
+    editions_to_build = ["regular", "undub"] if edition == "both" else [edition]
+    resolved_active = active_edition if active_edition in ("regular", "undub") else (
+        "regular" if edition == "both" else edition
+    )
+
+    if restore_legacy_us_baseline_if_present(d1_dir):
+        print("  [Safe] Restored pristine US Disc 1 baseline from legacy v1.1 .us_orig backups.")
+    if has_d2 and restore_legacy_us_baseline_if_present(d2_dir):
+        print("  [Safe] Restored pristine US Disc 2 baseline from legacy v1.1 .us_orig backups.")
 
     base_serial = detect_installed_covenant_serial(d1_dir)
     if base_serial.startswith("SLES_"):
@@ -951,8 +983,17 @@ def apply_dc_upgrade_to_virtual_discs(
             "US NTSC-U (SLUS_210.41 / SLUS_210.44) Covenant base install. Rebuild Covenant using your US Disc 1 & 2 "
             "ISOs first (your memcard.ps2 saves will be preserved), then re-run this upgrader."
         )
-    if base_serial == "SLPS_732.14":
-        print(f"  [Note] Base Covenant install is already Director's Cut ({base_serial}) — checking assets & audio...")
+    if base_serial in ("SLPS_732.14", "SLPS_732.15", "SLPM_732.14", "SLPM_732.15", "SLPM_658.88"):
+        raise RuntimeError(
+            f"Installed Covenant base is already Japanese Director's Cut ({base_serial})! "
+            "It includes all Director's Cut content natively and does not need the US upgrader."
+        )
+    if base_serial.startswith("SLPS_") or base_serial.startswith("SLPM_"):
+        raise RuntimeError(
+            f"Installed Covenant base is Japanese Original ({base_serial}). The Director's Cut upgrader is for "
+            "US NTSC-U (SLUS_210.41) Covenant installs; Japanese players can install their JP Director's Cut "
+            "(SLPS_732.14) ISOs directly via Setup."
+        )
 
     # Auto-backup existing memcard.ps2 before touching any files so mid-playthrough saves are always safe
     mc_path = os.path.join(game_dir, "memcard.ps2")
@@ -964,20 +1005,16 @@ def apply_dc_upgrade_to_virtual_discs(
         shutil.copy2(mc_path, mc_bak)
         print(f"  [Safe] Backed up existing memcard.ps2 -> backups/{os.path.basename(mc_bak)}")
 
-    ensure_us_baseline_backups(d1_dir)
-    if has_d2:
-        ensure_us_baseline_backups(d2_dir)
-
     print(f"  [1/5] Opening US baseline virtual discs & JP Director's Cut ISOs ({edition})...")
-    us1 = DiscReader(d1_dir, prefer_us_orig=True)
+    us1 = DiscReader(d1_dir, prefer_us_orig=False)
     dc1 = DiscReader(dc1_iso, prefer_us_orig=False)
-    us2 = DiscReader(d2_dir, prefer_us_orig=True) if has_d2 else None
+    us2 = DiscReader(d2_dir, prefer_us_orig=False) if has_d2 else None
     dc2 = DiscReader(dc2_iso, prefer_us_orig=False) if (has_d2 and dc2_iso) else None
 
     try:
         # 1. Patch FIELD.BIN (Tailor 11th costume) cleanly via MIPS instruction alignment
-        print("  [2/5] Patching FIELD.BIN (Tailor 11th costume) & SHOP/TAILOR.DAT...")
-        us_fb = us1.read_root("FIELD.BIN", prefer_us_orig=True)
+        print("  [2/5] Patching FIELD.BIN (Tailor 11th costume) & SHOP/TAILOR.DAT into dc_pack/...")
+        us_fb = us1.read_root("FIELD.BIN")
         dc_fb = dc1.read_root("FIELD.BIN")
         patched_fb, tailor_stats = patch_field_bin_tailor(us_fb, dc_fb, base_serial=base_serial)
         patched_tailor = patch_tailor_dat(us1.read("SHOP/TAILOR.DAT"), dc1.read("SHOP/TAILOR.DAT"))
@@ -990,13 +1027,20 @@ def apply_dc_upgrade_to_virtual_discs(
                 f"+{tailor_stats['dress_loop_10_to_11']} loop bounds (10 -> 11)"
             )
 
-        # 2. Collect SHARED assets (identical on Disc 1 and Disc 2 -> written once & hardlinked!)
-        print("  [3/5] Building shared Director's Cut virtual archive (dc_shared.bin) + English .MSC localization...")
-        shared_items: List[Tuple[str, bytes]] = []
+        dc_pack_root = os.path.join(game_dir, "dc_pack")
+        os.makedirs(dc_pack_root, exist_ok=True)
+        dc_field_dst = os.path.join(dc_pack_root, "FIELD_dc.bin")
+        dc_field_tmp = dc_field_dst + ".tmp"
+        with open(dc_field_tmp, "wb") as fbf:
+            fbf.write(patched_fb)
+        os.replace(dc_field_tmp, dc_field_dst)
+
+        # 2. Collect SHARED base assets (identical across Regular and UnDub)
+        print("  [3/5] Building non-destructive Director's Cut pack (dc_pack/) + English .MSC localization...")
+        base_shared_items: List[Tuple[str, bytes]] = []
         dc1_only = sorted(set(dc1.files) - set(us1.files))
         shared_dc_only = [p for p in dc1_only if p != "LSD/SH3_SP.LSD"]
 
-        # Pre-read DC-only .MSC scripts & resolve English translations (curated packs -> local cache -> JP->EN translator)
         raw_dc_mscs: Dict[str, bytes] = {}
         all_sjis: List[bytes] = []
         for p in shared_dc_only:
@@ -1029,9 +1073,8 @@ def apply_dc_upgrade_to_virtual_discs(
                     print(f"        [warn] Kept raw {p} ({exc})")
             else:
                 raw_item = dc1.read(p)
-            shared_items.append((p, raw_item))
+            base_shared_items.append((p, raw_item))
 
-        # Apply clean-room v1.1 US dungeon entry hooks (Nahash + Deeper Neam Ruins)
         msc_hooks_applied: List[str] = []
         for path, fn in (
             ("FIELD/MPS/CA_02_U.MSC", sh2_dc_msc.hook_ca02_nahash),
@@ -1039,236 +1082,235 @@ def apply_dc_upgrade_to_virtual_discs(
             ("FIELD/MPS/ND_20_U.MSC", sh2_dc_msc.hook_nd20u_deeper_neam_exit),
         ):
             patched_msc = fn(us1.read(path))
-            shared_items.append((path, patched_msc))
+            base_shared_items.append((path, patched_msc))
             msc_hooks_applied.append(path)
         print(
             f"        v1.1 .MSC hooks: {len(msc_hooks_applied)} US entry hooks "
             f"(Nahash + Deeper Neam) + {dc_msc_localized_strings:,} strings sanitized across {dc_msc_localized_files} DC scripts"
         )
 
-        # DC Opening movie & Tailor data
-        shared_items.append(("OPENING/DEMO.LSD", dc1.read("OPENING/DEMO.LSD")))
-        shared_items.append(("SHOP/TAILOR.DAT", patched_tailor))
+        base_shared_items.append(("OPENING/DEMO.LSD", dc1.read("OPENING/DEMO.LSD")))
+        base_shared_items.append(("SHOP/TAILOR.DAT", patched_tailor))
 
+        n_workers = workers if workers > 0 else min(8, max(2, os.cpu_count() or 4))
         undub_btl_count = 0
         undub_fld_count = 0
-        if edition == "undub":
-            for prefix in ("BTLDATA/SOUND/SE/", "FIELD/SOUND/SE/"):
-                for p in sorted(k for k in us1.files if k.startswith(prefix) and k.endswith(".SSE") and k in dc1.files):
-                    ub = us1.read(p)
-                    db = dc1.read(p)
-                    if ub != db:
-                        shared_items.append((p, patch_sse_voice_bank(ub, db)))
-                        if prefix.startswith("BTLDATA"):
-                            undub_btl_count += 1
-                        else:
-                            undub_fld_count += 1
-            print(f"        UnDub voice banks queued: {undub_btl_count} battle SE + {undub_fld_count} field SE")
-
-        # Write dc_shared.bin once inside disc1_files/unindexed/ and record relative sector offsets
-        d1_unindexed = os.path.join(d1_dir, "unindexed")
-        os.makedirs(d1_unindexed, exist_ok=True)
-        shared_bin_d1 = os.path.join(d1_unindexed, "dc_shared.bin")
-        shared_tmp = shared_bin_d1 + ".tmp"
-        shared_layout: List[Tuple[str, int, int]] = []  # (pkf_path, rel_sector, byte_size)
-        cur_sec = 0
-        with open(shared_tmp, "wb") as sf:
-            for p, data in shared_items:
-                shared_layout.append((p, cur_sec, len(data)))
-                sf.write(data)
-                pad = (-len(data)) % SECTOR
-                if pad:
-                    sf.write(b"\x00" * pad)
-                cur_sec += (len(data) + SECTOR - 1) // SECTOR
-        os.replace(shared_tmp, shared_bin_d1)
-        shared_sectors = cur_sec
-        shared_bytes = shared_sectors * SECTOR
-        print(
-            f"        Wrote dc_shared.bin: {len(shared_items)} files ({shared_bytes / (1 << 20):.1f} MiB, "
-            f"{shared_sectors} sectors)"
-        )
-
-        # Hardlink dc_shared.bin to disc2_files so Disc 1 & Disc 2 share 0 duplicate bytes
-        if has_d2:
-            d2_unindexed = os.path.join(d2_dir, "unindexed")
-            os.makedirs(d2_unindexed, exist_ok=True)
-            _hardlink_or_copy(shared_bin_d1, os.path.join(d2_unindexed, "dc_shared.bin"))
-
-        # Helper to build per-disc dc_disc.bin + PKFINFO.TBL + disc_meta.bin + disc_manifest.tsv
-        n_workers = workers if workers > 0 else min(8, max(2, os.cpu_count() or 4))
         undub_lsd_swapped = 0
         undub_lsd_skipped = 0
+        discs_done = [1] if not has_d2 else [1, 2]
 
-        def finalize_disc(
-            disc_num: int,
-            disc_dir: str,
-            us_reader: DiscReader,
-            dc_reader: DiscReader,
-            dc_iso_path: str,
-        ) -> Tuple[int, int]:
-            nonlocal undub_lsd_swapped, undub_lsd_skipped
-            base_sec = us_reader.total_sectors
-            shared_start_lba = base_sec
-            disc_bin_start_lba = shared_start_lba + shared_sectors
+        def build_edition_pack(ed: str) -> None:
+            nonlocal undub_btl_count, undub_fld_count, undub_lsd_swapped, undub_lsd_skipped
+            ed_dir = os.path.join(dc_pack_root, ed)
+            os.makedirs(ed_dir, exist_ok=True)
+            shared_items = list(base_shared_items)
+            if ed == "undub":
+                for prefix in ("BTLDATA/SOUND/SE/", "FIELD/SOUND/SE/"):
+                    for p in sorted(k for k in us1.files if k.startswith(prefix) and k.endswith(".SSE") and k in dc1.files):
+                        ub = us1.read(p)
+                        db = dc1.read(p)
+                        if ub != db:
+                            shared_items.append((p, patch_sse_voice_bank(ub, db)))
+                            if prefix.startswith("BTLDATA"):
+                                undub_btl_count += 1
+                            else:
+                                undub_fld_count += 1
+                print(f"        UnDub voice banks queued: {undub_btl_count} battle SE + {undub_fld_count} field SE")
 
-            # Build per-disc items
-            disc_items: List[Tuple[str, bytes]] = []
-            if disc_num == 1 and "LSD/SH3_SP.LSD" in dc_reader.files:
-                disc_items.append(("LSD/SH3_SP.LSD", dc_reader.read("LSD/SH3_SP.LSD")))
-            if disc_num == 2 and "LSD/N125.LSD" in dc_reader.files:
-                print("        Upgrading Disc 2 LSD/N125.LSD ('The Promise') -> DC MPEG-2 + English SBTD...")
-                disc_items.append(
-                    ("LSD/N125.LSD", graft_lsd_sbtd_subtitles(dc_reader.read("LSD/N125.LSD"), us_reader.read("LSD/N125.LSD")))
-                )
-
-            # UnDub cutscene PCMS stream swaps (parallelized across CPU threads)
-            if edition == "undub":
-                lsd_keys = sorted(
-                    k
-                    for k in us_reader.files
-                    if k.startswith("LSD/") and k in dc_reader.files and not (disc_num == 2 and k == "LSD/N125.LSD")
-                )
-                print(f"        Swapping JP cutscene voices on Disc {disc_num} ({len(lsd_keys)} cutscenes)...")
-
-                def _swap_one(k: str) -> Tuple[str, Optional[bytes], str]:
-                    with DiscReader(disc_dir, prefer_us_orig=True) as u_loc, DiscReader(dc_iso_path, prefer_us_orig=False) as d_loc:
-                        ub = u_loc.read(k)
-                        db = d_loc.read(k)
-                    res, st = swap_lsd_pcms_audio(ub, db)
-                    return k, (res if st == "swapped" else None), st
-
-                with ThreadPoolExecutor(max_workers=n_workers) as ex:
-                    for k, payload, st in ex.map(_swap_one, lsd_keys):
-                        if st == "swapped" and payload is not None:
-                            disc_items.append((k, payload))
-                            undub_lsd_swapped += 1
-                        else:
-                            undub_lsd_skipped += 1
-
-            unindexed_dir = os.path.join(disc_dir, "unindexed")
-            os.makedirs(unindexed_dir, exist_ok=True)
-            disc_bin_path = os.path.join(unindexed_dir, "dc_disc.bin")
-            disc_bin_tmp = disc_bin_path + ".tmp"
-            disc_layout: List[Tuple[str, int, int]] = []
-            dcur = 0
-            with open(disc_bin_tmp, "wb") as df:
-                for p, data in disc_items:
-                    disc_layout.append((p, dcur, len(data)))
-                    df.write(data)
+            shared_bin_path = os.path.join(ed_dir, "dc_shared.bin")
+            shared_tmp = shared_bin_path + ".tmp"
+            shared_layout: List[Tuple[str, int, int]] = []
+            cur_sec = 0
+            with open(shared_tmp, "wb") as sf:
+                for p, data in shared_items:
+                    shared_layout.append((p, cur_sec, len(data)))
+                    sf.write(data)
                     pad = (-len(data)) % SECTOR
                     if pad:
-                        df.write(b"\x00" * pad)
-                    dcur += (len(data) + SECTOR - 1) // SECTOR
-            os.replace(disc_bin_tmp, disc_bin_path)
-            disc_sectors = dcur
-
-            # Rebuild PKFINFO.TBL cleanly with all shared + disc-specific entries
-            tbl = PkfTable(us_reader.pkf_raw)
-            for p, rel_sec, sz in shared_layout:
-                rpkb = p.split("/", 1)[0] + ".PKB"
-                abs_lba = shared_start_lba + rel_sec
-                off16 = (abs_lba - us_reader.root_lba(rpkb)) << 7
-                tbl.set_or_add_file(p, off16, sz)
-            for p, rel_sec, sz in disc_layout:
-                rpkb = p.split("/", 1)[0] + ".PKB"
-                abs_lba = disc_bin_start_lba + rel_sec
-                off16 = (abs_lba - us_reader.root_lba(rpkb)) << 7
-                tbl.set_or_add_file(p, off16, sz)
-
-            new_pkf_bytes = tbl.serialize()
-            # Self-verify serialized PKFINFO.TBL round-trip!
-            verify_tbl = PkfTable(new_pkf_bytes)
-            verify_files = verify_tbl.list_files()
-            for p, _, sz in shared_layout + disc_layout:
-                if p.upper() not in verify_files or verify_files[p.upper()][2] != sz:
-                    raise RuntimeError(f"PKFINFO.TBL round-trip verification failed for {p}")
-
-            pkf_lba = disc_bin_start_lba + disc_sectors
-            pkf_sectors = (len(new_pkf_bytes) + SECTOR - 1) // SECTOR
-            new_total_sectors = pkf_lba + pkf_sectors
-
-            pkf_path = os.path.join(unindexed_dir, "dc_pkfinfo.tbl")
-            pkf_tmp = pkf_path + ".tmp"
-            with open(pkf_tmp, "wb") as pf:
-                pf.write(new_pkf_bytes)
-            os.replace(pkf_tmp, pkf_path)
-
-            # Patch disc_meta.bin from pristine .us_orig backup
-            old_tbl_lba, old_tbl_sz, _ = us_reader.roots["PKFINFO.TBL"]
-            with open(os.path.join(disc_dir, "disc_meta.bin.us_orig"), "rb") as omf:
-                orig_meta = omf.read()
-            new_meta = _patch_iso_dir_and_pvd(
-                orig_meta,
-                us_reader.meta_spans,
-                old_tbl_lba,
-                old_tbl_sz,
-                pkf_lba,
-                len(new_pkf_bytes),
-                new_total_sectors,
+                        sf.write(b"\x00" * pad)
+                    cur_sec += (len(data) + SECTOR - 1) // SECTOR
+            os.replace(shared_tmp, shared_bin_path)
+            shared_sectors = cur_sec
+            shared_bytes = shared_sectors * SECTOR
+            print(
+                f"        [{ed}] Wrote dc_pack/{ed}/dc_shared.bin: {len(shared_items)} files "
+                f"({shared_bytes / (1 << 20):.1f} MiB, {shared_sectors} sectors)"
             )
-            meta_tmp = os.path.join(disc_dir, "disc_meta.bin.tmp")
-            with open(meta_tmp, "wb") as mf:
-                mf.write(new_meta)
-            os.replace(meta_tmp, os.path.join(disc_dir, "disc_meta.bin"))
 
-            # Atomically write updated disc_manifest.tsv (from pristine .us_orig)
-            with open(os.path.join(disc_dir, "disc_manifest.tsv.us_orig"), "r", encoding="utf-8") as omnf:
-                orig_manifest_lines = omnf.readlines()
-            new_lines: List[str] = []
-            for raw_line in orig_manifest_lines:
-                s = raw_line.rstrip("\r\n")
-                if s.startswith("TOTAL_SECTORS\t"):
-                    cols = s.split("\t")
-                    l1 = cols[3] if len(cols) >= 4 else "0"
-                    new_lines.append(f"TOTAL_SECTORS\t{new_total_sectors}\tLAYER1_START\t{l1}\n")
-                    continue
-                if s.startswith("FILE\t"):
-                    cols = s.split("\t")
-                    if len(cols) >= 6 and cols[4].replace("\\", "/").lstrip("/").upper() == "PKFINFO.TBL":
-                        # Replaced by unindexed/dc_pkfinfo.tbl at pkf_lba
+            def finalize_disc_pack(
+                disc_num: int,
+                disc_dir: str,
+                us_reader: DiscReader,
+                dc_reader: DiscReader,
+                dc_iso_path: str,
+            ) -> Tuple[int, int]:
+                nonlocal undub_lsd_swapped, undub_lsd_skipped
+                disc_tag = "disc2" if disc_num == 2 else "disc1"
+                base_sec = us_reader.total_sectors
+                shared_start_lba = base_sec
+                disc_bin_start_lba = shared_start_lba + shared_sectors
+
+                disc_items: List[Tuple[str, bytes]] = []
+                if disc_num == 1 and "LSD/SH3_SP.LSD" in dc_reader.files:
+                    disc_items.append(("LSD/SH3_SP.LSD", dc_reader.read("LSD/SH3_SP.LSD")))
+                if disc_num == 2 and "LSD/N125.LSD" in dc_reader.files:
+                    print("        Upgrading Disc 2 LSD/N125.LSD ('The Promise') -> DC MPEG-2 + English SBTD...")
+                    disc_items.append(
+                        ("LSD/N125.LSD", graft_lsd_sbtd_subtitles(dc_reader.read("LSD/N125.LSD"), us_reader.read("LSD/N125.LSD")))
+                    )
+
+                if ed == "undub":
+                    lsd_keys = sorted(
+                        k
+                        for k in us_reader.files
+                        if k.startswith("LSD/") and k in dc_reader.files and not (disc_num == 2 and k == "LSD/N125.LSD")
+                    )
+                    print(f"        Swapping JP cutscene voices on Disc {disc_num} ({len(lsd_keys)} cutscenes)...")
+
+                    def _swap_one(k: str) -> Tuple[str, Optional[bytes], str]:
+                        with DiscReader(disc_dir, prefer_us_orig=False) as u_loc, DiscReader(dc_iso_path, prefer_us_orig=False) as d_loc:
+                            ub = u_loc.read(k)
+                            db = d_loc.read(k)
+                        res, st = swap_lsd_pcms_audio(ub, db)
+                        return k, (res if st == "swapped" else None), st
+
+                    with ThreadPoolExecutor(max_workers=n_workers) as ex:
+                        for k, payload, st in ex.map(_swap_one, lsd_keys):
+                            if st == "swapped" and payload is not None:
+                                disc_items.append((k, payload))
+                                undub_lsd_swapped += 1
+                            else:
+                                undub_lsd_skipped += 1
+
+                disc_bin_name = f"{disc_tag}_extra.bin"
+                disc_bin_path = os.path.join(ed_dir, disc_bin_name)
+                disc_bin_tmp = disc_bin_path + ".tmp"
+                disc_layout: List[Tuple[str, int, int]] = []
+                dcur = 0
+                with open(disc_bin_tmp, "wb") as df:
+                    for p, data in disc_items:
+                        disc_layout.append((p, dcur, len(data)))
+                        df.write(data)
+                        pad = (-len(data)) % SECTOR
+                        if pad:
+                            df.write(b"\x00" * pad)
+                        dcur += (len(data) + SECTOR - 1) // SECTOR
+                os.replace(disc_bin_tmp, disc_bin_path)
+                disc_sectors = dcur
+
+                tbl = PkfTable(us_reader.pkf_raw)
+                for p, rel_sec, sz in shared_layout:
+                    rpkb = p.split("/", 1)[0] + ".PKB"
+                    abs_lba = shared_start_lba + rel_sec
+                    off16 = (abs_lba - us_reader.root_lba(rpkb)) << 7
+                    tbl.set_or_add_file(p, off16, sz)
+                for p, rel_sec, sz in disc_layout:
+                    rpkb = p.split("/", 1)[0] + ".PKB"
+                    abs_lba = disc_bin_start_lba + rel_sec
+                    off16 = (abs_lba - us_reader.root_lba(rpkb)) << 7
+                    tbl.set_or_add_file(p, off16, sz)
+
+                new_pkf_bytes = tbl.serialize()
+                verify_tbl = PkfTable(new_pkf_bytes)
+                verify_files = verify_tbl.list_files()
+                for p, _, sz in shared_layout + disc_layout:
+                    if p.upper() not in verify_files or verify_files[p.upper()][2] != sz:
+                        raise RuntimeError(f"PKFINFO.TBL round-trip verification failed for {p}")
+
+                pkf_lba = disc_bin_start_lba + disc_sectors
+                pkf_sectors = (len(new_pkf_bytes) + SECTOR - 1) // SECTOR
+                new_total_sectors = pkf_lba + pkf_sectors
+
+                pkf_name = f"{disc_tag}_pkfinfo.tbl"
+                pkf_path = os.path.join(ed_dir, pkf_name)
+                pkf_tmp = pkf_path + ".tmp"
+                with open(pkf_tmp, "wb") as pf:
+                    pf.write(new_pkf_bytes)
+                os.replace(pkf_tmp, pkf_path)
+
+                old_tbl_lba, old_tbl_sz, _ = us_reader.roots["PKFINFO.TBL"]
+                with open(os.path.join(disc_dir, "disc_meta.bin"), "rb") as omf:
+                    orig_meta = omf.read()
+                new_meta = _patch_iso_dir_and_pvd(
+                    orig_meta,
+                    us_reader.meta_spans,
+                    old_tbl_lba,
+                    old_tbl_sz,
+                    pkf_lba,
+                    len(new_pkf_bytes),
+                    new_total_sectors,
+                )
+                meta_out = os.path.join(ed_dir, f"{disc_tag}_meta.bin")
+                meta_tmp = meta_out + ".tmp"
+                with open(meta_tmp, "wb") as mf:
+                    mf.write(new_meta)
+                os.replace(meta_tmp, meta_out)
+
+                with open(os.path.join(disc_dir, "disc_manifest.tsv"), "r", encoding="utf-8") as omnf:
+                    orig_manifest_lines = omnf.readlines()
+                new_lines: List[str] = []
+                for raw_line in orig_manifest_lines:
+                    s = raw_line.rstrip("\r\n")
+                    if s.startswith("TOTAL_SECTORS\t"):
+                        cols = s.split("\t")
+                        l1 = cols[3] if len(cols) >= 4 else "0"
+                        new_lines.append(f"TOTAL_SECTORS\t{new_total_sectors}\tLAYER1_START\t{l1}\n")
                         continue
-                new_lines.append(raw_line)
-            if shared_sectors > 0:
+                    if s.startswith("FILE\t"):
+                        cols = s.split("\t")
+                        iso_norm = cols[4].replace("\\", "/").lstrip("/").upper() if len(cols) >= 6 else ""
+                        if iso_norm == "PKFINFO.TBL":
+                            continue
+                        if iso_norm == "FIELD.BIN" or (len(cols) >= 6 and cols[5].replace("\\", "/").upper() == "LAYER0/FIELD.BIN"):
+                            new_lines.append(
+                                f"FILE\t{cols[1]}\t{cols[2]}\t{len(patched_fb)}\t{cols[4]}\t@dc_pack/FIELD_dc.bin\n"
+                            )
+                            continue
+                    new_lines.append(raw_line)
+                if shared_sectors > 0:
+                    new_lines.append(
+                        f"FILE\t0\t{shared_start_lba}\t{shared_sectors * SECTOR}\t__DC_SHARED__\t@dc_pack/{ed}/dc_shared.bin\n"
+                    )
+                if disc_sectors > 0:
+                    new_lines.append(
+                        f"FILE\t0\t{disc_bin_start_lba}\t{disc_sectors * SECTOR}\t__DC_DISC__\t@dc_pack/{ed}/{disc_bin_name}\n"
+                    )
                 new_lines.append(
-                    f"FILE\t0\t{shared_start_lba}\t{shared_sectors * SECTOR}\t__DC_SHARED__\tunindexed/dc_shared.bin\n"
+                    f"FILE\t0\t{pkf_lba}\t{len(new_pkf_bytes)}\tPKFINFO.TBL\t@dc_pack/{ed}/{pkf_name}\n"
                 )
-            if disc_sectors > 0:
-                new_lines.append(
-                    f"FILE\t0\t{disc_bin_start_lba}\t{disc_sectors * SECTOR}\t__DC_DISC__\tunindexed/dc_disc.bin\n"
-                )
-            new_lines.append(f"FILE\t0\t{pkf_lba}\t{len(new_pkf_bytes)}\tPKFINFO.TBL\tunindexed/dc_pkfinfo.tbl\n")
 
-            man_tmp = os.path.join(disc_dir, "disc_manifest.tsv.tmp")
-            with open(man_tmp, "w", encoding="utf-8", newline="\n") as outf:
-                outf.writelines(new_lines)
-            os.replace(man_tmp, os.path.join(disc_dir, "disc_manifest.tsv"))
+                man_out = os.path.join(ed_dir, f"{disc_tag}_manifest.tsv")
+                man_tmp = man_out + ".tmp"
+                with open(man_tmp, "w", encoding="utf-8", newline="\n") as outf:
+                    outf.writelines(new_lines)
+                os.replace(man_tmp, man_out)
+                return len(disc_items), new_total_sectors
 
-            # Write patched FIELD.BIN into layer0/FIELD.BIN
-            fb_dst = os.path.join(disc_dir, "layer0", "FIELD.BIN")
-            if disc_num == 1:
-                fb_tmp = fb_dst + ".tmp"
-                with open(fb_tmp, "wb") as fbf:
-                    fbf.write(patched_fb)
-                os.replace(fb_tmp, fb_dst)
-            else:
-                _hardlink_or_copy(os.path.join(d1_dir, "layer0", "FIELD.BIN"), fb_dst)
+            d1_extra, d1_secs = finalize_disc_pack(1, d1_dir, us1, dc1, dc1_iso)
+            print(f"        [{ed}] Disc 1 pack ready: {d1_extra} disc-specific file(s), {d1_secs:,} virtual sectors")
+            if has_d2 and us2 is not None and dc2 is not None and dc2_iso is not None:
+                d2_extra, d2_secs = finalize_disc_pack(2, d2_dir, us2, dc2, dc2_iso)
+                print(f"        [{ed}] Disc 2 pack ready: {d2_extra} disc-specific file(s), {d2_secs:,} virtual sectors")
 
-            return len(disc_items), new_total_sectors
+        print("  [4/5] Writing non-destructive dc_pack/ overlays (base disc1_files/disc2_files stay untouched)...")
+        for ed in editions_to_build:
+            build_edition_pack(ed)
 
-        print("  [4/5] Applying virtual-disc Director's Cut upgrade atomically...")
-        d1_extra, d1_secs = finalize_disc(1, d1_dir, us1, dc1, dc1_iso)
-        print(f"        Disc 1 upgraded: {d1_extra} disc-specific file(s), {d1_secs:,} virtual sectors")
-        discs_done = [1]
-        d2_extra = 0
-        if has_d2 and us2 is not None and dc2 is not None and dc2_iso is not None:
-            d2_extra, d2_secs = finalize_disc(2, d2_dir, us2, dc2, dc2_iso)
-            print(f"        Disc 2 upgraded: {d2_extra} disc-specific file(s), {d2_secs:,} virtual sectors")
-            discs_done.append(2)
+        available_editions = [
+            cand
+            for cand in ("regular", "undub")
+            if os.path.isfile(os.path.join(dc_pack_root, cand, "disc1_manifest.tsv"))
+            and os.path.isfile(os.path.join(dc_pack_root, cand, "disc1_meta.bin"))
+        ]
+        if resolved_active not in available_editions and available_editions:
+            resolved_active = available_editions[0]
 
         meta = {
             "installed": True,
+            "pack_format": "dc_pack_v2",
             "version": DC_UPGRADE_VERSION,
-            "edition": edition,
+            "edition": resolved_active,
+            "available_editions": available_editions,
             "discs_upgraded": discs_done,
             "upgraded_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             "dc_only_files_added": len(dc1_only),
@@ -1367,7 +1409,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--dc-dir", default=None, help="Folder containing JP Director's Cut ISOs (SLPS_732.14)")
     ap.add_argument("--dc1", default=None, help="Explicit path to JP Director's Cut Disc 1 ISO")
     ap.add_argument("--dc2", default=None, help="Explicit path to JP Director's Cut Disc 2 ISO")
-    ap.add_argument("--edition", choices=("regular", "undub"), default=None, help="regular (EN voices) or undub (JP voices)")
+    ap.add_argument("--edition", choices=("regular", "undub", "both"), default=None, help="regular (EN voices), undub (JP voices), or both (instant switch)")
+    ap.add_argument("--active-edition", choices=("regular", "undub"), default=None, help="Active edition when --edition both is passed")
     ap.add_argument("--jobs", type=int, default=rec_jobs, help=f"Parallel compile jobs (default: {rec_jobs})")
     ap.add_argument("--skip-dll-rebuild", action="store_true", help="Patch virtual discs only without recompiling game.dll")
     ap.add_argument("--no-translate", action="store_true", help="Skip online JP->EN translation (use curated packs/cache/sanitizer only)")
@@ -1542,7 +1585,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     else:
         print(ui.paint("  [WARN] JP Director's Cut Disc 2 not found — only Disc 1 will be upgraded.", ui.Style.YELLOW))
 
-    # 2. Choose Edition (Regular English Dub vs UnDub JP Voices / EN Subs)
+    # 2. Choose Edition (Regular English Dub, UnDub JP Voices / EN Subs, or Both)
     edition = args.edition
     if not edition:
         if not interactive:
@@ -1551,32 +1594,37 @@ def main(argv: Optional[List[str]] = None) -> int:
             print("\n  Choose Director's Cut Audio Edition:")
             print(f"    [{ui.paint('1', ui.Style.GOLD)}] Regular  — English dub voices + Director's Cut content (Recommended)")
             print(f"    [{ui.paint('2', ui.Style.GOLD)}] UnDub    — Japanese voices (cutscenes, battles & field) + English subtitles")
+            print(f"    [{ui.paint('3', ui.Style.GOLD)}] Both     — Build Regular & UnDub packs for instant switching in Launcher")
             while True:
-                ans = input("\n  Select edition [1/2, default 1]: ").strip().lower()
+                ans = input("\n  Select edition [1/2/3, default 1]: ").strip().lower()
                 if ans in ("", "1", "r", "regular"):
                     edition = "regular"
                     break
                 if ans in ("2", "u", "undub"):
                     edition = "undub"
                     break
-                print("  Please enter 1 or 2.")
+                if ans in ("3", "b", "both"):
+                    edition = "both"
+                    break
+                print("  Please enter 1, 2, or 3.")
 
     if not args.skip_app_check:
         if not ui.ensure_apps_closed(["nfg_ps2.exe", "nocturne_ps2.exe", "SH2C.exe"], interactive=interactive):
             return _finish(ui.EXIT_USER_CANCELLED)
 
-    # 3. Apply virtual-disc upgrade
+    # 3. Apply non-destructive dc_pack/ virtual-disc upgrade
     try:
         meta = apply_dc_upgrade_to_virtual_discs(
-            game_dir, dc1, dc2, edition=edition, allow_online_translate=not args.no_translate
+            game_dir, dc1, dc2, edition=edition, allow_online_translate=not args.no_translate,
+            active_edition=args.active_edition,
         )
     except Exception as exc:
         print(ui.paint(f"\n  [ERROR] Director's Cut upgrade failed: {exc}", ui.Style.CRIMSON))
         return _finish(1)
 
-    # 4. Fast incremental game.dll rebuild (compiles only the updated FIELD.BIN overlay!)
+    # 4. Fast incremental game.dll rebuild (compiles BOTH vanilla & DC FIELD.BIN overlays into game.dll!)
     if not args.skip_dll_rebuild:
-        print("  [5/5] Updating games/sh2-covenant/game.dll (incremental FIELD.BIN overlay compile)...")
+        print("  [5/5] Updating games/sh2-covenant/game.dll (dual-CRC vanilla + DC FIELD.BIN overlays)...")
         cmd = [
             sys.executable,
             "-u",
@@ -1618,8 +1666,9 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     _write_dc_upgrade_marker(game_dir, meta)
 
+    active_disp = str(meta.get("edition", edition)).upper()
     ui.print_banner(
-        f"DIRECTOR'S CUT ({edition.upper()}) UPGRADE COMPLETE in {meta['elapsed_sec']}s!",
+        f"DIRECTOR'S CUT ({active_disp}) UPGRADE COMPLETE in {meta['elapsed_sec']}s!",
         "Your saves, trophies, mods, and keys.ini are preserved. Launch Covenant from Shadow Hearts Nocturne.exe!",
     )
     return _finish(0)

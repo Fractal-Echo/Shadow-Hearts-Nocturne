@@ -528,11 +528,162 @@ void disc_bundle_tests() {
     std::filesystem::remove(bundle_path, ec);
 }
 
+void dc_pack_v2_mount_tests() {
+    const std::size_t S = disc::kSector;
+    auto img = image(20, S);
+    const char *cnf_text = "BOOT2 = cdrom0:\\SLUS_210.41;1\r\n";
+    auto at = dots(img, 20 * S, 20, 20);
+    at = record(img, at, 30, static_cast<std::uint32_t>(std::strlen(cnf_text)), false, "SYSTEM.CNF;1");
+    record(img, at, 31, 8, false, "FIELD.BIN;1");
+
+    const auto root = std::filesystem::temp_directory_path() / "ps2-dc-pack-v2-test";
+    const auto d1 = root / "disc1_files";
+    const auto dc_root = root / "dc_pack";
+    std::error_code ec;
+    std::filesystem::remove_all(root, ec);
+    std::filesystem::create_directories(d1 / "layer0", ec);
+    std::filesystem::create_directories(dc_root / "regular", ec);
+    std::filesystem::create_directories(dc_root / "undub", ec);
+
+    {
+        std::ofstream meta(d1 / "disc_meta.bin", std::ios::binary);
+        meta.write(reinterpret_cast<const char *>(img.data() + 16 * S), static_cast<std::streamsize>(5 * S));
+    }
+    {
+        std::ofstream f(d1 / "layer0" / "SYSTEM.CNF", std::ios::binary);
+        f.write(cnf_text, static_cast<std::streamsize>(std::strlen(cnf_text)));
+    }
+    {
+        std::ofstream f(d1 / "layer0" / "FIELD.BIN", std::ios::binary);
+        f.write("BASE__US", 8);
+    }
+    {
+        std::ofstream mf(d1 / "disc_manifest.tsv");
+        mf << "TOTAL_SECTORS\t64\tLAYER1_START\t0\n"
+           << "META\t16\t5\t0\n"
+           << "FILE\t0\t30\t" << std::strlen(cnf_text) << "\tSYSTEM.CNF\tlayer0/SYSTEM.CNF\n"
+           << "FILE\t0\t31\t8\tFIELD.BIN\tlayer0/FIELD.BIN\n";
+    }
+
+    // Write non-destructive dc_pack/ shared FIELD_dc.bin + regular + undub manifests
+    {
+        std::ofstream f(dc_root / "FIELD_dc.bin", std::ios::binary);
+        f.write("FIELD_DC", 8);
+    }
+    for (const char *ed : {"regular", "undub"}) {
+        const auto edir = dc_root / ed;
+        std::ofstream meta(edir / "disc1_meta.bin", std::ios::binary);
+        meta.write(reinterpret_cast<const char *>(img.data() + 16 * S), static_cast<std::streamsize>(5 * S));
+        std::ofstream ext(edir / "disc1_extra.bin", std::ios::binary);
+        const std::string tag = (std::strcmp(ed, "undub") == 0) ? "UNDUB_DC" : "REG___DC";
+        ext.write(tag.data(), 8);
+        std::ofstream mf(edir / "disc1_manifest.tsv");
+        mf << "TOTAL_SECTORS\t65\tLAYER1_START\t0\n"
+           << "META\t16\t5\t0\n"
+           << "FILE\t0\t30\t" << std::strlen(cnf_text) << "\tSYSTEM.CNF\tlayer0/SYSTEM.CNF\n"
+           << "FILE\t0\t31\t8\tFIELD.BIN\t@dc_pack/FIELD_dc.bin\n"
+           << "FILE\t0\t64\t8\t__DC_DISC__\t@dc_pack/" << ed << "/disc1_extra.bin\n";
+    }
+
+    auto read_sec_str = [](std::uint32_t lba) -> std::string {
+        std::uint8_t sec[disc::kSector]{};
+        if (!disc::read(lba, 1, sec)) return {};
+        return std::string(reinterpret_cast<const char *>(sec), 8);
+    };
+
+    // 1. Active = regular -> mounts dc_pack/regular + FIELD_dc.bin
+    {
+        std::ofstream jf(root / "dc_upgrade.json");
+        jf << R"({"installed": true, "pack_format": "dc_pack_v2", "edition": "regular", "available_editions": ["regular", "undub"]})";
+    }
+    check(disc::open(d1.string()), "dc_pack_v2: regular mounts cleanly");
+    check(read_sec_str(31) == "FIELD_DC" && read_sec_str(64) == "REG___DC",
+          "dc_pack_v2: regular reads @dc_pack/FIELD_dc.bin and regular extra");
+
+    // 2. Active = undub -> instant switch with zero edits to disc1_files/
+    {
+        std::ofstream jf(root / "dc_upgrade.json");
+        jf << R"({"installed": true, "pack_format": "dc_pack_v2", "edition": "undub", "available_editions": ["regular", "undub"]})";
+    }
+    check(disc::open(d1.string()), "dc_pack_v2: undub mounts cleanly");
+    check(read_sec_str(31) == "FIELD_DC" && read_sec_str(64) == "UNDUB_DC",
+          "dc_pack_v2: undub reads @dc_pack/FIELD_dc.bin and undub extra");
+
+    // 3. Active = off -> falls back to pristine base disc1_files/
+    {
+        std::ofstream jf(root / "dc_upgrade.json");
+        jf << R"({"installed": false, "pack_format": "dc_pack_v2", "edition": "off", "available_editions": ["regular", "undub"]})";
+    }
+    check(disc::open(d1.string()), "dc_pack_v2: off falls back to base disc1_files");
+    check(read_sec_str(31) == "BASE__US", "dc_pack_v2: off preserves pristine BASE__US FIELD.BIN");
+
+    std::filesystem::remove_all(root, ec);
+}
+
+void disc_folder_hot_cache_and_gap_tests() {
+    const auto dir = std::filesystem::temp_directory_path() / "ps2-disc-hot-cache-test";
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    std::filesystem::create_directories(dir / "layer0", ec);
+
+    {
+        std::ofstream mf(dir / "disc_meta.bin", std::ios::binary);
+        std::vector<char> meta(disc::kSector * 21, 0);
+        mf.write(meta.data(), static_cast<std::streamsize>(meta.size()));
+    }
+    std::vector<std::uint8_t> hot(disc::kSector, 0x5Au);
+    std::memcpy(hot.data(), "HOTCACHE", 8);
+    {
+        std::ofstream f(dir / "layer0" / "HOT.BIN", std::ios::binary);
+        f.write(reinterpret_cast<const char *>(hot.data()), static_cast<std::streamsize>(hot.size()));
+    }
+    {
+        std::ofstream f(dir / "layer0" / "SHORT.BIN", std::ios::binary);
+        f.write("ABCDE", 5);
+    }
+    {
+        std::ofstream mf(dir / "disc_manifest.tsv");
+        mf << "# ps2-disc-manifest v1\n"
+           << "TOTAL_SECTORS\t64\tLAYER1_START\t0\n"
+           << "META\t16\t5\t0\n"
+           << "FILE\t0\t30\t2048\tHOT.BIN\tlayer0/HOT.BIN\n"
+           << "FILE\t0\t31\t5\tSHORT.BIN\tlayer0/SHORT.BIN\n";
+    }
+
+    check(disc::open(dir.string()), "disc_folder wave4: mounts hot cache test dir");
+    std::uint8_t sec[disc::kSector]{};
+    check(disc::read(30, 1, sec) && std::memcmp(sec, "HOTCACHE", 8) == 0 && sec[2047] == 0x5Au,
+          "disc_folder wave4: initial read of HOT.BIN succeeds");
+    // Delete underlying file to prove subsequent reads hit the 128 MiB hot-file RAM cache cleanly!
+    std::filesystem::remove(dir / "layer0" / "HOT.BIN", ec);
+    std::memset(sec, 0xFF, sizeof(sec));
+    check(disc::read(30, 1, sec) && std::memcmp(sec, "HOTCACHE", 8) == 0 && sec[2047] == 0x5Au,
+          "disc_folder wave4: cached read survives file removal");
+
+    // Multi-sector read spanning HOT.BIN (LBA 30), SHORT.BIN (LBA 31, 5-byte tail zero-fill), and empty gap (LBA 32)
+    std::vector<std::uint8_t> span(disc::kSector * 3, 0xCCu);
+    check(disc::read(30, 3, span.data()), "disc_folder wave4: 3-sector span read succeeds");
+    check(std::memcmp(span.data(), "HOTCACHE", 8) == 0, "disc_folder wave4: span LBA 30 intact");
+    check(std::memcmp(span.data() + disc::kSector, "ABCDE", 5) == 0 && span[disc::kSector + 5] == 0 &&
+              span[disc::kSector * 2 - 1] == 0,
+          "disc_folder wave4: span LBA 31 short tail zero-filled cleanly");
+    bool gap_zero = true;
+    for (std::size_t i = disc::kSector * 2; i < span.size(); ++i) {
+        if (span[i] != 0) { gap_zero = false; break; }
+    }
+    check(gap_zero, "disc_folder wave4: uncovered LBA 32 gap zero-filled cleanly");
+
+    open_image(image(1, disc::kSector), "close-vdisc.iso");
+    std::filesystem::remove_all(dir, ec);
+}
+
 }
 
 int main() {
     disc_tests();
     disc_folder_tests();
+    dc_pack_v2_mount_tests();
+    disc_folder_hot_cache_and_gap_tests();
     disc_bundle_tests();
     irx_tests();
     elf_tests();

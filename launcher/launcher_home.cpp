@@ -32,8 +32,6 @@ void LauncherApp::render_titlebar(ID2D1RenderTarget *rt, float w, const Palette 
     const std::string tb_sub = (page_ == Page::Trilogy)
         ? nocturne::i18n::tr("launcher.titlebar_collection_sub", "•  Émigré Collection  •  Native PC Ports")
         : (std::string("•  ") + game_profile(active_game_).full_title + "  •  " + game_profile(active_game_).serials);
-    draw_text(rt, tb_sub, fmt_small_, D2D1::RectF(308.0f, 1.0f, 700.0f, kTitlebarH),
-              pal.text_dim, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
 
     // Top-right quick controls: [Theme (in hub)] [Chimes On/Off] [—] [×]
     float rx = w - 12.0f;
@@ -51,6 +49,9 @@ void LauncherApp::render_titlebar(ID2D1RenderTarget *rt, float w, const Palette 
         draw_text(rt, lbl, fmt_small_, r, hov ? col_rgba(255, 252, 245) : pal.text_dim,
                   DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
         hits_.push_back({id, r, std::move(fn), nullptr, false});
+        register_tooltip(r, id == "tb_close"
+            ? nocturne::i18n::tr("launcher.tooltip.tb_close", "Close Launcher")
+            : nocturne::i18n::tr("launcher.tooltip.tb_min", "Minimize Launcher"));
         rx -= 8.0f;
     };
 
@@ -86,6 +87,9 @@ void LauncherApp::render_titlebar(ID2D1RenderTarget *rt, float w, const Palette 
         hits_.push_back({"tb_max", r, [this]() {
             if (hwnd_) ShowWindow(hwnd_, IsZoomed(hwnd_) ? SW_RESTORE : SW_MAXIMIZE);
         }, nullptr, false});
+        register_tooltip(r, is_max
+            ? nocturne::i18n::tr("launcher.tooltip.tb_restore", "Restore Window")
+            : nocturne::i18n::tr("launcher.tooltip.tb_max", "Maximize Window"));
         rx -= 8.0f;
     }
     win_btn("tb_min", 34.0f, "-", false, [this]() {
@@ -105,7 +109,7 @@ void LauncherApp::render_titlebar(ID2D1RenderTarget *rt, float w, const Palette 
             rt->DrawRoundedRectangle(D2D1::RoundedRect(fr, 6.0f, 6.0f), b, 1.0f);
         }
         const D2D1_RECT_F icon_r{fr.left + 8.0f, fr.top + 6.0f, fr.right - 8.0f, fr.bottom - 6.0f};
-        draw_flag_icon(rt, icon_r, nocturne::i18n::active_code());
+        draw_flag_icon(rt, solid_brush(rt, pal.text), icon_r, nocturne::i18n::active_code());
         hits_.push_back({"tb_lang_flag", fr, [this]() {
             audio_.play(SoundCue::Click);
             nocturne::i18n::reload();
@@ -129,7 +133,8 @@ void LauncherApp::render_titlebar(ID2D1RenderTarget *rt, float w, const Palette 
         if (ID2D1SolidColorBrush *b = solid_brush(rt, hov ? pal.border_hi : with_a(pal.border, 0.55f))) {
             rt->DrawRoundedRectangle(D2D1::RoundedRect(gr, 6.0f, 6.0f), b, 1.0f);
         }
-        draw_github_icon(rt, D2D1::RectF(gr.left + 6.0f, gr.top + 3.0f, gr.right - 6.0f, gr.bottom - 3.0f),
+        draw_github_icon(rt, solid_brush(rt, pal.text),
+                         D2D1::RectF(gr.left + 6.0f, gr.top + 3.0f, gr.right - 6.0f, gr.bottom - 3.0f),
                          hov ? col_rgba(255, 250, 236) : pal.accent);
         const std::string cur_ch = nocturne::build_stamp::canonical_channel(global_cfg_.update_channel);
         hits_.push_back({"tb_github", gr, [this, cur_ch]() {
@@ -146,45 +151,6 @@ void LauncherApp::render_titlebar(ID2D1RenderTarget *rt, float w, const Palette 
                 : nocturne::i18n::tr("launcher.tooltip.github_main", "Open Shadow Hearts: Nocturne on GitHub (Main page).")));
         rx -= 8.0f;
     }
-    // Persistent DEV Branch / File Mismatch warning pill in the Launcher titlebar
-    {
-        const std::string cur_ch = nocturne::build_stamp::canonical_channel(global_cfg_.update_channel);
-        const bool is_dev_cfg = nocturne::build_stamp::is_dev_channel(cur_ch);
-        const bool is_dev_bin = nocturne::build_stamp::is_dev_channel(nocturne::build_stamp::current_branch());
-        if (is_dev_cfg || is_dev_bin || build_audit_mismatch_) {
-            const std::string badge_txt = !build_header_badge_.empty()
-                ? build_header_badge_
-                : ((is_dev_cfg ? "DEV: " : "") + cur_ch);
-            const float bw = std::clamp(static_cast<float>(badge_txt.size()) * 7.2f + 22.0f, 128.0f, 250.0f);
-            rx -= bw;
-            const D2D1_RECT_F br{rx, 8.0f, rx + bw, kTitlebarH - 8.0f};
-            const bool hov = (hovered_id_ == "tb_dev_badge");
-            const D2D1_COLOR_F bg_col = build_audit_mismatch_
-                ? (hov ? col_rgba(145, 34, 34, 0.96f) : col_rgba(110, 22, 24, 0.90f))
-                : (hov ? col_rgba(135, 82, 18, 0.96f) : col_rgba(98, 58, 14, 0.88f));
-            const D2D1_COLOR_F bdr_col = build_audit_mismatch_ ? col_rgba(235, 86, 86) : pal.warn;
-            if (ID2D1SolidColorBrush *b = solid_brush(rt, bg_col)) {
-                rt->FillRoundedRectangle(D2D1::RoundedRect(br, 6.0f, 6.0f), b);
-            }
-            if (ID2D1SolidColorBrush *b = solid_brush(rt, bdr_col)) {
-                rt->DrawRoundedRectangle(D2D1::RoundedRect(br, 6.0f, 6.0f), b, 1.2f);
-            }
-            draw_text(rt, badge_txt, fmt_pill_, br, col_rgba(255, 244, 214),
-                      DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true);
-            hits_.push_back({"tb_dev_badge", br, [this]() {
-                audio_.play(SoundCue::TabSwitch);
-                launcher_settings_open_ = false;
-                updates_page_active_ = true;
-                page_ = Page::Settings;
-            }, nullptr, false});
-            register_tooltip(br, build_audit_mismatch_
-                ? nocturne::i18n::tr("launcher.tooltip.dev_mismatch",
-                    "File version mismatch detected between Launcher and engine binaries. Click to open Updates and rebuild or restore Stable/Nightly.")
-                : nocturne::i18n::tr_fmt("launcher.tooltip.dev_badge",
-                    "Active DEV branch ({0}) - untested local build with zero support. Click to open Updates or switch back to Stable/Nightly.", {cur_ch}));
-            rx -= 8.0f;
-        }
-    }
     // Official Reddit Community Icon Button (r/ShadowHeartsNocturne)
     {
         const float rw = 36.0f;
@@ -197,7 +163,8 @@ void LauncherApp::render_titlebar(ID2D1RenderTarget *rt, float w, const Palette 
         if (ID2D1SolidColorBrush *b = solid_brush(rt, hov ? col_rgba(255, 110, 56) : with_a(pal.border, 0.55f))) {
             rt->DrawRoundedRectangle(D2D1::RoundedRect(rr, 6.0f, 6.0f), b, 1.0f);
         }
-        draw_reddit_icon(rt, D2D1::RectF(rr.left + 6.0f, rr.top + 3.0f, rr.right - 6.0f, rr.bottom - 3.0f),
+        draw_reddit_icon(rt, solid_brush(rt, pal.text),
+                         D2D1::RectF(rr.left + 6.0f, rr.top + 3.0f, rr.right - 6.0f, rr.bottom - 3.0f),
                          hov ? col_rgba(255, 128, 72) : col_rgba(235, 118, 74),
                          col_rgba(20, 20, 32));
         hits_.push_back({"tb_reddit", rr, [this]() {
@@ -220,7 +187,8 @@ void LauncherApp::render_titlebar(ID2D1RenderTarget *rt, float w, const Palette 
         if (ID2D1SolidColorBrush *b = solid_brush(rt, hov ? pal.border_hi : with_a(pal.border, 0.55f))) {
             rt->DrawRoundedRectangle(D2D1::RoundedRect(br, 6.0f, 6.0f), b, 1.0f);
         }
-        draw_bug_icon(rt, D2D1::RectF(br.left + 6.0f, br.top + 3.0f, br.right - 6.0f, br.bottom - 3.0f),
+        draw_bug_icon(rt, solid_brush(rt, pal.text),
+                      D2D1::RectF(br.left + 6.0f, br.top + 3.0f, br.right - 6.0f, br.bottom - 3.0f),
                       hov ? col_rgba(255, 250, 236) : pal.accent);
         hits_.push_back({"tb_bug_report", br, [this]() {
             audio_.play(SoundCue::Click);
@@ -259,6 +227,57 @@ void LauncherApp::render_titlebar(ID2D1RenderTarget *rt, float w, const Palette 
         register_tooltip(cr, nocturne::i18n::tr("launcher.tooltip.tb_credits",
             "Credits & Notable Mentions — View community badges, Bug Hunters, Mod Makers, Reddit Helpers & how to earn yours!"));
         rx -= 8.0f;
+    }
+
+    // Centered DEV Branch / File Mismatch warning pill (strictly to the left of Notable Mentions)
+    const float right_cluster_left = rx;
+    const std::string cur_ch = nocturne::build_stamp::canonical_channel(global_cfg_.update_channel);
+    const bool is_dev_cfg = nocturne::build_stamp::is_dev_channel(cur_ch);
+    const bool is_dev_bin = nocturne::build_stamp::is_dev_channel(nocturne::build_stamp::current_branch());
+    const bool show_dev_badge = (is_dev_cfg || is_dev_bin || build_audit_mismatch_);
+    float badge_left = right_cluster_left;
+    if (show_dev_badge) {
+        const std::string badge_txt = !build_header_badge_.empty()
+            ? build_header_badge_
+            : ((is_dev_cfg ? "DEV: " : "") + cur_ch);
+        const float bw = std::clamp(static_cast<float>(badge_txt.size()) * 7.2f + 22.0f, 128.0f, 250.0f);
+        float bx = (w - bw) * 0.5f;
+        bx = std::min(bx, right_cluster_left - bw - 4.0f);
+        bx = std::max(bx, 316.0f);
+        if (bx + bw <= right_cluster_left + 2.0f) {
+            badge_left = bx;
+            const D2D1_RECT_F br{bx, 8.0f, bx + bw, kTitlebarH - 8.0f};
+            const bool hov = (hovered_id_ == "tb_dev_badge");
+            const D2D1_COLOR_F bg_col = build_audit_mismatch_
+                ? (hov ? col_rgba(145, 34, 34, 0.96f) : col_rgba(110, 22, 24, 0.90f))
+                : (hov ? col_rgba(135, 82, 18, 0.96f) : col_rgba(98, 58, 14, 0.88f));
+            const D2D1_COLOR_F bdr_col = build_audit_mismatch_ ? col_rgba(235, 86, 86) : pal.warn;
+            if (ID2D1SolidColorBrush *b = solid_brush(rt, bg_col)) {
+                rt->FillRoundedRectangle(D2D1::RoundedRect(br, 6.0f, 6.0f), b);
+            }
+            if (ID2D1SolidColorBrush *b = solid_brush(rt, bdr_col)) {
+                rt->DrawRoundedRectangle(D2D1::RoundedRect(br, 6.0f, 6.0f), b, 1.2f);
+            }
+            draw_text(rt, badge_txt, fmt_pill_, br, col_rgba(255, 244, 214),
+                      DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true);
+            hits_.push_back({"tb_dev_badge", br, [this]() {
+                audio_.play(SoundCue::TabSwitch);
+                if (page_ == Page::Trilogy) select_game(active_game_, false);
+                launcher_settings_open_ = false;
+                updates_page_active_ = true;
+                page_ = Page::Settings;
+            }, nullptr, false});
+            register_tooltip(br, build_audit_mismatch_
+                ? nocturne::i18n::tr("launcher.tooltip.dev_mismatch",
+                    "File version mismatch detected between Launcher and engine binaries. Click to open Updates and rebuild or restore Stable/Nightly.")
+                : nocturne::i18n::tr_fmt("launcher.tooltip.dev_badge",
+                    "Active DEV branch ({0}) - untested local build with zero support. Click to open Updates or switch back to Stable/Nightly.", {cur_ch}));
+        }
+    }
+    const float sub_max_x = std::min(700.0f, (show_dev_badge ? badge_left : right_cluster_left) - 12.0f);
+    if (sub_max_x > 316.0f) {
+        draw_text(rt, tb_sub, fmt_small_, D2D1::RectF(308.0f, 1.0f, sub_max_x, kTitlebarH),
+                  pal.text_dim, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true);
     }
 }
 
@@ -321,12 +340,19 @@ void LauncherApp::render_home(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pal
                   !state_.paths.disc2_path.empty() ? pal.good : pal.text_dim);
     }
     if (active_game_ == GameId::Covenant && state_.dc_upgraded) {
-        px = pill(px, state_.dc_edition == "undub" ? "Director's Cut  •  UnDub" : "Director's Cut", pal.accent);
+        px = pill(px,
+                  state_.dc_edition == "jp_native"
+                      ? "Director's Cut  •  JP Native"
+                      : (state_.dc_edition == "undub" ? "Director's Cut  •  UnDub" : "Director's Cut"),
+                  pal.accent);
     }
-    const std::string api_lbl = (active_game_ == GameId::Koudelka)
-        ? "Direct3D 11 + PGXP"
+    const bool is_ps1_home = (active_game_ == GameId::Koudelka);
+    const bool pgxp_on = is_ps1_home && global_cfg_.experimental_beta && state_.settings.pgxp && state_.settings.renderer != 0;
+    const std::string api_lbl = is_ps1_home
+        ? (state_.settings.renderer == 0 ? "Software CPU" : (pgxp_on ? "Direct3D 11 + PGXP" : "Direct3D 11"))
         : (state_.settings.gpu_api == "auto" ? "Auto (VK/DX12)" : (state_.settings.gpu_api == "vulkan" ? "Vulkan" : "Direct3D 12"));
-    px = pill(px, api_lbl + "  •  " + std::to_string(state_.settings.scale) + "x  •  60 FPS", pal.accent);
+    const std::string home_fps_lbl = is_ps1_home ? "60 Hz NTSC" : "60 FPS";
+    px = pill(px, api_lbl + "  •  " + std::to_string(state_.settings.scale) + "x  •  " + home_fps_lbl, pal.accent);
     px = pill(px, nocturne::i18n::tr_fmt("launcher.home.playtime", "Playtime: {0}",
               {format_playtime(static_cast<float>(state_.playtime.effective_total_seconds))}), pal.good);
     y += 48.0f;
@@ -336,8 +362,8 @@ void LauncherApp::render_home(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pal
                               ((state_.latest_slot >= 0 && state_.latest_slot < 10 &&
                                 state_.slots[static_cast<std::size_t>(state_.latest_slot)].exists) ||
                                (state_.latest_slot == 10 && state_.autosave_slot.exists));
-    const float play_w = has_continue ? 248.0f : 288.0f;
-    const D2D1_RECT_F play_r{x, y, x + play_w, y + 58.0f};
+    const float play_w = std::min(has_continue ? 236.0f : 272.0f, w * 0.44f);
+    const D2D1_RECT_F play_r{x, y, x + play_w, y + 54.0f};
     if (state_.ready_to_play) {
         fill_radial_glow(rt, (play_r.left + play_r.right) * 0.5f, (play_r.top + play_r.bottom) * 0.5f,
                          175.0f, 52.0f, with_a(pal.accent_crimson, 0.42f), with_a(pal.accent_crimson, 0.0f));
@@ -372,21 +398,30 @@ void LauncherApp::render_home(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pal
                     }
                 });
 
-    float next_x = play_r.right + 12.0f;
+    float next_x = play_r.right + 10.0f;
+    float act_y = y;
+    auto place_action = [&](float bw, float bh) -> D2D1_RECT_F {
+        if (next_x > x && next_x + bw > x + w) {
+            next_x = x;
+            act_y += 60.0f;
+        }
+        const D2D1_RECT_F r{next_x, act_y + 4.0f, std::min(x + w, next_x + bw), act_y + 4.0f + bh};
+        next_x = r.right + 10.0f;
+        return r;
+    };
     if (has_continue) {
         const int cslot = state_.latest_slot;
         const std::string cont_lbl = (cslot == 10)
             ? nocturne::i18n::tr("launcher.home.continue_auto", "CONTINUE AUTOSAVE")
             : nocturne::i18n::tr_fmt("launcher.home.continue_slot", "CONTINUE SLOT {0}", {std::to_string(cslot)});
-        const D2D1_RECT_F cont_r{next_x, y + 4.0f, next_x + 216.0f, y + 54.0f};
+        const D2D1_RECT_F cont_r = place_action(std::min(204.0f, w * 0.40f), 46.0f);
         draw_button(rt, "home_continue", cont_r,
                     cont_lbl,
                     with_a(pal.accent_crimson, 0.62f), pal.border_hi, col_rgba(255, 246, 224), false,
                     [this, cslot]() { launch_game(cslot); });
-        next_x = cont_r.right + 12.0f;
     }
 
-    const D2D1_RECT_F mode_r{next_x, y + 6.0f, next_x + 168.0f, y + 52.0f};
+    const D2D1_RECT_F mode_r = place_action(156.0f, 44.0f);
     draw_button(rt, "home_mode", mode_r,
                 state_.settings.launcher_fullscreen
                     ? nocturne::i18n::tr("launcher.home.mode_fullscreen", "Mode: Fullscreen")
@@ -398,7 +433,7 @@ void LauncherApp::render_home(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pal
                         : nocturne::i18n::tr("launcher.home.mode_windowed", "Mode: Windowed"));
                 });
 
-    const D2D1_RECT_F dir_r{mode_r.right + 12.0f, y + 6.0f, mode_r.right + 142.0f, y + 52.0f};
+    const D2D1_RECT_F dir_r = place_action(124.0f, 44.0f);
     draw_button(rt, "home_shots", dir_r, nocturne::i18n::tr("launcher.home.screenshots", "Screenshots"), pal.card_bg, pal.border, pal.text_dim, false, [this]() {
         audio_.play(SoundCue::TabSwitch);
         page_ = Page::Trophies;
@@ -408,8 +443,8 @@ void LauncherApp::render_home(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pal
 
     const LibraryItem *manual = find_game_manual(state_, active_game_);
     const bool has_manual = (manual != nullptr && !manual->file_path.empty());
-    const D2D1_RECT_F man_r{dir_r.right + 12.0f, y + 6.0f, dir_r.right + 168.0f, y + 52.0f};
-    if (man_r.right <= area.right - 20.0f) {
+    const D2D1_RECT_F man_r = place_action(148.0f, 44.0f);
+    if (man_r.right - man_r.left >= 70.0f) {
         draw_button(rt, "home_manual", man_r,
                     has_manual ? nocturne::i18n::tr("launcher.home.manual", "Game Manual")
                                : nocturne::i18n::tr("launcher.home.add_manual", "+ Add Manual"),
@@ -435,10 +470,10 @@ void LauncherApp::render_home(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pal
     }
 
     // Permanent Cover Art Customization Bar (always visible so players can swap covers or switch to Gothic Crest anytime)
+    const float cy_row = act_y + 62.0f;
     {
-        const float cards_y_guard = area.bottom - 188.0f;
-        const float cy_row = std::min(y + 66.0f, cards_y_guard - 42.0f);
-        const D2D1_RECT_F cov_r{x, cy_row, x + 168.0f, cy_row + 32.0f};
+        const float cov_w = std::min(168.0f, (w - 20.0f) / 3.0f);
+        const D2D1_RECT_F cov_r{x, cy_row, x + cov_w, cy_row + 32.0f};
         draw_button(rt, "home_change_cover", cov_r,
                     nocturne::i18n::tr("launcher.home.change_cover", "Change Cover Art"),
                     pal.card_bg, pal.border, pal.accent, false, [this]() {
@@ -465,7 +500,7 @@ void LauncherApp::render_home(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pal
                     });
 
         const bool is_crest = (state_.settings.cover_mode == "crest");
-        const D2D1_RECT_F mode_cov_r{cov_r.right + 10.0f, cy_row, cov_r.right + 178.0f, cy_row + 32.0f};
+        const D2D1_RECT_F mode_cov_r{cov_r.right + 10.0f, cy_row, cov_r.right + 10.0f + cov_w, cy_row + 32.0f};
         draw_button(rt, "home_cover_mode", mode_cov_r,
                     is_crest ? nocturne::i18n::tr("launcher.home.cover_crest", "Cover: Gothic Crest")
                              : nocturne::i18n::tr("launcher.home.cover_art", "Cover: Image Art"),
@@ -479,7 +514,7 @@ void LauncherApp::render_home(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pal
                             : nocturne::i18n::tr("launcher.home.cover_art", "Cover: Image Art"));
                     });
 
-        const D2D1_RECT_F rst_cov_r{mode_cov_r.right + 10.0f, cy_row, mode_cov_r.right + 176.0f, cy_row + 32.0f};
+        const D2D1_RECT_F rst_cov_r{mode_cov_r.right + 10.0f, cy_row, mode_cov_r.right + 10.0f + cov_w, cy_row + 32.0f};
         draw_button(rt, "home_restore_cover", rst_cov_r,
                     nocturne::i18n::tr("launcher.home.restore_cover", "Restore Default Cover"),
                     pal.card_bg, pal.border, pal.text_dim, false, [this]() {
@@ -495,8 +530,8 @@ void LauncherApp::render_home(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pal
     }
 
     // Bottom 3 Glass Command Cards
-    const float cards_y = area.bottom - 188.0f;
-    const float cards_h = 158.0f;
+    const float cards_y = std::max(cy_row + 42.0f, area.bottom - 188.0f);
+    const float cards_h = std::max(106.0f, area.bottom - cards_y - 14.0f);
     const float gap = 16.0f;
     const float cw = (w - gap * 2.0f) / 3.0f;
 
@@ -512,13 +547,19 @@ void LauncherApp::render_home(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pal
         if (ID2D1SolidColorBrush *b = solid_brush(rt, hov ? pal.border_hi : pal.border)) {
             rt->DrawRoundedRectangle(rr, b, hov ? 1.5f : 1.0f);
         }
-        draw_text(rt, eyebrow, fmt_pill_, D2D1::RectF(cr.left + 16, cr.top + 14, cr.right - 16, cr.top + 30), pal.accent);
-        draw_text(rt, headline, fmt_h2_, D2D1::RectF(cr.left + 16, cr.top + 36, cr.right - 16, cr.top + 64), pal.text);
-        draw_text(rt, line1, fmt_body_, D2D1::RectF(cr.left + 16, cr.top + 72, cr.right - 16, cr.top + 96), pal.text_dim);
-        draw_text(rt, line2, fmt_small_, D2D1::RectF(cr.left + 16, cr.top + 98, cr.right - 16, cr.top + 122), pal.text_dim);
-        draw_text(rt, nocturne::i18n::tr("launcher.home.card_open", "Open ->"), fmt_small_, D2D1::RectF(cr.left + 16, cr.bottom - 28, cr.right - 16, cr.bottom - 10),
+        draw_text(rt, eyebrow, fmt_pill_, D2D1::RectF(cr.left + 16, cr.top + 12, cr.right - 16, cr.top + 28), pal.accent);
+        draw_text(rt, headline, fmt_h2_, D2D1::RectF(cr.left + 16, cr.top + 32, cr.right - 16, cr.top + 58), pal.text,
+                  DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_NEAR, true);
+        if (cards_h >= 122.0f) {
+            draw_text(rt, line1, fmt_body_, D2D1::RectF(cr.left + 16, cr.top + 64, cr.right - 16, cr.top + 88), pal.text_dim,
+                      DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_NEAR, true);
+            draw_text(rt, line2, fmt_small_, D2D1::RectF(cr.left + 16, cr.top + 90, cr.right - 16, cr.bottom - 26), pal.text_dim,
+                      DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_NEAR, true);
+        }
+        draw_text(rt, nocturne::i18n::tr("launcher.home.card_open", "Open ->"), fmt_small_, D2D1::RectF(cr.left + 16, cr.bottom - 24, cr.right - 16, cr.bottom - 8),
                   hov ? pal.accent : pal.text_dim, DWRITE_TEXT_ALIGNMENT_TRAILING);
         hits_.push_back({id, cr, std::move(on_click), nullptr, false});
+        register_tooltip(cr, eyebrow + ": " + headline + "\n" + line1);
     };
 
     const int tot = static_cast<int>(state_.trophies.size());
@@ -541,7 +582,7 @@ void LauncherApp::render_home(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pal
     }
 
     std::string save_head = nocturne::i18n::tr("launcher.home.card_saves_empty", "No Save States Yet");
-    std::string save_l1 = nocturne::i18n::tr("launcher.home.card_saves_hint", "Press F5 in-game to save Slots 0-9");
+    std::string save_l1 = nocturne::i18n::tr("launcher.home.card_saves_hint", "Press Ctrl + Numpad 0-9 (or F5 for slots) in-game");
     std::string save_l2 = nocturne::i18n::tr_fmt("launcher.home.card_saves_mc", "Memory card: {0} ready",
                                                  {state_.paths.memcard_path.filename().string()});
     if (state_.latest_slot >= 0) {
@@ -561,13 +602,21 @@ void LauncherApp::render_home(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pal
     static const char *const kAspectLbl[7] = {"4:3 Classic", "16:9 Wide", "Stretch", "Auto Window", "16:10 Wide", "21:9 Ultrawide", "32:9 Superwide"};
     const int asp_idx = std::clamp(state_.settings.aspect, 0, 6);
     const std::string asp_lbl = nocturne::i18n::tr("launcher.aspect." + std::to_string(asp_idx), kAspectLbl[asp_idx]);
-    const std::string light_summary = (state_.settings.ssao || state_.settings.bloom || state_.settings.ssgi || state_.settings.filmic)
-        ? ("SSAO " + std::to_string(state_.settings.ssao) + "% • Bloom " + std::to_string(state_.settings.bloom) + "%")
-        : nocturne::i18n::tr("launcher.home.lighting_stock", "Authentic PS2 Lighting (Post-FX Off)");
+    const std::string light_summary = is_ps1_home
+        ? ((state_.settings.bloom || state_.settings.scanlines || state_.settings.vignette ||
+            state_.settings.cas_sharpen || state_.settings.fsr_upscale || state_.settings.aa_mode)
+               ? ("Bloom " + std::to_string(state_.settings.bloom) + "% • Sharp " + std::to_string(state_.settings.cas_sharpen) + "%")
+               : (state_.settings.dedither ? "24-bit Smooth De-Dither" : "Authentic PS1 Dither (Stock)"))
+        : ((state_.settings.ssao || state_.settings.bloom || state_.settings.ssgi || state_.settings.filmic)
+               ? ("SSAO " + std::to_string(state_.settings.ssao) + "% • Bloom " + std::to_string(state_.settings.bloom) + "%")
+               : nocturne::i18n::tr("launcher.home.lighting_stock", "Authentic PS2 Lighting (Post-FX Off)"));
+    const std::string gfx_sub_line = is_ps1_home
+        ? (api_lbl + " • " + (state_.settings.psx_vsync ? "VSync" : "Uncapped") + " • 60 Hz NTSC")
+        : (api_lbl + " • " + state_.settings.present_mode + " • 60 FPS");
     draw_card_frame("home_card_gfx", x + (cw + gap) * 2.0f, nocturne::i18n::tr("launcher.home.card_gfx_eye", "VISUAL PROFILE"),
                     nocturne::i18n::tr_fmt("launcher.home.card_gfx_head", "{0}x Internal  •  {1}",
                                            {std::to_string(state_.settings.scale), asp_lbl}),
-                    api_lbl + " • " + state_.settings.present_mode + " • 60 FPS",
+                    gfx_sub_line,
                     light_summary,
                     [this]() { audio_.play(SoundCue::TabSwitch); page_ = Page::Settings; });
 }

@@ -334,20 +334,16 @@ void load_mods(LauncherState &state) {
                 m.settings = mod_engine::Engine::parse_mod_settings(manifest, ent.path(), m.config_path);
             }
 
-            // Layer 1: Virtual disc file overrides under files/
-            const std::filesystem::path files_dir = ent.path() / "files";
-            if (std::filesystem::is_directory(files_dir, ec)) {
-                for (const auto &fit : std::filesystem::recursive_directory_iterator(files_dir, std::filesystem::directory_options::skip_permission_denied, ec)) {
-                    if (!fit.is_regular_file(ec)) continue;
-                    ++m.file_override_count;
-                    std::string rel = std::filesystem::relative(fit.path(), files_dir, ec).generic_string();
-                    m.override_rel_paths.push_back(to_lower(rel));
-                }
-            }
-
-            // Layer 2/3/4: .pnach patches, .lua scripts, .dll native plugins
+            // Single pass over the mod folder: collect Layer 1 virtual disc overrides (files/)
+            // alongside Layer 2/3/4 (.pnach / .lua / .dll) in one directory traversal.
             for (const auto &it : std::filesystem::recursive_directory_iterator(ent.path(), std::filesystem::directory_options::skip_permission_denied, ec)) {
                 if (!it.is_regular_file(ec)) continue;
+                const std::string rel_root = std::filesystem::relative(it.path(), ent.path(), ec).generic_string();
+                const std::string rel_low = to_lower(rel_root);
+                if (rel_low.rfind("files/", 0) == 0 && rel_low.size() > 6) {
+                    ++m.file_override_count;
+                    m.override_rel_paths.push_back(rel_low.substr(6));
+                }
                 const std::string ext = to_lower(it.path().extension().string());
                 if (ext == ".pnach") {
                     const std::string ptxt = read_text_file(it.path());

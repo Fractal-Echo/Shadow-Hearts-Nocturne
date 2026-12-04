@@ -17,8 +17,17 @@ void LauncherApp::render_saves_media(ID2D1RenderTarget *rt, D2D1_RECT_F area, co
     draw_text(rt, nocturne::i18n::tr("launcher.saves.dedicated_title", "Saves"),
               fmt_h1_, D2D1::RectF(x, y0, x + 150, y0 + 30), pal.accent);
 
+    // Top-right folder shortcuts (Row 1 — never overlaps sub-tabs even at compact window widths)
+    const D2D1_RECT_F r_open{x + w - 122.0f, y0, x + w, y0 + 32.0f};
+    const D2D1_RECT_F r_baks{r_open.left - 140.0f, y0, r_open.left - 8.0f, y0 + 32.0f};
+
     // Sub-tabs: Save States | [BETA] NFG Memory Card Suite (hidden when Experimental/Beta is OFF)
-    const D2D1_RECT_F tab_st{x + 154.0f, y0 + 1.0f, x + 344.0f, y0 + 31.0f};
+    const float tabs_x0 = x + 150.0f;
+    const float tabs_max_r = r_baks.left - 10.0f;
+    const float avail_tabs = std::max(140.0f, tabs_max_r - tabs_x0);
+    const float st_w = std::min(186.0f, avail_tabs * 0.42f);
+    const float mc_w = std::min(246.0f, std::max(72.0f, avail_tabs - st_w - 8.0f));
+    const D2D1_RECT_F tab_st{tabs_x0, y0 + 1.0f, tabs_x0 + st_w, y0 + 31.0f};
     const std::string slot_badge = nocturne::i18n::tr_fmt("launcher.saves.tab_states", "Save States ({0}/10)",
                                                           {std::to_string(state_.occupied_slots)});
     if (beta_on) {
@@ -35,7 +44,7 @@ void LauncherApp::render_saves_media(ID2D1RenderTarget *rt, D2D1_RECT_F area, co
         register_tooltip(tab_st, nocturne::i18n::tr("launcher.tooltip.saves_tab_states",
             "Manage Nocturne Quick-Save States (Slots 0-9 and Rolling Autosave)."));
 
-        const D2D1_RECT_F tab_mc{x + 352.0f, y0 + 1.0f, x + 602.0f, y0 + 31.0f};
+        const D2D1_RECT_F tab_mc{tab_st.right + 8.0f, y0 + 1.0f, tab_st.right + 8.0f + mc_w, y0 + 31.0f};
         draw_button(rt, "sm_tab_memcard", tab_mc,
                     "[BETA] " + nocturne::i18n::tr("launcher.saves.tab_memcard", "NFG Memory Card Suite"),
                     saves_subtab_ == 1 ? with_a(pal.accent_crimson, 0.72f) : pal.card_bg,
@@ -50,12 +59,8 @@ void LauncherApp::render_saves_media(ID2D1RenderTarget *rt, D2D1_RECT_F area, co
         register_tooltip(tab_mc, "[BETA] " + nocturne::i18n::tr("launcher.tooltip.saves_tab_memcard",
             "Inspect, import, export & convert PS1 (.mcr/.mcd/.srm/.gme/.mcs) and PS2 (.ps2/.psu/PCSX2 Folder) memory cards."));
     } else {
-        draw_text(rt, slot_badge, fmt_body_, D2D1::RectF(x + 158, y0 + 6, x + 380, y0 + 30), pal.text_dim);
+        draw_text(rt, slot_badge, fmt_body_, D2D1::RectF(x + 158, y0 + 6, tabs_max_r, y0 + 30), pal.text_dim);
     }
-
-    // Top-right folder shortcuts (Row 1 — never overlaps sub-tabs even at compact window widths)
-    const D2D1_RECT_F r_open{x + w - 122.0f, y0, x + w, y0 + 32.0f};
-    const D2D1_RECT_F r_baks{r_open.left - 140.0f, y0, r_open.left - 8.0f, y0 + 32.0f};
 
     draw_button(rt, "sm_open_backups", r_baks,
                 nocturne::i18n::tr("launcher.saves.open_backups", "Open Backups"),
@@ -299,7 +304,7 @@ void LauncherApp::render_saves_media(ID2D1RenderTarget *rt, D2D1_RECT_F area, co
                             }
                         });
         } else {
-            draw_text(rt, nocturne::i18n::tr("launcher.saves.empty_hint", "Press F5 in-game to save into this slot."),
+            draw_text(rt, nocturne::i18n::tr("launcher.saves.empty_hint", "Press Ctrl + Numpad 0-9 (or F5 for slots) in-game to save into this slot."),
                       fmt_small_, D2D1::RectF(tx, cr.top + 42, cr.right - 14, cr.top + 66), pal.text_dim);
         }
     }
@@ -412,9 +417,10 @@ void LauncherApp::render_archives(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
     };
 
     float tx = x;
+    const float avail_w = area.right - area.left - pad * 2.0f;
+    const float tw = std::min(148.0f, std::max(84.0f, (avail_w - 30.0f) * 0.25f));
     for (int i = 0; i < 4; ++i) {
         const bool active = (archives_subtab_ == tabs[i].idx);
-        const float tw = 148.0f;
         const D2D1_RECT_F tr{tx, y0, tx + tw, y0 + 32.0f};
         draw_button(rt, tabs[i].id, tr, tabs[i].label,
                     active ? with_a(pal.accent_crimson, 0.72f) : pal.card_bg,
@@ -510,8 +516,21 @@ void LauncherApp::render_links(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pa
         return;
     }
 
-    // Optional Active Community Poll Banner (populated live from assets/credits.json active_poll when set)
+    // Scrollable Links viewport
+    const D2D1_RECT_F lview{x0, y, x1 + 12.0f, area.bottom - 14.0f};
+    const float lview_h = std::max(1.0f, lview.bottom - lview.top);
     ensure_credits_loaded(false);
+    const float poll_h = credits_roster_.active_poll.active() ? 64.0f : 0.0f;
+    const float links_content_h = poll_h + 114.0f + 24.0f + 5.0f * (54.0f + 8.0f) + 64.0f;
+    links_max_scroll_ = std::max(0.0f, links_content_h - lview_h);
+    links_scroll_ = std::clamp(links_scroll_, 0.0f, links_max_scroll_);
+
+    rt->PushAxisAlignedClip(lview, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    has_clip_rect_ = true;
+    active_clip_rect_ = lview;
+    y = lview.top - links_scroll_;
+
+    // Optional Active Community Poll Banner (populated live from assets/credits.json active_poll when set)
     if (credits_roster_.active_poll.active()) {
         const auto &poll = credits_roster_.active_poll;
         const D2D1_RECT_F pr{x0, y, x1, y + 54.0f};
@@ -569,12 +588,14 @@ void LauncherApp::render_links(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pa
     y += 24.0f;
 
     const bool is_nightly = (global_cfg_.update_channel == "nightly");
-    const std::wstring gh_url = is_nightly
-        ? L"https://github.com/NfgOdin/Shadow-Hearts-Nocturne/tree/nightly"
-        : L"https://github.com/NfgOdin/Shadow-Hearts-Nocturne/tree/main";
+    const std::string gh_branch = (global_cfg_.update_channel.empty() || global_cfg_.update_channel == "main")
+        ? "main" : global_cfg_.update_channel;
+    const std::wstring gh_url = L"https://github.com/NfgOdin/Shadow-Hearts-Nocturne/tree/" + utf8_to_wide(gh_branch);
     const std::string gh_sub = is_nightly
         ? nocturne::i18n::tr("launcher.links.github_sub_nightly", "NfgOdin/Shadow-Hearts-Nocturne (nightly): source, issues and builds")
-        : nocturne::i18n::tr("launcher.links.github_sub_main", "NfgOdin/Shadow-Hearts-Nocturne (main): source, issues and builds");
+        : (gh_branch == "main"
+            ? nocturne::i18n::tr("launcher.links.github_sub_main", "NfgOdin/Shadow-Hearts-Nocturne (main): source, issues and builds")
+            : ("NfgOdin/Shadow-Hearts-Nocturne (" + gh_branch + "): source, issues and builds"));
 
     struct LinkRow {
         const char *id;
@@ -719,6 +740,20 @@ void LauncherApp::render_links(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pa
                                      "They are not a purchase and unlock no extra builds or perks — Shadow Hearts: Nocturne is and will remain free and open-source."),
               fmt_small_, D2D1::RectF(note_r.left + 16.0f, note_r.top + 12.0f, note_r.right - 16.0f, note_r.bottom - 12.0f),
               pal.text_dim);
+
+    has_clip_rect_ = false;
+    rt->PopAxisAlignedClip();
+    if (links_max_scroll_ > 1.0f) {
+        const D2D1_RECT_F sb{x1 + 3.0f, lview.top + 2.0f, x1 + 9.0f, lview.bottom - 2.0f};
+        if (ID2D1SolidColorBrush *b = solid_brush(rt, col_rgba(24, 22, 36, 0.85f))) {
+            rt->FillRoundedRectangle(D2D1::RoundedRect(sb, 3, 3), b);
+        }
+        const float sb_h = sb.bottom - sb.top;
+        const float th = std::max(28.0f, sb_h * (lview_h / std::max(1.0f, links_content_h)));
+        const float ty = sb.top + (sb_h - th) * (links_scroll_ / links_max_scroll_);
+        fill_hgrad_rounded(rt, D2D1::RoundedRect(D2D1::RectF(sb.left + 1, ty, sb.right - 1, ty + th), 3, 3),
+                           pal.accent_crimson, pal.accent);
+    }
 }
 
 }  // namespace launcher

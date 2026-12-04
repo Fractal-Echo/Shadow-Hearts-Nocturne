@@ -36,12 +36,12 @@ enum class Command {
     // Audio Tab
     master_volume, volume_boost, mute, audio_device, audio_stretch, chime_volume, bgm_volume, sfx_volume,
     // Controls Tab & Keys Page
-    fast_disc, switch_disc, slot_picker_toggle, autosave, turbo_speed, turbo_ring_pause, keys, change_keys, key_edit, key_defaults,
+    fast_disc, switch_disc, autosave, turbo_speed, turbo_ring_pause, keys, change_keys, key_edit, key_defaults,
     // Wave E: Live Co-op Controls
     coop_pass_control, coop_resync, coop_slot_1, coop_slot_2, coop_slot_3, coop_slot_4,
     coop_auto_turn, coop_relay_combos, coop_hud_toggle, coop_ping_toggle, coop_chat_toggle,
     // PS1 (Koudelka) Console-Specific Controls (hidden on PS2)
-    ps1_renderer, ps1_scale, ps1_pgxp, ps1_filter_3d, ps1_vsync, ps1_dedither,
+    ps1_renderer, ps1_scale, ps1_pgxp, ps1_cpu_clock, ps1_filter_3d, ps1_vsync, ps1_dedither,
     ps1_visual_preset, ps1_hdr_mode, ps1_hdr_peak, ps1_hdr_paper, ps1_pad_modern, ps1_flush_memcard,
     // In-Game Bug Snapshot confirmation dialog actions
     bug_open_folder, bug_open_github,
@@ -75,6 +75,7 @@ struct Values {
     int fmv_split_pos = 0;         // [BETA] Session-only split curtain % (0=Off, 5..95=Left: Native | Right: Enhanced)
     bool gameplay_60fps = false;   // [BETA] 60 FPS gameplay mode (Covenant & From the New World; FMV-safe)
     bool supports_60fps = true;    // False on SH1 (hides 60 FPS Gameplay toggle where unsupported)
+    bool supports_ring_hud = true; // False on SH1 (Judgment Ring streak telemetry is SH2/SH3 only)
     int hud_anchor_mode = 2;       // 0 = Off (Stretched), 1 = Ultrawide Only (21:9/32:9), 2 = All Widescreen (16:10+)
     int anisotropy = 16;           // 1 = Off, 4 = 4x, 8 = 8x, 16 = 16x
     bool force_bilinear_3d = true;  // Forced bilinear filtering on 3D triangles (default ON)
@@ -197,6 +198,7 @@ struct Values {
     bool ps1_hw_renderer = true;
     int ps1_scale = 4;
     bool ps1_pgxp = false;
+    int ps1_cpu_clock = 0;         // [BETA] 0=1x Stock, 1=2x Smooth, 2=4x Ultra (zero-slowdown headroom)
     int ps1_filter_3d = 2;
     bool ps1_vsync = true;
     bool ps1_dedither = true;
@@ -334,6 +336,7 @@ private:
     SettingsTab tab_ = SettingsTab::graphics;
     bool beta_on_ = false;
     bool supports_60fps_ = true;
+    bool supports_ring_hud_ = true;
     int selected_ = 0;
     int top_ = 0;
     int main_selected_ = 0;

@@ -1967,7 +1967,8 @@ bool Gpu::is_hdr_display_supported() const noexcept {
 
 bool Gpu::present_direct(int dst_x, int dst_y, int dst_w, int dst_h, int win_w, int win_h,
                          bool linear_filter, float brightness, float contrast, float scanlines,
-                         const std::uint32_t *ui_rgba, int ui_w, int ui_h, int ui_dst_h, bool ui_dirty) const {
+                         const std::uint32_t *ui_rgba, int ui_w, int ui_h, int ui_dst_h, bool ui_dirty,
+                         const std::uint32_t *override_rgba, int override_w, int override_h) const {
     if (!direct_present_active()) return false;
 
     int base_w = 320;
@@ -2018,6 +2019,17 @@ bool Gpu::present_direct(int dst_x, int dst_y, int dst_w, int dst_h, int win_w, 
     p.fxaa = fxaa;
     p.vignette = vignette;
     p.display_disabled = display_disabled;
+
+    if (override_rgba && override_w > 0 && override_h > 0) {
+        p.is_fmv_24bit = false;
+        p.fmv_upscale = 0;
+        p.linear_filter = true;
+        p.visual_preset = 0;
+        p.cas_sharpening = false;
+        p.vignette = 0.0f;
+        return hw_->present_sw_direct(override_rgba, override_w, override_h, p,
+                                      ui_rgba, ui_w, ui_h, ui_dst_h, ui_dirty);
+    }
 
     const bool has_photo = photo_mode &&
                            (std::abs(photo_pan_x) > 1e-4f || std::abs(photo_pan_y) > 1e-4f ||

@@ -201,6 +201,8 @@ def scan_folder_for_discs(folder: str, max_depth: int = 4) -> dict:
         "sh2_d2": None,
         "sh2_dc_d1": None,
         "sh2_dc_d2": None,
+        "sh2_base_serial": "",
+        "sh2_dc_serial": "",
         "sh3": None,
     }
     if not folder or not os.path.isdir(folder):
@@ -241,6 +243,8 @@ def scan_folder_for_discs(folder: str, max_depth: int = 4) -> dict:
                 slot = PS2_SERIAL_TO_SLOT[serial]
                 if not found[slot]:
                     found[slot] = path
+                    if slot == "sh2_d1":
+                        found["sh2_base_serial"] = serial
                 continue
 
             # Detect Japanese Shadow Hearts II Director's Cut (SLPS_732.14 / SLPS_732.15 / SLPM_732.14 / SLPM_732.15)
@@ -258,6 +262,10 @@ def scan_folder_for_discs(folder: str, max_depth: int = 4) -> dict:
                         slot = "sh2_dc_d2" if is_d2 else "sh2_dc_d1"
                     if not found[slot]:
                         found[slot] = path
+                        if slot == "sh2_d1":
+                            found["sh2_base_serial"] = serial
+                        elif slot == "sh2_dc_d1":
+                            found["sh2_dc_serial"] = serial
                 except Exception:
                     pass
                 continue
@@ -268,12 +276,13 @@ def scan_folder_for_discs(folder: str, max_depth: int = 4) -> dict:
                 if slot and not found[slot]:
                     found[slot] = path
 
-    # If the user only has JP Shadow Hearts II Director's Cut (no US/PAL base Covenant disc),
-    # promote sh2_dc_d1/d2 to sh2_d1/d2 so standalone JP / Chinese-translated DC builds directly.
-    if not found["sh2_d1"] and found["sh2_dc_d1"]:
+    # Promote JP Shadow Hearts II Director's Cut into main SH2 slots when no US/PAL base disc is present
+    # (including when JP Original SLPS_253.34 is also in the folder).
+    if found["sh2_dc_d1"] and (not found["sh2_d1"] or found["sh2_base_serial"] == "SLPS_253.34"):
         found["sh2_d1"] = found["sh2_dc_d1"]
         found["sh2_dc_d1"] = None
-        if not found["sh2_d2"] and found["sh2_dc_d2"]:
+        found["sh2_base_serial"] = found.get("sh2_dc_serial") or "SLPS_732.14"
+        if found["sh2_dc_d2"]:
             found["sh2_d2"] = found["sh2_dc_d2"]
             found["sh2_dc_d2"] = None
 
@@ -444,6 +453,7 @@ def run_wizard() -> int:
         "sh2_dc_d1": None,
         "sh2_dc_d2": None,
         "sh2_dc_edition": None,
+        "sh2_base_serial": "",
         "sh3": None,
     }
     last_rom_dir = cfg.get("last_rom_dir") or ""
@@ -462,7 +472,7 @@ def run_wizard() -> int:
             last_rom_dir = scan_dir
             if scanned.get("koudelka_discs"):
                 disc_plan["koudelka_sources"] = sorted(scanned["koudelka_dirs"])
-            for k in ("sh1", "sh2_d1", "sh2_d2", "sh2_dc_d1", "sh2_dc_d2", "sh3"):
+            for k in ("sh1", "sh2_d1", "sh2_d2", "sh2_dc_d1", "sh2_dc_d2", "sh2_base_serial", "sh3"):
                 if scanned.get(k):
                     disc_plan[k] = scanned[k]
 
@@ -563,16 +573,28 @@ def run_wizard() -> int:
                     if p2:
                         disc_plan["sh2_d2"] = p2
                         last_rom_dir = os.path.dirname(p2)
-                if disc_plan.get("sh2_dc_d1"):
+                if not disc_plan["sh2_base_serial"] and disc_plan["sh2_d1"]:
+                    ext1 = os.path.splitext(disc_plan["sh2_d1"])[1].lower()
+                    if ext1 in (".iso", ".bin"):
+                        disc_plan["sh2_base_serial"] = probe_ps2_iso_serial(disc_plan["sh2_d1"]) or ""
+                base_ser = (disc_plan.get("sh2_base_serial") or "").upper()
+                if disc_plan.get("sh2_dc_d1") and (not base_ser or base_ser.startswith("SLUS_")):
                     print(f"\n  {ui.paint('Japanese Director\'s Cut ISOs detected (SLPS_732.14)!', ui.Style.GOLD)}")
-                    print("    [1] Upgrade Covenant to Director's Cut (English Dub + DC Content)")
-                    print("    [2] Upgrade Covenant to Director's Cut (UnDub: JP Voices + EN Subtitles)")
+                    print("    [1] Upgrade US Covenant to Director's Cut (English Dub + DC Content)")
+                    print("    [2] Upgrade US Covenant to Director's Cut (UnDub: JP Voices + EN Subtitles)")
+                    print("    [3] Install Native Japanese Director's Cut directly (Full JP)")
                     print("    [N] Keep Original US Covenant")
-                    ans_dc = input("  Apply permanent Director's Cut upgrade? [1/2/N, default 1]: ").strip().lower()
+                    ans_dc = input("  Choose Covenant Director's Cut mode [1/2/3/N, default 1]: ").strip().lower()
                     if ans_dc in ("", "1", "r", "regular"):
                         disc_plan["sh2_dc_edition"] = "regular"
                     elif ans_dc in ("2", "u", "undub"):
                         disc_plan["sh2_dc_edition"] = "undub"
+                    elif ans_dc in ("3", "j", "jp", "native"):
+                        disc_plan["sh2_d1"] = disc_plan["sh2_dc_d1"]
+                        disc_plan["sh2_d2"] = disc_plan.get("sh2_dc_d2")
+                        disc_plan["sh2_dc_d1"] = None
+                        disc_plan["sh2_dc_d2"] = None
+                        disc_plan["sh2_dc_edition"] = None
                 final_selected.append(gid)
 
             elif gid == "sh3":
@@ -750,7 +772,8 @@ def execute_build_queue(
                 py_exe, "-u", os.path.join(SCRIPT_DIR, "sh2_dc_upgrade.py"),
                 "--install-dir", install_dir,
                 "--dc1", disc_plan["sh2_dc_d1"],
-                "--edition", disc_plan["sh2_dc_edition"],
+                "--edition", "both",
+                "--active-edition", disc_plan["sh2_dc_edition"],
                 "--jobs", str(jobs),
                 "--non-interactive",
                 "--skip-app-check",
@@ -831,6 +854,7 @@ def main(argv: list[str] | None = None) -> int:
             "sh2_d2": found.get("sh2_d2") or "",
             "sh2_dc_d1": found.get("sh2_dc_d1") or "",
             "sh2_dc_d2": found.get("sh2_dc_d2") or "",
+            "sh2_base_serial": found.get("sh2_base_serial") or "",
             "sh3": found.get("sh3") or "",
         }
         print("NOCTURNE_SCAN_JSON:" + _json.dumps(payload, ensure_ascii=False))

@@ -78,11 +78,18 @@ std::uint64_t delay(std::uint32_t sectors) {
 }
 
 void read_to_ee(std::uint32_t sector, std::uint32_t count, std::uint32_t dst) {
-    std::vector<std::uint8_t> data(static_cast<std::size_t>(count) * disc::kSector);
-    disc::read(sector, count, data.data());
     const std::uint32_t at = dst & (ps2::kRamSize - 1);
-    std::memcpy(ps2::g_ram + at, data.data(), std::min<std::size_t>(data.size(), ps2::kRamSize - at));
-    ps2::watch_span(at, static_cast<std::uint32_t>(std::min<std::size_t>(data.size(), ps2::kRamSize - at)), "cdvd:read");
+    const std::size_t total = static_cast<std::size_t>(count) * disc::kSector;
+    const std::size_t writable = std::min<std::size_t>(total, ps2::kRamSize - at);
+    if (total <= ps2::kRamSize - at) {
+        disc::read(sector, count, ps2::g_ram + at);
+    } else {
+        static std::vector<std::uint8_t> scratch;
+        scratch.resize(total);
+        disc::read(sector, count, scratch.data());
+        std::memcpy(ps2::g_ram + at, scratch.data(), writable);
+    }
+    ps2::watch_span(at, static_cast<std::uint32_t>(writable), "cdvd:read");
 }
 
 }
@@ -109,9 +116,24 @@ void install_cdvdfsv() {
             schedule(now() + usec_to_cycles(1000), j);
             return;
         }
-        std::vector<std::uint8_t> data(static_cast<std::size_t>(j.b) * disc::kSector);
-        disc::read(j.a, j.b, data.data());
-        for (std::size_t i = 0; i < data.size(); ++i) write8(j.c + static_cast<std::uint32_t>(i), data[i]);
+        const std::size_t bytes = static_cast<std::size_t>(j.b) * disc::kSector;
+        static std::vector<std::uint8_t> iop_scratch;
+        iop_scratch.resize(bytes);
+        disc::read(j.a, j.b, iop_scratch.data());
+        if (g_watch_lo != g_watch_hi) {
+            for (std::size_t i = 0; i < bytes; ++i) write8(j.c + static_cast<std::uint32_t>(i), iop_scratch[i]);
+        } else {
+            std::uint32_t off = phys(j.c) & (kRamSize - 1u);
+            std::size_t rem = bytes;
+            const std::uint8_t *src = iop_scratch.data();
+            while (rem > 0) {
+                const std::size_t chunk = std::min<std::size_t>(rem, kRamSize - off);
+                std::memcpy(g_ram + off, src, chunk);
+                src += chunk;
+                rem -= chunk;
+                off = 0u;
+            }
+        }
         sif::complete_call(0x80000595u);
     });
     sif::register_hle_server(0x80000592u, [](std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t ret, std::uint32_t ret_size) {

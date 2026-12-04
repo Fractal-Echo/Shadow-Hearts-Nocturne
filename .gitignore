@@ -87,3 +87,6 @@ __pycache__/
 *.cbz
 /launcher.ini
 /install_config.json
+
+# Local AI Agent Clean-Room Hardware Knowledge Base (Do Not Commit)
+/.knowledge/

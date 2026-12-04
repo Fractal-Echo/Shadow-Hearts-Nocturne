@@ -49,6 +49,8 @@ struct Blit {
 @group(0) @binding(4) var tex_prev: texture_2d<f32>;
 @group(0) @binding(5) var lin_samp: sampler;
 @group(0) @binding(6) var depth_tex: texture_2d<f32>;
+@group(0) @binding(7) var bloom_tex: texture_2d<f32>;
+@group(0) @binding(8) var aogi_tex: texture_2d<f32>;
 
 struct VertexOut {
     @builtin(position) position: vec4<f32>,
@@ -319,7 +321,20 @@ fn post_grade(color: vec3<f32>, uv: vec2<f32>) -> vec3<f32> {
     let vp_aspect = f32(max(blit.out_width, 1u)) / f32(max(blit.out_height, 1u));
     let inv_aspect = vec2<f32>(1.0 / max(vp_aspect, 0.5), 1.0);
     let src_size = vec2<f32>(f32(max(blit.width, 1u)), f32(max(blit.height, 1u)));
-    if (has_depth && (blit.ssao > 0.001 || blit.ssgi > 0.001)) {
+    if ((blit.options & (1u << 27u)) != 0u) {
+        if (has_depth && (blit.ssao > 0.001 || blit.ssgi > 0.001)) {
+            let z0 = sample_depth_fast(uv);
+            if (z0 > 0.0005 && z0 < 0.9995) {
+                let ag = textureSampleLevel(aogi_tex, lin_samp, clamp(uv, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0);
+                if (blit.ssao > 0.001) {
+                    c = c * clamp(ag.a, 0.25, 1.0);
+                }
+                if (blit.ssgi > 0.001) {
+                    c = c + ag.rgb * (vec3<f32>(0.35) + c * 0.65);
+                }
+            }
+        }
+    } else if (has_depth && (blit.ssao > 0.001 || blit.ssgi > 0.001)) {
         let z0 = sample_depth_fast(uv);
         if (z0 > 0.0005 && z0 < 0.9995) {
             // Single per-pixel spiral rotation (2 trig calls total instead of 40+)
@@ -374,29 +389,34 @@ fn post_grade(color: vec3<f32>, uv: vec2<f32>) -> vec3<f32> {
         }
     }
 
-    // 2. Bloom / HDR Glow (dual-ring single-field TMU gather: halves bandwidth under Deinterlace)
+    // 2. Bloom / HDR Glow (uses half/quarter/eighth-res Kawase pyramid when active, else 1-pass fallback)
     if (blit.bloom > 0.001) {
-        const RING0 = array<vec2<f32>, 8>(
-            vec2<f32>( 1.0000,  0.0000), vec2<f32>( 0.7071,  0.7071), vec2<f32>( 0.0000,  1.0000), vec2<f32>(-0.7071,  0.7071),
-            vec2<f32>(-1.0000,  0.0000), vec2<f32>(-0.7071, -0.7071), vec2<f32>( 0.0000, -1.0000), vec2<f32>( 0.7071, -0.7071)
-        );
-        const RING1 = array<vec2<f32>, 8>(
-            vec2<f32>( 0.9239,  0.3827), vec2<f32>( 0.3827,  0.9239), vec2<f32>(-0.3827,  0.9239), vec2<f32>(-0.9239,  0.3827),
-            vec2<f32>(-0.9239, -0.3827), vec2<f32>(-0.3827, -0.9239), vec2<f32>( 0.3827, -0.9239), vec2<f32>( 0.9239, -0.3827)
-        );
-        var glow = vec3<f32>(0.0);
-        let s0 = 0.011 * inv_aspect;
-        let s1 = 0.026 * inv_aspect;
-        for (var k = 0; k < 8; k = k + 1) {
-            let sc0 = scene_fast_single(clamp(uv + RING0[k] * s0, vec2<f32>(0.002), vec2<f32>(0.998)));
-            let b0 = max(luma(sc0) - 0.70, 0.0) * 3.3333333;
-            glow = glow + sc0 * (b0 * b0) * 0.65;
+        if ((blit.options & (1u << 26u)) != 0u) {
+            let bl = textureSampleLevel(bloom_tex, lin_samp, clamp(uv, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb;
+            c = c + bl * blit.bloom * 0.65;
+        } else {
+            const RING0 = array<vec2<f32>, 8>(
+                vec2<f32>( 1.0000,  0.0000), vec2<f32>( 0.7071,  0.7071), vec2<f32>( 0.0000,  1.0000), vec2<f32>(-0.7071,  0.7071),
+                vec2<f32>(-1.0000,  0.0000), vec2<f32>(-0.7071, -0.7071), vec2<f32>( 0.0000, -1.0000), vec2<f32>( 0.7071, -0.7071)
+            );
+            const RING1 = array<vec2<f32>, 8>(
+                vec2<f32>( 0.9239,  0.3827), vec2<f32>( 0.3827,  0.9239), vec2<f32>(-0.3827,  0.9239), vec2<f32>(-0.9239,  0.3827),
+                vec2<f32>(-0.9239, -0.3827), vec2<f32>(-0.3827, -0.9239), vec2<f32>( 0.3827, -0.9239), vec2<f32>( 0.9239, -0.3827)
+            );
+            var glow = vec3<f32>(0.0);
+            let s0 = 0.011 * inv_aspect;
+            let s1 = 0.026 * inv_aspect;
+            for (var k = 0; k < 8; k = k + 1) {
+                let sc0 = scene_fast_single(clamp(uv + RING0[k] * s0, vec2<f32>(0.002), vec2<f32>(0.998)));
+                let b0 = max(luma(sc0) - 0.70, 0.0) * 3.3333333;
+                glow = glow + sc0 * (b0 * b0) * 0.65;
 
-            let sc1 = scene_fast_single(clamp(uv + RING1[k] * s1, vec2<f32>(0.002), vec2<f32>(0.998)));
-            let b1 = max(luma(sc1) - 0.70, 0.0) * 3.3333333;
-            glow = glow + sc1 * (b1 * b1) * 0.35;
+                let sc1 = scene_fast_single(clamp(uv + RING1[k] * s1, vec2<f32>(0.002), vec2<f32>(0.998)));
+                let b1 = max(luma(sc1) - 0.70, 0.0) * 3.3333333;
+                glow = glow + sc1 * (b1 * b1) * 0.35;
+            }
+            c = c + (glow / 8.0) * blit.bloom * 0.85;
         }
-        c = c + (glow / 8.0) * blit.bloom * 0.85;
     }
 
     // 3. Optional ACES Filmic Tone Mapping
@@ -864,4 +884,148 @@ fn fs(in: VertexOut) -> @location(0) vec4<f32> {
         return vec4<f32>(clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
     }
     return vec4<f32>(post_grade(c, uv), 1.0);
+}
+
+// Multi-Pass Half-Res Bloom Pyramid (Extract -> Down -> Down -> Up -> Up)
+@fragment
+fn fs_bloom_extract(in: VertexOut) -> @location(0) vec4<f32> {
+    let dim = max(vec2<f32>(textureDimensions(tex_cur)), vec2<f32>(1.0));
+    let inv = vec2<f32>(1.0) / dim;
+    let uv_min = 0.5 * inv;
+    let uv_max = vec2<f32>(1.0) - 0.5 * inv;
+    let u = in.uv;
+    let c0 = textureSampleLevel(tex_cur, lin_samp, clamp(u + vec2<f32>(-0.5, -0.5) * inv, uv_min, uv_max), 0.0).rgb;
+    let c1 = textureSampleLevel(tex_cur, lin_samp, clamp(u + vec2<f32>( 0.5, -0.5) * inv, uv_min, uv_max), 0.0).rgb;
+    let c2 = textureSampleLevel(tex_cur, lin_samp, clamp(u + vec2<f32>(-0.5,  0.5) * inv, uv_min, uv_max), 0.0).rgb;
+    let c3 = textureSampleLevel(tex_cur, lin_samp, clamp(u + vec2<f32>( 0.5,  0.5) * inv, uv_min, uv_max), 0.0).rgb;
+    let s = (c0 + c1 + c2 + c3) * 0.25;
+    let lum = luma(s);
+    let k = max(lum - 0.68, 0.0) * 3.125;
+    let bright = s * min(k * k, 4.0);
+    return vec4<f32>(bright, 1.0);
+}
+
+@fragment
+fn fs_bloom_down(in: VertexOut) -> @location(0) vec4<f32> {
+    let dim = max(vec2<f32>(textureDimensions(tex_cur)), vec2<f32>(1.0));
+    let inv = vec2<f32>(1.0) / dim;
+    let uv_min = 0.5 * inv;
+    let uv_max = vec2<f32>(1.0) - 0.5 * inv;
+    let u = in.uv;
+    let c  = textureSampleLevel(tex_cur, lin_samp, clamp(u, uv_min, uv_max), 0.0).rgb * 0.5;
+    let d0 = textureSampleLevel(tex_cur, lin_samp, clamp(u + vec2<f32>(-inv.x, -inv.y), uv_min, uv_max), 0.0).rgb;
+    let d1 = textureSampleLevel(tex_cur, lin_samp, clamp(u + vec2<f32>( inv.x, -inv.y), uv_min, uv_max), 0.0).rgb;
+    let d2 = textureSampleLevel(tex_cur, lin_samp, clamp(u + vec2<f32>(-inv.x,  inv.y), uv_min, uv_max), 0.0).rgb;
+    let d3 = textureSampleLevel(tex_cur, lin_samp, clamp(u + vec2<f32>( inv.x,  inv.y), uv_min, uv_max), 0.0).rgb;
+    return vec4<f32>(c + (d0 + d1 + d2 + d3) * 0.125, 1.0);
+}
+
+@fragment
+fn fs_bloom_up(in: VertexOut) -> @location(0) vec4<f32> {
+    let p_dim = max(vec2<f32>(textureDimensions(tex_prev)), vec2<f32>(1.0));
+    let p_inv = vec2<f32>(1.0) / p_dim;
+    let p_min = 0.5 * p_inv;
+    let p_max = vec2<f32>(1.0) - 0.5 * p_inv;
+    let u = in.uv;
+    var up = textureSampleLevel(tex_prev, lin_samp, clamp(u + vec2<f32>(-p_inv.x, 0.0), p_min, p_max), 0.0).rgb * 2.0;
+    up = up + textureSampleLevel(tex_prev, lin_samp, clamp(u + vec2<f32>( p_inv.x, 0.0), p_min, p_max), 0.0).rgb * 2.0;
+    up = up + textureSampleLevel(tex_prev, lin_samp, clamp(u + vec2<f32>(0.0, -p_inv.y), p_min, p_max), 0.0).rgb * 2.0;
+    up = up + textureSampleLevel(tex_prev, lin_samp, clamp(u + vec2<f32>(0.0,  p_inv.y), p_min, p_max), 0.0).rgb * 2.0;
+    up = up + textureSampleLevel(tex_prev, lin_samp, clamp(u + vec2<f32>(-p_inv.x, -p_inv.y), p_min, p_max), 0.0).rgb;
+    up = up + textureSampleLevel(tex_prev, lin_samp, clamp(u + vec2<f32>( p_inv.x, -p_inv.y), p_min, p_max), 0.0).rgb;
+    up = up + textureSampleLevel(tex_prev, lin_samp, clamp(u + vec2<f32>(-p_inv.x,  p_inv.y), p_min, p_max), 0.0).rgb;
+    up = up + textureSampleLevel(tex_prev, lin_samp, clamp(u + vec2<f32>( p_inv.x,  p_inv.y), p_min, p_max), 0.0).rgb;
+    let fine = textureSampleLevel(tex_cur, lin_samp, clamp(u, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb;
+    return vec4<f32>(fine * 0.5 + (up / 12.0) * 0.65, 1.0);
+}
+
+// Multi-Pass Half-Res SSAO + SSGI (Compute Half -> Bilateral Depth-Aware Blur)
+@fragment
+fn fs_ao_gi_half(in: VertexOut) -> @location(0) vec4<f32> {
+    let has_depth = blit.depth_valid != 0u && blit.depth_width > 0u && blit.depth_height > 0u;
+    if (!has_depth || (blit.ssao <= 0.001 && blit.ssgi <= 0.001)) {
+        return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    }
+    let uv = in.uv;
+    let z0 = sample_depth_fast(uv);
+    if (z0 <= 0.0005 || z0 >= 0.9995) {
+        return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    }
+    let vp_aspect = f32(max(blit.out_width, 1u)) / f32(max(blit.out_height, 1u));
+    let inv_aspect = vec2<f32>(1.0 / max(vp_aspect, 0.5), 1.0);
+    let half_dim = vec2<f32>(max(f32(blit.width) * 0.5, 1.0), max(f32(blit.height) * 0.5, 1.0));
+    let hash = fract(sin(dot(floor(uv * half_dim), vec2<f32>(12.9898, 78.233))) * 43758.5453);
+    let rot = hash * 6.2831853;
+    let cr = cos(rot);
+    let sr = sin(rot);
+    const SPIRAL8 = array<vec2<f32>, 8>(
+        vec2<f32>( 0.0736,  0.1904), vec2<f32>(-0.3125, -0.1674), vec2<f32>( 0.4408, -0.1232),
+        vec2<f32>(-0.2954,  0.4526), vec2<f32>(-0.0708, -0.6083), vec2<f32>( 0.4939,  0.4628),
+        vec2<f32>(-0.7131, -0.1818), vec2<f32>( 0.6531, -0.4455)
+    );
+    var ao = 1.0;
+    if (blit.ssao > 0.001) {
+        var occ = 0.0;
+        let scale_ao = 0.024 * inv_aspect;
+        for (var i = 0; i < 8; i = i + 1) {
+            let off = rot2d(SPIRAL8[i], cr, sr) * scale_ao;
+            let zs = sample_depth_fast(clamp(uv + off, vec2<f32>(0.001), vec2<f32>(0.999)));
+            if (zs > 0.0005 && zs < 0.9995) {
+                let dz = z0 - zs;
+                if (dz > 0.0015 && dz < 0.085) {
+                    let range_w = 1.0 - smoothstep(0.025, 0.085, dz);
+                    occ = occ + smoothstep(0.0015, 0.015, dz) * range_w;
+                }
+            }
+        }
+        ao = clamp(1.0 - (occ / 8.0) * blit.ssao * 1.65, 0.25, 1.0);
+    }
+    var gi_light = vec3<f32>(0.0);
+    if (blit.ssgi > 0.001) {
+        var bounce = vec3<f32>(0.0);
+        var wsum = 0.001;
+        let scale_gi = 0.065 * inv_aspect;
+        for (var i = 0; i < 8; i = i + 1) {
+            let suv = clamp(uv + rot2d(SPIRAL8[i], sr, -cr) * scale_gi, vec2<f32>(0.002), vec2<f32>(0.998));
+            let zs = sample_depth_fast(suv);
+            if (zs > 0.0005 && zs < 0.9995) {
+                let depth_w = exp(-abs(zs - z0) * 38.0);
+                let sc = scene_fast_single(suv);
+                let lum = luma(sc);
+                let emit_w = smoothstep(0.32, 0.95, lum) * depth_w;
+                bounce = bounce + sc * emit_w;
+                wsum = wsum + depth_w;
+            }
+        }
+        gi_light = (bounce / wsum) * blit.ssgi * 0.55;
+    }
+    return vec4<f32>(gi_light, ao);
+}
+
+@fragment
+fn fs_ao_gi_blur(in: VertexOut) -> @location(0) vec4<f32> {
+    let dim = max(vec2<f32>(textureDimensions(tex_cur)), vec2<f32>(1.0));
+    let inv = vec2<f32>(1.0) / dim;
+    let uv_min = 0.5 * inv;
+    let uv_max = vec2<f32>(1.0) - 0.5 * inv;
+    let uv = in.uv;
+    let center = textureSampleLevel(tex_cur, lin_samp, clamp(uv, uv_min, uv_max), 0.0);
+    let z0 = sample_depth_fast(uv);
+    if (z0 <= 0.0005 || z0 >= 0.9995) {
+        return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    }
+    var acc = center;
+    var wsum = 1.0;
+    const OFFS = array<vec2<f32>, 4>(
+        vec2<f32>(-1.25, 0.0), vec2<f32>(1.25, 0.0),
+        vec2<f32>(0.0, -1.25), vec2<f32>(0.0, 1.25)
+    );
+    for (var i = 0; i < 4; i = i + 1) {
+        let suv = clamp(uv + OFFS[i] * inv, uv_min, uv_max);
+        let zs = sample_depth_fast(suv);
+        let w = exp(-abs(zs - z0) * 60.0) * 0.75;
+        acc = acc + textureSampleLevel(tex_cur, lin_samp, suv, 0.0) * w;
+        wsum = wsum + w;
+    }
+    return acc / wsum;
 }

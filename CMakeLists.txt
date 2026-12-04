@@ -779,6 +779,8 @@ if(PS2_GENERATED)
                 launcher/launcher_mods.cpp
                 launcher/launcher_library.cpp
                 launcher/launcher_cards.cpp
+                launcher/launcher_card_packs_modal.cpp
+                launcher/nfg_card_packs.cpp
                 launcher/launcher_coop.cpp
                 launcher/launcher_data.cpp
                 launcher/launcher_mods_data.cpp
@@ -845,6 +847,11 @@ if(PSX_GENERATED AND NOT EMSCRIPTEN)
         endif()
         find_package(SDL2 QUIET)
         if(SDL2_FOUND)
+            if(WIN32)
+                set(PSX_FMV_PLAYER_SRC host/fmv_player_win.cpp)
+            else()
+                set(PSX_FMV_PLAYER_SRC host/fmv_player_stub.cpp)
+            endif()
             add_executable(psxrun
                 host/psx_main.cpp
                 host/psx_host_ui.cpp
@@ -860,7 +867,8 @@ if(PSX_GENERATED AND NOT EMSCRIPTEN)
                 host/debug_hud.cpp
                 runtime/src/os.cpp
                 runtime/src/png_codec.cpp
-                runtime/src/dds_codec.cpp)
+                runtime/src/dds_codec.cpp
+                ${PSX_FMV_PLAYER_SRC})
             target_include_directories(psxrun PRIVATE host runtime/include runtime/src)
             target_compile_definitions(psxrun PRIVATE PSX_HAS_GENERATED=1)
             target_compile_options(psxrun PRIVATE -Wall -Wextra)
@@ -871,7 +879,7 @@ if(PSX_GENERATED AND NOT EMSCRIPTEN)
             if(WIN32)
                 target_sources(psxrun PRIVATE host/game.rc)
                 target_link_options(psxrun PRIVATE -Wl,--stack,16777216)
-                target_link_libraries(psxrun PRIVATE shell32 ole32 gdi32 dwmapi windowscodecs uuid winmm ws2_32)
+                target_link_libraries(psxrun PRIVATE shell32 ole32 gdi32 dwmapi windowscodecs uuid winmm ws2_32 mfplat mfreadwrite mfuuid)
                 add_custom_command(TARGET psxrun POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:SDL2::SDL2> $<TARGET_FILE_DIR:psxrun>)
                 set_target_properties(psxrun PROPERTIES WIN32_EXECUTABLE ON)
             endif()
@@ -893,6 +901,8 @@ if(PSX_GENERATED AND NOT EMSCRIPTEN)
                     launcher/launcher_mods.cpp
                     launcher/launcher_library.cpp
                     launcher/launcher_cards.cpp
+                    launcher/launcher_card_packs_modal.cpp
+                    launcher/nfg_card_packs.cpp
                     launcher/launcher_coop.cpp
                     launcher/launcher_data.cpp
                     launcher/launcher_mods_data.cpp
@@ -961,6 +971,8 @@ if(NOT EMSCRIPTEN)
             launcher/launcher_mods.cpp
             launcher/launcher_library.cpp
             launcher/launcher_cards.cpp
+            launcher/launcher_card_packs_modal.cpp
+            launcher/nfg_card_packs.cpp
             launcher/launcher_coop.cpp
             launcher/launcher_data.cpp
             launcher/launcher_mods_data.cpp
@@ -1051,7 +1063,8 @@ if(NOT EMSCRIPTEN)
             host/debug_hud.cpp
             runtime/src/os.cpp
             runtime/src/png_codec.cpp
-            runtime/src/dds_codec.cpp)
+            runtime/src/dds_codec.cpp
+            ${NOCTURNE_FMV_PLAYER_SRC})
         target_include_directories(nfg_psx PRIVATE host runtime/include runtime/src)
         target_compile_definitions(nfg_psx PRIVATE PSX_DYNAMIC_GAME_DLL=1)
         target_compile_options(nfg_psx PRIVATE -Wall -Wextra)
@@ -1062,7 +1075,7 @@ if(NOT EMSCRIPTEN)
         if(WIN32)
             target_sources(nfg_psx PRIVATE host/game.rc)
             target_link_options(nfg_psx PRIVATE -Wl,--stack,16777216)
-            target_link_libraries(nfg_psx PRIVATE shell32 ole32 gdi32 dwmapi windowscodecs uuid winmm ws2_32)
+            target_link_libraries(nfg_psx PRIVATE shell32 ole32 gdi32 dwmapi windowscodecs uuid winmm ws2_32 mfplat mfreadwrite mfuuid)
             set_target_properties(nfg_psx PROPERTIES WIN32_EXECUTABLE ON)
         endif()
     endif()

@@ -97,9 +97,15 @@ jobs:
           $ps2Abi = (& "$stage/engine/nfg_ps2.exe" --print-abi | Out-String).Trim() | ConvertFrom-Json
           $psxAbi = (& "$stage/engine/nfg_psx.exe" --print-abi | Out-String).Trim() | ConvertFrom-Json
 
-          Compress-Archive -Path "$stage/*" -DestinationPath "nocturne-engine-win64.zip" -Force
           $quiverZip = "Nocturne-${{ github.ref_name }}-Win.zip"
-          Copy-Item "nocturne-engine-win64.zip" $quiverZip -Force
+          Compress-Archive -Path "$stage/*" -DestinationPath $quiverZip -Force
+          # Temporary Quick Updater transition bridge: include legacy engine filenames inside
+          # nocturne-engine-win64.zip so pre-rebrand v1.0.0 / nightly Quick Updaters pass validation,
+          # swap in the new Shadow Hearts Nocturne.exe, and let the new Launcher auto-prune legacy EXEs.
+          Copy-Item "$stage/engine/nfg_ps2.exe" "$stage/engine/nocturne_ps2.exe" -Force
+          Copy-Item "$stage/engine/nfg_psx.exe" "$stage/engine/nocturne_psx.exe" -Force
+          Copy-Item "$stage/engine/nfg_texconv.exe" "$stage/engine/nocturne_texconv.exe" -Force
+          Compress-Archive -Path "$stage/*" -DestinationPath "nocturne-engine-win64.zip" -Force
           $zipSha = (Get-FileHash -Algorithm SHA256 "nocturne-engine-win64.zip").Hash.ToLowerInvariant()
 
           $manifest = [ordered]@{
@@ -128,7 +134,7 @@ jobs:
             "",
             "> **Created by The NFG Bros (NfgOdin & NfgAnarchy)**",
             "> **100% Portable & Bring Your Own Discs (BYOD):** Contains zero copyrighted game code, BIOS files, or disc images. All saves, states, screenshots, mods, and configs stay strictly inside the extracted folder (compatible with **Quiver** and other recompilation launchers).",
-            "> **Upgrading from v1.0.0 / Older Builds (One-Time Fresh ZIP Notice):** Engine executables were rebranded under the NFG prefix (``engine/nfg_psx.exe``, ``engine/nfg_ps2.exe``, ``engine/nfg_texconv.exe``). Older Quick Updaters will not find the renamed files automatically. Download ``Nocturne-$channel-Win.zip`` once and unzip it over your folder (or copy your ``games/`` folder in). **All saves, memory cards, save states, settings, mods, and compiled ``game.dll`` files stay 100% safe.**",
+            "> **Upgrading from v1.0.0 / Older Builds (Seamless Quick Update Supported):** Engine executables were rebranded under the NFG prefix (``engine/nfg_psx.exe``, ``engine/nfg_ps2.exe``, ``engine/nfg_texconv.exe``). Existing ``v1.0.0`` and ``nightly`` players can update directly in 5 seconds via **Launcher -> Updates -> Quick Update** with no manual GitHub re-download needed. The new Launcher automatically migrates and cleans up legacy ``engine/nocturne_*.exe`` filenames on relaunch, and **all saves, memory cards, save states, settings, mods, and compiled ``game.dll`` files stay 100% safe.**",
             "",
             "### Quick Start (New Players)",
             "1. Download and unzip **``Nocturne-$channel-Win.zip``** anywhere on your Windows 10/11 PC.",

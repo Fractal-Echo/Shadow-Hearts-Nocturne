@@ -315,11 +315,11 @@ def ensure_unpacked_discs(
             print(f"  [warn] Kept legacy disc2.iso ({exc})")
 
     if disc2_dir and is_unpacked_disc(disc1_dir) and is_unpacked_disc(disc2_dir):
-        # Auto-swap if the user accidentally supplied Disc 2 first and Disc 1 second (NTSC-U or PAL)
+        # Auto-swap if the user accidentally supplied Disc 2 first and Disc 1 second (NTSC-U, PAL, or JP DC)
         try:
-            b1 = sh2_prepare_overlays.detect_boot_name(disc1_dir)
-            b2 = sh2_prepare_overlays.detect_boot_name(disc2_dir)
-            if b1 in sh2_prepare_overlays.SH2_DISC2_SERIALS and b2 in sh2_prepare_overlays.SH2_DISC1_SERIALS:
+            d1_num = sh2_prepare_overlays.detect_disc_number(disc1_dir)
+            d2_num = sh2_prepare_overlays.detect_disc_number(disc2_dir)
+            if d1_num == 2 and d2_num == 1:
                 print("  [note] Detected Disc 2 and Disc 1 in reversed order — swapping automatically!")
                 if (
                     os.path.abspath(disc1_dir).lower() == os.path.abspath(DISC1_DIR).lower()

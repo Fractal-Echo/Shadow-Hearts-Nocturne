@@ -548,6 +548,30 @@ public:
         return toast_active_;
     }
 
+    std::uint64_t toast_visual_key(double now_sec, int theme_index) const {
+        if (!toast_active_ || active_toast_idx_ >= entries_.size()) return 0;
+        const double elapsed = now_sec - toast_start_sec_;
+        constexpr double kDuration = 4.5;
+        float slide = 1.0f;
+        if (elapsed < 0.35) {
+            const float t = static_cast<float>(elapsed / 0.35);
+            slide = 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t);
+        } else if (elapsed > kDuration - 0.4) {
+            const float t = static_cast<float>((kDuration - elapsed) / 0.4);
+            slide = std::clamp(t, 0.0f, 1.0f);
+        }
+        const int slide_pct = static_cast<int>(std::lround(slide * 100.0f));
+        std::uint64_t h = 14695981039346656037ull;
+        auto mix = [&](std::uint64_t v) {
+            h ^= v;
+            h *= 1099511628211ull;
+        };
+        mix(static_cast<std::uint64_t>(active_toast_idx_) + 1u);
+        mix(static_cast<std::uint64_t>(theme_index));
+        mix(static_cast<std::uint64_t>(slide_pct));
+        return h ? h : 1u;
+    }
+
     void draw_active_toast(ui_draw::Surface &surf, int theme_index, double now_sec) {
         if (!has_active_toast(now_sec) || active_toast_idx_ >= entries_.size()) return;
         const Entry &e = entries_[active_toast_idx_];

@@ -37,9 +37,9 @@ MyCustomMod/
 ├── mod.json                  # Metadata, author, version, game, coop_safe, category, optional "settings"
 ├── mod_config.ini            # User-tuned setting overrides (or games/<slug>/mods_config/<Mod>.ini for shared mods)
 ├── mod_state.ini             # Per-mod persistent save data (via save_get / save_set)
-├── files/                    # Layer 1a: Virtual disc file overrides (PS2 & Koudelka; highest priority wins)
+├── files/                    # Layer 1a: Virtual disc file overrides (PS2 & Koudelka; highest priority wins; PS1 .STR overrides auto-restamp MSF headers)
 ├── textures/                 # Layer 1b: Bundled HD texture PNG overrides (PS2; highest priority wins)
-├── video/                    # Layer 1c: Bundled HD MP4 cutscene overrides (PS2; highest priority wins)
+├── video/                    # Layer 1c: Bundled HD MP4 cutscene overrides (PS2 <16hex>.mp4 & Koudelka <stem>/<iso_path>/disc<N>/<stem>.mp4; highest priority wins)
 ├── models/                   # Layer 1d: High-poly glTF 2.0 (.glb) skinned 3D model swaps (Koudelka D3D11)
 ├── audio/                    # Optional custom .wav sound effects for Lua play_sfx()
 ├── patches/

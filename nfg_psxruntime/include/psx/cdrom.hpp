@@ -1,13 +1,16 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <deque>
 #include <functional>
 #include <iosfwd>
+#include <list>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace psx {
@@ -34,7 +37,11 @@ public:
         StorageKind kind = StorageKind::Form1;
         std::uint8_t fill_byte = 0;
         std::string iso_path;
-        std::string rel_path;           // relative to disc_files_root
+        std::string rel_path;           // relative to disc_files_root (or full override path)
+        std::string resolved_path;      // pre-resolved host path (eliminates per-sector join_path)
+        std::uint32_t cache_id = 0;     // stable non-zero file ID for O(1) RAM cache lookup
+        bool is_mod_override = false;   // Layer 1a mod override (re-stamps MSF header to target LBA)
+        bool is_realtime_av = false;    // Precomputed .STR / .MCF / .XA stream flag
     };
 
     struct DiscImage {
@@ -59,7 +66,7 @@ public:
 
     // Load a synthetic in-memory disc (for unit tests).
     void clear_discs();
-    void set_disc_root(const std::string &root) { root_dir_ = root; }
+    void set_disc_root(const std::string &root);
     void add_disc(DiscImage disc);
 
     // Active disc (1-based: 1..4) and seamless 4-disc swap (simulates lid open -> close -> spinup).
@@ -90,9 +97,31 @@ public:
     // Optional XA-ADPCM audio callback (hooked by Milestone 3 SPU1/XA mixer).
     void set_xa_callback(XaAudioCallback cb) { xa_cb_ = std::move(cb); }
 
-    // Wave D: Smart Fast-Loading (8x CD data throughput for Form1 data while keeping exact 1x/2x cadence for XA & STR FMV).
+    // Wave D/4: Smart Fast-Loading (16x/24x CD data throughput for Form1 data while keeping exact 1x/2x cadence for XA, STR & MCF).
     void set_fast_loading(bool on) noexcept { fast_loading_ = on; }
     bool fast_loading() const noexcept { return fast_loading_; }
+    void set_fast_load_divisor(std::uint32_t div) noexcept {
+        fast_load_divisor_ = (div < 1u) ? 1u : (div > 24u ? 24u : div);
+    }
+    std::uint32_t fast_load_divisor() const noexcept { return fast_load_divisor_; }
+    bool is_realtime_stream_active() const noexcept {
+        return reading_ && (active_str_.active || (mode_ & 0x60u) != 0u || realtime_av_reading_);
+    }
+    std::size_t hot_cache_bytes() const noexcept { return hot_cache_bytes_; }
+    std::size_t hot_cache_entries() const noexcept { return hot_cache_.size(); }
+
+    // Active .STR video stream tracking (used by Layer 1c / HD MP4 video overrides in psx_main)
+    struct ActiveStrStream {
+        bool active = false;
+        int disc_num = 0;
+        std::string iso_path;
+        std::uint32_t start_lba = 0;
+        std::uint32_t cur_lba = 0;
+        std::uint32_t total_sectors = 0;
+        double elapsed_sec = 0.0;
+    };
+    const ActiveStrStream &active_str_stream() const noexcept { return active_str_; }
+    void clear_active_str_stream() noexcept { active_str_ = {}; }
 
     void serialize_state(std::ostream &os) const;
     bool deserialize_state(std::istream &is);
@@ -119,6 +148,8 @@ private:
     std::uint32_t seek_delay_cycles() const noexcept;
     std::uint8_t status_byte() const noexcept;
     void queue_irq(std::uint8_t type, std::initializer_list<std::uint8_t> resp, std::uint32_t delay_cycles);
+    void finalize_disc_entries();
+    void clear_file_caches();
     void execute_command(System &sys, std::uint8_t cmd);
     void deliver_sector(System &sys, std::uint32_t lba);
     void update_irq_line(System &sys);
@@ -165,15 +196,20 @@ private:
     // Volume/XA mixing registers (Index 2/3)
     std::uint8_t vol_ll_ = 0x80, vol_lr_ = 0x00, vol_rl_ = 0x00, vol_rr_ = 0x80;
     bool fast_loading_ = false;
+    std::uint32_t fast_load_divisor_ = 8u;
+    bool realtime_av_reading_ = false;
 
-    // Wave D: 8-slot LRU memory cache (for files <= 32 MiB) + 4-slot sliding 256 KiB read-ahead window (for files > 32 MiB)
-    struct SmallCacheSlot {
-        std::string full_path;
+    // Wave 4: 64 MiB byte-budgeted O(1) LRU hot-file RAM cache (files <= 16 MiB) +
+    // 4-slot sliding 256 KiB read-ahead window + async PrefetchWorker (files > 16 MiB).
+    static constexpr std::size_t kHotCacheMaxBytes = 64u * 1024u * 1024u;
+    static constexpr std::size_t kHotFileMaxBytes = 16u * 1024u * 1024u;
+    struct HotCacheSlot {
         std::uint64_t last_tick = 0;
+        std::list<std::uint32_t>::iterator lru_it;
         std::vector<std::uint8_t> bytes;
     };
     struct LargeWindowSlot {
-        std::string full_path;
+        std::uint32_t cache_id = 0;
         std::uint64_t last_tick = 0;
         std::FILE *fp = nullptr;
         std::uint64_t win_offset = 0;
@@ -182,11 +218,14 @@ private:
     };
     struct PrefetchWorker;
     mutable std::uint64_t cache_tick_ = 0;
-    mutable std::array<SmallCacheSlot, 8> small_cache_ = {};
+    mutable std::size_t hot_cache_bytes_ = 0;
+    mutable std::unordered_map<std::uint32_t, HotCacheSlot> hot_cache_;
+    mutable std::list<std::uint32_t> hot_cache_lru_;
     mutable std::array<LargeWindowSlot, 4> large_cache_ = {};
     mutable std::unique_ptr<PrefetchWorker> prefetch_;
 
     XaAudioCallback xa_cb_;
+    ActiveStrStream active_str_;
 };
 
 }  // namespace psx

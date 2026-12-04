@@ -2,7 +2,7 @@
 
 // Minecraft F3-inspired expanded Debug HUD overlay shared by PS2 (SH1/SH2/SH3) and PS1 (Koudelka) hosts.
 // Renders split Left + Right translucent Nocturne panels with color-coded live telemetry and a rolling
-// 90-frame frame-time bar graph at the bottom of the left column.
+// 180-frame (3s) frame-time bar graph at the bottom of the left column.
 
 #include "ui_draw.hpp"
 
@@ -83,15 +83,17 @@ struct Snapshot {
 
 class FrameTimeHistory {
 public:
-    static constexpr int kCapacity = 90;
+    static constexpr int kCapacity = 180;
 
     struct Stats {
         float avg_ms = 0.0f;
         float min_ms = 0.0f;
         float max_ms = 0.0f;
         float p99_ms = 0.0f;
+        float jitter_ms = 0.0f;
         float fps_avg = 0.0f;
         float fps_1pct_low = 0.0f;
+        int hitches_10s = 0;
         int count = 0;
     };
 
@@ -106,6 +108,10 @@ private:
     std::array<float, kCapacity> ring_{};
     int write_pos_ = 0;
     int count_ = 0;
+    std::array<std::uint64_t, 64> hitch_frames_{};
+    int hitch_write_ = 0;
+    int hitch_count_ = 0;
+    std::uint64_t total_pushes_ = 0;
 };
 
 // Lightweight process CPU % and Resident RAM (MB) sampler (used by PS1 & PS2 hosts).

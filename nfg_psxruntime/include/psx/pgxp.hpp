@@ -36,6 +36,7 @@ inline constexpr std::uint32_t kRecentTtlOps = 64u;
 
 struct State {
     bool enabled = true;
+    std::uint32_t cpu_reg_valid_mask = 0u;  // Bit i set iff cpu_reg[i].fz > 0.0f
     VertexData gte_sxy[3]{};
     VertexData cpu_reg[32]{};
     VertexData recent[kRecentSize]{};
@@ -88,6 +89,7 @@ inline void clear_gte() noexcept {
 
 inline void clear() noexcept {
     State &s = state();
+    s.cpu_reg_valid_mask = 0u;
     for (auto &v : s.gte_sxy) v.fz = 0.0f;
     for (auto &v : s.cpu_reg) v.fz = 0.0f;
     clear_recent();
@@ -284,7 +286,11 @@ inline void invalidate_reg(std::uint32_t reg) noexcept {
     if (r == 0u) return;
     State &s = state();
     if (!s.enabled) return;
-    if (s.cpu_reg[r].fz > 0.0f) s.cpu_reg[r].fz = 0.0f;
+    const std::uint32_t bit = 1u << r;
+    if (s.cpu_reg_valid_mask & bit) {
+        s.cpu_reg[r].fz = 0.0f;
+        s.cpu_reg_valid_mask &= ~bit;
+    }
 }
 
 inline void on_reg_move(std::uint32_t dst, std::uint32_t src) noexcept {
@@ -293,10 +299,18 @@ inline void on_reg_move(std::uint32_t dst, std::uint32_t src) noexcept {
     if (dst == 0u) return;
     State &s = state();
     if (!s.enabled) return;
+    const std::uint32_t dbit = 1u << dst;
     if (src == 0u) {
-        s.cpu_reg[dst].fz = 0.0f;
-    } else {
+        if (s.cpu_reg_valid_mask & dbit) {
+            s.cpu_reg[dst].fz = 0.0f;
+            s.cpu_reg_valid_mask &= ~dbit;
+        }
+    } else if (s.cpu_reg_valid_mask & (1u << src)) {
         s.cpu_reg[dst] = s.cpu_reg[src];
+        s.cpu_reg_valid_mask |= dbit;
+    } else if (s.cpu_reg_valid_mask & dbit) {
+        s.cpu_reg[dst].fz = 0.0f;
+        s.cpu_reg_valid_mask &= ~dbit;
     }
 }
 
@@ -306,15 +320,20 @@ inline void on_mfc2_reg(std::uint32_t cpu_rt, std::uint32_t gte_rd, std::uint32_
     State &s = state();
     if (!s.enabled) return;
     const std::uint32_t r = gte_rd & 31u;
+    const std::uint32_t rbit = 1u << cpu_rt;
     if (r >= 12u && r <= 15u) {
         const std::size_t slot = (r == 15u) ? 2u : static_cast<std::size_t>(r - 12u);
         const VertexData &v = s.gte_sxy[slot];
         if (v.fz > 0.0f && v.raw_xy == val) {
             s.cpu_reg[cpu_rt] = v;
+            s.cpu_reg_valid_mask |= rbit;
             return;
         }
     }
-    s.cpu_reg[cpu_rt].fz = 0.0f;
+    if (s.cpu_reg_valid_mask & rbit) {
+        s.cpu_reg[cpu_rt].fz = 0.0f;
+        s.cpu_reg_valid_mask &= ~rbit;
+    }
 }
 
 inline void on_mtc2_reg(std::uint32_t cpu_rt, std::uint32_t gte_rd, std::uint32_t val) noexcept {
@@ -343,25 +362,34 @@ inline void on_lw_reg(std::uint32_t cpu_rt, std::uint32_t phys, std::uint32_t va
     if (cpu_rt == 0u) return;
     State &s = state();
     if (!s.enabled) return;
+    const std::uint32_t rbit = 1u << cpu_rt;
     if (phys < 0x00800000u) {
         if (s.ram_shadow) {
             const VertexData &e = s.ram_shadow[(phys & 0x001FFFFCu) >> 2];
             if (e.fz > 0.0f && e.raw_xy == val) {
                 s.cpu_reg[cpu_rt] = e;
+                s.cpu_reg_valid_mask |= rbit;
                 return;
             }
         }
-        s.cpu_reg[cpu_rt].fz = 0.0f;
+        if (s.cpu_reg_valid_mask & rbit) {
+            s.cpu_reg[cpu_rt].fz = 0.0f;
+            s.cpu_reg_valid_mask &= ~rbit;
+        }
         return;
     }
     if (phys >= 0x1F800000u && phys < 0x1F800400u) {
         const VertexData &e = s.spad_shadow[(phys & 0x3FCu) >> 2];
         if (e.fz > 0.0f && e.raw_xy == val) {
             s.cpu_reg[cpu_rt] = e;
+            s.cpu_reg_valid_mask |= rbit;
             return;
         }
     }
-    s.cpu_reg[cpu_rt].fz = 0.0f;
+    if (s.cpu_reg_valid_mask & rbit) {
+        s.cpu_reg[cpu_rt].fz = 0.0f;
+        s.cpu_reg_valid_mask &= ~rbit;
+    }
 }
 
 inline void on_sw_reg(std::uint32_t cpu_rt, std::uint32_t phys, std::uint32_t val) noexcept {
@@ -372,7 +400,8 @@ inline void on_sw_reg(std::uint32_t cpu_rt, std::uint32_t phys, std::uint32_t va
     if (!is_ram && !is_spad) return;
 
     cpu_rt &= 31u;
-    const bool hit = (cpu_rt != 0u && s.cpu_reg[cpu_rt].fz > 0.0f && s.cpu_reg[cpu_rt].raw_xy == val);
+    const bool hit = (cpu_rt != 0u && (s.cpu_reg_valid_mask & (1u << cpu_rt)) != 0u &&
+                      s.cpu_reg[cpu_rt].fz > 0.0f && s.cpu_reg[cpu_rt].raw_xy == val);
     if (hit) {
         if (is_ram) {
             ensure_ram_shadow(s)[(phys & 0x001FFFFCu) >> 2] = s.cpu_reg[cpu_rt];

@@ -103,17 +103,17 @@ void emit_single(std::ostringstream &out, std::uint32_t w,
     switch (op) {
     case 0x00u:
         switch (fn) {
-        case 0x00u: if (rd) out << "    c.r[" << rd << "] = " << R(rt) << " << " << sa << "; sys.mem.pgxp_move_reg(" << rd << "u, 0u);\n"; break;
-        case 0x02u: if (rd) out << "    c.r[" << rd << "] = " << R(rt) << " >> " << sa << "; sys.mem.pgxp_move_reg(" << rd << "u, 0u);\n"; break;
-        case 0x03u: if (rd) out << "    c.r[" << rd << "] = std::uint32_t(std::int32_t(" << R(rt) << ") >> " << sa << "); sys.mem.pgxp_move_reg(" << rd << "u, 0u);\n"; break;
-        case 0x04u: if (rd) out << "    c.r[" << rd << "] = " << R(rt) << " << (" << R(rs) << " & 31u); sys.mem.pgxp_move_reg(" << rd << "u, 0u);\n"; break;
-        case 0x06u: if (rd) out << "    c.r[" << rd << "] = " << R(rt) << " >> (" << R(rs) << " & 31u); sys.mem.pgxp_move_reg(" << rd << "u, 0u);\n"; break;
-        case 0x07u: if (rd) out << "    c.r[" << rd << "] = std::uint32_t(std::int32_t(" << R(rt) << ") >> (" << R(rs) << " & 31u)); sys.mem.pgxp_move_reg(" << rd << "u, 0u);\n"; break;
+        case 0x00u: if (rd) out << "    c.r[" << rd << "] = " << R(rt) << " << " << sa << "; psx::fast_pgxp_clear_reg(sys, " << rd << "u);\n"; break;
+        case 0x02u: if (rd) out << "    c.r[" << rd << "] = " << R(rt) << " >> " << sa << "; psx::fast_pgxp_clear_reg(sys, " << rd << "u);\n"; break;
+        case 0x03u: if (rd) out << "    c.r[" << rd << "] = std::uint32_t(std::int32_t(" << R(rt) << ") >> " << sa << "); psx::fast_pgxp_clear_reg(sys, " << rd << "u);\n"; break;
+        case 0x04u: if (rd) out << "    c.r[" << rd << "] = " << R(rt) << " << (" << R(rs) << " & 31u); psx::fast_pgxp_clear_reg(sys, " << rd << "u);\n"; break;
+        case 0x06u: if (rd) out << "    c.r[" << rd << "] = " << R(rt) << " >> (" << R(rs) << " & 31u); psx::fast_pgxp_clear_reg(sys, " << rd << "u);\n"; break;
+        case 0x07u: if (rd) out << "    c.r[" << rd << "] = std::uint32_t(std::int32_t(" << R(rt) << ") >> (" << R(rs) << " & 31u)); psx::fast_pgxp_clear_reg(sys, " << rd << "u);\n"; break;
         case 0x0Cu: out << "    sys.bios.handle_syscall(sys);\n"; break;
         case 0x0Du: break;  // BREAK
-        case 0x10u: if (rd) out << "    c.r[" << rd << "] = c.hi; sys.mem.pgxp_move_reg(" << rd << "u, 0u);\n"; break;
+        case 0x10u: if (rd) out << "    c.r[" << rd << "] = c.hi; psx::fast_pgxp_clear_reg(sys, " << rd << "u);\n"; break;
         case 0x11u: out << "    c.hi = " << R(rs) << ";\n"; break;
-        case 0x12u: if (rd) out << "    c.r[" << rd << "] = c.lo; sys.mem.pgxp_move_reg(" << rd << "u, 0u);\n"; break;
+        case 0x12u: if (rd) out << "    c.r[" << rd << "] = c.lo; psx::fast_pgxp_clear_reg(sys, " << rd << "u);\n"; break;
         case 0x13u: out << "    c.lo = " << R(rs) << ";\n"; break;
         case 0x18u: out << "    psx::r3000a_mult(c, " << R(rs) << ", " << R(rt) << ");\n"; break;
         case 0x19u: out << "    psx::r3000a_multu(c, " << R(rs) << ", " << R(rt) << ");\n"; break;
@@ -123,26 +123,26 @@ void emit_single(std::ostringstream &out, std::uint32_t w,
         case 0x21u:
             if (rd) {
                 out << "    c.r[" << rd << "] = " << R(rs) << " + " << R(rt) << ";\n";
-                if (rt == 0u) out << "    sys.mem.pgxp_move_reg(" << rd << "u, " << rs << "u);\n";
-                else if (rs == 0u) out << "    sys.mem.pgxp_move_reg(" << rd << "u, " << rt << "u);\n";
-                else out << "    sys.mem.pgxp_move_reg(" << rd << "u, 0u);\n";
+                if (rt == 0u) out << "    psx::fast_pgxp_move_reg(sys, " << rd << "u, " << rs << "u);\n";
+                else if (rs == 0u) out << "    psx::fast_pgxp_move_reg(sys, " << rd << "u, " << rt << "u);\n";
+                else out << "    psx::fast_pgxp_clear_reg(sys, " << rd << "u);\n";
             }
             break;
         case 0x22u:
-        case 0x23u: if (rd) out << "    c.r[" << rd << "] = " << R(rs) << " - " << R(rt) << "; sys.mem.pgxp_move_reg(" << rd << "u, 0u);\n"; break;
-        case 0x24u: if (rd) out << "    c.r[" << rd << "] = " << R(rs) << " & " << R(rt) << "; sys.mem.pgxp_move_reg(" << rd << "u, 0u);\n"; break;
+        case 0x23u: if (rd) out << "    c.r[" << rd << "] = " << R(rs) << " - " << R(rt) << "; psx::fast_pgxp_clear_reg(sys, " << rd << "u);\n"; break;
+        case 0x24u: if (rd) out << "    c.r[" << rd << "] = " << R(rs) << " & " << R(rt) << "; psx::fast_pgxp_clear_reg(sys, " << rd << "u);\n"; break;
         case 0x25u:
             if (rd) {
                 out << "    c.r[" << rd << "] = " << R(rs) << " | " << R(rt) << ";\n";
-                if (rt == 0u) out << "    sys.mem.pgxp_move_reg(" << rd << "u, " << rs << "u);\n";
-                else if (rs == 0u) out << "    sys.mem.pgxp_move_reg(" << rd << "u, " << rt << "u);\n";
-                else out << "    sys.mem.pgxp_move_reg(" << rd << "u, 0u);\n";
+                if (rt == 0u) out << "    psx::fast_pgxp_move_reg(sys, " << rd << "u, " << rs << "u);\n";
+                else if (rs == 0u) out << "    psx::fast_pgxp_move_reg(sys, " << rd << "u, " << rt << "u);\n";
+                else out << "    psx::fast_pgxp_clear_reg(sys, " << rd << "u);\n";
             }
             break;
-        case 0x26u: if (rd) out << "    c.r[" << rd << "] = " << R(rs) << " ^ " << R(rt) << "; sys.mem.pgxp_move_reg(" << rd << "u, 0u);\n"; break;
-        case 0x27u: if (rd) out << "    c.r[" << rd << "] = ~(" << R(rs) << " | " << R(rt) << "); sys.mem.pgxp_move_reg(" << rd << "u, 0u);\n"; break;
-        case 0x2Au: if (rd) out << "    c.r[" << rd << "] = (std::int32_t(" << R(rs) << ") < std::int32_t(" << R(rt) << ")) ? 1u : 0u; sys.mem.pgxp_move_reg(" << rd << "u, 0u);\n"; break;
-        case 0x2Bu: if (rd) out << "    c.r[" << rd << "] = (" << R(rs) << " < " << R(rt) << ") ? 1u : 0u; sys.mem.pgxp_move_reg(" << rd << "u, 0u);\n"; break;
+        case 0x26u: if (rd) out << "    c.r[" << rd << "] = " << R(rs) << " ^ " << R(rt) << "; psx::fast_pgxp_clear_reg(sys, " << rd << "u);\n"; break;
+        case 0x27u: if (rd) out << "    c.r[" << rd << "] = ~(" << R(rs) << " | " << R(rt) << "); psx::fast_pgxp_clear_reg(sys, " << rd << "u);\n"; break;
+        case 0x2Au: if (rd) out << "    c.r[" << rd << "] = (std::int32_t(" << R(rs) << ") < std::int32_t(" << R(rt) << ")) ? 1u : 0u; psx::fast_pgxp_clear_reg(sys, " << rd << "u);\n"; break;
+        case 0x2Bu: if (rd) out << "    c.r[" << rd << "] = (" << R(rs) << " < " << R(rt) << ") ? 1u : 0u; psx::fast_pgxp_clear_reg(sys, " << rd << "u);\n"; break;
         default: break;
         }
         break;
@@ -151,21 +151,22 @@ void emit_single(std::ostringstream &out, std::uint32_t w,
     case 0x09u:
         if (rt) {
             out << "    c.r[" << rt << "] = " << R(rs) << " + " << hex32(static_cast<std::uint32_t>(simm16(w))) << ";\n";
-            if (simm16(w) == 0) out << "    sys.mem.pgxp_move_reg(" << rt << "u, " << rs << "u);\n";
-            else out << "    sys.mem.pgxp_move_reg(" << rt << "u, 0u);\n";
+            if (simm16(w) == 0) out << "    psx::fast_pgxp_move_reg(sys, " << rt << "u, " << rs << "u);\n";
+            else out << "    psx::fast_pgxp_clear_reg(sys, " << rt << "u);\n";
         }
         break;
-    case 0x0Au: if (rt) out << "    c.r[" << rt << "] = (std::int32_t(" << R(rs) << ") < " << simm16(w) << ") ? 1u : 0u; sys.mem.pgxp_move_reg(" << rt << "u, 0u);\n"; break;
-    case 0x0Bu: if (rt) out << "    c.r[" << rt << "] = (" << R(rs) << " < " << hex32(static_cast<std::uint32_t>(simm16(w))) << ") ? 1u : 0u; sys.mem.pgxp_move_reg(" << rt << "u, 0u);\n"; break;
-    case 0x0Cu: if (rt) out << "    c.r[" << rt << "] = " << R(rs) << " & " << hex32(uimm16(w)) << "; sys.mem.pgxp_move_reg(" << rt << "u, 0u);\n"; break;
+    case 0x0Au: if (rt) out << "    c.r[" << rt << "] = (std::int32_t(" << R(rs) << ") < " << simm16(w) << ") ? 1u : 0u; psx::fast_pgxp_clear_reg(sys, " << rt << "u);\n"; break;
+    case 0x0Bu: if (rt) out << "    c.r[" << rt << "] = (" << R(rs) << " < " << hex32(static_cast<std::uint32_t>(simm16(w))) << ") ? 1u : 0u; psx::fast_pgxp_clear_reg(sys, " << rt << "u);\n"; break;
+    case 0x0Cu: if (rt) out << "    c.r[" << rt << "] = " << R(rs) << " & " << hex32(uimm16(w)) << "; psx::fast_pgxp_clear_reg(sys, " << rt << "u);\n"; break;
     case 0x0Du:
         if (rt) {
             out << "    c.r[" << rt << "] = " << R(rs) << " | " << hex32(uimm16(w)) << ";\n";
-            if (uimm16(w) == 0u) out << "    sys.mem.pgxp_move_reg(" << rt << "u, " << rs << "u);\n";
+            if (uimm16(w) == 0u) out << "    psx::fast_pgxp_move_reg(sys, " << rt << "u, " << rs << "u);\n";
+            else out << "    psx::fast_pgxp_clear_reg(sys, " << rt << "u);\n";
         }
         break;
-    case 0x0Eu: if (rt) out << "    c.r[" << rt << "] = " << R(rs) << " ^ " << hex32(uimm16(w)) << ";\n"; break;
-    case 0x0Fu: if (rt) out << "    c.r[" << rt << "] = " << hex32(uimm16(w) << 16) << ";\n"; break;
+    case 0x0Eu: if (rt) out << "    c.r[" << rt << "] = " << R(rs) << " ^ " << hex32(uimm16(w)) << "; psx::fast_pgxp_clear_reg(sys, " << rt << "u);\n"; break;
+    case 0x0Fu: if (rt) out << "    c.r[" << rt << "] = " << hex32(uimm16(w) << 16) << "; psx::fast_pgxp_clear_reg(sys, " << rt << "u);\n"; break;
 
     case 0x10u:
         if (rs == 0u && rt) out << "    c.r[" << rt << "] = c.cop0[" << rd << "];\n";
@@ -188,35 +189,35 @@ void emit_single(std::ostringstream &out, std::uint32_t w,
         break;
 
     case 0x20u:
-        if (rt) out << "    c.r[" << rt << "] = std::uint32_t(std::int8_t(sys.mem.read8(sys, " << addr_expr() << ")));\n";
-        else out << "    (void)sys.mem.read8(sys, " << addr_expr() << ");\n";
+        if (rt) out << "    c.r[" << rt << "] = std::uint32_t(std::int8_t(psx::fast_read8(sys, " << addr_expr() << ")));\n";
+        else out << "    (void)psx::fast_read8(sys, " << addr_expr() << ");\n";
         break;
     case 0x21u:
-        if (rt) out << "    c.r[" << rt << "] = std::uint32_t(std::int16_t(sys.mem.read16(sys, " << addr_expr() << ")));\n";
-        else out << "    (void)sys.mem.read16(sys, " << addr_expr() << ");\n";
+        if (rt) out << "    c.r[" << rt << "] = std::uint32_t(std::int16_t(psx::fast_read16(sys, " << addr_expr() << ")));\n";
+        else out << "    (void)psx::fast_read16(sys, " << addr_expr() << ");\n";
         break;
     case 0x22u:
         if (rt) out << "    c.r[" << rt << "] = psx::load_lwl(sys, " << addr_expr() << ", c.r[" << rt << "]);\n";
         break;
     case 0x23u:
-        if (rt) out << "    c.r[" << rt << "] = sys.mem.read32_reg(sys, " << addr_expr() << ", " << rt << "u);\n";
+        if (rt) out << "    c.r[" << rt << "] = psx::fast_read32_reg(sys, " << addr_expr() << ", " << rt << "u);\n";
         else out << "    (void)sys.mem.read32(sys, " << addr_expr() << ");\n";
         break;
     case 0x24u:
-        if (rt) out << "    c.r[" << rt << "] = sys.mem.read8(sys, " << addr_expr() << ");\n";
-        else out << "    (void)sys.mem.read8(sys, " << addr_expr() << ");\n";
+        if (rt) out << "    c.r[" << rt << "] = psx::fast_read8(sys, " << addr_expr() << ");\n";
+        else out << "    (void)psx::fast_read8(sys, " << addr_expr() << ");\n";
         break;
     case 0x25u:
-        if (rt) out << "    c.r[" << rt << "] = sys.mem.read16(sys, " << addr_expr() << ");\n";
-        else out << "    (void)sys.mem.read16(sys, " << addr_expr() << ");\n";
+        if (rt) out << "    c.r[" << rt << "] = psx::fast_read16(sys, " << addr_expr() << ");\n";
+        else out << "    (void)psx::fast_read16(sys, " << addr_expr() << ");\n";
         break;
     case 0x26u:
         if (rt) out << "    c.r[" << rt << "] = psx::load_lwr(sys, " << addr_expr() << ", c.r[" << rt << "]);\n";
         break;
-    case 0x28u: out << "    sys.mem.write8(sys, " << addr_expr() << ", std::uint8_t(" << R(rt) << "));\n"; break;
-    case 0x29u: out << "    sys.mem.write16(sys, " << addr_expr() << ", std::uint16_t(" << R(rt) << "));\n"; break;
+    case 0x28u: out << "    psx::fast_write8(sys, " << addr_expr() << ", std::uint8_t(" << R(rt) << "));\n"; break;
+    case 0x29u: out << "    psx::fast_write16(sys, " << addr_expr() << ", std::uint16_t(" << R(rt) << "));\n"; break;
     case 0x2Au: out << "    psx::store_swl(sys, " << addr_expr() << ", " << R(rt) << ");\n"; break;
-    case 0x2Bu: out << "    sys.mem.write32_reg(sys, " << addr_expr() << ", " << rt << "u, " << R(rt) << ");\n"; break;
+    case 0x2Bu: out << "    psx::fast_write32_reg(sys, " << addr_expr() << ", " << rt << "u, " << R(rt) << ");\n"; break;
     case 0x2Eu: out << "    psx::store_swr(sys, " << addr_expr() << ", " << R(rt) << ");\n"; break;
     case 0x32u: out << "    sys.gte.mtc2_raw(" << rt << "u, sys.mem.read32_gte(sys, " << addr_expr() << ", " << rt << "u));\n"; break;
     case 0x3Au: out << "    sys.mem.write32_gte(sys, " << addr_expr() << ", " << rt << "u, sys.gte.mfc2_raw(" << rt << "u));\n"; break;

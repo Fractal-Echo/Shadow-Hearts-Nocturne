@@ -1661,15 +1661,15 @@ fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
                 sprite_u_hi = max(sprite_u_lo, i32(ceil(u_max - 1e-3)) - 1);
                 sprite_v_lo = i32(floor(v_min));
                 sprite_v_hi = max(sprite_v_lo, i32(ceil(v_max - 1e-3)) - 1);
-                // Clamp non-repeating axes AND sub-rect 2D tiles (even under default WMS/WMT=REPEAT,
-                // e.g. SH1 water/background tiles cut from POT atlases) while letting scrolling/wrapping
-                // full-texture backgrounds wrap seamlessly.
+                // Clamp non-repeating axes AND non-wrapping 2D tiles (both sub-rect atlases and full POT
+                // [0..twf_c] background tiles under default WMS/WMT=REPEAT, e.g. SH1 256x256 room tiles)
+                // while letting genuinely scrolling/tiling textures (u_min < 0 or u_max > twf_c) wrap seamlessly.
                 let twf_c = f32(1u << s.tw);
                 let thf_c = f32(1u << s.th);
-                let u_subrect = (u_min >= -0.01) && (u_max <= twf_c + 0.01) && ((u_max - u_min) < twf_c - 0.5);
-                let v_subrect = (v_min >= -0.01) && (v_max <= thf_c + 0.01) && ((v_max - v_min) < thf_c - 0.5);
-                sprite_clamp_u = (mode(s, 24u, 2u) != 0u) || u_subrect;
-                sprite_clamp_v = (mode(s, 26u, 2u) != 0u) || v_subrect;
+                let u_nonwrap = (u_min >= -0.01) && (u_max <= twf_c + 0.01);
+                let v_nonwrap = (v_min >= -0.01) && (v_max <= thf_c + 0.01);
+                sprite_clamp_u = (mode(s, 24u, 2u) != 0u) || u_nonwrap;
+                sprite_clamp_v = (mode(s, 26u, 2u) != 0u) || v_nonwrap;
                 crisp_aa_sprite = (SHARP == 3u);
             } else if (((s.flags >> 16u) & 31u) > 1u && has(s, F_TME) && !has(s, F_FST) && !rect && !upscaled_source) {
                 // Analytical texel-space Jacobian per output pixel for 3D Anisotropic Filtering.
@@ -1772,10 +1772,10 @@ fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
                 sprite_v_hi = max(sprite_v_lo, i32(ceil(v_max - 1e-3)) - 1);
                 let twf_c = f32(1u << s.tw);
                 let thf_c = f32(1u << s.th);
-                let u_subrect = (u_min >= -0.01) && (u_max <= twf_c + 0.01) && ((u_max - u_min) < twf_c - 0.5);
-                let v_subrect = (v_min >= -0.01) && (v_max <= thf_c + 0.01) && ((v_max - v_min) < thf_c - 0.5);
-                sprite_clamp_u = (mode(s, 24u, 2u) != 0u) || u_subrect;
-                sprite_clamp_v = (mode(s, 26u, 2u) != 0u) || v_subrect;
+                let u_nonwrap = (u_min >= -0.01) && (u_max <= twf_c + 0.01);
+                let v_nonwrap = (v_min >= -0.01) && (v_max <= thf_c + 0.01);
+                sprite_clamp_u = (mode(s, 24u, 2u) != 0u) || u_nonwrap;
+                sprite_clamp_v = (mode(s, 26u, 2u) != 0u) || v_nonwrap;
             }
             if (point && !crisp_aa_sprite && abs(du) >= abs(dx) * 0.999) {
                 ux = f32(x);

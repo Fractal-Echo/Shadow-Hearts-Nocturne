@@ -848,8 +848,8 @@ void LauncherApp::render_bug_report_modal(ID2D1RenderTarget *rt, float w, float 
         rt->FillRectangle(D2D1::RectF(0, 0, w, h), dim);
     }
 
-    const float mw = std::min(680.0f, w - 60.0f);
-    const float mh = done ? 440.0f : (running ? 360.0f : 430.0f);
+    const float mw = std::min(680.0f, w - 36.0f);
+    const float mh = std::min(done ? 440.0f : (running ? 360.0f : 430.0f), h - 36.0f);
     const float mx = (w - mw) * 0.5f;
     const float my = (h - mh) * 0.5f;
     const D2D1_RECT_F card{mx, my, mx + mw, my + mh};

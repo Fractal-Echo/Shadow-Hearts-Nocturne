@@ -3,6 +3,7 @@
 #include "launcher_bugreport.hpp"
 #include "launcher_data.hpp"
 #include "mod_engine.hpp"
+#include "nfg_card_packs.hpp"
 #include "psx_achievements.hpp"
 #include "ring_detect.hpp"
 
@@ -328,6 +329,26 @@ void test_slots_backup_and_launch_cmd() {
                   spaths.build_cmd == (fake_repo / "Shadow Hearts Nocturne Setup.cmd").lexically_normal() &&
                   spaths.update_script == (fake_repo / "scripts" / "nocturne_update.py").lexically_normal(),
               "standalone custom install resolves scripts_root, Setup.cmd, and nocturne_update.py via source_repo");
+
+        // Verify migrate_legacy_engine_binaries renames pre-rebrand EXEs or prunes duplicates cleanly
+        const std::filesystem::path mig_root = tmp_root / "migrate_legacy_eng";
+        std::filesystem::create_directories(mig_root / "engine", ec);
+        std::ofstream(mig_root / "engine" / "nocturne_ps2.exe", std::ios::binary) << "LEGACY_PS2_BIN";
+        std::ofstream(mig_root / "engine" / "nocturne_psx.exe", std::ios::binary) << "LEGACY_PSX_BIN";
+        std::ofstream(mig_root / "engine" / "nfg_psx.exe", std::ios::binary) << "NEW_PSX_BIN";
+        launcher::migrate_legacy_engine_binaries(mig_root);
+        std::string renamed_ps2, kept_psx;
+        {
+            std::ifstream f1(mig_root / "engine" / "nfg_ps2.exe", std::ios::binary);
+            std::getline(f1, renamed_ps2);
+            std::ifstream f2(mig_root / "engine" / "nfg_psx.exe", std::ios::binary);
+            std::getline(f2, kept_psx);
+        }
+        check(renamed_ps2 == "LEGACY_PS2_BIN" &&
+                  !std::filesystem::exists(mig_root / "engine" / "nocturne_ps2.exe", ec) &&
+                  kept_psx == "NEW_PSX_BIN" &&
+                  !std::filesystem::exists(mig_root / "engine" / "nocturne_psx.exe", ec),
+              "migrate_legacy_engine_binaries renames legacy EXEs and prunes duplicates");
     }
 
     std::filesystem::remove_all(tmp_root, ec);
@@ -2152,6 +2173,296 @@ void test_dev_branch_and_build_stamp_audit() {
     std::filesystem::remove_all(tmp, ec);
 }
 
+void test_dc_pack_v2_and_jp_native() {
+    const std::filesystem::path tmp = std::filesystem::temp_directory_path() / "sh2_launcher_dc_pack_v2_test";
+    std::error_code ec;
+    std::filesystem::remove_all(tmp, ec);
+    const std::filesystem::path gdir = tmp / "games" / "sh2-covenant";
+    std::filesystem::create_directories(gdir / "disc1_files" / "layer0", ec);
+
+    // 1. Native JP Director's Cut (SLPS_732.14) without dc_upgrade.json -> detected as jp_native
+    {
+        std::ofstream cnf(gdir / "disc1_files" / "layer0" / "SYSTEM.CNF", std::ios::binary);
+        cnf << "BOOT2 = cdrom0:\\SLPS_732.14;1\r\nVER = 1.00\r\n";
+    }
+    check(launcher::detect_covenant_base_serial(gdir) == "SLPS_732.14",
+          "detect_covenant_base_serial reads SLPS_732.14 from disc1_files/layer0/SYSTEM.CNF");
+    bool upg = false;
+    std::string ed;
+    launcher::load_dc_upgrade_status(gdir, upg, ed);
+    check(upg && ed == "jp_native", "load_dc_upgrade_status reports jp_native when SLPS_732.14 is installed directly");
+
+    // 2. US Covenant + dc_pack_v2 (regular & undub built) -> instant switch_dc_pack_edition()
+    {
+        std::ofstream cnf(gdir / "disc1_files" / "layer0" / "SYSTEM.CNF", std::ios::binary);
+        cnf << "BOOT2 = cdrom0:\\SLUS_210.41;1\r\nVER = 1.00\r\n";
+    }
+    std::filesystem::create_directories(gdir / "dc_pack" / "regular", ec);
+    std::filesystem::create_directories(gdir / "dc_pack" / "undub", ec);
+    std::ofstream(gdir / "dc_pack" / "regular" / "disc1_manifest.tsv") << "TOTAL_SECTORS\t1\n";
+    std::ofstream(gdir / "dc_pack" / "undub" / "disc1_manifest.tsv") << "TOTAL_SECTORS\t1\n";
+    {
+        std::ofstream jf(gdir / "dc_upgrade.json");
+        jf << R"({
+  "installed": true,
+  "pack_format": "dc_pack_v2",
+  "edition": "regular",
+  "available_editions": ["regular", "undub"]
+}
+)";
+    }
+
+    bool pack_v2 = false, has_reg = false, has_und = false;
+    launcher::load_dc_upgrade_status(gdir, upg, ed, &pack_v2, &has_reg, &has_und);
+    check(upg && ed == "regular" && pack_v2 && has_reg && has_und,
+          "load_dc_upgrade_status parses dc_pack_v2 and both available editions");
+
+    check(launcher::switch_dc_pack_edition(gdir, "undub"), "switch_dc_pack_edition switches regular -> undub");
+    launcher::load_dc_upgrade_status(gdir, upg, ed, &pack_v2, &has_reg, &has_und);
+    check(upg && ed == "undub" && pack_v2 && has_reg && has_und, "dc_upgrade.json updated cleanly to undub");
+
+    check(launcher::switch_dc_pack_edition(gdir, "off"), "switch_dc_pack_edition toggles off");
+    launcher::load_dc_upgrade_status(gdir, upg, ed, &pack_v2, &has_reg, &has_und);
+    check(!upg && ed == "off" && pack_v2 && has_reg && has_und,
+          "dc_upgrade.json preserves dc_pack_v2 editions while installed is off");
+
+    std::filesystem::remove_all(tmp, ec);
+}
+
+std::vector<std::uint8_t> make_synthetic_png_header(int width, int height) {
+    // 8-byte PNG signature + IHDR length(13) + "IHDR" + width(BE) + height(BE) + bit_depth/color/etc
+    std::vector<std::uint8_t> out = {
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+        0x00, 0x00, 0x00, 0x0D, 'I', 'H', 'D', 'R',
+        static_cast<std::uint8_t>((width >> 24) & 0xFF),
+        static_cast<std::uint8_t>((width >> 16) & 0xFF),
+        static_cast<std::uint8_t>((width >> 8) & 0xFF),
+        static_cast<std::uint8_t>(width & 0xFF),
+        static_cast<std::uint8_t>((height >> 24) & 0xFF),
+        static_cast<std::uint8_t>((height >> 16) & 0xFF),
+        static_cast<std::uint8_t>((height >> 8) & 0xFF),
+        static_cast<std::uint8_t>(height & 0xFF),
+        8, 6, 0, 0, 0, 0, 0, 0, 0
+    };
+    return out;
+}
+
+void write_store_zip_with_entries(const std::filesystem::path &zip_path,
+                                  const std::vector<std::pair<std::string, std::vector<std::uint8_t>>> &entries) {
+    auto le16 = [](std::vector<std::uint8_t> &b, std::uint16_t v) {
+        b.push_back(static_cast<std::uint8_t>(v & 0xFF));
+        b.push_back(static_cast<std::uint8_t>((v >> 8) & 0xFF));
+    };
+    auto le32 = [](std::vector<std::uint8_t> &b, std::uint32_t v) {
+        b.push_back(static_cast<std::uint8_t>(v & 0xFF));
+        b.push_back(static_cast<std::uint8_t>((v >> 8) & 0xFF));
+        b.push_back(static_cast<std::uint8_t>((v >> 16) & 0xFF));
+        b.push_back(static_cast<std::uint8_t>((v >> 24) & 0xFF));
+    };
+    std::vector<std::uint8_t> file_buf;
+    std::vector<std::uint8_t> cd_buf;
+    for (const auto &kv : entries) {
+        const std::string &name = kv.first;
+        const auto &data = kv.second;
+        const std::uint32_t offset = static_cast<std::uint32_t>(file_buf.size());
+        const std::uint16_t nlen = static_cast<std::uint16_t>(name.size());
+        const std::uint32_t dlen = static_cast<std::uint32_t>(data.size());
+        // Local file header (30 bytes)
+        le32(file_buf, 0x04034B50u);
+        le16(file_buf, 20);
+        le16(file_buf, 0);
+        le16(file_buf, 0); // STORE
+        le16(file_buf, 0);
+        le16(file_buf, 0);
+        le32(file_buf, 0); // CRC unchecked on store check in test
+        le32(file_buf, dlen);
+        le32(file_buf, dlen);
+        le16(file_buf, nlen);
+        le16(file_buf, 0);
+        file_buf.insert(file_buf.end(), name.begin(), name.end());
+        file_buf.insert(file_buf.end(), data.begin(), data.end());
+
+        // Central directory header (46 bytes)
+        le32(cd_buf, 0x02014B50u);
+        le16(cd_buf, 20);
+        le16(cd_buf, 20);
+        le16(cd_buf, 0);
+        le16(cd_buf, 0);
+        le16(cd_buf, 0);
+        le16(cd_buf, 0);
+        le32(cd_buf, 0);
+        le32(cd_buf, dlen);
+        le32(cd_buf, dlen);
+        le16(cd_buf, nlen);
+        le16(cd_buf, 0);
+        le16(cd_buf, 0);
+        le16(cd_buf, 0);
+        le16(cd_buf, 0);
+        le32(cd_buf, 0);
+        le32(cd_buf, offset);
+        cd_buf.insert(cd_buf.end(), name.begin(), name.end());
+    }
+    const std::uint32_t cd_off = static_cast<std::uint32_t>(file_buf.size());
+    const std::uint32_t cd_sz = static_cast<std::uint32_t>(cd_buf.size());
+    file_buf.insert(file_buf.end(), cd_buf.begin(), cd_buf.end());
+    le32(file_buf, 0x06054B50u);
+    le16(file_buf, 0);
+    le16(file_buf, 0);
+    le16(file_buf, static_cast<std::uint16_t>(entries.size()));
+    le16(file_buf, static_cast<std::uint16_t>(entries.size()));
+    le32(file_buf, cd_sz);
+    le32(file_buf, cd_off);
+    le16(file_buf, 0);
+
+    std::ofstream out(zip_path, std::ios::binary);
+    out.write(reinterpret_cast<const char *>(file_buf.data()), static_cast<std::streamsize>(file_buf.size()));
+}
+
+void test_wave3_save_settings_skip_and_nctp_card_packs() {
+    std::error_code ec;
+    const std::filesystem::path tmp = std::filesystem::temp_directory_path() / "sh2_wave3_card_packs_test";
+    std::filesystem::remove_all(tmp, ec);
+    std::filesystem::create_directories(tmp, ec);
+
+    // 1. Single-pass save_settings() writes & skips redundant disk write when file is unchanged.
+    {
+        const std::filesystem::path ini = tmp / "keys.ini";
+        launcher::Settings st;
+        st.scale = 5;
+        st.bloom = 25;
+        st.filmic = true;
+        check(launcher::save_settings(ini, st), "save_settings initial write succeeds");
+        const auto t1 = std::filesystem::last_write_time(ini, ec);
+        // Shift mtime cleanly backwards by 3s so a rewrite would produce a noticeably newer timestamp
+        std::filesystem::last_write_time(ini, t1 - std::chrono::seconds(3), ec);
+        const auto t_back = std::filesystem::last_write_time(ini, ec);
+        check(launcher::save_settings(ini, st), "save_settings unchanged call returns true");
+        const auto t2 = std::filesystem::last_write_time(ini, ec);
+        check(t2 == t_back, "save_settings skips redundant disk write when content is unchanged");
+    }
+
+    // 2. probe_image_dimensions & validate_card_dimensions ladder
+    {
+        int w = 0, h = 0;
+        const auto p1 = make_synthetic_png_header(320, 512);
+        check(nfg::card_packs::probe_image_dimensions(p1.data(), p1.size(), w, h) && w == 320 && h == 512,
+              "probe_image_dimensions parses PNG IHDR 320x512");
+        check(nfg::card_packs::validate_card_dimensions(320, 512).status == nfg::card_packs::DimStatus::Exact1x,
+              "320x512 classified as Exact1x");
+        check(nfg::card_packs::validate_card_dimensions(640, 1024).status == nfg::card_packs::DimStatus::Exact2x,
+              "640x1024 classified as Exact2x");
+        check(nfg::card_packs::validate_card_dimensions(1280, 2048).status == nfg::card_packs::DimStatus::Exact4x,
+              "1280x2048 classified as Exact4x");
+        const auto v_cap = nfg::card_packs::validate_card_dimensions(2560, 4096);
+        check(!v_cap.ok && v_cap.status == nfg::card_packs::DimStatus::ExceedsCap,
+              "2560x4096 exceeds max cap and flags ExceedsCap");
+        const auto v_bad = nfg::card_packs::validate_card_dimensions(500, 500);
+        check(!v_bad.ok && v_bad.status == nfg::card_packs::DimStatus::AspectMismatch,
+              "500x500 flags AspectMismatch");
+    }
+
+    // 3. build_nctp_pack -> PackManager::scan -> per-card artists + priority stacking + packs_order.json + traversal guard
+    {
+        const std::filesystem::path src = tmp / "src_pack";
+        const std::filesystem::path packs_dir = tmp / "assets" / "cards" / "packs";
+        std::filesystem::create_directories(src, ec);
+        std::filesystem::create_directories(packs_dir, ec);
+
+        const auto hdr2x = make_synthetic_png_header(640, 1024);
+        const auto hdr1x = make_synthetic_png_header(320, 512);
+        {
+            std::ofstream f1(src / "kdl_koudelka.png", std::ios::binary);
+            f1.write(reinterpret_cast<const char *>(hdr2x.data()), static_cast<std::streamsize>(hdr2x.size()));
+            std::ofstream f2(src / "sh2_yuri.png", std::ios::binary);
+            f2.write(reinterpret_cast<const char *>(hdr1x.data()), static_cast<std::streamsize>(hdr1x.size()));
+            std::ofstream fb(src / "card_back.png", std::ios::binary);
+            fb.write(reinterpret_cast<const char *>(hdr2x.data()), static_cast<std::streamsize>(hdr2x.size()));
+        }
+
+        const auto scan = nfg::card_packs::PackManager::scan_source_folder(src);
+        check(scan.matched_count == 2 && scan.has_card_back && scan.warning_count == 0,
+              "scan_source_folder matches 2 cards + card_back cleanly");
+
+        const std::filesystem::path nctp_path = packs_dir / "NfgOdin Cards.nctp";
+        const auto rep = nfg::card_packs::PackManager::build_nctp_pack(
+            src, nctp_path, "NfgOdin Cards", "NfgOdin", "1.2");
+        check(rep.ok && std::filesystem::exists(nctp_path) && rep.matched_count == 2,
+              "build_nctp_pack writes portable .nctp archive");
+
+        // Second unpacked folder pack overriding kdl_koudelka with a per-card artist override
+        const std::filesystem::path folder_pack = packs_dir / "AA_Collab_Folder";
+        std::filesystem::create_directories(folder_pack, ec);
+        {
+            std::ofstream mf(folder_pack / "pack.json");
+            mf << R"({"name":"Collab Pack","artist":"DefaultCollab","version":"1.0","artists":{"kdl_koudelka":"GuestArtist"}})";
+            std::ofstream fk(folder_pack / "kdl_koudelka.png", std::ios::binary);
+            fk.write(reinterpret_cast<const char *>(hdr2x.data()), static_cast<std::streamsize>(hdr2x.size()));
+        }
+
+        // Third malicious .zip pack attempting path traversal ../sh1_alice.png
+        const std::filesystem::path evil_zip = packs_dir / "zz_traversal.zip";
+        const std::string evil_mf = R"({"name":"Traversal Test","artist":"Evil","version":"1.0"})";
+        write_store_zip_with_entries(evil_zip, {
+            {"pack.json", std::vector<std::uint8_t>(evil_mf.begin(), evil_mf.end())},
+            {"../sh1_alice.png", hdr1x}
+        });
+
+        nfg::card_packs::PackManager mgr;
+        mgr.scan(tmp);
+        check(mgr.packs().size() == 3, "PackManager scans .nctp archive, folder pack, and .zip pack");
+
+        // Locate traversal pack and ensure ../sh1_alice.png was rejected
+        const cards::CardDef *alice = cards::find_card_def("sh1_alice");
+        check(alice != nullptr, "catalog contains sh1_alice");
+        if (alice) {
+            const auto alice_res = mgr.resolve_card(*alice, true);
+            check(!alice_res.found, "path traversal entry ../sh1_alice.png rejected safely");
+        }
+
+        // AA_Collab_Folder is alphabetically before NfgOdin Cards.nctp -> GuestArtist wins on kdl_koudelka, NfgOdin wins on sh2_yuri & card_back
+        const cards::CardDef *kdl = cards::find_card_def("kdl_koudelka");
+        const cards::CardDef *yuri = cards::find_card_def("sh2_yuri");
+        check(kdl && yuri, "catalog contains kdl_koudelka and sh2_yuri");
+        if (kdl && yuri) {
+            auto r_kdl = mgr.resolve_card(*kdl, true);
+            auto r_yuri = mgr.resolve_card(*yuri, true);
+            auto r_back = mgr.resolve_card_back(true);
+            check(r_kdl.found && !r_kdl.from_archive && r_kdl.artist == "GuestArtist",
+                  "folder pack top-priority override returns per-card GuestArtist credit");
+            check(r_yuri.found && r_yuri.from_archive && r_yuri.artist == "NfgOdin" && !r_yuri.bytes.empty(),
+                  ".nctp archive returns default NfgOdin credit and image bytes");
+            check(r_back.found && r_back.from_archive && !r_back.bytes.empty(),
+                  ".nctp archive resolves card_back.png");
+
+            // Disable AA_Collab_Folder (index 0) and verify NfgOdin Cards.nctp now wins for kdl_koudelka
+            check(mgr.set_enabled(0, false) && mgr.save_order(tmp), "set_enabled & save_order persist packs_order.json");
+            nfg::card_packs::PackManager mgr2;
+            mgr2.scan(tmp);
+            check(!mgr2.packs()[0].enabled, "packs_order.json disabled state persisted across rescan");
+            auto r_kdl2 = mgr2.resolve_card(*kdl, true);
+            check(r_kdl2.found && r_kdl2.from_archive && r_kdl2.artist == "NfgOdin" && !r_kdl2.bytes.empty(),
+                  "after disabling folder pack, .nctp archive wins with NfgOdin credit");
+
+            // Move NfgOdin Cards.nctp up to top and re-enable folder pack -> .nctp stays top!
+            std::size_t nctp_idx = 0;
+            for (std::size_t i = 0; i < mgr2.packs().size(); ++i) {
+                if (mgr2.packs()[i].name == "NfgOdin Cards") nctp_idx = i;
+            }
+            check(nctp_idx > 0 && mgr2.move_pack(nctp_idx, -static_cast<int>(nctp_idx)),
+                  "move_pack reorders .nctp to top");
+            mgr2.set_enabled(1, true);
+            mgr2.save_order(tmp);
+            nfg::card_packs::PackManager mgr3;
+            mgr3.scan(tmp);
+            auto r_kdl3 = mgr3.resolve_card(*kdl, false);
+            check(r_kdl3.found && r_kdl3.from_archive && r_kdl3.artist == "NfgOdin",
+                  "packs_order.json keeps reordered .nctp at highest priority");
+        }
+    }
+
+    std::filesystem::remove_all(tmp, ec);
+}
+
 }  // namespace
 
 int main(int argc, char **argv) {
@@ -2173,6 +2484,8 @@ int main(int argc, char **argv) {
     test_emulator_memcard_importer();
     test_credits_roster_parse_and_sort();
     test_dev_branch_and_build_stamp_audit();
+    test_dc_pack_v2_and_jp_native();
+    test_wave3_save_settings_skip_and_nctp_card_packs();
     test_headless_d2d_renders(dump_dir);
 
     if (SUCCEEDED(hr)) CoUninitialize();

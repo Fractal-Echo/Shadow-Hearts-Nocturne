@@ -16,9 +16,7 @@
 
 namespace launcher {
 
-namespace {
-
-static std::filesystem::path browse_for_folder_win32(HWND owner, const std::wstring &title) {
+std::filesystem::path browse_for_folder_win32(HWND owner, const std::wstring &title) {
     // Prefer modern Windows 10/11 Explorer folder picker (IFileOpenDialog + FOS_PICKFOLDERS)
     IFileOpenDialog *pfd = nullptr;
     if (SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&pfd))) && pfd) {
@@ -56,6 +54,8 @@ static std::filesystem::path browse_for_folder_win32(HWND owner, const std::wstr
     return ok ? std::filesystem::path(buf) : std::filesystem::path{};
 }
 
+namespace {
+
 struct NativeScanResult {
     std::string koudelka_dir;
     std::string sh1;
@@ -63,12 +63,40 @@ struct NativeScanResult {
     std::string sh2_d2;
     std::string sh2_dc_d1;
     std::string sh2_dc_d2;
+    std::string sh2_base_serial;
     std::string sh3;
 };
 
 static std::string to_lower_ascii(std::string s) {
     for (char &c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     return s;
+}
+
+static bool is_jp_dc_serial(const std::string &ser) {
+    return ser == "SLPS_732.14" || ser == "SLPS_732.15" ||
+           ser == "SLPM_732.14" || ser == "SLPM_732.15" || ser == "SLPM_658.88";
+}
+
+static std::string read_pvd_disc_marker_native(const std::filesystem::path &p) {
+    std::ifstream f(p, std::ios::binary);
+    if (!f) return {};
+    char pvd[2048];
+    const std::pair<std::uint64_t, std::uint64_t> layouts[] = {{2048, 0}, {2352, 24}, {2352, 16}};
+    for (const auto &[ss, uo] : layouts) {
+        f.clear();
+        f.seekg(static_cast<std::streamoff>(16ull * ss + uo), std::ios::beg);
+        if (!f) continue;
+        f.read(pvd, 2048);
+        if (f.gcount() != 2048) continue;
+        if (std::memcmp(pvd, "\x01" "CD001", 6) != 0) continue;
+        std::string raw(pvd + 190, 16);
+        const std::size_t nul = raw.find('\0');
+        if (nul != std::string::npos) raw.resize(nul);
+        while (!raw.empty() && (raw.back() == ' ' || raw.back() == '\r' || raw.back() == '\n')) raw.pop_back();
+        while (!raw.empty() && raw.front() == ' ') raw.erase(raw.begin());
+        return raw;
+    }
+    return {};
 }
 
 static std::string probe_disc_serial_native(const std::filesystem::path &p) {
@@ -211,14 +239,17 @@ static NativeScanResult native_scan_folder_for_discs(const std::filesystem::path
                     }
                     if (ser == "SLUS_203.47" || ser == "SLES_506.77" || ser == "SLES_508.22" ||
                         ser == "SLPS_250.41" || ser == "SLPS_734.18") { if (out.sh1.empty()) out.sh1 = full; continue; }
-                    if (ser == "SLUS_210.41" || ser == "SLES_820.30" || ser == "SLPS_253.34") { if (out.sh2_d1.empty()) out.sh2_d1 = full; continue; }
+                    if (ser == "SLUS_210.41" || ser == "SLES_820.30" || ser == "SLPS_253.34") {
+                        if (out.sh2_d1.empty()) { out.sh2_d1 = full; out.sh2_base_serial = ser; }
+                        continue;
+                    }
                     if (ser == "SLUS_210.44" || ser == "SLES_820.31" || ser == "SLPS_253.35") { if (out.sh2_d2.empty()) out.sh2_d2 = full; continue; }
                     if (ser == "SLUS_213.26" || ser == "SLES_547.11" ||
                         ser == "SLPM_660.70" || ser == "SLPM_660.71") { if (out.sh3.empty()) out.sh3 = full; continue; }
-                    if (ser == "SLPS_732.14" || ser == "SLPS_732.15" ||
-                        ser == "SLPM_732.14" || ser == "SLPM_732.15" || ser == "SLPM_658.88") {
-                        const bool is_d2 = (ser == "SLPS_732.15" || ser == "SLPM_732.15") ||
-                            (low_name.find("disc 2") != std::string::npos || low_name.find("disc2") != std::string::npos || low_name.find("d2") != std::string::npos || low_name.find("(2)") != std::string::npos);
+                    if (is_jp_dc_serial(ser)) {
+                        const std::string mk = read_pvd_disc_marker_native(p);
+                        const bool is_d2 = (ser == "SLPS_732.15" || ser == "SLPM_732.15") || (mk == "1") ||
+                            (mk != "0" && (low_name.find("disc 2") != std::string::npos || low_name.find("disc2") != std::string::npos || low_name.find("d2") != std::string::npos || low_name.find("(2)") != std::string::npos));
                         const bool is_standalone_hack =
                             (low_name.find("covenant") != std::string::npos || low_name.find("undub") != std::string::npos ||
                              low_name.find("english") != std::string::npos || low_name.find("chinese") != std::string::npos ||
@@ -226,7 +257,7 @@ static NativeScanResult native_scan_folder_for_discs(const std::filesystem::path
                              low_name.find("hack") != std::string::npos);
                         if (is_standalone_hack) {
                             if (is_d2) { if (out.sh2_d2.empty()) out.sh2_d2 = full; }
-                            else { if (out.sh2_d1.empty()) out.sh2_d1 = full; }
+                            else { if (out.sh2_d1.empty()) { out.sh2_d1 = full; out.sh2_base_serial = ser; } }
                         } else if (is_d2) {
                             if (out.sh2_dc_d2.empty()) out.sh2_dc_d2 = full;
                         } else {
@@ -258,12 +289,14 @@ static NativeScanResult native_scan_folder_for_discs(const std::filesystem::path
         }
     };
     walk_dir(walk_dir, root, 0);
-    // If the user only has JP Shadow Hearts II Director's Cut (no US/PAL base Covenant disc),
-    // promote sh2_dc_d1/d2 to sh2_d1/d2 so standalone JP / Chinese-translated DC builds directly.
-    if (out.sh2_d1.empty() && !out.sh2_dc_d1.empty()) {
+    // Promote JP Shadow Hearts II Director's Cut into main SH2 slots when no US/PAL base disc is present
+    // (including when JP Original SLPS_253.34 is also in the folder).
+    if (!out.sh2_dc_d1.empty() && (out.sh2_d1.empty() || out.sh2_base_serial == "SLPS_253.34")) {
         out.sh2_d1 = std::move(out.sh2_dc_d1);
         out.sh2_dc_d1.clear();
-        if (out.sh2_d2.empty() && !out.sh2_dc_d2.empty()) {
+        const std::string promoted_ser = probe_disc_serial_native(std::filesystem::path(utf8_to_wide(out.sh2_d1)));
+        out.sh2_base_serial = !promoted_ser.empty() ? promoted_ser : "SLPS_732.14";
+        if (!out.sh2_dc_d2.empty()) {
             out.sh2_d2 = std::move(out.sh2_dc_d2);
             out.sh2_dc_d2.clear();
         }
@@ -467,6 +500,7 @@ void LauncherApp::start_setup_rom_scan(const std::filesystem::path &folder) {
             const std::string sh2_d2 = !scan_json.empty() ? json_extract_str_field(scan_json, "sh2_d2")       : native_res.sh2_d2;
             const std::string sh2_dc1= !scan_json.empty() ? json_extract_str_field(scan_json, "sh2_dc_d1")    : native_res.sh2_dc_d1;
             const std::string sh2_dc2= !scan_json.empty() ? json_extract_str_field(scan_json, "sh2_dc_d2")    : native_res.sh2_dc_d2;
+            const std::string sh2_ser= !scan_json.empty() ? json_extract_str_field(scan_json, "sh2_base_serial") : native_res.sh2_base_serial;
             const std::string sh3    = !scan_json.empty() ? json_extract_str_field(scan_json, "sh3")          : native_res.sh3;
 
             if (!kdir.empty()) { setup_disc1_[0] = kdir; setup_selected_[0] = true; ++found_games; }
@@ -474,11 +508,23 @@ void LauncherApp::start_setup_rom_scan(const std::filesystem::path &folder) {
             if (!sh2_d1.empty()) {
                 setup_disc1_[2] = sh2_d1;
                 if (!sh2_d2.empty()) setup_disc2_[2] = sh2_d2;
+                setup_sh2_base_serial_ = sh2_ser;
                 setup_selected_[2] = true;
                 ++found_games;
             }
             if (!sh2_dc1.empty()) setup_dc_d1_ = sh2_dc1;
             if (!sh2_dc2.empty()) setup_dc_d2_ = sh2_dc2;
+            const bool is_non_us_sh2 = !setup_sh2_base_serial_.empty() &&
+                                       (setup_sh2_base_serial_.rfind("SLES_", 0) == 0 ||
+                                        setup_sh2_base_serial_.rfind("SLPS_", 0) == 0 ||
+                                        setup_sh2_base_serial_.rfind("SLPM_", 0) == 0);
+            if (!sh2_dc1.empty() && !is_non_us_sh2) {
+                setup_dc_mode_ = 1;
+                setup_apply_dc_ = true;
+            } else if (is_non_us_sh2) {
+                setup_dc_mode_ = 0;
+                setup_apply_dc_ = false;
+            }
             if (!sh3.empty())  { setup_disc1_[3] = sh3;  setup_selected_[3] = true; ++found_games; }
             if (found_games > 0) {
                 setup_scan_summary_ = nocturne::i18n::tr_fmt("launcher.setup.scan_found",
@@ -524,14 +570,15 @@ void LauncherApp::start_setup_build() {
     const std::filesystem::path install_dir = state_.paths.root_dir;
     const std::filesystem::path sr = state_.paths.scripts_root.empty() ? install_dir : state_.paths.scripts_root;
     const bool keep_sources = setup_keep_sources_;
-    const bool apply_dc = setup_apply_dc_;
+    const int dc_mode = setup_dc_mode_;
+    const bool apply_dc = setup_apply_dc_ || (dc_mode == 1) || (dc_mode == 2);
     const std::string disc1_copy[4] = {setup_disc1_[0], setup_disc1_[1], setup_disc1_[2], setup_disc1_[3]};
     const std::string disc2_copy[4] = {setup_disc2_[0], setup_disc2_[1], setup_disc2_[2], setup_disc2_[3]};
     const std::string dc1_copy = setup_dc_d1_;
     const std::string dc2_copy = setup_dc_d2_;
     HWND target_hwnd = hwnd_;
 
-    setup_thread_ = std::thread([this, queue, install_dir, sr, keep_sources, apply_dc,
+    setup_thread_ = std::thread([this, queue, install_dir, sr, keep_sources, dc_mode, apply_dc,
                                  disc1_copy, disc2_copy, dc1_copy, dc2_copy, target_hwnd]() {
         std::error_code log_ec;
         const std::filesystem::path setup_log_dir = install_dir / "logs";
@@ -721,8 +768,11 @@ void LauncherApp::start_setup_build() {
                         cmd += L" --source \"" + safe_win_arg_path(kpath.parent_path()) + L"\"";
                     }
                 } else if (gidx == 2) {
-                    cmd += L" --disc1 \"" + safe_win_arg_path(std::filesystem::path(utf8_to_wide(disc1_copy[2]))) + L"\"";
-                    if (!disc2_copy[2].empty()) cmd += L" --disc2 \"" + safe_win_arg_path(std::filesystem::path(utf8_to_wide(disc2_copy[2]))) + L"\"";
+                    const bool direct_jp_dc = (dc_mode == 3 && !dc1_copy.empty());
+                    const std::string &use_d1 = direct_jp_dc ? dc1_copy : disc1_copy[2];
+                    const std::string &use_d2 = direct_jp_dc ? dc2_copy : disc2_copy[2];
+                    cmd += L" --disc1 \"" + safe_win_arg_path(std::filesystem::path(utf8_to_wide(use_d1))) + L"\"";
+                    if (!use_d2.empty()) cmd += L" --disc2 \"" + safe_win_arg_path(std::filesystem::path(utf8_to_wide(use_d2))) + L"\"";
                 } else {
                     cmd += L" --disc \"" + safe_win_arg_path(std::filesystem::path(utf8_to_wide(disc1_copy[gidx]))) + L"\"";
                 }
@@ -774,17 +824,18 @@ void LauncherApp::start_setup_build() {
                     break;
                 }
 
-                // Optional Covenant Director's Cut upgrade if requested & JP DC discs present
-                if (gidx == 2 && apply_dc && !dc1_copy.empty()) {
+                // Optional Covenant Director's Cut upgrade if requested & JP DC discs present (not used for direct JP DC mode 3)
+                if (gidx == 2 && dc_mode != 3 && apply_dc && !dc1_copy.empty()) {
                     const std::filesystem::path dc_script = sr / "scripts" / "sh2_dc_upgrade.py";
                     if (std::filesystem::is_regular_file(dc_script, ec)) {
                         set_status(nocturne::i18n::tr("launcher.setup.upgrading_dc",
                             "Applying Shadow Hearts: Covenant Director's Cut upgrade..."), base_p + step_span * 0.7f);
+                        const std::wstring active_ed = (dc_mode == 2) ? L"undub" : L"regular";
                         std::wstring dcmd = L"\"" + py_exe + L"\" -X utf8 \"" + dc_script.wstring() +
-                                            L"\" --dc1 \"" + safe_win_arg_path(std::filesystem::path(dc1_copy)) + L"\"";
-                        if (!dc2_copy.empty()) dcmd += L" --dc2 \"" + safe_win_arg_path(std::filesystem::path(dc2_copy)) + L"\"";
+                                            L"\" --dc1 \"" + safe_win_arg_path(std::filesystem::path(utf8_to_wide(dc1_copy))) + L"\"";
+                        if (!dc2_copy.empty()) dcmd += L" --dc2 \"" + safe_win_arg_path(std::filesystem::path(utf8_to_wide(dc2_copy))) + L"\"";
                         dcmd += L" --install-dir \"" + safe_win_arg_path(install_dir) +
-                                L"\" --edition regular --non-interactive --skip-app-check --jobs 2";
+                                L"\" --edition both --active-edition " + active_ed + L" --non-interactive --skip-app-check --jobs 2";
                         push_log("=== Applying Covenant Director's Cut Upgrade ===");
                         const int drc = run_process_streaming(sr, dcmd, push_log);
                         if (drc != 0) {
@@ -980,7 +1031,19 @@ void LauncherApp::render_setup_wizard(ID2D1RenderTarget *rt, D2D1_RECT_F area, c
                             nocturne::i18n::tr("launcher.setup.disc1_btn", "Disc 1..."),
                             pal.card_hover, pal.border, pal.text, false, [this]() {
                                 const auto p = browse_for_disc_win32(hwnd_, L"Select Shadow Hearts: Covenant Disc 1 (.iso / .chd / .cso)");
-                                if (!p.empty()) { setup_disc1_[2] = p.string(); setup_selected_[2] = true; }
+                                if (!p.empty()) {
+                                    setup_disc1_[2] = p.string();
+                                    setup_selected_[2] = true;
+                                    const std::string ext = to_lower_ascii(p.extension().string());
+                                    setup_sh2_base_serial_ = (ext == ".iso" || ext == ".bin") ? probe_disc_serial_native(p) : std::string{};
+                                    if (!setup_sh2_base_serial_.empty() &&
+                                        (setup_sh2_base_serial_.rfind("SLES_", 0) == 0 ||
+                                         setup_sh2_base_serial_.rfind("SLPS_", 0) == 0 ||
+                                         setup_sh2_base_serial_.rfind("SLPM_", 0) == 0)) {
+                                        setup_dc_mode_ = 0;
+                                        setup_apply_dc_ = false;
+                                    }
+                                }
                             });
                 register_tooltip(b1, nocturne::i18n::tr("launcher.tooltip.setup_browse", "Browse for a retail disc image (.iso, .chd, .cso, .bin/.cue)."));
                 draw_button(rt, "setup_browse_d2_2", b2,
@@ -1082,20 +1145,60 @@ void LauncherApp::render_setup_wizard(ID2D1RenderTarget *rt, D2D1_RECT_F area, c
         // Toggle 2: Optional Covenant Director's Cut (only if Covenant is queued)
         if (setup_selected_[2] && !setup_disc1_[2].empty()) {
             const D2D1_RECT_F r_dc{opt_r.left + 16, opt_r.top + 88, opt_r.right - 16, opt_r.top + 126};
-            draw_button(rt, "setup_dc_toggle", r_dc,
-                        (setup_apply_dc_ ? "[✓]  " : "[ ]  ") +
-                        nocturne::i18n::tr("launcher.setup.apply_dc", "Also apply Shadow Hearts: Covenant Director's Cut upgrade (requires JP DC discs)"),
-                        setup_apply_dc_ ? with_a(pal.accent_crimson, 0.28f) : col_rgba(22, 20, 34),
-                        setup_apply_dc_ ? pal.border_hi : pal.border, pal.text, false, [this]() {
-                            audio_.play(SoundCue::Click);
-                            setup_apply_dc_ = !setup_apply_dc_;
-                            if (setup_apply_dc_ && setup_dc_d1_.empty()) {
-                                const auto p = browse_for_disc_win32(hwnd_, L"Select JP Shadow Hearts II: Director's Cut Disc 1");
-                                if (!p.empty()) setup_dc_d1_ = p.string();
-                            }
-                        });
-            register_tooltip(r_dc, nocturne::i18n::tr("launcher.tooltip.setup_dc",
-                "Optional clean-room upgrade that merges JP Director's Cut content into your Covenant build."));
+            const bool base_is_jp_dc = is_jp_dc_serial(setup_sh2_base_serial_);
+            const bool base_is_pal_or_jp_orig = !setup_sh2_base_serial_.empty() &&
+                (setup_sh2_base_serial_.rfind("SLES_", 0) == 0 ||
+                 setup_sh2_base_serial_ == "SLPS_253.34" || setup_sh2_base_serial_ == "SLPS_253.35");
+            if (base_is_jp_dc) {
+                if (ID2D1SolidColorBrush *bg = solid_brush(rt, with_a(pal.good, 0.14f))) {
+                    rt->FillRoundedRectangle(D2D1::RoundedRect(r_dc, 7.0f, 7.0f), bg);
+                }
+                if (ID2D1SolidColorBrush *bd = solid_brush(rt, with_a(pal.good, 0.55f))) {
+                    rt->DrawRoundedRectangle(D2D1::RoundedRect(r_dc, 7.0f, 7.0f), bd, 1.0f);
+                }
+                draw_text(rt, nocturne::i18n::tr("launcher.setup.jp_dc_native",
+                              "✓ Native Japanese Director's Cut detected — installs directly with all DC content."),
+                          fmt_small_, D2D1::RectF(r_dc.left + 12, r_dc.top, r_dc.right - 12, r_dc.bottom),
+                          pal.good, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true);
+                register_tooltip(r_dc, nocturne::i18n::tr("launcher.tooltip.setup_jp_dc_native",
+                    "This disc is already the complete Japanese Director's Cut; no cross-region upgrade patch is needed."));
+            } else if (!base_is_pal_or_jp_orig) {
+                std::string dc_lbl;
+                if (setup_dc_mode_ == 1) {
+                    dc_lbl = nocturne::i18n::tr("launcher.setup.dc_mode_reg",
+                        "Covenant Edition: Director's Cut (English Dub + DC Content)");
+                } else if (setup_dc_mode_ == 2) {
+                    dc_lbl = nocturne::i18n::tr("launcher.setup.dc_mode_undub",
+                        "Covenant Edition: Director's Cut (UnDub: JP Voices + EN Text)");
+                } else if (setup_dc_mode_ == 3) {
+                    dc_lbl = nocturne::i18n::tr("launcher.setup.dc_mode_jp",
+                        "Covenant Edition: Native Japanese Director's Cut (Full JP)");
+                } else {
+                    dc_lbl = nocturne::i18n::tr("launcher.setup.dc_mode_off",
+                        "Covenant Edition: Original US Release (No Director's Cut)");
+                }
+                const bool active_dc = (setup_dc_mode_ != 0);
+                draw_button(rt, "setup_dc_toggle", r_dc,
+                            (active_dc ? "[✓]  " : "[ ]  ") + dc_lbl,
+                            active_dc ? with_a(pal.accent_crimson, 0.28f) : col_rgba(22, 20, 34),
+                            active_dc ? pal.border_hi : pal.border, pal.text, false, [this]() {
+                                audio_.play(SoundCue::Click);
+                                const int max_mode = setup_dc_d1_.empty() ? 2 : 3;
+                                int next = (setup_dc_mode_ + 1) % (max_mode + 1);
+                                if ((next == 1 || next == 2) && setup_dc_d1_.empty()) {
+                                    const auto p = browse_for_disc_win32(hwnd_, L"Select JP Shadow Hearts II: Director's Cut Disc 1");
+                                    if (!p.empty()) {
+                                        setup_dc_d1_ = p.string();
+                                    } else {
+                                        next = 0;
+                                    }
+                                }
+                                setup_dc_mode_ = next;
+                                setup_apply_dc_ = (next == 1 || next == 2);
+                            });
+                register_tooltip(r_dc, nocturne::i18n::tr("launcher.tooltip.setup_dc_mode",
+                    "Click to cycle Covenant edition: Original US, Director's Cut (English Dub), Director's Cut (UnDub), or Native JP DC."));
+            }
         }
         y += 164.0f;
 

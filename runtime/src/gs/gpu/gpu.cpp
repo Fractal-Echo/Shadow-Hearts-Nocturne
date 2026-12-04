@@ -127,6 +127,28 @@ struct BlitHw {
     WGPUBindGroup fmv_group = nullptr;
     std::uint32_t fmv_w = 0, fmv_h = 0;
     bool fmv_2pass_pending = false;
+    // Multi-pass half-res Post-FX (Kawase Bloom pyramid + bilateral half-res SSAO/SSGI)
+    WGPUTexture post_dummy_tex = nullptr;
+    WGPUTextureView post_dummy_view = nullptr;
+    WGPUBindGroup src_groups[2] = {nullptr, nullptr};
+    WGPURenderPipeline bloom_extract_pipeline = nullptr;
+    WGPURenderPipeline bloom_down_pipeline = nullptr;
+    WGPURenderPipeline bloom_up_pipeline = nullptr;
+    WGPURenderPipeline aogi_half_pipeline = nullptr;
+    WGPURenderPipeline aogi_blur_pipeline = nullptr;
+    WGPUTexture bloom_tex[3] = {nullptr, nullptr, nullptr};
+    WGPUTextureView bloom_view[3] = {nullptr, nullptr, nullptr};
+    WGPUTexture bloom_up_tex[2] = {nullptr, nullptr};
+    WGPUTextureView bloom_up_view[2] = {nullptr, nullptr};
+    WGPUBindGroup bloom_down_group[2] = {nullptr, nullptr};
+    WGPUBindGroup bloom_up_group[2] = {nullptr, nullptr};
+    std::uint32_t bloom_w = 0, bloom_h = 0;
+    bool bloom_pending = false;
+    WGPUTexture aogi_raw_tex = nullptr, aogi_blur_tex = nullptr;
+    WGPUTextureView aogi_raw_view = nullptr, aogi_blur_view = nullptr;
+    WGPUBindGroup aogi_blur_group = nullptr;
+    std::uint32_t aogi_w = 0, aogi_h = 0;
+    bool aogi_pending = false;
 } g_blit_hw;
 std::uint32_t g_max_texture_2d = 8192;
 // The overlay (overlay.hpp): the quick menu's panel, drawn over the game's picture in the present pass with alpha blending. Its pixels
@@ -203,6 +225,7 @@ bool low_ram_vram_guard_active() {
 }
 std::vector<std::string> g_supported_present_modes;
 std::atomic<double> g_recent_submit_ms{0.0};
+std::atomic<bool> g_half_res_postfx_active{false};
 std::uint32_t g_headless_submits = 0;
 
 std::uint32_t field_base(std::uint32_t field) { return g_copy_words + (field & 1u) * g_field_words; }
@@ -3286,26 +3309,62 @@ void submit(WGPUTextureView present_view = nullptr) {
         const float w = static_cast<float>(g_surface_width), h = static_cast<float>(g_surface_height);
         const ps2::VideoParams vp = ps2::video_params();
         const bool draw_hd_fmv = g_fmv.on && g_fmv.group && g_fmv.pipeline && g_fmv.width > 0 && g_fmv.height > 0;
+        const auto run_post_pass = [&](WGPURenderPipeline pipe, WGPUTextureView dst, WGPUBindGroup bg, std::uint32_t pw, std::uint32_t ph) {
+            WGPURenderPassColorAttachment col = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
+            col.view = dst;
+            col.loadOp = WGPULoadOp_Clear;
+            col.storeOp = WGPUStoreOp_Store;
+            WGPURenderPassDescriptor rpd = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
+            rpd.colorAttachmentCount = 1;
+            rpd.colorAttachments = &col;
+            WGPURenderPassEncoder rpe = wgpuCommandEncoderBeginRenderPass(enc, &rpd);
+            wgpuRenderPassEncoderSetViewport(rpe, 0.0f, 0.0f, static_cast<float>(pw), static_cast<float>(ph), 0.0f, 1.0f);
+            wgpuRenderPassEncoderSetPipeline(rpe, pipe);
+            wgpuRenderPassEncoderSetBindGroup(rpe, 0, bg, 0, nullptr);
+            wgpuRenderPassEncoderDraw(rpe, 3, 1, 0, 0);
+            wgpuRenderPassEncoderEnd(rpe);
+            wgpuRenderPassEncoderRelease(rpe);
+        };
         const bool run_fmv_2pass = !draw_hd_fmv && g_blit_hw.fmv_2pass_pending &&
                                    g_blit_hw.fmv_deblock_pipeline && g_blit_hw.fmv_view && g_blit_hw.fmv_group &&
                                    g_blit_hw.fmv_w > 0 && g_blit_hw.fmv_h > 0;
+        const bool run_bloom = !draw_hd_fmv && !run_fmv_2pass && g_blit_hw.bloom_pending &&
+                               g_blit_hw.bloom_extract_pipeline && g_blit_hw.bloom_down_pipeline && g_blit_hw.bloom_up_pipeline &&
+                               g_blit_hw.src_groups[g_blit_hw.active_slot] && g_blit_hw.bloom_view[0] &&
+                               g_blit_hw.bloom_view[1] && g_blit_hw.bloom_view[2] &&
+                               g_blit_hw.bloom_up_view[0] && g_blit_hw.bloom_up_view[1] &&
+                               g_blit_hw.bloom_down_group[0] && g_blit_hw.bloom_down_group[1] &&
+                               g_blit_hw.bloom_up_group[0] && g_blit_hw.bloom_up_group[1] &&
+                               g_blit_hw.bloom_w > 0 && g_blit_hw.bloom_h > 0;
+        const bool run_aogi = !draw_hd_fmv && !run_fmv_2pass && g_blit_hw.aogi_pending &&
+                              g_blit_hw.aogi_half_pipeline && g_blit_hw.aogi_blur_pipeline &&
+                              g_blit_hw.src_groups[g_blit_hw.active_slot] &&
+                              g_blit_hw.aogi_raw_view && g_blit_hw.aogi_blur_view && g_blit_hw.aogi_blur_group &&
+                              g_blit_hw.aogi_w > 0 && g_blit_hw.aogi_h > 0;
         g_blit_hw.fmv_2pass_pending = false;
+        g_blit_hw.bloom_pending = false;
+        g_blit_hw.aogi_pending = false;
         if (run_fmv_2pass) {
-            WGPURenderPassColorAttachment fcol = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
-            fcol.view = g_blit_hw.fmv_view;
-            fcol.loadOp = WGPULoadOp_Clear;
-            fcol.storeOp = WGPUStoreOp_Store;
-            WGPURenderPassDescriptor frd = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
-            frd.colorAttachmentCount = 1;
-            frd.colorAttachments = &fcol;
-            WGPURenderPassEncoder frp = wgpuCommandEncoderBeginRenderPass(enc, &frd);
-            wgpuRenderPassEncoderSetViewport(frp, 0.0f, 0.0f, static_cast<float>(g_blit_hw.fmv_w), static_cast<float>(g_blit_hw.fmv_h), 0.0f, 1.0f);
-            wgpuRenderPassEncoderSetPipeline(frp, g_blit_hw.fmv_deblock_pipeline);
-            WGPUBindGroup src_blit = g_blit_hw.groups[g_blit_hw.active_slot] ? g_blit_hw.groups[g_blit_hw.active_slot] : g_blit_group;
-            wgpuRenderPassEncoderSetBindGroup(frp, 0, src_blit, 0, nullptr);
-            wgpuRenderPassEncoderDraw(frp, 3, 1, 0, 0);
-            wgpuRenderPassEncoderEnd(frp);
-            wgpuRenderPassEncoderRelease(frp);
+            WGPUBindGroup src_blit = g_blit_hw.src_groups[g_blit_hw.active_slot]
+                ? g_blit_hw.src_groups[g_blit_hw.active_slot]
+                : (g_blit_hw.groups[g_blit_hw.active_slot] ? g_blit_hw.groups[g_blit_hw.active_slot] : g_blit_group);
+            run_post_pass(g_blit_hw.fmv_deblock_pipeline, g_blit_hw.fmv_view, src_blit, g_blit_hw.fmv_w, g_blit_hw.fmv_h);
+        }
+        if (run_bloom) {
+            const std::uint32_t w0 = std::max(1u, g_blit_hw.bloom_w / 2u), h0 = std::max(1u, g_blit_hw.bloom_h / 2u);
+            const std::uint32_t w1 = std::max(1u, w0 / 2u), h1 = std::max(1u, h0 / 2u);
+            const std::uint32_t w2 = std::max(1u, w1 / 2u), h2 = std::max(1u, h1 / 2u);
+            WGPUBindGroup src_bg = g_blit_hw.src_groups[g_blit_hw.active_slot];
+            run_post_pass(g_blit_hw.bloom_extract_pipeline, g_blit_hw.bloom_view[0], src_bg, w0, h0);
+            run_post_pass(g_blit_hw.bloom_down_pipeline, g_blit_hw.bloom_view[1], g_blit_hw.bloom_down_group[0], w1, h1);
+            run_post_pass(g_blit_hw.bloom_down_pipeline, g_blit_hw.bloom_view[2], g_blit_hw.bloom_down_group[1], w2, h2);
+            run_post_pass(g_blit_hw.bloom_up_pipeline, g_blit_hw.bloom_up_view[0], g_blit_hw.bloom_up_group[0], w1, h1);
+            run_post_pass(g_blit_hw.bloom_up_pipeline, g_blit_hw.bloom_up_view[1], g_blit_hw.bloom_up_group[1], w0, h0);
+        }
+        if (run_aogi) {
+            const std::uint32_t aw = std::max(1u, g_blit_hw.aogi_w / 2u), ah = std::max(1u, g_blit_hw.aogi_h / 2u);
+            run_post_pass(g_blit_hw.aogi_half_pipeline, g_blit_hw.aogi_raw_view, g_blit_hw.src_groups[g_blit_hw.active_slot], aw, ah);
+            run_post_pass(g_blit_hw.aogi_blur_pipeline, g_blit_hw.aogi_blur_view, g_blit_hw.aogi_blur_group, aw, ah);
         }
         WGPURenderPassColorAttachment color = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
         color.view = present_view;
@@ -5765,65 +5824,172 @@ const char *present_mode_name(WGPUPresentMode mode) {
     }
 }
 
+WGPUBindGroup make_blit_bind_group(WGPUTextureView cur_v, WGPUTextureView prev_v,
+                                    WGPUTextureView bloom_v, WGPUTextureView aogi_v) {
+    if (!g_device || !g_blit_hw.layout || !g_blit_hw.linear_sampler || !g_blit_hw.depth_view || !g_blit_hw.post_dummy_view)
+        return nullptr;
+    WGPUBindGroupEntry be[9] = {
+        WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT,
+        WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT,
+        WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT,
+    };
+    be[0].binding = 0; be[0].buffer = g_scratch;     be[0].size = WGPU_WHOLE_SIZE;
+    be[1].binding = 1; be[1].buffer = g_blit_params; be[1].size = 144;
+    be[2].binding = 2; be[2].buffer = g_depth;       be[2].size = WGPU_WHOLE_SIZE;
+    be[3].binding = 3; be[3].textureView = cur_v ? cur_v : g_blit_hw.post_dummy_view;
+    be[4].binding = 4; be[4].textureView = prev_v ? prev_v : g_blit_hw.post_dummy_view;
+    be[5].binding = 5; be[5].sampler = g_blit_hw.linear_sampler;
+    be[6].binding = 6; be[6].textureView = g_blit_hw.depth_view;
+    be[7].binding = 7; be[7].textureView = bloom_v ? bloom_v : g_blit_hw.post_dummy_view;
+    be[8].binding = 8; be[8].textureView = aogi_v ? aogi_v : g_blit_hw.post_dummy_view;
+    WGPUBindGroupDescriptor bd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
+    bd.layout = g_blit_hw.layout;
+    bd.entryCount = 9;
+    bd.entries = be;
+    return wgpuDeviceCreateBindGroup(g_device, &bd);
+}
+
 void rebuild_blit_groups() {
-    if (!g_device || !g_blit_hw.layout || !g_blit_hw.linear_sampler || !g_blit_hw.color_view[0] || !g_blit_hw.color_view[1] || !g_blit_hw.depth_view) return;
+    if (!g_device || !g_blit_hw.layout || !g_blit_hw.linear_sampler ||
+        !g_blit_hw.color_view[0] || !g_blit_hw.color_view[1] || !g_blit_hw.depth_view || !g_blit_hw.post_dummy_view)
+        return;
+    WGPUTextureView bl_v = g_blit_hw.bloom_up_view[1] ? g_blit_hw.bloom_up_view[1] : g_blit_hw.post_dummy_view;
+    WGPUTextureView ag_v = g_blit_hw.aogi_blur_view ? g_blit_hw.aogi_blur_view : g_blit_hw.post_dummy_view;
     for (int slot = 0; slot < 2; ++slot) {
-        if (g_blit_hw.groups[slot]) {
-            wgpuBindGroupRelease(g_blit_hw.groups[slot]);
-            g_blit_hw.groups[slot] = nullptr;
-        }
-        WGPUBindGroupEntry be[7] = {
-            WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT,
-            WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT,
-            WGPU_BIND_GROUP_ENTRY_INIT,
-        };
-        be[0].binding = 0;
-        be[0].buffer = g_scratch;
-        be[0].size = WGPU_WHOLE_SIZE;
-        be[1].binding = 1;
-        be[1].buffer = g_blit_params;
-        be[1].size = 144;
-        be[2].binding = 2;
-        be[2].buffer = g_depth;
-        be[2].size = WGPU_WHOLE_SIZE;
-        be[3].binding = 3;
-        be[3].textureView = g_blit_hw.color_view[slot];
-        be[4].binding = 4;
-        be[4].textureView = g_blit_hw.color_view[slot ^ 1];
-        be[5].binding = 5;
-        be[5].sampler = g_blit_hw.linear_sampler;
-        be[6].binding = 6;
-        be[6].textureView = g_blit_hw.depth_view;
-        WGPUBindGroupDescriptor bd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
-        bd.layout = g_blit_hw.layout;
-        bd.entryCount = 7;
-        bd.entries = be;
-        g_blit_hw.groups[slot] = wgpuDeviceCreateBindGroup(g_device, &bd);
+        if (g_blit_hw.groups[slot]) { wgpuBindGroupRelease(g_blit_hw.groups[slot]); g_blit_hw.groups[slot] = nullptr; }
+        g_blit_hw.groups[slot] = make_blit_bind_group(g_blit_hw.color_view[slot], g_blit_hw.color_view[slot ^ 1], bl_v, ag_v);
+        if (g_blit_hw.src_groups[slot]) { wgpuBindGroupRelease(g_blit_hw.src_groups[slot]); g_blit_hw.src_groups[slot] = nullptr; }
+        g_blit_hw.src_groups[slot] = make_blit_bind_group(g_blit_hw.color_view[slot], g_blit_hw.color_view[slot ^ 1],
+                                                          g_blit_hw.post_dummy_view, g_blit_hw.post_dummy_view);
     }
     g_blit_group = g_blit_hw.groups[g_blit_hw.active_slot & 1u];
     if (g_blit_hw.fmv_view) {
-        if (g_blit_hw.fmv_group) {
-            wgpuBindGroupRelease(g_blit_hw.fmv_group);
-            g_blit_hw.fmv_group = nullptr;
-        }
-        WGPUBindGroupEntry fbe[7] = {
-            WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT,
-            WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT,
-            WGPU_BIND_GROUP_ENTRY_INIT,
-        };
-        fbe[0].binding = 0; fbe[0].buffer = g_scratch; fbe[0].size = WGPU_WHOLE_SIZE;
-        fbe[1].binding = 1; fbe[1].buffer = g_blit_params; fbe[1].size = 144;
-        fbe[2].binding = 2; fbe[2].buffer = g_depth; fbe[2].size = WGPU_WHOLE_SIZE;
-        fbe[3].binding = 3; fbe[3].textureView = g_blit_hw.fmv_view;
-        fbe[4].binding = 4; fbe[4].textureView = g_blit_hw.fmv_view;
-        fbe[5].binding = 5; fbe[5].sampler = g_blit_hw.linear_sampler;
-        fbe[6].binding = 6; fbe[6].textureView = g_blit_hw.depth_view;
-        WGPUBindGroupDescriptor fbd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
-        fbd.layout = g_blit_hw.layout;
-        fbd.entryCount = 7;
-        fbd.entries = fbe;
-        g_blit_hw.fmv_group = wgpuDeviceCreateBindGroup(g_device, &fbd);
+        if (g_blit_hw.fmv_group) { wgpuBindGroupRelease(g_blit_hw.fmv_group); g_blit_hw.fmv_group = nullptr; }
+        g_blit_hw.fmv_group = make_blit_bind_group(g_blit_hw.fmv_view, g_blit_hw.fmv_view,
+                                                   g_blit_hw.post_dummy_view, g_blit_hw.post_dummy_view);
     }
+    if (g_blit_hw.aogi_raw_view) {
+        if (g_blit_hw.aogi_blur_group) { wgpuBindGroupRelease(g_blit_hw.aogi_blur_group); g_blit_hw.aogi_blur_group = nullptr; }
+        g_blit_hw.aogi_blur_group = make_blit_bind_group(g_blit_hw.aogi_raw_view, g_blit_hw.post_dummy_view,
+                                                         g_blit_hw.post_dummy_view, g_blit_hw.post_dummy_view);
+    }
+    if (g_blit_hw.bloom_view[0] && g_blit_hw.bloom_view[1] && g_blit_hw.bloom_view[2] && g_blit_hw.bloom_up_view[0]) {
+        for (int i = 0; i < 2; ++i) {
+            if (g_blit_hw.bloom_down_group[i]) { wgpuBindGroupRelease(g_blit_hw.bloom_down_group[i]); g_blit_hw.bloom_down_group[i] = nullptr; }
+            if (g_blit_hw.bloom_up_group[i]) { wgpuBindGroupRelease(g_blit_hw.bloom_up_group[i]); g_blit_hw.bloom_up_group[i] = nullptr; }
+        }
+        g_blit_hw.bloom_down_group[0] = make_blit_bind_group(g_blit_hw.bloom_view[0], g_blit_hw.post_dummy_view,
+                                                             g_blit_hw.post_dummy_view, g_blit_hw.post_dummy_view);
+        g_blit_hw.bloom_down_group[1] = make_blit_bind_group(g_blit_hw.bloom_view[1], g_blit_hw.post_dummy_view,
+                                                             g_blit_hw.post_dummy_view, g_blit_hw.post_dummy_view);
+        g_blit_hw.bloom_up_group[0]   = make_blit_bind_group(g_blit_hw.bloom_view[1], g_blit_hw.bloom_view[2],
+                                                             g_blit_hw.post_dummy_view, g_blit_hw.post_dummy_view);
+        g_blit_hw.bloom_up_group[1]   = make_blit_bind_group(g_blit_hw.bloom_view[0], g_blit_hw.bloom_up_view[0],
+                                                             g_blit_hw.post_dummy_view, g_blit_hw.post_dummy_view);
+    }
+}
+
+bool create_post_target(std::uint32_t w, std::uint32_t h, WGPUTexture &out_tex, WGPUTextureView &out_view) {
+    WGPUTextureDescriptor td = WGPU_TEXTURE_DESCRIPTOR_INIT;
+    td.dimension = WGPUTextureDimension_2D;
+    td.size = {std::max(1u, w), std::max(1u, h), 1};
+    td.mipLevelCount = 1;
+    td.sampleCount = 1;
+    td.format = WGPUTextureFormat_RGBA16Float;
+    td.usage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding;
+    WGPUTexture t = wgpuDeviceCreateTexture(g_device, &td);
+    WGPUTextureView v = t ? wgpuTextureCreateView(t, nullptr) : nullptr;
+    if (!v) {
+        if (t) wgpuTextureRelease(t);
+        return false;
+    }
+    out_tex = t;
+    out_view = v;
+    return true;
+}
+
+bool ensure_bloom_targets(std::uint32_t w, std::uint32_t h) {
+    if (!g_device || !g_blit_hw.layout || !g_blit_hw.bloom_extract_pipeline ||
+        !g_blit_hw.bloom_down_pipeline || !g_blit_hw.bloom_up_pipeline || w == 0 || h == 0)
+        return false;
+    if (g_blit_hw.bloom_w == w && g_blit_hw.bloom_h == h &&
+        g_blit_hw.bloom_tex[0] && g_blit_hw.bloom_tex[1] && g_blit_hw.bloom_tex[2] &&
+        g_blit_hw.bloom_up_tex[0] && g_blit_hw.bloom_up_tex[1] &&
+        g_blit_hw.bloom_down_group[0] && g_blit_hw.bloom_down_group[1] &&
+        g_blit_hw.bloom_up_group[0] && g_blit_hw.bloom_up_group[1])
+        return true;
+
+    const std::uint32_t w0 = std::max(1u, w / 2u), h0 = std::max(1u, h / 2u);
+    const std::uint32_t w1 = std::max(1u, w0 / 2u), h1 = std::max(1u, h0 / 2u);
+    const std::uint32_t w2 = std::max(1u, w1 / 2u), h2 = std::max(1u, h1 / 2u);
+    WGPUTexture nt[3] = {}, nu[2] = {};
+    WGPUTextureView nv[3] = {}, nvu[2] = {};
+    const bool ok = create_post_target(w0, h0, nt[0], nv[0]) &&
+                    create_post_target(w1, h1, nt[1], nv[1]) &&
+                    create_post_target(w2, h2, nt[2], nv[2]) &&
+                    create_post_target(w1, h1, nu[0], nvu[0]) &&
+                    create_post_target(w0, h0, nu[1], nvu[1]);
+    if (!ok) {
+        for (int i = 0; i < 3; ++i) { if (nv[i]) wgpuTextureViewRelease(nv[i]); if (nt[i]) wgpuTextureRelease(nt[i]); }
+        for (int i = 0; i < 2; ++i) { if (nvu[i]) wgpuTextureViewRelease(nvu[i]); if (nu[i]) wgpuTextureRelease(nu[i]); }
+        return false;
+    }
+    for (int i = 0; i < 3; ++i) {
+        if (g_blit_hw.bloom_view[i]) wgpuTextureViewRelease(g_blit_hw.bloom_view[i]);
+        if (g_blit_hw.bloom_tex[i]) wgpuTextureRelease(g_blit_hw.bloom_tex[i]);
+        g_blit_hw.bloom_tex[i] = nt[i];
+        g_blit_hw.bloom_view[i] = nv[i];
+    }
+    for (int i = 0; i < 2; ++i) {
+        if (g_blit_hw.bloom_up_view[i]) wgpuTextureViewRelease(g_blit_hw.bloom_up_view[i]);
+        if (g_blit_hw.bloom_up_tex[i]) wgpuTextureRelease(g_blit_hw.bloom_up_tex[i]);
+        g_blit_hw.bloom_up_tex[i] = nu[i];
+        g_blit_hw.bloom_up_view[i] = nvu[i];
+    }
+    g_blit_hw.bloom_w = w;
+    g_blit_hw.bloom_h = h;
+    rebuild_blit_groups();
+    const bool ready = g_blit_hw.bloom_down_group[0] && g_blit_hw.bloom_down_group[1] &&
+                       g_blit_hw.bloom_up_group[0] && g_blit_hw.bloom_up_group[1] &&
+                       g_blit_hw.groups[0] && g_blit_hw.groups[1];
+    if (ready) {
+        std::fprintf(stderr, "[gpu] half-res Kawase bloom targets ready (%ux%u -> %ux%u/%ux%u/%ux%u)\n",
+                     w, h, w0, h0, w1, h1, w2, h2);
+    }
+    return ready;
+}
+
+bool ensure_aogi_targets(std::uint32_t w, std::uint32_t h) {
+    if (!g_device || !g_blit_hw.layout || !g_blit_hw.aogi_half_pipeline || !g_blit_hw.aogi_blur_pipeline || w == 0 || h == 0)
+        return false;
+    if (g_blit_hw.aogi_w == w && g_blit_hw.aogi_h == h &&
+        g_blit_hw.aogi_raw_tex && g_blit_hw.aogi_blur_tex && g_blit_hw.aogi_blur_group)
+        return true;
+
+    const std::uint32_t hw = std::max(1u, w / 2u), hh = std::max(1u, h / 2u);
+    WGPUTexture nraw = nullptr, nblur = nullptr;
+    WGPUTextureView vraw = nullptr, vblur = nullptr;
+    if (!create_post_target(hw, hh, nraw, vraw) || !create_post_target(hw, hh, nblur, vblur)) {
+        if (vraw) wgpuTextureViewRelease(vraw); if (nraw) wgpuTextureRelease(nraw);
+        if (vblur) wgpuTextureViewRelease(vblur); if (nblur) wgpuTextureRelease(nblur);
+        return false;
+    }
+    if (g_blit_hw.aogi_raw_view) wgpuTextureViewRelease(g_blit_hw.aogi_raw_view);
+    if (g_blit_hw.aogi_raw_tex) wgpuTextureRelease(g_blit_hw.aogi_raw_tex);
+    if (g_blit_hw.aogi_blur_view) wgpuTextureViewRelease(g_blit_hw.aogi_blur_view);
+    if (g_blit_hw.aogi_blur_tex) wgpuTextureRelease(g_blit_hw.aogi_blur_tex);
+    g_blit_hw.aogi_raw_tex = nraw;
+    g_blit_hw.aogi_raw_view = vraw;
+    g_blit_hw.aogi_blur_tex = nblur;
+    g_blit_hw.aogi_blur_view = vblur;
+    g_blit_hw.aogi_w = w;
+    g_blit_hw.aogi_h = h;
+    rebuild_blit_groups();
+    const bool ready = g_blit_hw.aogi_blur_group != nullptr && g_blit_hw.groups[0] && g_blit_hw.groups[1];
+    if (ready) {
+        std::fprintf(stderr, "[gpu] half-res bilateral AO/GI targets ready (%ux%u -> %ux%u)\n", w, h, hw, hh);
+    }
+    return ready;
 }
 
 bool ensure_fmv_deblock_texture(std::uint32_t w, std::uint32_t h) {
@@ -6008,10 +6174,10 @@ bool attach_surface(const SurfaceTarget &target) {
     WGPUShaderModuleDescriptor md = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
     md.nextInChain = &source.chain;
     WGPUShaderModule module = wgpuDeviceCreateShaderModule(g_device, &md);
-    WGPUBindGroupLayoutEntry le[7] = {
+    WGPUBindGroupLayoutEntry le[9] = {
         WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT, WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT, WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT,
         WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT, WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT, WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT,
-        WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT,
+        WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT, WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT, WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT,
     };
     le[0].binding = 0;
     le[0].visibility = WGPUShaderStage_Fragment;
@@ -6037,43 +6203,44 @@ bool attach_surface(const SurfaceTarget &target) {
     le[6].visibility = WGPUShaderStage_Fragment;
     le[6].texture.sampleType = WGPUTextureSampleType_UnfilterableFloat;
     le[6].texture.viewDimension = WGPUTextureViewDimension_2D;
+    le[7].binding = 7;
+    le[7].visibility = WGPUShaderStage_Fragment;
+    le[7].texture.sampleType = WGPUTextureSampleType_Float;
+    le[7].texture.viewDimension = WGPUTextureViewDimension_2D;
+    le[8].binding = 8;
+    le[8].visibility = WGPUShaderStage_Fragment;
+    le[8].texture.sampleType = WGPUTextureSampleType_Float;
+    le[8].texture.viewDimension = WGPUTextureViewDimension_2D;
     WGPUBindGroupLayoutDescriptor ld = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
-    ld.entryCount = 7;
+    ld.entryCount = 9;
     ld.entries = le;
     g_blit_hw.layout = wgpuDeviceCreateBindGroupLayout(g_device, &ld);
     WGPUPipelineLayoutDescriptor pld = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
     pld.bindGroupLayoutCount = 1;
     pld.bindGroupLayouts = &g_blit_hw.layout;
     WGPUPipelineLayout pipeline_layout = wgpuDeviceCreatePipelineLayout(g_device, &pld);
-    WGPUColorTargetState color = WGPU_COLOR_TARGET_STATE_INIT;
-    color.format = g_surface_format;
-    WGPUFragmentState fragment = WGPU_FRAGMENT_STATE_INIT;
-    fragment.module = module;
-    fragment.entryPoint = view("fs");
-    fragment.targetCount = 1;
-    fragment.targets = &color;
-    WGPURenderPipelineDescriptor rd = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
-    rd.layout = pipeline_layout;
-    rd.vertex.module = module;
-    rd.vertex.entryPoint = view("vs");
-    rd.fragment = &fragment;
-    g_blit = wgpuDeviceCreateRenderPipeline(g_device, &rd);
-    // Pass 1 pipeline for Cinema (2-Pass) Real-Time FMV Deblocking (RGBA8Unorm native-pitch intermediate)
-    {
-        WGPUColorTargetState fcol = WGPU_COLOR_TARGET_STATE_INIT;
-        fcol.format = WGPUTextureFormat_RGBA8Unorm;
-        WGPUFragmentState ffrag = WGPU_FRAGMENT_STATE_INIT;
-        ffrag.module = module;
-        ffrag.entryPoint = view("fs_fmv_deblock");
-        ffrag.targetCount = 1;
-        ffrag.targets = &fcol;
-        WGPURenderPipelineDescriptor frd = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
-        frd.layout = pipeline_layout;
-        frd.vertex.module = module;
-        frd.vertex.entryPoint = view("vs");
-        frd.fragment = &ffrag;
-        g_blit_hw.fmv_deblock_pipeline = wgpuDeviceCreateRenderPipeline(g_device, &frd);
-    }
+    auto make_post_pipe = [&](const char *entry, WGPUTextureFormat fmt) -> WGPURenderPipeline {
+        WGPUColorTargetState col = WGPU_COLOR_TARGET_STATE_INIT;
+        col.format = fmt;
+        WGPUFragmentState frag = WGPU_FRAGMENT_STATE_INIT;
+        frag.module = module;
+        frag.entryPoint = view(entry);
+        frag.targetCount = 1;
+        frag.targets = &col;
+        WGPURenderPipelineDescriptor prd = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
+        prd.layout = pipeline_layout;
+        prd.vertex.module = module;
+        prd.vertex.entryPoint = view("vs");
+        prd.fragment = &frag;
+        return wgpuDeviceCreateRenderPipeline(g_device, &prd);
+    };
+    g_blit = make_post_pipe("fs", g_surface_format);
+    g_blit_hw.fmv_deblock_pipeline = make_post_pipe("fs_fmv_deblock", WGPUTextureFormat_RGBA8Unorm);
+    g_blit_hw.bloom_extract_pipeline = make_post_pipe("fs_bloom_extract", WGPUTextureFormat_RGBA16Float);
+    g_blit_hw.bloom_down_pipeline    = make_post_pipe("fs_bloom_down",    WGPUTextureFormat_RGBA16Float);
+    g_blit_hw.bloom_up_pipeline      = make_post_pipe("fs_bloom_up",      WGPUTextureFormat_RGBA16Float);
+    g_blit_hw.aogi_half_pipeline     = make_post_pipe("fs_ao_gi_half",    WGPUTextureFormat_RGBA16Float);
+    g_blit_hw.aogi_blur_pipeline     = make_post_pipe("fs_ao_gi_blur",    WGPUTextureFormat_RGBA16Float);
     wgpuShaderModuleRelease(module);
     wgpuPipelineLayoutRelease(pipeline_layout);
     g_blit_params = make_buffer(144, WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst);
@@ -6085,6 +6252,27 @@ bool attach_surface(const SurfaceTarget &target) {
     samp_d.mipmapFilter = WGPUMipmapFilterMode_Linear;
     samp_d.maxAnisotropy = static_cast<std::uint16_t>(std::clamp(ps2::video_params().anisotropic_filtering, 1, 16));
     g_blit_hw.linear_sampler = wgpuDeviceCreateSampler(g_device, &samp_d);
+    {
+        WGPUTextureDescriptor ptd = WGPU_TEXTURE_DESCRIPTOR_INIT;
+        ptd.dimension = WGPUTextureDimension_2D;
+        ptd.size = {1, 1, 1};
+        ptd.mipLevelCount = 1;
+        ptd.sampleCount = 1;
+        ptd.format = WGPUTextureFormat_RGBA8Unorm;
+        ptd.usage = WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst;
+        g_blit_hw.post_dummy_tex = wgpuDeviceCreateTexture(g_device, &ptd);
+        g_blit_hw.post_dummy_view = g_blit_hw.post_dummy_tex ? wgpuTextureCreateView(g_blit_hw.post_dummy_tex, nullptr) : nullptr;
+        if (g_blit_hw.post_dummy_tex) {
+            const std::uint8_t zero_px[4] = {0, 0, 0, 255};
+            WGPUTexelCopyTextureInfo pdst = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+            pdst.texture = g_blit_hw.post_dummy_tex;
+            WGPUTexelCopyBufferLayout play = WGPU_TEXEL_COPY_BUFFER_LAYOUT_INIT;
+            play.bytesPerRow = 4;
+            play.rowsPerImage = 1;
+            const WGPUExtent3D pext{1, 1, 1};
+            wgpuQueueWriteTexture(g_queue, &pdst, zero_px, 4, &play, &pext);
+        }
+    }
     // Allocate 1x1 dummy textures so both bind groups are valid immediately (resized lazily on first present)
     ensure_blit_color_textures(1, 1);
     ensure_blit_depth_texture(1, 1);
@@ -6384,11 +6572,24 @@ bool present(const DisplaySource &src) {
         ? ((fmv_db_pct & 0x7Fu) | ((fmv_sh_pct & 0x7Fu) << 7u) | (1u << 14u) | ((fmv_split_pct & 0x7Fu) << 15u))
         : static_cast<std::uint32_t>(std::clamp(vp.fsr_upscale, 0, 2));
     const float eff_cas = std::clamp(vp.cas_sharpen, 0.0f, 1.0f);
+    std::uint32_t half_opts = 0u;
+    const bool allow_half = !post_bypass && fmv_enh == 0u && !(g_fmv.on && g_fmv.group && g_fmv.pipeline && g_fmv.width > 0 && g_fmv.height > 0);
+    g_blit_hw.bloom_pending = false;
+    g_blit_hw.aogi_pending = false;
+    if (allow_half && use_hw_tex && vp.bloom > 0.001f && ensure_bloom_targets(out_w, out_h)) {
+        g_blit_hw.bloom_pending = true;
+        half_opts |= (1u << 26u);
+    }
+    if (allow_half && use_hw_tex && use_depth_tex && g_depth_valid && (vp.ssao > 0.001f || vp.ssgi > 0.001f) && ensure_aogi_targets(out_w, out_h)) {
+        g_blit_hw.aogi_pending = true;
+        half_opts |= (1u << 27u);
+    }
+    g_half_res_postfx_active.store(g_blit_hw.bloom_pending || g_blit_hw.aogi_pending, std::memory_order_relaxed);
     const std::uint32_t blit[36] = {
         out_w, out_h, current, previous, blend ? 1u : 0u,
         static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh),
         (ps2::video_options() & 7u) | (vp.ssaa_downsample ? 8u : 0u) |
-            (fmv_enh << 4u) | ((fmv_w & 1023u) << 6u) | ((fmv_h & 1023u) << 16u),
+            (fmv_enh << 4u) | ((fmv_w & 1023u) << 6u) | ((fmv_h & 1023u) << 16u) | half_opts,
         f2u(vp.brightness), f2u(vp.contrast), f2u(vp.saturation), f2u(vp.gamma), f2u(vp.scanlines),
         f2u(vp.ssao), f2u(vp.bloom), f2u(vp.ssgi), f2u(vp.vignette), vp.filmic ? 1u : 0u,
         g_depth_w, g_depth_h, g_depth_valid ? 1u : 0u, use_hw_tex ? 1u : 0u, use_depth_tex ? 1u : 0u,
@@ -7000,10 +7201,26 @@ bool present_again() {
         ? ((fmv_db_pct & 0x7Fu) | ((fmv_sh_pct & 0x7Fu) << 7u) | (1u << 14u) | ((fmv_split_pct & 0x7Fu) << 15u))
         : static_cast<std::uint32_t>(std::clamp(vp.fsr_upscale, 0, 2));
     const float eff_cas = std::clamp(vp.cas_sharpen, 0.0f, 1.0f);
+    std::uint32_t half_opts = 0u;
+    const bool allow_half = !post_bypass && fmv_enh == 0u && !(g_fmv.on && g_fmv.group && g_fmv.pipeline && g_fmv.width > 0 && g_fmv.height > 0);
+    g_blit_hw.bloom_pending = false;
+    g_blit_hw.aogi_pending = false;
+    if (allow_half && g_blit_hw.last_used_hw_tex && g_blit_hw.color_w > 0 && g_blit_hw.color_h > 0 &&
+        vp.bloom > 0.001f && ensure_bloom_targets(g_blit_hw.color_w, g_blit_hw.color_h)) {
+        g_blit_hw.bloom_pending = true;
+        half_opts |= (1u << 26u);
+    }
+    if (allow_half && g_blit_hw.last_used_hw_tex && g_blit_hw.last_used_depth_tex && g_depth_valid &&
+        g_blit_hw.color_w > 0 && g_blit_hw.color_h > 0 &&
+        (vp.ssao > 0.001f || vp.ssgi > 0.001f) && ensure_aogi_targets(g_blit_hw.color_w, g_blit_hw.color_h)) {
+        g_blit_hw.aogi_pending = true;
+        half_opts |= (1u << 27u);
+    }
+    g_half_res_postfx_active.store(g_blit_hw.bloom_pending || g_blit_hw.aogi_pending, std::memory_order_relaxed);
     const std::uint32_t tail[post::kBlitWords - 5] = {
         static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh),
         (ps2::video_options() & 7u) | (vp.ssaa_downsample ? 8u : 0u) |
-            (fmv_enh << 4u) | ((fmv_w & 1023u) << 6u) | ((fmv_h & 1023u) << 16u),
+            (fmv_enh << 4u) | ((fmv_w & 1023u) << 6u) | ((fmv_h & 1023u) << 16u) | half_opts,
         f2u(vp.brightness), f2u(vp.contrast), f2u(vp.saturation), f2u(vp.gamma), f2u(vp.scanlines),
         f2u(vp.ssao), f2u(vp.bloom), f2u(vp.ssgi), f2u(vp.vignette), vp.filmic ? 1u : 0u,
         g_depth_w, g_depth_h, g_depth_valid ? 1u : 0u,
@@ -7063,6 +7280,8 @@ const std::string &active_backend() { return g_active_backend; }
 std::uint32_t active_scale() { return g_scale; }
 std::uint32_t allocated_scale_limit() { return g_allocated_scale; }
 double recent_submit_ms() { return g_recent_submit_ms.load(std::memory_order_relaxed); }
+bool half_res_postfx_active() { return g_half_res_postfx_active.load(std::memory_order_relaxed); }
+std::uint32_t active_frame_latency() { return g_frame_latency ? g_frame_latency : 2u; }
 
 namespace {
 struct AsyncGameShot {
