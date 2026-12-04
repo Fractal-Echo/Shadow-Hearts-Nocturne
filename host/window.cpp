@@ -1807,31 +1807,43 @@ debug_hud::Snapshot build_ps2_debug_hud_snapshot(int win_w, int win_h) {
         sec.title = "PS2 CORE & AUDIO";
         char buf[128];
 
+        const bool beta_now_core = g_experimental_beta.load(std::memory_order_relaxed);
+        const int eff_fmv_core = (g_fmv_upscale_env >= 0) ? g_fmv_upscale_env : (beta_now_core ? std::clamp(g_fmv_upscale, 0, 3) : 0);
         const auto fmv = ps2::fmv_stream_info();
         if (g_fmv_layer_active && fmv.active) {
             std::snprintf(buf, sizeof(buf), "HD MP4 -> %dx%d @ %.2f fps (#%llu)",
                           win_w, win_h, fmv.fps, static_cast<unsigned long long>(fmv.frame_index));
             sec.rows.push_back({"Video Decoder", buf, debug_hud::Tone::Good});
         } else if (fmv.active) {
-            const bool beta_now = g_experimental_beta.load(std::memory_order_relaxed);
-            const int eff_fmv = (g_fmv_upscale_env >= 0) ? g_fmv_upscale_env : (beta_now ? std::clamp(g_fmv_upscale, 0, 3) : 0);
             std::string upscaler_tag = "Native";
-            if (eff_fmv == 3) upscaler_tag = "FMV-2Pass";
-            else if (eff_fmv == 2) upscaler_tag = "FMV-Strong";
-            else if (eff_fmv == 1) upscaler_tag = "FMV-Std";
+            if (eff_fmv_core == 3) upscaler_tag = "FMV-2Pass db" + std::to_string(g_fmv_deblock) + "/sh" + std::to_string(g_fmv_sharpness);
+            else if (eff_fmv_core == 2) upscaler_tag = "FMV-Strong db" + std::to_string(g_fmv_deblock) + "/sh" + std::to_string(g_fmv_sharpness);
+            else if (eff_fmv_core == 1) upscaler_tag = "FMV-Std db" + std::to_string(g_fmv_deblock) + "/sh" + std::to_string(g_fmv_sharpness);
             else if (g_fsr_upscale == 2) upscaler_tag = "FSR-Ultra";
             else if (g_fsr_upscale == 1) upscaler_tag = "FSR-Qual";
-            if (eff_fmv > 0 && g_fmv_split_pos > 0) {
+            if (eff_fmv_core > 0 && g_fmv_split_pos > 0) {
                 upscaler_tag += "+SPLIT " + std::to_string(std::clamp(g_fmv_split_pos, 5, 95)) + "%";
             }
             std::snprintf(buf, sizeof(buf), "IPU %ux%u -> %dx%d @ %.2f fps [%s]",
                           fmv.width, fmv.height, win_w, win_h, fmv.fps, upscaler_tag.c_str());
             sec.rows.push_back({"Video Decoder", buf,
-                                (eff_fmv > 0 || g_fsr_upscale > 0) ? debug_hud::Tone::Good : debug_hud::Tone::Accent});
+                                (eff_fmv_core > 0 || g_fsr_upscale > 0) ? debug_hud::Tone::Good : debug_hud::Tone::Accent});
         } else {
-            std::snprintf(buf, sizeof(buf), "EE/GS Active  •  Fast Disc %s", g_fast_disc ? "ON" : "OFF");
-            sec.rows.push_back({"Core / CDVD", buf, debug_hud::Tone::Normal});
+            const char *enh_lbl = (eff_fmv_core == 3) ? "Cinema 2-Pass"
+                                : (eff_fmv_core == 2) ? "Strong"
+                                : (eff_fmv_core == 1) ? "Standard" : "Off";
+            std::snprintf(buf, sizeof(buf), "Enh: %s  •  HD MP4 %s",
+                          enh_lbl, (beta_now_core && g_hd_fmv_on) ? "ON" : "OFF");
+            sec.rows.push_back({"FMV Pipeline", buf,
+                                (eff_fmv_core > 0 || (beta_now_core && g_hd_fmv_on)) ? debug_hud::Tone::Accent : debug_hud::Tone::Muted});
         }
+
+        std::snprintf(buf, sizeof(buf), "Beta %s  •  60FPS %s  •  LowLat %s  •  FastDisc %s",
+                      beta_now_core ? "ON" : "OFF",
+                      (beta_now_core && g_gameplay_60fps.load(std::memory_order_relaxed)) ? "ON" : "OFF",
+                      (beta_now_core && g_low_latency.load(std::memory_order_relaxed)) ? "ON" : "OFF",
+                      g_fast_disc ? "ON" : "OFF");
+        sec.rows.push_back({"Runtime Modes", buf, beta_now_core ? debug_hud::Tone::Accent : debug_hud::Tone::Muted});
 
         const auto ps = g_pipe ? g_pipe->stats() : ps2sound::PipeStats{};
         const double tempo = g_pipe ? g_pipe->tempo() : 1.0;
@@ -1926,6 +1938,20 @@ debug_hud::Snapshot build_ps2_debug_hud_snapshot(int win_w, int win_h) {
                           ts.active_packs, ts.resident_textures, ts.indexed_textures,
                           static_cast<double>(ts.resident_bytes) / (1024.0 * 1024.0));
             sec.rows.push_back({"HD Tex Packs", buf, ts.active_packs > 0 && ts.overrides_enabled ? debug_hud::Tone::Good : debug_hud::Tone::Muted});
+
+            const std::string vbud_env = ps2::os::env("PS2_VRAM_BUDGET_MB");
+            const std::string vbud_lbl = vbud_env.empty() ? "Auto" : (vbud_env + "M");
+            const bool vguard_off = (ps2::os::env("PS2_VRAM_GUARD") == "0");
+            const bool hwdraw_on = (ps2::os::env("PS2_GPU_HW_DRAW") == "1");
+            std::snprintf(buf, sizeof(buf), "Pool %s  •  Guard %s  •  HW-Draw %s",
+                          vbud_lbl.c_str(),
+                          vguard_off ? "OFF" : "Auto(<=10G)",
+                          hwdraw_on ? "ON" : "OFF");
+            sec.rows.push_back({"VRAM / Cache", buf, debug_hud::Tone::Muted});
+
+            if (!ps2::gs::gpu::hwgs_hud_stats().enabled) {
+                sec.rows.push_back({"GS Pipeline", "Compute GS (NFG-HWGS OFF)", debug_hud::Tone::Muted});
+            }
         }
 #endif
         snap.right_sections.push_back(std::move(sec));

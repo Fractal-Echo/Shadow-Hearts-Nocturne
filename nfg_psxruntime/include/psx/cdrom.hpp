@@ -110,7 +110,13 @@ public:
     bool is_fast_data_reading() const noexcept;
     std::uint64_t form1_sectors_delivered() const noexcept { return form1_sectors_delivered_; }
     std::size_t hot_cache_bytes() const noexcept { return hot_cache_bytes_; }
+    std::size_t hot_cache_max_bytes() const noexcept { return kHotCacheMaxBytes; }
     std::size_t hot_cache_entries() const noexcept { return hot_cache_.size(); }
+    std::uint64_t hot_cache_hits() const noexcept { return hot_cache_hits_; }
+    std::uint64_t hot_cache_misses() const noexcept { return hot_cache_misses_; }
+    std::uint64_t large_win_hits() const noexcept { return large_win_hits_; }
+    std::uint64_t large_win_misses() const noexcept { return large_win_misses_; }
+    std::uint64_t prefetch_hits() const noexcept { return prefetch_hits_; }
 
     // Active .STR video stream tracking (used by Layer 1c / HD MP4 video overrides in psx_main)
     struct ActiveStrStream {
@@ -223,6 +229,11 @@ private:
     struct PrefetchWorker;
     mutable std::uint64_t cache_tick_ = 0;
     mutable std::size_t hot_cache_bytes_ = 0;
+    mutable std::uint64_t hot_cache_hits_ = 0;
+    mutable std::uint64_t hot_cache_misses_ = 0;
+    mutable std::uint64_t large_win_hits_ = 0;
+    mutable std::uint64_t large_win_misses_ = 0;
+    mutable std::uint64_t prefetch_hits_ = 0;
     mutable std::unordered_map<std::uint32_t, HotCacheSlot> hot_cache_;
     mutable std::list<std::uint32_t> hot_cache_lru_;
     mutable std::array<LargeWindowSlot, 4> large_cache_ = {};

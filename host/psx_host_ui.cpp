@@ -385,6 +385,8 @@ debug_hud::Snapshot build_psx_debug_hud_snapshot(
                           static_cast<unsigned long long>(total_pgxp),
                           low_pgxp ? "  [LOW!]" : "");
             sec.rows.push_back({"GTE PGXP", buf, low_pgxp ? debug_hud::Tone::Warn : debug_hud::Tone::Good});
+        } else {
+            sec.rows.push_back({"GTE PGXP", "OFF", debug_hud::Tone::Muted});
         }
 
         static std::uint64_t s_last_mdec_blocks = 0;
@@ -396,22 +398,53 @@ debug_hud::Snapshot build_psx_debug_hud_snapshot(
             --s_mdec_hold;
         }
         const bool fmv_live = (s_mdec_hold > 0 || gpu.is_24bit);
-        std::string fmv_tag = (gpu.fmv_upscale == 3) ? "FMV-2Pass"
-                            : (gpu.fmv_upscale == 2) ? "FMV-Strong"
-                            : (gpu.fmv_upscale == 1) ? "FMV-Std"
-                            : (gpu.fsr_upscale ? "FSR" : "Native");
-        if (gpu.fmv_upscale > 0 && gpu.fmv_split_pos > 0) {
+        const bool hw_active = gpu.is_hw_renderer_active();
+        std::string fmv_tag;
+        if (!hw_active) {
+            fmv_tag = "SW: Off";
+        } else if (gpu.fmv_upscale == 3) {
+            fmv_tag = "FMV-2Pass db" + std::to_string(gpu.fmv_deblock) + "/sh" + std::to_string(gpu.fmv_sharpness);
+        } else if (gpu.fmv_upscale == 2) {
+            fmv_tag = "FMV-Strong db" + std::to_string(gpu.fmv_deblock) + "/sh" + std::to_string(gpu.fmv_sharpness);
+        } else if (gpu.fmv_upscale == 1) {
+            fmv_tag = "FMV-Std db" + std::to_string(gpu.fmv_deblock) + "/sh" + std::to_string(gpu.fmv_sharpness);
+        } else if (gpu.fsr_upscale) {
+            fmv_tag = "FSR";
+        } else {
+            fmv_tag = "Off";
+        }
+        if (hw_active && gpu.fmv_upscale > 0 && gpu.fmv_split_pos > 0) {
             fmv_tag += "+SPLIT " + std::to_string(std::clamp(gpu.fmv_split_pos, 5, 95)) + "%";
         }
         if (fmv_live) {
             std::snprintf(buf, sizeof(buf), "ACTIVE  •  %llu blks  [%s]",
                           static_cast<unsigned long long>(mdec.blocks_decoded), fmv_tag.c_str());
-            sec.rows.push_back({"MDEC Decoder", buf,
-                                (gpu.fmv_upscale > 0 || gpu.fsr_upscale) ? debug_hud::Tone::Good : debug_hud::Tone::Accent});
+            sec.rows.push_back({"MDEC / FMV", buf,
+                                (hw_active && (gpu.fmv_upscale > 0 || gpu.fsr_upscale)) ? debug_hud::Tone::Good : debug_hud::Tone::Accent});
         } else {
-            std::snprintf(buf, sizeof(buf), "Idle  •  %llu blocks",
-                          static_cast<unsigned long long>(mdec.blocks_decoded));
-            sec.rows.push_back({"MDEC Decoder", buf, debug_hud::Tone::Muted});
+            std::snprintf(buf, sizeof(buf), "Idle (%llu blks)  •  Enh: %s",
+                          static_cast<unsigned long long>(mdec.blocks_decoded), fmv_tag.c_str());
+            sec.rows.push_back({"MDEC / FMV", buf,
+                                (hw_active && gpu.fmv_upscale > 0) ? debug_hud::Tone::Accent : debug_hud::Tone::Muted});
+        }
+
+        // CD-ROM 64 MiB Hot-File RAM Cache + Sliding Window + Prefetch
+        {
+            const double used_mb = static_cast<double>(sys.cdrom.hot_cache_bytes()) / (1024.0 * 1024.0);
+            const double max_mb = static_cast<double>(sys.cdrom.hot_cache_max_bytes()) / (1024.0 * 1024.0);
+            const std::uint64_t hits = sys.cdrom.hot_cache_hits() + sys.cdrom.large_win_hits() + sys.cdrom.prefetch_hits();
+            const std::uint64_t misses = sys.cdrom.hot_cache_misses() + sys.cdrom.large_win_misses();
+            const std::uint64_t tot = hits + misses;
+            if (tot > 0u) {
+                const double hit_pct = 100.0 * static_cast<double>(hits) / static_cast<double>(tot);
+                std::snprintf(buf, sizeof(buf), "%.1f/%.0f MB (%zu files)  •  %.1f%% hit  •  PF %llu",
+                              used_mb, max_mb, sys.cdrom.hot_cache_entries(), hit_pct,
+                              static_cast<unsigned long long>(sys.cdrom.prefetch_hits()));
+                sec.rows.push_back({"CD RAM Cache", buf, hit_pct >= 80.0 ? debug_hud::Tone::Good : debug_hud::Tone::Normal});
+            } else {
+                std::snprintf(buf, sizeof(buf), "0.0/%.0f MB  •  Ready (LRU + Prefetch ON)", max_mb);
+                sec.rows.push_back({"CD RAM Cache", buf, debug_hud::Tone::Muted});
+            }
         }
 
         int active_voices = 0;
@@ -425,11 +458,19 @@ debug_hud::Snapshot build_psx_debug_hud_snapshot(
                                        ? debug_hud::Tone::Warn : debug_hud::Tone::Good;
         sec.rows.push_back({"SPU1 / XA", buf, aud_tone});
 
-        std::snprintf(buf, sizeof(buf), "dry %llu  •  drop %llu  •  CD %s",
+        std::snprintf(buf, sizeof(buf), "dry %llu  •  drop %llu  •  CD %s (%llu sec)",
                       static_cast<unsigned long long>(ps.dry),
                       static_cast<unsigned long long>(ps.dropped),
-                      sys.cdrom.fast_loading() ? "16x Smart" : "1x/2x");
+                      sys.cdrom.fast_loading() ? "16x" : "1x/2x",
+                      static_cast<unsigned long long>(sys.cdrom.form1_sectors_delivered()));
         sec.rows.push_back({"Audio / CD", buf, (ps.dry > 0 || ps.dropped > 0) ? debug_hud::Tone::Warn : debug_hud::Tone::Muted});
+
+        const bool beta_now = (cfg.experimental_beta != 0);
+        std::snprintf(buf, sizeof(buf), "Beta %s  •  LowLat %s  •  TurboLd %s",
+                      beta_now ? "ON" : "OFF",
+                      (beta_now && cfg.low_latency != 0) ? "ON" : "OFF",
+                      (beta_now && cfg.turbo_loads != 0) ? "ON" : "OFF");
+        sec.rows.push_back({"Runtime Modes", buf, beta_now ? debug_hud::Tone::Accent : debug_hud::Tone::Muted});
 
         snap.left_sections.push_back(std::move(sec));
     }

@@ -340,6 +340,11 @@ void Cdrom::clear_file_caches() {
     hot_cache_.clear();
     hot_cache_lru_.clear();
     hot_cache_bytes_ = 0;
+    hot_cache_hits_ = 0;
+    hot_cache_misses_ = 0;
+    large_win_hits_ = 0;
+    large_win_misses_ = 0;
+    prefetch_hits_ = 0;
     for (auto &slot : large_cache_) {
         if (slot.fp) {
             std::fclose(slot.fp);
@@ -722,6 +727,7 @@ bool Cdrom::read_sector_raw2352(int disc_num, std::uint32_t lba, std::uint8_t ou
                 if (it->cache_id != 0u && it->size_bytes <= kHotFileMaxBytes) {
                     auto hit = hot_cache_.find(it->cache_id);
                     if (hit == hot_cache_.end()) {
+                        ++hot_cache_misses_;
                         std::ifstream ifs(full_path, std::ios::binary | std::ios::ate);
                         if (!ifs.is_open()) return false;
                         const std::streamsize fsz = ifs.tellg();
@@ -749,6 +755,7 @@ bool Cdrom::read_sector_raw2352(int disc_num, std::uint32_t lba, std::uint8_t ou
                             hit = hot_cache_.emplace(it->cache_id, std::move(slot)).first;
                         }
                     } else {
+                        ++hot_cache_hits_;
                         if (hit->second.lru_it != hot_cache_lru_.begin()) {
                             hot_cache_lru_.splice(hot_cache_lru_.begin(), hot_cache_lru_, hit->second.lru_it);
                         }
@@ -792,6 +799,7 @@ bool Cdrom::read_sector_raw2352(int disc_num, std::uint32_t lba, std::uint8_t ou
                     byte_off + count > wslot->win_offset + wslot->win_len) {
                     if (!prefetch_) prefetch_ = std::make_unique<PrefetchWorker>();
                     if (!prefetch_->try_take(full_path, byte_off, count, wslot->win_bytes, wslot->win_offset, wslot->win_len)) {
+                        ++large_win_misses_;
                         if (!wslot->fp) {
                             wslot->fp = std::fopen(full_path.c_str(), "rb");
                             if (!wslot->fp) return false;
@@ -809,7 +817,11 @@ bool Cdrom::read_sector_raw2352(int disc_num, std::uint32_t lba, std::uint8_t ou
                         if (got == kLargeWindowBytes) {
                             prefetch_->schedule(full_path, byte_off + kLargeWindowBytes);
                         }
+                    } else {
+                        ++prefetch_hits_;
                     }
+                } else {
+                    ++large_win_hits_;
                 }
                 if (byte_off < wslot->win_offset || byte_off >= wslot->win_offset + wslot->win_len) return false;
                 const std::size_t rel = static_cast<std::size_t>(byte_off - wslot->win_offset);
