@@ -10,7 +10,7 @@
 [![Windows CI](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/actions/workflows/ci.yml/badge.svg)](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/actions/workflows/ci.yml)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-0078D6?style=for-the-badge&logo=windows)](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/releases/download/v1.0.0/Nocturne-main-v1.0.0-Win.zip)
 [![Release](https://img.shields.io/github/v/release/NfgOdin/Shadow-Hearts-Nocturne?style=for-the-badge&color=9B1B30&label=Latest%20Release)](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/releases/download/v1.0.0/Nocturne-main-v1.0.0-Win.zip)
-[![License: MIT](https://img.shields.io/badge/License-MIT-C8A45D?style=for-the-badge)](LICENSE)
+[![License: CC BY-NC-SA 4.0](https://img.shields.io/badge/License-CC%20BY--NC--SA%204.0-C8A45D?style=for-the-badge)](LICENSE)
 [![Reddit: r/ShadowHeartsNocturne](https://img.shields.io/badge/Reddit-r%2FShadowHeartsNocturne-FF4500?style=for-the-badge&logo=reddit&logoColor=white)](https://www.reddit.com/r/ShadowHeartsNocturne/)
 [![Listed on PlayPorted](https://playported.com/badge.svg)](https://playported.com/ports/2822-koudelka/)
 
@@ -799,6 +799,7 @@ Want to talk about **Shadow Hearts: Nocturne**, share your **mods or HD texture/
 
 ## Credits & License
 
-- Built with NFG's custom MIT-licensed PS1 static recompiler & runtime (`NFG-PSXRecomp` + `NFG-PSXRuntime`) and the MIT-licensed [`exoteric33/ps2-native-recomp`](https://github.com/exoteric33/ps2-native-recomp) PS2 static recompilation foundation (`eerecomp`, `vurecomp`, `chdunpack`, `ps2runtime`), alongside **SDL2**, **wgpu-native**, **Direct2D / DirectWrite / D3D11**, **Lua 5.4**, **cgltf**, **stb_image**, and **LZ4**.
+- Original NFG work (including `NFG-PSXRecomp`, `NFG-PSXRuntime`, `NFG-HWGS`, Launcher, Host, Co-op TurnSync, Mod Engine, Tools, Scripts, and Assets) is licensed under [Creative Commons Attribution-NonCommercial-ShareAlike 4.0 (CC BY-NC-SA 4.0)](LICENSE) (Copyright (c) 2026 NfgOdin, NfgAnarchy), alongside **SDL2**, **wgpu-native**, **Direct2D / DirectWrite / D3D11**, **Lua 5.4**, **cgltf**, **stb_image**, and **LZ4**.
+- Upstream PS2 static recompilation components inherited from [`exoteric33/ps2-native-recomp`](https://github.com/exoteric33/ps2-native-recomp) (`eerecomp`, `vurecomp`, `chdunpack`, `ps2runtime`) remain separately licensed under the [MIT License](LICENSE-MIT-UPSTREAM.txt) (Copyright (c) 2026 Samir Nuri, exoteric33).
 - *Koudelka*, *Shadow Hearts*, *Shadow Hearts: Covenant*, and *Shadow Hearts: From the New World* are trademarks of their respective copyright holders (Sacnoth / Nautilus / Aruze / Midway / XSEED). This project is an independent, clean-room technical preservation effort and contains **zero** copyrighted game assets.
-- Everything in this repository is free and open-source under the [MIT License](LICENSE). If you'd like to voluntarily chip in toward Co-op relay hosting or dev time, an optional [PayPal tip jar](https://www.paypal.com/donate/?hosted_button_id=JDKMLHCTTYAGE) is available (strictly voluntary — buys no builds, features, or perks).
+- Everything in this repository is free and open-source: NFG original components under [CC BY-NC-SA 4.0](LICENSE) and upstream PS2 core components under [MIT](LICENSE-MIT-UPSTREAM.txt). If you would like to voluntarily chip in toward Co-op relay hosting or dev time, an optional [PayPal tip jar](https://www.paypal.com/donate/?hosted_button_id=JDKMLHCTTYAGE) is available (strictly voluntary, buys no builds, features, or perks).
