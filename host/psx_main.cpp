@@ -495,6 +495,19 @@ int main(int argc, char **argv) {
     std::vector<mod_engine::InstalledMod> kdl_installed_mods;
     psx::model_swap::GlbModel kdl_swap_model;
     std::filesystem::path kdl_swap_model_path;
+    auto kdl_model_swap_missing_hint = [&]() -> std::string {
+        if (!gpu.model_swap_koudelka || !gpu.model_swap_koudelka->valid()) return {};
+        const bool need_hw = !gpu.is_hw_renderer_active();
+        const bool need_pgxp = !gpu.pgxp_enabled;
+        if (!need_hw && !need_pgxp) return {};
+        if (need_hw && need_pgxp) {
+            return "Model Swap inactive: enable Direct3D 11 + PGXP in F1 -> Settings -> Graphics";
+        }
+        if (need_hw) {
+            return "Model Swap inactive: enable Direct3D 11 Renderer in F1 -> Settings -> Graphics";
+        }
+        return "Model Swap inactive: enable [BETA] PGXP Subpixel Precision in F1 -> Settings -> Graphics";
+    };
     auto refresh_kdl_model_swap = [&](bool force = false) {
         const auto mp = kdl_mod_engine.resolve_model_override("koudelka");
         if (!force && mp == kdl_swap_model_path) return;
@@ -506,6 +519,10 @@ int main(int argc, char **argv) {
             if (psx::model_swap::load_glb_file(mp, kdl_swap_model, &merr)) {
                 gpu.model_swap_koudelka = &kdl_swap_model;
                 std::fprintf(stderr, "[koudelka][model_swap] %s\n", kdl_swap_model.diagnostic_summary.c_str());
+                const std::string hint = kdl_model_swap_missing_hint();
+                if (!hint.empty()) {
+                    std::fprintf(stderr, "[koudelka][model_swap] NOTE: %s\n", hint.c_str());
+                }
             } else {
                 std::fprintf(stderr, "[koudelka][model_swap] ERROR: %s\n", merr.c_str());
             }
@@ -1092,6 +1109,9 @@ int main(int argc, char **argv) {
         toast_until = steady_seconds() + 7.0;
     } else if (!startup_toast.empty()) {
         show_toast(startup_toast);
+    } else if (const std::string ms_hint = kdl_model_swap_missing_hint(); !ms_hint.empty()) {
+        toast_msg = ms_hint;
+        toast_until = steady_seconds() + 6.0;
     } else {
         std::string boot_banner = "Koudelka";
         if (cfg.experimental_beta != 0 && vex.pgxp) boot_banner += "  •  PGXP";
@@ -1696,10 +1716,15 @@ int main(int argc, char **argv) {
                 }
                 refresh_kdl_model_swap();
                 kdl_mod_boot_done = false;
-                std::string msg = m.name + (m.enabled ? ": ON" : ": OFF");
-                if (m.file_count > 0) msg += " (restart needed for files)";
-                else msg += " (applied live)";
-                show_toast(msg);
+                if (const std::string ms_hint = m.enabled ? kdl_model_swap_missing_hint() : std::string{}; !ms_hint.empty()) {
+                    toast_msg = ms_hint;
+                    toast_until = steady_seconds() + 6.0;
+                } else {
+                    std::string msg = m.name + (m.enabled ? ": ON" : ": OFF");
+                    if (m.file_count > 0) msg += " (restart needed for files)";
+                    else msg += " (applied live)";
+                    show_toast(msg);
+                }
             }
         }
     };
