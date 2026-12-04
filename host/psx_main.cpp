@@ -1046,6 +1046,7 @@ int main(int argc, char **argv) {
     bool menu_open = false;
     quickmenu::Menu qm;
     qm.set_profile(quickmenu::ConsoleProfile::ps1);
+    qm.set_saved_position(cfg.menu_pos_x, cfg.menu_pos_y);
     quickmenu::Picture qm_pic;
     std::vector<achievements::Entry> qm_ach_entries;
     std::array<ps2::SaveSlotInfo, 10> qm_slots{};
@@ -2285,6 +2286,11 @@ int main(int argc, char **argv) {
             persist_keys();
             break;
         case C::reset_graphics: {
+            qm.reset_position();
+            cfg.menu_pos_x = -1;
+            cfg.menu_pos_y = -1;
+            keys_text = keymap::with_setting(keys_text, "menu_pos_x", "-1");
+            keys_text = keymap::with_setting(keys_text, "menu_pos_y", "-1");
             const bool prev_low_lat = (cfg.experimental_beta != 0 && cfg.low_latency != 0);
             cfg.experimental_beta = 0;
             cfg.turbo_loads = 0;
@@ -2518,7 +2524,7 @@ int main(int argc, char **argv) {
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
             if ((ev.type == SDL_KEYDOWN || ev.type == SDL_KEYUP || ev.type == SDL_MOUSEMOTION ||
-                 ev.type == SDL_MOUSEBUTTONDOWN || ev.type == SDL_MOUSEWHEEL ||
+                 ev.type == SDL_MOUSEBUTTONDOWN || ev.type == SDL_MOUSEBUTTONUP || ev.type == SDL_MOUSEWHEEL ||
                  ev.type == SDL_CONTROLLERBUTTONDOWN || ev.type == SDL_CONTROLLERAXISMOTION) &&
                 (menu_open || photo_mode || kdl_mod_inspector_open || coop_overlay.has_visible_content(coop_session))) {
                 full_ui_cache.force_dirty = true;
@@ -2565,7 +2571,11 @@ int main(int argc, char **argv) {
             } else if (ev.type == SDL_MOUSEMOTION && menu_open && ev.motion.which != SDL_TOUCH_MOUSEID) {
                 int ux = 0, uy = 0;
                 map_window_to_ui(ev.motion.x, ev.motion.y, ux, uy);
-                qm.select_at(ux, uy);
+                if (qm.dragging_window()) {
+                    qm.update_drag(ux, uy);
+                } else {
+                    qm.select_at(ux, uy);
+                }
             } else if (ev.type == SDL_MOUSEMOTION && photo_mode && !menu_open && ev.motion.which != SDL_TOUCH_MOUSEID) {
                 if (photo_drag_l) {
                     gpu.photo_pan_x = std::clamp(gpu.photo_pan_x + static_cast<float>(ev.motion.xrel) * 0.0012f / std::max(gpu.photo_zoom, 0.5f), -0.45f, 0.45f);
@@ -2578,9 +2588,20 @@ int main(int argc, char **argv) {
                        ev.button.button == SDL_BUTTON_LEFT && ev.button.which != SDL_TOUCH_MOUSEID) {
                 int ux = 0, uy = 0;
                 map_window_to_ui(ev.button.x, ev.button.y, ux, uy);
-                quickmenu::Command cmd = quickmenu::Command::none;
-                if (qm.click_at(ux, uy, cmd)) {
-                    if (cmd != quickmenu::Command::none) dispatch_qm_command(cmd, 1);
+                if (!qm.begin_drag_at(ux, uy)) {
+                    quickmenu::Command cmd = quickmenu::Command::none;
+                    if (qm.click_at(ux, uy, cmd)) {
+                        if (cmd != quickmenu::Command::none) dispatch_qm_command(cmd, 1);
+                    }
+                }
+            } else if (ev.type == SDL_MOUSEBUTTONUP && menu_open &&
+                       ev.button.button == SDL_BUTTON_LEFT && ev.button.which != SDL_TOUCH_MOUSEID) {
+                if (qm.end_drag() && qm.has_custom_position()) {
+                    cfg.menu_pos_x = qm.custom_x();
+                    cfg.menu_pos_y = qm.custom_y();
+                    keys_text = keymap::with_setting(keys_text, "menu_pos_x", std::to_string(cfg.menu_pos_x));
+                    keys_text = keymap::with_setting(keys_text, "menu_pos_y", std::to_string(cfg.menu_pos_y));
+                    persist_keys();
                 }
             } else if (ev.type == SDL_MOUSEBUTTONDOWN && photo_mode && !menu_open && ev.button.which != SDL_TOUCH_MOUSEID) {
                 if (ev.button.button == SDL_BUTTON_LEFT) photo_drag_l = true;

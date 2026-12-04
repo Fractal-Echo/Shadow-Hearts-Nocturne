@@ -678,6 +678,7 @@ void load_keys() {
     if (have) nocturne::hotkeys::parse_ini_text(text, g_hotkeys);
     for (const std::string &p : problems) std::fprintf(stderr, "[keys] %s, %s\n", g_keys_path.c_str(), p.c_str());
     g_keys = config;
+    g_menu.set_saved_position(config.menu_pos_x, config.menu_pos_y);
     if (!g_look_forced && config.look >= 0) g_look = config.look;
     g_keys.look = g_look;
     ps2::set_video_options(static_cast<std::uint32_t>(g_look));
@@ -4299,9 +4300,14 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
             const std::filesystem::path gdir = ps2::os::path(ps2::g_options.game_dir);
             g_cheat_engine.load(gdir, /*is_ps1=*/false, g_keys.active_cheats, false);
         }
+        g_menu.reset_position();
+        g_keys.menu_pos_x = -1;
+        g_keys.menu_pos_y = -1;
         apply_video_params();
         rewrite_keys_file([](const std::string &t) {
             std::string s = keymap::with_setting(t, "experimental_beta", "off");
+            s = keymap::with_setting(s, "menu_pos_x", "-1");
+            s = keymap::with_setting(s, "menu_pos_y", "-1");
             s = keymap::with_setting(s, "aspect", "4:3");
             s = keymap::with_setting(s, "true_widescreen", "off");
             s = keymap::with_setting(s, "fmv_keep_43", "off");
@@ -4798,12 +4804,22 @@ bool menu_event(const SDL_Event &e) {
         }
         return true;
     case SDL_MOUSEMOTION:
+        if (g_menu.dragging_window()) {
+            int px = 0, py = 0;
+            menu_pointer_pixels(px, py);
+            if (g_menu.update_drag(px, py)) menu_paint();
+            return true;
+        }
         if ((e.motion.xrel || e.motion.yrel) && menu_pointer_select()) menu_paint();  // only a pointer that moved (not one that the window moved under)
         return true;
     case SDL_MOUSEBUTTONDOWN:
         if (e.button.button == SDL_BUTTON_LEFT) {
             int px = 0, py = 0;
             menu_pointer_pixels(px, py);
+            if (g_menu.begin_drag_at(px, py)) {
+                menu_paint();
+                return true;
+            }
             Command cmd = Command::none;
             if (g_menu.click_at(px, py, cmd)) {
                 menu_command(cmd, 1, true);
@@ -4815,7 +4831,21 @@ bool menu_event(const SDL_Event &e) {
             back("the right mouse button");
         }
         return true;
-    case SDL_MOUSEBUTTONUP: return true;
+    case SDL_MOUSEBUTTONUP:
+        if (e.button.button == SDL_BUTTON_LEFT && g_menu.end_drag()) {
+            if (g_menu.has_custom_position()) {
+                const int mx = g_menu.custom_x();
+                const int my = g_menu.custom_y();
+                g_keys.menu_pos_x = mx;
+                g_keys.menu_pos_y = my;
+                rewrite_keys_file([mx, my](const std::string &t) {
+                    std::string s = keymap::with_setting(t, "menu_pos_x", std::to_string(mx));
+                    return keymap::with_setting(s, "menu_pos_y", std::to_string(my));
+                }, "menu position");
+            }
+            menu_paint();
+        }
+        return true;
     case SDL_MOUSEWHEEL:
         if (e.wheel.y) {
             int mx = 0, my = 0;

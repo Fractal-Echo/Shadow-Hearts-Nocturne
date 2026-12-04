@@ -124,6 +124,8 @@ struct Config {
     int allow_native_plugins = 0;    // 0 = off (default), 1 = opt-in Layer 4 native .dll mod plugins
     int experimental_beta = 0;       // 0 = Greenlit stable only (default), 1 = unlock Experimental / Beta features
     int settings_schema = 0;         // 2 = Pure Stock 1x one-time migration completed
+    int menu_pos_x = -1;             // Saved F1 Quick Menu window X in UI pixels (-1 = centered default)
+    int menu_pos_y = -1;             // Saved F1 Quick Menu window Y in UI pixels (-1 = centered default)
 };
 
 // The picture looks the F2 key goes through. The number is also the video option bits (ps2/video.hpp): bit 0 smooth edges, bit 1 soft, bit 2 sharp (look 4: cubic enlargement + light sharpening; look 5 = sharp + smooth edges).

@@ -184,6 +184,7 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                           : (is_ps1 ? 260.0f : 440.0f);
     settings_max_scroll_ = std::max(0.0f, content_h - view_h);
     settings_scroll_ = std::clamp(settings_scroll_, 0.0f, settings_max_scroll_);
+    settings_view_rect_ = view;
 
     rt->PushAxisAlignedClip(view, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
     has_clip_rect_ = true;
@@ -1147,14 +1148,22 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
     rt->PopAxisAlignedClip();
 
     if (settings_max_scroll_ > 1.0f) {
-        const D2D1_RECT_F sb{x + w - 8.0f, view.top, x + w, view.bottom};
-        if (ID2D1SolidColorBrush *sbr = solid_brush(rt, col_rgba(22, 24, 38, 0.85f))) {
-            rt->FillRoundedRectangle(D2D1::RoundedRect(sb, 4, 4), sbr);
+        const D2D1_RECT_F sb{x + w - 10.0f, view.top, x + w, view.bottom};
+        settings_sb_rect_ = D2D1::RectF(sb.left - 4.0f, sb.top, sb.right + 4.0f, sb.bottom);
+        const bool sb_hot = (hovered_id_ == "settings_sb" || dragging_id_ == "settings_sb");
+        if (ID2D1SolidColorBrush *sbr = solid_brush(rt, sb_hot ? col_rgba(32, 34, 54, 0.94f) : col_rgba(22, 24, 38, 0.85f))) {
+            rt->FillRoundedRectangle(D2D1::RoundedRect(sb, 5, 5), sbr);
         }
         const float th = std::max(36.0f, view_h * (view_h / content_h));
         const float ty = view.top + (view_h - th) * (settings_scroll_ / settings_max_scroll_);
-        fill_hgrad_rounded(rt, D2D1::RoundedRect(D2D1::RectF(sb.left + 1, ty, sb.right - 1, ty + th), 3, 3),
-                           pal.accent_crimson, pal.accent);
+        fill_hgrad_rounded(rt, D2D1::RoundedRect(D2D1::RectF(sb.left + 1, ty, sb.right - 1, ty + th), 4, 4),
+                           sb_hot ? pal.accent : pal.accent_crimson,
+                           sb_hot ? col_rgba(255, 246, 210) : pal.accent);
+        hits_.push_back({"settings_sb", settings_sb_rect_, nullptr, [this](float t) {
+            settings_scroll_ = std::clamp(t, 0.0f, 1.0f) * settings_max_scroll_;
+        }, true, settings_scroll_ / settings_max_scroll_});
+    } else {
+        settings_sb_rect_ = {};
     }
 }
 

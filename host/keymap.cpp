@@ -672,6 +672,14 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
             config.settings_schema = std::atoi(value.c_str());
             continue;
         }
+        if (name == "menuposx") {
+            config.menu_pos_x = std::atoi(value.c_str());
+            continue;
+        }
+        if (name == "menuposy") {
+            config.menu_pos_y = std::atoi(value.c_str());
+            continue;
+        }
         if (name == "sharp3d") {
             const std::string v = squash(value);
             config.sharp_3d = (v == "on" || v == "yes" || v == "1" || v == "true") ? 1 : 0;

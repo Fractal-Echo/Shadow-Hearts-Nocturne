@@ -1110,7 +1110,7 @@ void LauncherApp::draw_slider_row(ID2D1RenderTarget *rt, const std::string &id, 
     if (ID2D1SolidColorBrush *br = solid_brush(rt, active ? col_rgba(255, 246, 210) : pal.accent)) {
         rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(fill_x, (track.top + track.bottom) * 0.5f), active ? 7.5f : 6.0f, active ? 7.5f : 6.0f), br);
     }
-    const D2D1_RECT_F hit{track.left - 4.0f, y + 18.0f, track.right + 4.0f, y + h};
+    const D2D1_RECT_F hit{track.left - 4.0f, y + 22.0f, track.right + 4.0f, y + 40.0f};
     push_hit({id, hit, nullptr, std::move(on_change), true, clamped});
     const std::string tip = tooltip_for_control_id(id);
     if (!tip.empty()) register_tooltip(D2D1::RectF(x, y, x + w, y + h), tip);
@@ -2329,7 +2329,7 @@ LRESULT LauncherApp::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     ? (d.x - drag_rect.left) / (drag_rect.right - drag_rect.left) : 0.0f;
                 const float vnorm = (drag_rect.bottom > drag_rect.top)
                     ? (d.y - drag_rect.top) / (drag_rect.bottom - drag_rect.top) : 0.0f;
-                drag_fn(drag_id == "tr_scroll" ? std::clamp(vnorm, 0.0f, 1.0f) : std::clamp(norm, 0.0f, 1.0f));
+                drag_fn((drag_id == "tr_scroll" || drag_id == "settings_sb") ? std::clamp(vnorm, 0.0f, 1.0f) : std::clamp(norm, 0.0f, 1.0f));
                 InvalidateRect(hwnd, nullptr, FALSE);
             }
             return 0;
@@ -2363,7 +2363,7 @@ LRESULT LauncherApp::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 dragging_id_ = matched.id;
                 dragging_rect_ = matched.rect;
                 SetCapture(hwnd);
-                const float norm = (matched.id == "tr_scroll")
+                const float norm = (matched.id == "tr_scroll" || matched.id == "settings_sb")
                     ? (d.y - matched.rect.top) / std::max(1.0f, matched.rect.bottom - matched.rect.top)
                     : (d.x - matched.rect.left) / std::max(1.0f, matched.rect.right - matched.rect.left);
                 matched.on_drag(std::clamp(norm, 0.0f, 1.0f));
@@ -2489,7 +2489,8 @@ LRESULT LauncherApp::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             dev_branch_modal_step_ <= 0 && !card_rules_open_ && !card_packs_modal_open_ && !credits_rules_open_ &&
             !credit_proof_open_ && !reader_open_ && card_inspect_id_.empty()) {
             for (auto it = hits_.rbegin(); it != hits_.rend(); ++it) {
-                if (!it->is_slider || !it->on_drag || !pt_in(it->rect, mouse_pt_.x, mouse_pt_.y)) continue;
+                if (!it->is_slider || !it->on_drag || it->id == "tr_scroll" || it->id == "settings_sb") continue;
+                if (!pt_in(it->rect, mouse_pt_.x, mouse_pt_.y)) continue;
                 const float scale_step = (active_game_ == GameId::Koudelka) ? (1.0f / 7.0f) : (1.0f / 11.0f);
                 const float step = (it->id == "set_scale") ? scale_step
                                  : (it->id == "set_mvol" && state_.settings.volume_boost) ? 0.025f
@@ -2518,7 +2519,10 @@ LRESULT LauncherApp::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 }
             }
         } else if (page_ == Page::Settings) {
-            settings_scroll_ = std::clamp(settings_scroll_ - (delta > 0 ? 48.0f : -48.0f), 0.0f, settings_max_scroll_);
+            if (pt_in(settings_view_rect_, mouse_pt_.x, mouse_pt_.y) ||
+                pt_in(settings_sb_rect_, mouse_pt_.x, mouse_pt_.y)) {
+                settings_scroll_ = std::clamp(settings_scroll_ - (delta > 0 ? 48.0f : -48.0f), 0.0f, settings_max_scroll_);
+            }
         } else if (page_ == Page::Trophies) {
             if (archives_subtab_ == 1) {
                 media_scroll_ = std::clamp(media_scroll_ - (delta > 0 ? 64.0f : -64.0f), 0.0f, media_max_scroll_);

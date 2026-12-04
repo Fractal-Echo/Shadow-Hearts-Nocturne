@@ -278,6 +278,13 @@ void draw_nocturne_panel(ui_draw::Surface &surf, int w, int h, float sc) {
     surf.reset_clip();
     surf.stroke_rounded_rect(0, 0, w, h, rad, std::max(1.5f, 2.0f * sc), pal::kGoldFrame);
     surf.stroke_rounded_rect(3, 3, w - 6, h - 6, std::max(4.0f, rad - 3.0f), 1.0f, pal::kGoldHair);
+    // Subtle top-center drag grip indicator (header bar is draggable)
+    const int grip_w = std::max(28, static_cast<int>(44.0f * sc + 0.5f));
+    const int grip_h = std::max(3, static_cast<int>(3.5f * sc + 0.5f));
+    const int grip_x = (w - grip_w) / 2;
+    const int grip_y = std::max(6, static_cast<int>(8.0f * sc + 0.5f));
+    surf.fill_rounded_rect(grip_x, grip_y, grip_w, grip_h, static_cast<float>(grip_h) * 0.5f,
+                           ui_draw::with_alpha(pal::kGoldFrame, 120));
 }
 
 void draw_nocturne_row(ui_draw::Surface &surf, int x, int y, int w, int h, float sc, bool lit, bool danger = false, bool subtle = false) {
@@ -1291,6 +1298,7 @@ void Menu::open() {
     typing_scale_ = false;
     scale_pristine_ = false;
     scale_input_.clear();
+    drag_active_ = false;
 }
 
 void Menu::open_save_picker(SavePickerMode mode, int initial_slot) {
@@ -1352,6 +1360,85 @@ void Menu::close() {
     slot_save_armed_ = false;
     slot_delete_armed_ = false;
     scale_input_.clear();
+    drag_active_ = false;
+}
+
+void Menu::set_saved_position(int x, int y) {
+    if (x >= 0 && y >= 0) {
+        custom_pos_ = true;
+        custom_x_ = x;
+        custom_y_ = y;
+    } else {
+        custom_pos_ = false;
+        custom_x_ = 0;
+        custom_y_ = 0;
+    }
+    drag_active_ = false;
+}
+
+void Menu::reset_position() {
+    custom_pos_ = false;
+    custom_x_ = 0;
+    custom_y_ = 0;
+    drag_active_ = false;
+}
+
+bool Menu::begin_drag_at(int x, int y) {
+    if (!open_) return false;
+    if (!header_drag_rect_.contains(x, y)) return false;
+    if (page_ == Page::achievements) {
+        if (ach_back_rect_.contains(x, y) || ach_secret_rect_.contains(x, y)) return false;
+        for (int st = 0; st < 3; ++st) {
+            if (ach_status_rects_[st].contains(x, y)) return false;
+        }
+    }
+    drag_active_ = true;
+    drag_grab_x_ = x - panel_x_;
+    drag_grab_y_ = y - panel_y_;
+    return true;
+}
+
+bool Menu::update_drag(int x, int y) {
+    if (!drag_active_) return false;
+    const int max_x = std::max(0, win_w_ - panel_w_);
+    const int max_y = std::max(0, win_h_ - panel_h_);
+    const int nx = std::clamp(x - drag_grab_x_, 0, max_x);
+    const int ny = std::clamp(y - drag_grab_y_, 0, max_y);
+    if (custom_pos_ && nx == custom_x_ && ny == custom_y_) return false;
+    custom_pos_ = true;
+    custom_x_ = nx;
+    custom_y_ = ny;
+    panel_x_ = nx;
+    panel_y_ = ny;
+    return true;
+}
+
+bool Menu::end_drag() {
+    if (!drag_active_) return false;
+    drag_active_ = false;
+    return true;
+}
+
+void Menu::place_panel(int window_width, int window_height, int panel_w, int panel_h, Picture &out, int header_drag_h) {
+    out.width = panel_w;
+    out.height = panel_h;
+    win_w_ = window_width;
+    win_h_ = window_height;
+    panel_w_ = panel_w;
+    panel_h_ = panel_h;
+    const int max_x = std::max(0, window_width - panel_w);
+    const int max_y = std::max(0, window_height - panel_h);
+    if (custom_pos_) {
+        out.x = std::clamp(custom_x_, 0, max_x);
+        out.y = std::clamp(custom_y_, 0, max_y);
+    } else {
+        out.x = max_x / 2;
+        out.y = max_y / 2;
+    }
+    panel_x_ = out.x;
+    panel_y_ = out.y;
+    header_drag_rect_ = { out.x, out.y, panel_w, std::max(28, std::min(panel_h, header_drag_h)) };
+    out.rgba.assign(static_cast<std::size_t>(panel_w) * panel_h, 0u);
 }
 
 void Menu::switch_tab(int delta) {
@@ -1458,6 +1545,7 @@ void Menu::cancel_scale_input() {
     typing_scale_ = false;
     scale_pristine_ = false;
     scale_input_.clear();
+    drag_active_ = false;
 }
 
 int Menu::finish_scale_input(int min_val, int max_val) {
@@ -1887,11 +1975,7 @@ void Menu::draw_main(int window_width, int window_height, const Values &values, 
     const int main_n = main_entry_count(beta_on_);
     const int panel_h = std::min(window_height - 20, pad + header_h + spx(10.0f, 6) + main_n * row_stride + spx(10.0f, 6) + footer_h + pad);
 
-    out.width = panel_w;
-    out.height = panel_h;
-    out.x = std::max(0, (window_width - panel_w) / 2);
-    out.y = std::max(0, (window_height - panel_h) / 2);
-    out.rgba.assign(static_cast<std::size_t>(panel_w) * panel_h, 0u);
+    place_panel(window_width, window_height, panel_w, panel_h, out, pad + header_h);
 
     ui_draw::Surface surf(out.rgba.data(), panel_w, panel_h);
     draw_nocturne_panel(surf, panel_w, panel_h, sc);
@@ -2014,14 +2098,9 @@ void Menu::draw_settings(int window_width, int window_height, const Values &valu
 
     const int panel_w = std::clamp(window_width * 78 / 100, std::min(window_width - 24, 740), 1160);
     const int panel_h = std::clamp(window_height * 86 / 100, std::min(window_height - 20, 520), 820);
-    out.width = panel_w;
-    out.height = panel_h;
-    out.x = std::max(0, (window_width - panel_w) / 2);
-    out.y = std::max(0, (window_height - panel_h) / 2);
-    out.rgba.assign(static_cast<std::size_t>(panel_w) * panel_h, 0u);
-
     const float sc = std::clamp(std::min(static_cast<float>(panel_w) / 980.0f, static_cast<float>(panel_h) / 640.0f), 0.70f, 1.30f);
     const auto spx = [&](float base, int lo = 1) -> int { return std::max(lo, static_cast<int>(base * sc + 0.5f)); };
+    place_panel(window_width, window_height, panel_w, panel_h, out, spx(22.0f, 12) + spx(34.0f, 24));
 
     ui_draw::Surface surf(out.rgba.data(), panel_w, panel_h);
     draw_nocturne_panel(surf, panel_w, panel_h, sc);
@@ -2224,14 +2303,9 @@ void Menu::draw_keys(int window_width, int window_height, const Values &values, 
 
     const int panel_w = std::clamp(window_width * 66 / 100, std::min(window_width - 24, 640), 980);
     const int panel_h = std::clamp(window_height * 84 / 100, std::min(window_height - 20, 500), 780);
-    out.width = panel_w;
-    out.height = panel_h;
-    out.x = std::max(0, (window_width - panel_w) / 2);
-    out.y = std::max(0, (window_height - panel_h) / 2);
-    out.rgba.assign(static_cast<std::size_t>(panel_w) * panel_h, 0u);
-
     const float sc = std::clamp(std::min(static_cast<float>(panel_w) / 820.0f, static_cast<float>(panel_h) / 620.0f), 0.70f, 1.25f);
     const auto spx = [&](float base, int lo = 1) -> int { return std::max(lo, static_cast<int>(base * sc + 0.5f)); };
+    place_panel(window_width, window_height, panel_w, panel_h, out, spx(22.0f, 12) + spx(34.0f, 24));
 
     ui_draw::Surface surf(out.rgba.data(), panel_w, panel_h);
     draw_nocturne_panel(surf, panel_w, panel_h, sc);
@@ -2390,17 +2464,12 @@ void Menu::draw_achievements(int window_width, int window_height, const Values &
     // High-resolution Trophy Gallery sized proportionally to the native window
     const int panel_w = std::clamp(window_width * 90 / 100, std::min(window_width, 620), 1560);
     const int panel_h = std::clamp(window_height * 88 / 100, std::min(window_height, 440), 960);
-    out.width = panel_w;
-    out.height = panel_h;
-    out.x = std::max(0, (window_width - panel_w) / 2);
-    out.y = std::max(0, (window_height - panel_h) / 2);
-    out.rgba.assign(static_cast<std::size_t>(panel_w) * panel_h, 0u);
-
     const float sc = std::clamp(std::min(static_cast<float>(panel_w) / 1180.0f, static_cast<float>(panel_h) / 720.0f), 0.62f, 1.35f);
     const auto spx = [&](float base, int lo = 1) -> int { return std::max(lo, static_cast<int>(base * sc + 0.5f)); };
 
     const int pad = spx(22.0f, 10);
     const int header_h = spx(68.0f, 44);
+    place_panel(window_width, window_height, panel_w, panel_h, out, pad + header_h);
     const int tab_bar_h = spx(36.0f, 24);
     const int footer_h = spx(32.0f, 22);
     const int body_y = pad + header_h + spx(10.0f, 5) + tab_bar_h + spx(12.0f, 6);
@@ -2883,14 +2952,9 @@ void Menu::draw_achievements(int window_width, int window_height, const Values &
 void Menu::draw_save_states(int window_width, int window_height, const Values &values, Picture &out) {
     const int panel_w = std::clamp(window_width * 78 / 100, std::min(window_width - 24, 740), 1160);
     const int panel_h = std::clamp(window_height * 84 / 100, std::min(window_height - 20, 500), 800);
-    out.width = panel_w;
-    out.height = panel_h;
-    out.x = std::max(0, (window_width - panel_w) / 2);
-    out.y = std::max(0, (window_height - panel_h) / 2);
-    out.rgba.assign(static_cast<std::size_t>(panel_w) * panel_h, 0u);
-
     const float sc = std::clamp(std::min(static_cast<float>(panel_w) / 980.0f, static_cast<float>(panel_h) / 620.0f), 0.70f, 1.28f);
     const auto spx = [&](float base, int lo = 1) -> int { return std::max(lo, static_cast<int>(base * sc + 0.5f)); };
+    place_panel(window_width, window_height, panel_w, panel_h, out, spx(22.0f, 12) + spx(36.0f, 26));
 
     ui_draw::Surface surf(out.rgba.data(), panel_w, panel_h);
     draw_nocturne_panel(surf, panel_w, panel_h, sc);
@@ -3143,11 +3207,7 @@ void Menu::draw_mods(int window_width, int window_height, const Values &values, 
     const int list_rows = std::max(1, mods_shown_);
     const int ph = std::min(window_height - 20, pad * 2 + hdr_h + list_rows * row_h + spx(14.0f, 8) + footer_h + hint_h);
 
-    out.width = pw;
-    out.height = ph;
-    out.x = std::max(0, (window_width - pw) / 2);
-    out.y = std::max(0, (window_height - ph) / 2);
-    out.rgba.assign(static_cast<std::size_t>(pw) * ph, 0u);
+    place_panel(window_width, window_height, pw, ph, out, pad + hdr_h);
 
     ui_draw::Surface surf(out.rgba.data(), pw, ph);
     draw_nocturne_panel(surf, pw, ph, sc);
@@ -3345,14 +3405,9 @@ void Menu::draw(int window_width, int window_height, const Values &values, Pictu
 void Menu::draw_bug_snapshot_done(int window_width, int window_height, Picture &out) {
     const int panel_w = std::clamp(window_width * 72 / 100, std::min(window_width - 24, 560), 860);
     const int panel_h = std::clamp(window_height * 66 / 100, std::min(window_height - 24, 380), 500);
-    out.width = panel_w;
-    out.height = panel_h;
-    out.x = std::max(0, (window_width - panel_w) / 2);
-    out.y = std::max(0, (window_height - panel_h) / 2);
-    out.rgba.assign(static_cast<std::size_t>(panel_w) * panel_h, 0u);
-
     const float sc = std::clamp(std::min(static_cast<float>(panel_w) / 760.0f, static_cast<float>(panel_h) / 440.0f), 0.72f, 1.30f);
     const auto spx = [&](float base, int lo = 1) -> int { return std::max(lo, static_cast<int>(base * sc + 0.5f)); };
+    place_panel(window_width, window_height, panel_w, panel_h, out, spx(26.0f, 14) + spx(34.0f, 24));
 
     ui_draw::Surface surf(out.rgba.data(), panel_w, panel_h);
     draw_nocturne_panel(surf, panel_w, panel_h, sc);

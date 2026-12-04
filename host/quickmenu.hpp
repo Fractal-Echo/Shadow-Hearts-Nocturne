@@ -236,6 +236,17 @@ public:
     bool click_at(int x, int y, Command &out_cmd);
     bool wheel_at(int x, int y, Command &out_cmd);
 
+    // Movable F1 Quick Menu window (drag by top header bar; position remembered across reopen & restarts)
+    void set_saved_position(int x, int y);
+    void reset_position();
+    bool has_custom_position() const { return custom_pos_; }
+    int custom_x() const { return custom_x_; }
+    int custom_y() const { return custom_y_; }
+    bool dragging_window() const { return drag_active_; }
+    bool begin_drag_at(int x, int y);
+    bool update_drag(int x, int y);
+    bool end_drag();
+
     // Page queries & tab/filter controls
     bool on_main_page() const { return page_ == Page::main; }
     bool on_settings_page() const { return page_ == Page::settings; }
@@ -325,6 +336,7 @@ private:
     int count(const Values *v = nullptr) const;
     bool hit_row(int x, int y, int &out_row) const;
     void fit(int total_rows, int visible_rows);
+    void place_panel(int window_width, int window_height, int panel_w, int panel_h, Picture &out, int header_drag_h);
     void rebuild_ach_filter(const Values &values);
     void draw_main(int window_width, int window_height, const Values &values, Picture &out);
     void draw_settings(int window_width, int window_height, const Values &values, Picture &out);
@@ -394,6 +406,21 @@ private:
     int tab_x0_[5] = {}, tab_x1_[5] = {};
     Rect settings_scroll_rect_{};
     Rect keys_scroll_rect_{};
+
+    // Movable window drag state & persisted position
+    bool custom_pos_ = false;
+    int custom_x_ = 0;
+    int custom_y_ = 0;
+    bool drag_active_ = false;
+    int drag_grab_x_ = 0;
+    int drag_grab_y_ = 0;
+    int win_w_ = 0;
+    int win_h_ = 0;
+    int panel_x_ = 0;
+    int panel_y_ = 0;
+    int panel_w_ = 0;
+    int panel_h_ = 0;
+    Rect header_drag_rect_{};
 
     // Bug Snapshot confirmation card state
     bool bug_ok_ = false;

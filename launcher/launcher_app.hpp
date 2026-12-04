@@ -368,6 +368,8 @@ private:
     D2D1_RECT_F lang_flag_rect_{};
     float settings_scroll_ = 0.0f;
     float settings_max_scroll_ = 0.0f;
+    D2D1_RECT_F settings_view_rect_{};
+    D2D1_RECT_F settings_sb_rect_{};
     int trophy_tier_ = -1;       // -1 = All, 0..6 = Tier
     int trophy_status_ = 0;      // 0 = All, 1 = Unlocked, 2 = Locked
     bool reveal_secrets_ = false;
