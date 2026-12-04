@@ -113,8 +113,28 @@ int main() {
         const auto w_date = make_setup(0x00u, 0x13u, true, true, 0x44u, false, 0u, 0u, true, 0u, /*date=*/true);
         check(classify_setup(w_date.data(), 0u, false).reason == FallbackReason::Date, "DATE falls back");
 
-        const auto w_mask = make_setup(0x00u, 0x13u, true, true, 0x44u, false, 0u, 0u, true, /*fbmsk=*/0x00FFFFFFu);
-        check(classify_setup(w_mask.data(), 0u, false).reason == FallbackReason::FbMask, "Partial FBMSK falls back");
+        // Byte-aligned FBMSK values map cleanly to HW WGPUColorWriteMask
+        check(classify_setup(make_setup(0x00u, 0x13u, true, true, 0x44u, false, 0u, 0u, true, 0xFF000000u).data(), 0u, false).route == Route::HwSinglePass,
+              "PSMCT32 RGB-only FBMSK (0xFF000000) routes HW");
+        check(classify_setup(make_setup(0x00u, 0x13u, true, true, 0x44u, false, 0u, 0u, true, 0x00FFFFFFu).data(), 0u, false).route == Route::HwSinglePass,
+              "PSMCT32 Alpha-only FBMSK (0x00FFFFFF) routes HW");
+        check(classify_setup(make_setup(0x00u, 0x13u, true, true, 0x44u, false, 0u, 0u, true, 0xFFFFFFFFu).data(), 0u, false).route == Route::HwSinglePass,
+              "PSMCT32 Z-only FBMSK (0xFFFFFFFF) routes HW");
+        check(classify_setup(make_setup(0x01u, 0x13u, true, true, 0x44u, false, 0u, 0u, true, 0xFFFFFFFFu).data(), 0u, false).route == Route::HwSinglePass,
+              "PSMCT24 Z-only FBMSK (0xFFFFFFFF) routes HW");
+        check(classify_setup(make_setup(0x01u, 0x13u, true, true, 0x44u, false, 0u, 0u, true, 0x80000000u).data(), 0u, false).route == Route::HwSinglePass,
+              "PSMCT24 unused upper-byte FBMSK (0x80000000) routes HW");
+        check(classify_setup(make_setup(0x00u, 0x13u, true, true, 0x44u, false, 0u, 0u, true, 0x00000001u).data(), 0u, false).route == Route::HwSinglePass,
+              "SH1 Red bit-0 LSB FBMSK (0x00000001) routes HW");
+
+        const auto w_mask = make_setup(0x00u, 0x13u, true, true, 0x44u, false, 0u, 0u, true, /*fbmsk=*/0x0F0F0F0Fu);
+        check(classify_setup(w_mask.data(), 0u, false).reason == FallbackReason::FbMask, "Bit-level partial FBMSK falls back");
+        const auto w_mask24 = make_setup(0x01u, 0x13u, true, true, 0x44u, false, 0u, 0u, true, /*fbmsk=*/0x00800000u);
+        check(classify_setup(w_mask24.data(), 0u, false).reason == FallbackReason::FbMask, "PSMCT24 bit-level active FBMSK falls back");
+        check(classify_setup(make_setup(0x00u, 0x13u, true, true, 0x44u, false, 0u, 0u, true, 0x80000000u).data(), 0u, false).reason == FallbackReason::FbMask,
+              "PSMCT32 alpha bit-7 FBMSK (0x80000000) falls back");
+        check(classify_setup(make_setup(0x00u, 0x13u, true, true, 0x44u, false, 0u, 0u, true, 0x00000003u).data(), 0u, false).reason == FallbackReason::FbMask,
+              "PSMCT32 multi-bit FBMSK (0x00000003) falls back");
 
         const auto w_ad = make_setup(0x00u, 0x13u, true, true, /*C=1 (Ad)*/0x54u, false);
         check(classify_setup(w_ad.data(), 0u, false).reason == FallbackReason::Blend, "Ad blend falls back");

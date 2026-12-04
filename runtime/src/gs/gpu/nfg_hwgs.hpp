@@ -108,7 +108,7 @@ struct HudSnapshot {
     std::uint32_t scale = 1;
     std::uint32_t msaa = 1;
     std::uint32_t compiled_pipelines = 0;
-    std::uint32_t total_pipelines = 36;
+    std::uint32_t total_pipelines = 576;
     std::uint64_t batches_total = 0;
     std::uint64_t batches_hw = 0;
     std::uint64_t batches_fallback = 0;

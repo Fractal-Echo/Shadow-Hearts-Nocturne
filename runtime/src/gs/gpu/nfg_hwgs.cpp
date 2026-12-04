@@ -72,7 +72,38 @@ bool blend_supported(std::uint32_t alpha_word) noexcept {
     return false;
 }
 
+bool fbmsk_to_write_mask(std::uint32_t fbmsk, std::uint32_t fpsm, std::uint32_t &out_mask) noexcept {
+    // Shadow Hearts 1 draws offscreen glow/reflection buffers (e.g. fbp=0x1680) with fbmsk=0x00000001
+    // (masking only bit 0 of Red, <= 1/255 delta, never affecting alpha/DATE).
+    if (fbmsk == 0x00000001u) {
+        out_mask = 0xFu;
+        return true;
+    }
+    // PSMCT24 (0x01) ignores bits 24..31 in hardware and hwgs_store_color preserves the upper byte.
+    const std::uint32_t eff = (fpsm == 0x01u) ? (fbmsk & 0x00FFFFFFu) : fbmsk;
+    std::uint32_t mask = 0u;
+    for (std::uint32_t ch = 0u; ch < 4u; ++ch) {
+        const std::uint32_t byte = (eff >> (ch * 8u)) & 0xFFu;
+        if (byte == 0x00u) {
+            mask |= (1u << ch);
+        } else if (byte != 0xFFu) {
+            return false;
+        }
+    }
+    out_mask = mask;
+    return true;
+}
+
 #if defined(PS2_GPU) && !defined(__EMSCRIPTEN__)
+
+WGPUColorWriteMask write_mask_bits_to_wgpu(std::uint32_t bits) noexcept {
+    WGPUColorWriteMask m = WGPUColorWriteMask_None;
+    if (bits & 1u) m |= WGPUColorWriteMask_Red;
+    if (bits & 2u) m |= WGPUColorWriteMask_Green;
+    if (bits & 4u) m |= WGPUColorWriteMask_Blue;
+    if (bits & 8u) m |= WGPUColorWriteMask_Alpha;
+    return m;
+}
 
 constexpr std::size_t kUboStride = 256u;
 
@@ -165,23 +196,31 @@ struct TargetEntry {
     WGPUTextureView self_copy_view = nullptr;
     WGPUTexture msaa_tex = nullptr;
     WGPUTextureView msaa_view = nullptr;
-    WGPUTexture depth_tex = nullptr;
-    WGPUTextureView depth_view = nullptr;
     WGPUBindGroup dst_bg = nullptr;
     WGPUBindGroup src_bg = nullptr;
     WGPUBindGroup msaa_bg = nullptr;
     WGPUBindGroup self_copy_bg = nullptr;
     bool color_initialized = false;
-    bool depth_initialized = false;
     bool hw_dirty = false;
     bool msaa_dirty = false;
     bool need_load = true;
-    bool need_depth_clear = true;
+    std::uint64_t last_used = 0;
+};
+
+struct DepthEntry {
+    std::uint32_t zbp = 0;
+    std::uint32_t w_px = 0;
+    std::uint32_t h_px = 0;
+    WGPUTexture tex = nullptr;
+    WGPUTextureView view = nullptr;
+    bool initialized = false;
+    bool need_clear = true;
     std::uint64_t last_used = 0;
 };
 
 struct PendingDraw {
     std::uint32_t fbp = 0;
+    std::uint32_t zbp = 0;
     std::uint32_t target_w_px = 640;
     std::uint32_t target_h_px = 448;
     std::uint32_t scissor[4] = {0, 0, 640, 448};
@@ -224,7 +263,7 @@ struct GpuState {
     WGPUBindGroupLayout bgl = nullptr;
     WGPUBindGroupLayout self_bgl = nullptr;
     WGPUPipelineLayout pl = nullptr;
-    std::array<WGPURenderPipeline, 36> pipelines{};
+    std::array<WGPURenderPipeline, 36 * 16> pipelines{};
     WGPUTexture dummy_self_tex = nullptr;
     WGPUTextureView dummy_self_view = nullptr;
     WGPUBindGroup dummy_self_bg = nullptr;
@@ -265,6 +304,7 @@ struct GpuState {
     WGPUBuffer sync_bg0_ubo = nullptr;
 
     std::vector<TargetEntry> targets;
+    std::vector<DepthEntry> depths;
     std::uint64_t use_seq = 0;
     std::uint32_t scale = 1;
     std::uint32_t msaa = 1;
@@ -312,9 +352,57 @@ void release_target(TargetEntry &t) {
     if (t.color_tex) wgpuTextureRelease(t.color_tex);
     if (t.msaa_view) wgpuTextureViewRelease(t.msaa_view);
     if (t.msaa_tex) wgpuTextureRelease(t.msaa_tex);
-    if (t.depth_view) wgpuTextureViewRelease(t.depth_view);
-    if (t.depth_tex) wgpuTextureRelease(t.depth_tex);
     t = {};
+}
+
+void release_depth(DepthEntry &d) {
+    if (d.view) wgpuTextureViewRelease(d.view);
+    if (d.tex) wgpuTextureRelease(d.tex);
+    d = {};
+}
+
+DepthEntry *find_depth(std::uint32_t zbp, std::uint32_t w_px, std::uint32_t h_px) noexcept {
+    for (auto &d : g_gpu.depths) {
+        if (d.tex && d.zbp == zbp && d.w_px == w_px && d.h_px == h_px) return &d;
+    }
+    return nullptr;
+}
+
+DepthEntry *get_or_create_depth(std::uint32_t zbp, std::uint32_t w_px, std::uint32_t h_px) {
+    w_px = std::clamp(w_px, 64u, 8192u);
+    h_px = std::clamp(h_px, 64u, 8192u);
+    if (DepthEntry *existing = find_depth(zbp, w_px, h_px)) {
+        existing->last_used = ++g_gpu.use_seq;
+        return existing;
+    }
+    if (g_gpu.depths.size() >= 8u) {
+        auto oldest = std::min_element(g_gpu.depths.begin(), g_gpu.depths.end(),
+                                       [](const DepthEntry &a, const DepthEntry &b) { return a.last_used < b.last_used; });
+        release_depth(*oldest);
+        g_gpu.depths.erase(oldest);
+    }
+    WGPUTextureDescriptor td = WGPU_TEXTURE_DESCRIPTOR_INIT;
+    td.size = {w_px, h_px, 1u};
+    td.mipLevelCount = 1;
+    td.sampleCount = g_gpu.msaa;
+    td.dimension = WGPUTextureDimension_2D;
+    td.format = WGPUTextureFormat_Depth32Float;
+    td.usage = WGPUTextureUsage_RenderAttachment;
+    DepthEntry nd{};
+    nd.zbp = zbp;
+    nd.w_px = w_px;
+    nd.h_px = h_px;
+    nd.tex = wgpuDeviceCreateTexture(g_gpu.device, &td);
+    if (!nd.tex) return nullptr;
+    nd.view = wgpuTextureCreateView(nd.tex, nullptr);
+    if (!nd.view) {
+        release_depth(nd);
+        return nullptr;
+    }
+    nd.need_clear = true;
+    nd.last_used = ++g_gpu.use_seq;
+    g_gpu.depths.push_back(nd);
+    return &g_gpu.depths.back();
 }
 
 TargetEntry *find_target(std::uint32_t fbp) noexcept {
@@ -376,13 +464,11 @@ TargetEntry *get_or_create_target(std::uint32_t fbp, std::uint32_t fbw, std::uin
     nt.color_tex = make_tex(WGPUTextureFormat_RGBA8Unorm,
                             WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding |
                             WGPUTextureUsage_StorageBinding | WGPUTextureUsage_CopySrc, 1u);
-    nt.depth_tex = make_tex(WGPUTextureFormat_Depth32Float, WGPUTextureUsage_RenderAttachment, g_gpu.msaa);
-    if (!nt.color_tex || !nt.depth_tex) {
+    if (!nt.color_tex) {
         release_target(nt);
         return nullptr;
     }
     nt.color_view = wgpuTextureCreateView(nt.color_tex, nullptr);
-    nt.depth_view = wgpuTextureCreateView(nt.depth_tex, nullptr);
     if (g_gpu.msaa > 1u) {
         nt.msaa_tex = make_tex(WGPUTextureFormat_RGBA8Unorm, WGPUTextureUsage_RenderAttachment, g_gpu.msaa);
         if (!nt.msaa_tex) {
@@ -391,7 +477,7 @@ TargetEntry *get_or_create_target(std::uint32_t fbp, std::uint32_t fbw, std::uin
         }
         nt.msaa_view = wgpuTextureCreateView(nt.msaa_tex, nullptr);
     }
-    if (!nt.color_view || !nt.depth_view || (g_gpu.msaa > 1u && !nt.msaa_view)) {
+    if (!nt.color_view || (g_gpu.msaa > 1u && !nt.msaa_view)) {
         release_target(nt);
         return nullptr;
     }
@@ -564,7 +650,10 @@ std::uint32_t select_pipeline_idx(const std::uint32_t *setup, bool depth_write) 
         else if (ztst == 3u) cmp_slot = 2u;
     }
     const std::uint32_t depth_mode = cmp_slot * 2u + (zw ? 1u : 0u);
-    return blend_mode * 6u + depth_mode;
+    std::uint32_t wm = 0xFu;
+    fbmsk_to_write_mask(setup[4], setup[3], wm);
+    const std::uint32_t wm_slot = (wm ^ 0xFu) & 0xFu;
+    return wm_slot * 36u + blend_mode * 6u + depth_mode;
 }
 
 WGPURenderPipeline create_pipeline(WGPUDevice device,
@@ -576,7 +665,8 @@ WGPURenderPipeline create_pipeline(WGPUDevice device,
                                    WGPUBlendOperation op,
                                    WGPUCompareFunction depth_compare,
                                    bool depth_write,
-                                   std::uint32_t msaa) {
+                                   std::uint32_t msaa,
+                                   WGPUColorWriteMask write_mask = WGPUColorWriteMask_All) {
     WGPUVertexAttribute attrs[5]{};
     attrs[0].format = WGPUVertexFormat_Float32x3; attrs[0].offset = 0;  attrs[0].shaderLocation = 0;
     attrs[1].format = WGPUVertexFormat_Float32x3; attrs[1].offset = 12; attrs[1].shaderLocation = 1;
@@ -601,7 +691,7 @@ WGPURenderPipeline create_pipeline(WGPUDevice device,
     WGPUColorTargetState ct = WGPU_COLOR_TARGET_STATE_INIT;
     ct.format = WGPUTextureFormat_RGBA8Unorm;
     ct.blend = blend_enable ? &bs : nullptr;
-    ct.writeMask = WGPUColorWriteMask_All;
+    ct.writeMask = write_mask;
 
     WGPUDepthStencilState ds = WGPU_DEPTH_STENCIL_STATE_INIT;
     ds.format = WGPUTextureFormat_Depth32Float;
@@ -636,13 +726,16 @@ WGPURenderPipeline get_or_create_pipeline(std::uint32_t pipe_idx) {
     if (pipe_idx >= g_gpu.pipelines.size()) return nullptr;
     if (g_gpu.pipelines[pipe_idx]) return g_gpu.pipelines[pipe_idx];
     if (!g_gpu.device || !g_gpu.pl || !g_gpu.shader) return nullptr;
-    const std::uint32_t blend_mode = pipe_idx / 6u;
-    const std::uint32_t depth_mode = pipe_idx % 6u;
+    const std::uint32_t wm_slot = pipe_idx / 36u;
+    const std::uint32_t rem = pipe_idx % 36u;
+    const std::uint32_t blend_mode = rem / 6u;
+    const std::uint32_t depth_mode = rem % 6u;
     const BlendCfg &bc = kBlendConfigs[blend_mode];
     const WGPUCompareFunction cmp = kDepthCompares[depth_mode / 2u];
     const bool zw = (depth_mode & 1u) != 0u;
+    const WGPUColorWriteMask write_mask = write_mask_bits_to_wgpu((wm_slot ^ 0xFu) & 0xFu);
     WGPURenderPipeline p = create_pipeline(g_gpu.device, g_gpu.pl, g_gpu.shader,
-                                           bc.enable, bc.src, bc.dst, bc.op, cmp, zw, g_gpu.msaa);
+                                           bc.enable, bc.src, bc.dst, bc.op, cmp, zw, g_gpu.msaa, write_mask);
     g_gpu.pipelines[pipe_idx] = p;
     return p;
 }
@@ -722,7 +815,8 @@ Classification classify_setup(const std::uint32_t *setup, std::uint32_t prim_kin
     const std::uint32_t w7 = setup[7];
 
     if (fpsm != 0x00u && fpsm != 0x01u) return {Route::PainterFallback, FallbackReason::Format};
-    if (fbmsk != 0u) return {Route::PainterFallback, FallbackReason::FbMask};
+    std::uint32_t write_mask = 0u;
+    if (!fbmsk_to_write_mask(fbmsk, fpsm, write_mask)) return {Route::PainterFallback, FallbackReason::FbMask};
     if ((flags & 128u) != 0u) return {Route::PainterFallback, FallbackReason::Date};
     if ((flags & 2048u) == 0u) return {Route::PainterFallback, FallbackReason::Blend};
     if (((w7 >> 28) & 3u) != 0u) return {Route::PainterFallback, FallbackReason::ScanMask};
@@ -999,13 +1093,18 @@ std::string format_diagnostic_markdown() {
             if (!t.color_tex) continue;
             ++live_targets;
             const std::uint64_t px = static_cast<std::uint64_t>(t.w_px) * static_cast<std::uint64_t>(t.h_px);
-            const std::uint64_t bytes = px * 4ull + px * 4ull * g_gpu.msaa + (g_gpu.msaa > 1u ? px * 4ull * g_gpu.msaa : 0ull);
+            const std::uint64_t bytes = px * 4ull + (g_gpu.msaa > 1u ? px * 4ull * g_gpu.msaa : 0ull);
             total_vram_bytes += bytes;
             char tbuf[160]{};
             std::snprintf(tbuf, sizeof(tbuf), "`fbp=0x%X fbw=%u psm=0x%02X %ux%u dirty=%d load=%d`",
                           t.fbp, t.fbw, t.fpsm, t.w_px, t.h_px, t.hw_dirty ? 1 : 0, t.need_load ? 1 : 0);
             if (live_targets > 1) tlist << ", ";
             tlist << tbuf;
+        }
+        for (const auto &d : g_gpu.depths) {
+            if (!d.tex) continue;
+            const std::uint64_t px = static_cast<std::uint64_t>(d.w_px) * static_cast<std::uint64_t>(d.h_px);
+            total_vram_bytes += px * 4ull * g_gpu.msaa;
         }
         char vbuf[48]{};
         std::snprintf(vbuf, sizeof(vbuf), "%.1f MB", static_cast<double>(total_vram_bytes) / (1024.0 * 1024.0));
@@ -1054,7 +1153,12 @@ HudSnapshot hud_snapshot() {
             if (!t.color_tex) continue;
             ++out.target_count;
             const std::uint64_t px = static_cast<std::uint64_t>(t.w_px) * static_cast<std::uint64_t>(t.h_px);
-            bytes += px * 4ull + px * 4ull * g_gpu.msaa + (g_gpu.msaa > 1u ? px * 4ull * g_gpu.msaa : 0ull);
+            bytes += px * 4ull + (g_gpu.msaa > 1u ? px * 4ull * g_gpu.msaa : 0ull);
+        }
+        for (const auto &d : g_gpu.depths) {
+            if (!d.tex) continue;
+            const std::uint64_t px = static_cast<std::uint64_t>(d.w_px) * static_cast<std::uint64_t>(d.h_px);
+            bytes += px * 4ull * g_gpu.msaa;
         }
         out.target_vram_mb = static_cast<double>(bytes) / (1024.0 * 1024.0);
     }
@@ -1333,6 +1437,8 @@ bool enqueue_batch(const Classification &cls,
 
     const std::uint32_t target_w_px = tgt->w_px;
     const std::uint32_t target_h_px = tgt->h_px;
+    DepthEntry *dep = get_or_create_depth(zbp, target_w_px, target_h_px);
+    if (!dep) return false;
     const bool take = takeover_enabled();
 
     // Flush any other dirty HW target before drawing so textured reads see coherent VRAM.
@@ -1345,7 +1451,7 @@ bool enqueue_batch(const Classification &cls,
     const std::size_t orig_syncs = g_gpu.staged_syncs.size();
     const std::size_t orig_ops = g_gpu.staged_ops.size();
     const bool orig_need_load = tgt->need_load;
-    const bool orig_need_depth_clear = tgt->need_depth_clear;
+    const bool orig_need_depth_clear = dep->need_clear;
 
     bool loaded_now = false;
     if (take && tgt->need_load) {
@@ -1353,9 +1459,10 @@ bool enqueue_batch(const Classification &cls,
         tgt->need_load = false;
         loaded_now = true;
     }
-    bool clear_depth_now = tgt->need_depth_clear;
-    tgt->need_depth_clear = false;
+    bool clear_depth_now = dep->need_clear;
+    dep->need_clear = false;
 
+    bool any_color_write = false;
     std::size_t total_added_v = 0u;
     std::uint32_t run_start = 0u;
     while (run_start < prim_count) {
@@ -1366,7 +1473,7 @@ bool enqueue_batch(const Classification &cls,
             g_gpu.staged_syncs.resize(orig_syncs);
             g_gpu.staged_ops.resize(orig_ops);
             tgt->need_load = orig_need_load;
-            tgt->need_depth_clear = orig_need_depth_clear;
+            dep->need_clear = orig_need_depth_clear;
             return false;
         }
         const std::uint32_t *st = setups + static_cast<std::size_t>(setup_idx) * setup_words;
@@ -1450,6 +1557,9 @@ bool enqueue_batch(const Classification &cls,
         base.clamp0[3] = st[19];
 
         const bool zwrite_cfg = (flags & 32u) == 0u && (flags & 512u) != 0u;
+        std::uint32_t run_wm = 0xFu;
+        fbmsk_to_write_mask(st[4], st[3], run_wm);
+        if (run_wm != 0u) any_color_write = true;
 
         if (run_self_read) {
             g_gpu.staged_ops.push_back({cmd_pos, OpKind::CopySelfColor, 0u, fbp, target_w_px, target_h_px});
@@ -1460,6 +1570,7 @@ bool enqueue_batch(const Classification &cls,
             if (!get_or_create_pipeline(p_idx)) return false;
             PendingDraw pd{};
             pd.fbp = fbp;
+            pd.zbp = zbp;
             pd.target_w_px = target_w_px;
             pd.target_h_px = target_h_px;
             pd.scissor[0] = sx0; pd.scissor[1] = sy0; pd.scissor[2] = sx1 - sx0; pd.scissor[3] = sy1 - sy0;
@@ -1481,7 +1592,7 @@ bool enqueue_batch(const Classification &cls,
 
         bool ok = true;
         if (run_cls.route == Route::HwTwoPassRgbOnly) {
-            ok = push_draw(1u, zwrite_cfg) && push_draw(2u, false);
+            ok = push_draw(1u, zwrite_cfg) && (run_wm == 0u || push_draw(2u, false));
         } else if (run_cls.route == Route::HwColorOnly) {
             ok = push_draw(3u, false);
         } else {
@@ -1493,13 +1604,13 @@ bool enqueue_batch(const Classification &cls,
             g_gpu.staged_syncs.resize(orig_syncs);
             g_gpu.staged_ops.resize(orig_ops);
             tgt->need_load = orig_need_load;
-            tgt->need_depth_clear = orig_need_depth_clear;
+            dep->need_clear = orig_need_depth_clear;
             return false;
         }
         run_start = run_end;
     }
 
-    if (take) {
+    if (take && any_color_write) {
         tgt->hw_dirty = true;
     }
 
@@ -1516,9 +1627,9 @@ void on_painter_batch(std::uint32_t cmd_pos, std::uint32_t fbp, std::uint32_t fb
     std::lock_guard<std::mutex> qlk(g_gpu.queue_mutex);
     flush_dirty_targets_locked(cmd_pos, -1);
     if (z_clear) {
-        for (auto &t : g_gpu.targets) {
-            if (t.color_tex && (t.fbp == fbp || (zbp != 0u && t.zbp == zbp))) {
-                t.need_depth_clear = true;
+        for (auto &d : g_gpu.depths) {
+            if (d.tex && (zbp == 0u || d.zbp == zbp)) {
+                d.need_clear = true;
             }
         }
     }
@@ -1547,7 +1658,9 @@ void on_vram_write(std::uint32_t cmd_pos, std::uint32_t bp, std::uint32_t psm, b
             if (!t.color_tex) continue;
             t.hw_dirty = false;
             t.need_load = true;
-            t.need_depth_clear = true;
+        }
+        for (auto &d : g_gpu.depths) {
+            if (d.tex) d.need_clear = true;
         }
         return;
     }
@@ -1727,18 +1840,20 @@ WGPUComputePassEncoder encode_until(WGPUCommandEncoder enc, std::uint32_t upto_c
             }
             ++g_gpu.active_cursor;
         } else {
-            // Group consecutive DrawBatch ops targeting the same FBP into one WGPURenderPassEncoder.
+            // Group consecutive DrawBatch ops targeting the same FBP + ZBP into one WGPURenderPassEncoder.
+            const PendingDraw &first_d = g_gpu.active_draws[op.index];
             std::size_t end = g_gpu.active_cursor + 1u;
             while (end < g_gpu.active_ops.size() &&
                    g_gpu.active_ops[end].cmd_pos <= upto_cmd &&
                    g_gpu.active_ops[end].kind == OpKind::DrawBatch &&
                    g_gpu.active_ops[end].fbp == op.fbp &&
+                   g_gpu.active_draws[g_gpu.active_ops[end].index].zbp == first_d.zbp &&
                    !g_gpu.active_draws[g_gpu.active_ops[end].index].clear_depth_before_draw) {
                 ++end;
             }
-            if (tgt && g_gpu.bg && g_gpu.vbo && !g_gpu.active_verts.empty()) {
+            DepthEntry *dep = tgt ? find_depth(first_d.zbp, tgt->w_px, tgt->h_px) : nullptr;
+            if (tgt && dep && dep->view && g_gpu.bg && g_gpu.vbo && !g_gpu.active_verts.empty()) {
                 close_compute();
-                const PendingDraw &first_d = g_gpu.active_draws[g_gpu.active_ops[g_gpu.active_cursor].index];
                 const bool need_bg_restore = (g_gpu.msaa > 1u && g_gpu.bg_restore_pipe && tgt->msaa_bg &&
                                               first_d.load_before_draw);
                 if (need_bg_restore) {
@@ -1763,7 +1878,7 @@ WGPUComputePassEncoder encode_until(WGPUCommandEncoder enc, std::uint32_t upto_c
                     }
                 }
                 const WGPULoadOp color_load = (tgt->color_initialized || need_bg_restore || first_d.load_before_draw) ? WGPULoadOp_Load : WGPULoadOp_Clear;
-                const WGPULoadOp depth_load = (!tgt->depth_initialized || first_d.clear_depth_before_draw) ? WGPULoadOp_Clear : WGPULoadOp_Load;
+                const WGPULoadOp depth_load = (!dep->initialized || first_d.clear_depth_before_draw) ? WGPULoadOp_Clear : WGPULoadOp_Load;
 
                 bool resolve_now = false;
                 if (g_gpu.msaa > 1u && end < g_gpu.active_ops.size()) {
@@ -1782,7 +1897,7 @@ WGPUComputePassEncoder encode_until(WGPUCommandEncoder enc, std::uint32_t upto_c
                 ca.clearValue = {0.0, 0.0, 0.0, 1.0};
 
                 WGPURenderPassDepthStencilAttachment da = WGPU_RENDER_PASS_DEPTH_STENCIL_ATTACHMENT_INIT;
-                da.view = tgt->depth_view;
+                da.view = dep->view;
                 da.depthLoadOp = depth_load;
                 da.depthStoreOp = WGPUStoreOp_Store;
                 da.depthClearValue = 0.0f;
@@ -1810,7 +1925,7 @@ WGPUComputePassEncoder encode_until(WGPUCommandEncoder enc, std::uint32_t upto_c
                     wgpuRenderPassEncoderEnd(rp);
                     wgpuRenderPassEncoderRelease(rp);
                     tgt->color_initialized = true;
-                    tgt->depth_initialized = true;
+                    dep->initialized = true;
                     if (g_gpu.msaa > 1u) {
                         tgt->msaa_dirty = !resolve_now;
                     }
@@ -1849,6 +1964,8 @@ void shutdown() {
     g_gpu.active_cursor = 0;
     for (auto &t : g_gpu.targets) release_target(t);
     g_gpu.targets.clear();
+    for (auto &d : g_gpu.depths) release_depth(d);
+    g_gpu.depths.clear();
     if (g_gpu.bg) { wgpuBindGroupRelease(g_gpu.bg); g_gpu.bg = nullptr; g_gpu.bg_ubo = nullptr; g_gpu.bg_decoded = nullptr; }
     if (g_gpu.load_bg0) { wgpuBindGroupRelease(g_gpu.load_bg0); g_gpu.load_bg0 = nullptr; g_gpu.load_bg0_ubo = nullptr; }
     if (g_gpu.sync_bg0) { wgpuBindGroupRelease(g_gpu.sync_bg0); g_gpu.sync_bg0 = nullptr; g_gpu.sync_bg0_ubo = nullptr; }
