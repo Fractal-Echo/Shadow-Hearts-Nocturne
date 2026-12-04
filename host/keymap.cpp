@@ -598,6 +598,15 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
             config.ssaa_downsample = (v == "on" || v == "yes" || v == "1" || v == "true") ? 1 : 0;
             continue;
         }
+        if (name == "nfghwgs") {
+            const std::string v = squash(value);
+            config.nfg_hwgs = (v == "on" || v == "yes" || v == "1" || v == "true") ? 1 : 0;
+            continue;
+        }
+        if (name == "nfghwgsmsaa") {
+            config.nfg_hwgs_msaa = (std::atoi(value.c_str()) == 4) ? 4 : 1;
+            continue;
+        }
         if (name == "autosave") {
             const std::string v = squash(value);
             if (v == "on" || v == "yes" || v == "1" || v == "true") config.autosave = 1;

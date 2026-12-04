@@ -701,24 +701,18 @@ void LauncherApp::render_sidebar(ID2D1RenderTarget *rt, float h, const Palette &
     register_tooltip(r_lnk, nocturne::i18n::tr("launcher.links.title", "Links") + "\n" +
         nocturne::i18n::tr("launcher.tooltip.links", "GitHub repository, bug reports, portable releases, and optional PayPal support."));
 
-    const bool set_active = (!updates_page_active_ && page_ == Page::Settings);
+    const bool lset_active = launcher_settings_open_;
     draw_button(rt, "nav_settings_gear", r_set, "⚙",
-                set_active ? with_a(pal.accent_crimson, 0.72f) : pal.card_bg,
-                set_active ? pal.border_hi : pal.border,
-                set_active ? col_rgba(255, 250, 236) : pal.accent, false, [this]() {
+                lset_active ? with_a(pal.accent_crimson, 0.72f) : pal.card_bg,
+                lset_active ? pal.border_hi : pal.border,
+                lset_active ? col_rgba(255, 250, 236) : pal.accent, false, [this]() {
                     audio_.play(SoundCue::TabSwitch);
-                    updates_page_active_ = false;
-                    page_ = Page::Settings;
-                    settings_scroll_ = 0.0f;
+                    lang_popup_open_ = false;
+                    launcher_settings_open_ = !launcher_settings_open_;
                 });
-    if (has_vu1_badge) {
-        if (ID2D1SolidColorBrush *dot = solid_brush(rt, pal.accent)) {
-            rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(r_set.right - 9.0f, r_set.top + 9.0f), 4.5f, 4.5f), dot);
-        }
-    }
-    register_tooltip(r_set, has_vu1_badge
-        ? nocturne::i18n::tr("launcher.tooltip.nav_settings_vu1", "Settings & Maintenance (new captured VU1 battle effects ready to bake in Advanced).")
-        : nocturne::i18n::tr("launcher.tooltip.nav_settings", "Settings: Graphics, Post-FX, Gameplay & Launcher, and Advanced Maintenance."));
+    register_tooltip(r_set, nocturne::i18n::tr("launcher.lset.title", "Launcher Settings") + "\n" +
+        nocturne::i18n::tr("launcher.tooltip.launcher_settings", "Launcher Settings: Chimes, Startup behavior, Hide on Play, Hero Backdrop, Theme, and Updates."));
+    (void)has_vu1_badge;
 }
 
 }  // namespace launcher

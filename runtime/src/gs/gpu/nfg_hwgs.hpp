@@ -99,6 +99,33 @@ void reset_stats() noexcept;
 void report();
 std::string format_diagnostic_markdown();
 
+struct HudSnapshot {
+    bool enabled = false;
+    bool takeover = false;
+    bool active = false;
+    std::uint32_t scale = 1;
+    std::uint32_t msaa = 1;
+    std::uint32_t compiled_pipelines = 0;
+    std::uint32_t total_pipelines = 36;
+    std::uint64_t batches_total = 0;
+    std::uint64_t batches_hw = 0;
+    std::uint64_t batches_fallback = 0;
+    std::uint64_t shapes_total = 0;
+    std::uint64_t shapes_hw = 0;
+    double hw_eligible_pct = 0.0;
+    std::uint64_t passes = 0;
+    std::uint64_t draws = 0;
+    std::uint64_t verts = 0;
+    std::uint64_t loads = 0;
+    std::uint64_t stores = 0;
+    std::uint64_t displays = 0;
+    std::uint32_t target_count = 0;
+    double target_vram_mb = 0.0;
+    const char *top_fallback_reason = "none";
+    std::uint64_t top_fallback_count = 0;
+};
+HudSnapshot hud_snapshot();
+
 #if defined(PS2_GPU) && !defined(__EMSCRIPTEN__)
 struct Context {
     WGPUDevice device = nullptr;

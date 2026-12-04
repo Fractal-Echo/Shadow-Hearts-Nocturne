@@ -25,13 +25,13 @@ constexpr Command kMainCmds[kMainEntries] = {
 };
 constexpr const char *kMainKeys[kMainEntries] = {"F1", "Ctrl+Num", "Shift+Num", "", "F4", "F12", "", "", "", "", ""};
 
-// Settings > Graphics Tab (Beta toggle, Display, Resolution, Widescreen, FMV, 60 FPS, GPU Backend, HUD + Back = 26)
-constexpr int kGfxEntries = 26;
+// Settings > Graphics Tab (Beta toggle, Display, Resolution, Widescreen, FMV, 60 FPS, GPU Backend, NFG-HWGS, HUD + Back = 28)
+constexpr int kGfxEntries = 28;
 constexpr Command kGfxCmds[kGfxEntries] = {
     Command::experimental_beta,
     Command::gfx_preset, Command::scale_pow2, Command::scale_custom_begin, Command::adaptive_scale, Command::present_mode,
     Command::aspect, Command::true_widescreen, Command::fmv_keep_43, Command::fmv_upscale, Command::fmv_deblock, Command::fmv_sharpness, Command::fmv_split_preview, Command::gameplay_60fps, Command::hud_anchor, Command::fullscreen,
-    Command::gpu_adapter, Command::gpu_api, Command::gpu_submit, Command::gpu_binning,
+    Command::gpu_adapter, Command::gpu_api, Command::gpu_submit, Command::gpu_binning, Command::nfg_hwgs, Command::nfg_hwgs_msaa,
     Command::perf_hud, Command::ring_hud, Command::strict_ring, Command::title_perf, Command::reset_graphics, Command::none
 };
 
@@ -114,6 +114,8 @@ bool is_beta_command(Command c) {
     case Command::fmv_split_preview:
     case Command::gameplay_60fps:
     case Command::ssaa_downsample:
+    case Command::nfg_hwgs:
+    case Command::nfg_hwgs_msaa:
     case Command::scanlines:
     case Command::crt_mask:
     case Command::film_grain:
@@ -398,7 +400,7 @@ bool is_side_command(Command c) {
     case Command::experimental_beta:
     case Command::gfx_preset: case Command::scale_pow2: case Command::adaptive_scale: case Command::present_mode:
     case Command::look: case Command::sharp_2d: case Command::sharp_3d: case Command::anisotropy:
-    case Command::force_bilinear_3d: case Command::ssaa_downsample: case Command::fmv_keep_43: case Command::fmv_upscale: case Command::fmv_deblock: case Command::fmv_sharpness: case Command::fmv_split_preview: case Command::gameplay_60fps:
+    case Command::force_bilinear_3d: case Command::ssaa_downsample: case Command::nfg_hwgs: case Command::nfg_hwgs_msaa: case Command::fmv_keep_43: case Command::fmv_upscale: case Command::fmv_deblock: case Command::fmv_sharpness: case Command::fmv_split_preview: case Command::gameplay_60fps:
     case Command::fsr_upscale: case Command::cas_sharpen: case Command::aa_mode: case Command::lod_bias:
     case Command::aspect: case Command::true_widescreen: case Command::hud_anchor: case Command::brightness:
     case Command::contrast: case Command::saturation: case Command::color_temp: case Command::gamma: case Command::scanlines:
@@ -565,6 +567,19 @@ SettingRowInfo describe_setting_row(SettingsTab tab, int i, const Values &v, boo
             r.kind = WidgetKind::toggle;
             r.toggle_on = v.ssaa_downsample;
             r.help = nocturne::i18n::tr("launcher.settings.ssaa_downsample_tip", "[BETA] Uses a crisp 4x4 Lanczos-2 reconstruction kernel for true supersampled anti-aliasing with zero ghosting.");
+            return r;
+        case Command::nfg_hwgs:
+            r.label = "[BETA] " + nocturne::i18n::tr("launcher.settings.nfg_hwgs", "Hardware GS (NFG-HWGS)");
+            r.kind = WidgetKind::toggle;
+            r.toggle_on = v.nfg_hwgs;
+            r.value = v.nfg_hwgs ? "ON (next start)" : "OFF";
+            r.help = nocturne::i18n::tr("launcher.settings.nfg_hwgs_tip", "[BETA] Enables the standalone NFG-HWGS hardware PS2 GS rasterizer and live takeover (fallback to gs.wgsl for unsupported passes).");
+            return r;
+        case Command::nfg_hwgs_msaa:
+            r.label = "[BETA] " + nocturne::i18n::tr("launcher.settings.nfg_hwgs_msaa", "Hardware GS MSAA");
+            r.kind = WidgetKind::selector;
+            r.value = (v.nfg_hwgs_msaa == 4) ? "4x MSAA (next start)" : "1x (next start)";
+            r.help = nocturne::i18n::tr("launcher.settings.nfg_hwgs_msaa_tip", "[BETA] Selects multisample anti-aliasing (1x or 4x MSAA) for the NFG-HWGS hardware GS renderer (applies on next start).");
             return r;
         case Command::fmv_keep_43:
             r.label = "[BETA] " + nocturne::i18n::tr("launcher.settings.fmv_keep_43", "Keep FMVs in 4:3 Aspect");

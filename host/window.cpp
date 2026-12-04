@@ -244,6 +244,8 @@ std::atomic<bool> g_gameplay_60fps{false};  // [BETA] 60 FPS gameplay mode (From
 bool g_gameplay_60fps_was_on = false;       // Tracks whether SH3 frame divisor was modified so toggling OFF restores 2 (30 FPS)
 bool g_force_bilinear_3d = true;  // Force bilinear filtering on 3D triangles (default ON)
 bool g_ssaa_downsample = false;   // [BETA] Lanczos-2 SSAA super-res downsample (forced OFF when Beta OFF)
+bool g_nfg_hwgs = false;          // [BETA] Standalone NFG-HWGS hardware PS2 GS rasterizer takeover (next start)
+int g_nfg_hwgs_msaa = 1;          // [BETA] NFG-HWGS MSAA sample count: 1 or 4 (next start)
 std::string g_dc_badge;           // Non-empty when Covenant Director's Cut upgrade is detected
 int g_hud_anchor_mode = 0;   // 0 = Off (stock), 1 = Ultrawide Only (21:9/32:9), 2 = All Widescreen (16:10+)
 int g_anisotropy = 16;       // 1, 4, 8, 16 (default 16x for crisp 3D textures)
@@ -763,6 +765,8 @@ void load_keys() {
     g_gameplay_60fps.store(beta_on && (config.gameplay_60fps != 0), std::memory_order_relaxed);
     g_force_bilinear_3d = (config.force_bilinear_3d != 0);
     g_ssaa_downsample = beta_on && (config.ssaa_downsample != 0);
+    g_nfg_hwgs = beta_on && (config.nfg_hwgs != 0);
+    g_nfg_hwgs_msaa = (config.nfg_hwgs_msaa == 4) ? 4 : 1;
     g_autosave_on.store(config.autosave != 0, std::memory_order_relaxed);
     g_ssao = beta_on ? std::clamp(config.ssao, 0, 100) : 0;
     g_bloom = std::clamp(config.bloom, 0, 100);
@@ -1926,6 +1930,47 @@ debug_hud::Snapshot build_ps2_debug_hud_snapshot(int win_w, int win_h) {
         snap.right_sections.push_back(std::move(sec));
     }
 
+#ifdef PS2_GPU
+    // ---- RIGHT 1B: NFG-HWGS LIVE TELEMETRY (when NFG_HWGS=1) ----
+    if (const auto hwgs = ps2::gs::gpu::hwgs_hud_stats(); hwgs.enabled) {
+        debug_hud::Section sec;
+        sec.title = "NFG-HWGS [BETA]";
+        char buf[160];
+
+        std::snprintf(buf, sizeof(buf), "%s  •  %ux  •  MSAA %ux  •  %u/%u pipes",
+                      hwgs.takeover ? "Takeover" : "Shadow",
+                      hwgs.scale, hwgs.msaa, hwgs.compiled_pipelines, hwgs.total_pipelines);
+        sec.rows.push_back({"Mode / Pipes", buf, hwgs.active ? debug_hud::Tone::Good : debug_hud::Tone::Warn});
+
+        std::snprintf(buf, sizeof(buf), "%.1f%% HW  •  %llu/%llu batches  •  %llu shapes",
+                      hwgs.hw_eligible_pct,
+                      static_cast<unsigned long long>(hwgs.batches_hw),
+                      static_cast<unsigned long long>(hwgs.batches_total),
+                      static_cast<unsigned long long>(hwgs.shapes_hw));
+        sec.rows.push_back({"Routing", buf, hwgs.hw_eligible_pct >= 80.0 ? debug_hud::Tone::Good : debug_hud::Tone::Warn});
+
+        std::snprintf(buf, sizeof(buf), "%llu passes  •  %llu draws  •  %llu verts",
+                      static_cast<unsigned long long>(hwgs.passes),
+                      static_cast<unsigned long long>(hwgs.draws),
+                      static_cast<unsigned long long>(hwgs.verts));
+        sec.rows.push_back({"GPU Work", buf, debug_hud::Tone::Normal});
+
+        std::snprintf(buf, sizeof(buf), "loads %llu  •  stores %llu  •  disp %llu",
+                      static_cast<unsigned long long>(hwgs.loads),
+                      static_cast<unsigned long long>(hwgs.stores),
+                      static_cast<unsigned long long>(hwgs.displays));
+        const debug_hud::Tone sync_tone = (hwgs.stores > hwgs.passes && hwgs.passes > 0) ? debug_hud::Tone::Warn : debug_hud::Tone::Accent;
+        sec.rows.push_back({"VRAM Sync", buf, sync_tone});
+
+        std::snprintf(buf, sizeof(buf), "%u targets (~%.1f MB)  •  FB: %s (%llu)",
+                      hwgs.target_count, hwgs.target_vram_mb,
+                      hwgs.top_fallback_reason, static_cast<unsigned long long>(hwgs.top_fallback_count));
+        sec.rows.push_back({"Pool / Fallback", buf, debug_hud::Tone::Muted});
+
+        snap.right_sections.push_back(std::move(sec));
+    }
+#endif
+
     // ---- RIGHT 2: SESSION, MODS & CO-OP ----
     {
         debug_hud::Section sec;
@@ -2074,6 +2119,8 @@ void menu_paint(bool show_again) {
         v.anisotropy = g_anisotropy;
         v.force_bilinear_3d = g_force_bilinear_3d;
         v.ssaa_downsample = g_ssaa_downsample;
+        v.nfg_hwgs = g_nfg_hwgs;
+        v.nfg_hwgs_msaa = g_nfg_hwgs_msaa;
         v.fsr_upscale = g_fsr_upscale;
         v.cas_sharpen = g_cas_sharpen;
         v.aa_mode = g_aa_mode;
@@ -3572,6 +3619,7 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
         if (!next || g_fmv_upscale == 0) g_fmv_split_pos = 0;
         g_gameplay_60fps.store(next && (g_keys.gameplay_60fps != 0), std::memory_order_relaxed);
         g_ssaa_downsample = next && (g_keys.ssaa_downsample != 0);
+        g_nfg_hwgs = next && (g_keys.nfg_hwgs != 0);
         g_crt_mask = next ? std::clamp(g_keys.crt_mask, 0, 2) : 0;
         g_scanlines = next ? std::clamp(g_keys.scanlines, 0, 100) : 0;
         g_ssao = next ? std::clamp(g_keys.ssao, 0, 100) : 0;
@@ -3866,6 +3914,18 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
         apply_video_params();
         save_setting("ssaa_downsample", g_ssaa_downsample ? "on" : "off", "Lanczos-2 SSAA downsample");
         set_notice(std::string("[BETA] Lanczos-2 SSAA Downsampling: ") + (g_ssaa_downsample ? "ON" : "OFF"));
+        break;
+    case Command::nfg_hwgs:
+        g_nfg_hwgs = !g_nfg_hwgs;
+        g_keys.nfg_hwgs = g_nfg_hwgs ? 1 : 0;
+        save_setting("nfg_hwgs", g_nfg_hwgs ? "on" : "off", "Hardware GS (NFG-HWGS)");
+        set_notice(std::string("[BETA] Hardware GS (NFG-HWGS): ") + (g_nfg_hwgs ? "ON (next start)" : "OFF (next start)"));
+        break;
+    case Command::nfg_hwgs_msaa:
+        g_nfg_hwgs_msaa = (g_nfg_hwgs_msaa == 4) ? 1 : 4;
+        g_keys.nfg_hwgs_msaa = g_nfg_hwgs_msaa;
+        save_setting("nfg_hwgs_msaa", std::to_string(g_nfg_hwgs_msaa), "Hardware GS MSAA");
+        set_notice(std::string("[BETA] Hardware GS MSAA: ") + (g_nfg_hwgs_msaa == 4 ? "4x MSAA (next start)" : "1x (next start)"));
         break;
     case Command::hud_anchor: {
         static const char *const kWords[3] = {"off", "ultrawide", "on"};
@@ -4202,6 +4262,10 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
         g_keys.force_bilinear_3d = 1;
         g_ssaa_downsample = false;
         g_keys.ssaa_downsample = 0;
+        g_nfg_hwgs = false;
+        g_keys.nfg_hwgs = 0;
+        g_nfg_hwgs_msaa = 1;
+        g_keys.nfg_hwgs_msaa = 1;
         g_hud_anchor_mode = 0;
         g_anisotropy = 16;
         g_fsr_upscale = 0;
@@ -4254,6 +4318,8 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
             s = keymap::with_setting(s, "turbo_ring_pause", "off");
             s = keymap::with_setting(s, "force_bilinear_3d", "on");
             s = keymap::with_setting(s, "ssaa_downsample", "off");
+            s = keymap::with_setting(s, "nfg_hwgs", "off");
+            s = keymap::with_setting(s, "nfg_hwgs_msaa", "1");
             s = keymap::with_setting(s, "hud_anchor", "off");
             s = keymap::with_setting(s, "anisotropy", "16");
             s = keymap::with_setting(s, "fsr_upscale", "off");

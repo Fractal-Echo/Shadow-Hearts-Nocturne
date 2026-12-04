@@ -75,4 +75,30 @@ void set_fmv_frame(const std::uint32_t *rgba, std::uint32_t width, std::uint32_t
 // Structured Markdown GPU/GS + NFG-HWGS diagnostic block for in-game F1 Bug Snapshots.
 std::string format_diagnostic_markdown();
 
+// Lightweight NFG-HWGS live telemetry snapshot for the F10 performance profiler.
+struct HwgsHudStats {
+    bool enabled = false;
+    bool takeover = false;
+    bool active = false;
+    std::uint32_t scale = 1;
+    std::uint32_t msaa = 1;
+    std::uint32_t compiled_pipelines = 0;
+    std::uint32_t total_pipelines = 36;
+    std::uint64_t batches_total = 0;
+    std::uint64_t batches_hw = 0;
+    std::uint64_t shapes_hw = 0;
+    double hw_eligible_pct = 0.0;
+    std::uint64_t passes = 0;
+    std::uint64_t draws = 0;
+    std::uint64_t verts = 0;
+    std::uint64_t loads = 0;
+    std::uint64_t stores = 0;
+    std::uint64_t displays = 0;
+    std::uint32_t target_count = 0;
+    double target_vram_mb = 0.0;
+    const char *top_fallback_reason = "none";
+    std::uint64_t top_fallback_count = 0;
+};
+HwgsHudStats hwgs_hud_stats();
+
 }  // namespace ps2::gs::gpu

@@ -1162,6 +1162,11 @@
     "launcher.settings.low_latency_tip": "[BETA] 低遅延 / リングプロ: スワップチェーン遅延を1フレームに削減し、音声バッファ(20ms / 256サンプル)と入力間隔を縮めてリング精度を向上させます。",
     "launcher.settings.nfg_hwgs": "ハードウェアGS (NFG-HWGS)",
     "launcher.settings.nfg_hwgs_sub": "gs.wgslフォールバック付き実験的ハードウェアラスタライザ",
-    "launcher.settings.nfg_hwgs_tip": "[BETA] 独立型NFG-HWGSハードウェアPS2 GSラスタライザとライブテイクオーバーを有効にします（非対応パスはgs.wgslへフォールバック）。"
+    "launcher.settings.nfg_hwgs_tip": "[BETA] 独立型NFG-HWGSハードウェアPS2 GSラスタライザとライブテイクオーバーを有効にします（非対応パスはgs.wgslへフォールバック）。",
+    "launcher.settings.nfg_hwgs_msaa": "ハードウェアGS MSAA",
+    "launcher.settings.nfg_hwgs_msaa_tip": "[BETA] NFG-HWGSハードウェアGSのマルチサンプルアンチエイリアス（1xまたは4x MSAA）を選択します（次回起動時適用）。",
+    "launcher.home.game_settings": "ゲーム設定",
+    "launcher.home.game_settings_tip": "{0}の設定を開きます：グラフィック、解像度、レンダラ(NFG-HWGS)、ポストFX、オーディオ、操作、メンテナンス。",
+    "launcher.home.pill_gfx_tip": "クリックしてこのゲームのグラフィック・解像度・レンダラ設定を開きます。"
   }
 }

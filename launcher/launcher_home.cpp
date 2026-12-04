@@ -348,11 +348,28 @@ void LauncherApp::render_home(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pal
     }
     const bool is_ps1_home = (active_game_ == GameId::Koudelka);
     const bool pgxp_on = is_ps1_home && global_cfg_.experimental_beta && state_.settings.pgxp && state_.settings.renderer != 0;
-    const std::string api_lbl = is_ps1_home
+    const bool hwgs_on = !is_ps1_home && global_cfg_.experimental_beta && state_.settings.nfg_hwgs;
+    std::string api_lbl = is_ps1_home
         ? (state_.settings.renderer == 0 ? "Software CPU" : (pgxp_on ? "Direct3D 11 + PGXP" : "Direct3D 11"))
         : (state_.settings.gpu_api == "auto" ? "Auto (VK/DX12)" : (state_.settings.gpu_api == "vulkan" ? "Vulkan" : "Direct3D 12"));
+    if (hwgs_on) {
+        api_lbl += (state_.settings.nfg_hwgs_msaa == 4) ? " + NFG-HWGS 4x MSAA" : " + NFG-HWGS";
+    }
     const std::string home_fps_lbl = is_ps1_home ? "60 Hz NTSC" : "60 FPS";
-    px = pill(px, api_lbl + "  •  " + std::to_string(state_.settings.scale) + "x  •  " + home_fps_lbl, pal.accent);
+    const float api_pill_x0 = px;
+    px = pill(px, api_lbl + "  •  " + std::to_string(state_.settings.scale) + "x  •  " + home_fps_lbl,
+              hwgs_on ? col_rgba(146, 224, 198) : pal.accent);
+    {
+        const D2D1_RECT_F api_hit{api_pill_x0, y, px - 10.0f, y + 26.0f};
+        hits_.push_back({"home_pill_gfx", api_hit, [this]() {
+            audio_.play(SoundCue::TabSwitch);
+            updates_page_active_ = false;
+            page_ = Page::Settings;
+            settings_scroll_ = 0.0f;
+        }, nullptr, false});
+        register_tooltip(api_hit, nocturne::i18n::tr("launcher.home.pill_gfx_tip",
+            "Click to open this game's Graphics, Resolution, and Renderer settings."));
+    }
     px = pill(px, nocturne::i18n::tr_fmt("launcher.home.playtime", "Playtime: {0}",
               {format_playtime(static_cast<float>(state_.playtime.effective_total_seconds))}), pal.good);
     y += 48.0f;
@@ -420,6 +437,27 @@ void LauncherApp::render_home(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pal
                     with_a(pal.accent_crimson, 0.62f), pal.border_hi, col_rgba(255, 246, 224), false,
                     [this, cslot]() { launch_game(cslot); });
     }
+
+    const D2D1_RECT_F gset_r = place_action(158.0f, 44.0f);
+    const bool has_vu1_dot = (active_game_ != GameId::Koudelka && state_.vu1_cache.unbaked_count > 0);
+    draw_button(rt, "home_game_settings", gset_r,
+                "⚙ " + nocturne::i18n::tr("launcher.home.game_settings", "Game Settings"),
+                with_a(pal.accent, 0.18f), pal.accent, col_rgba(255, 248, 228), false, [this]() {
+                    audio_.play(SoundCue::TabSwitch);
+                    updates_page_active_ = false;
+                    page_ = Page::Settings;
+                    settings_scroll_ = 0.0f;
+                });
+    if (has_vu1_dot) {
+        if (ID2D1SolidColorBrush *dot = solid_brush(rt, pal.accent)) {
+            rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(gset_r.right - 9.0f, gset_r.top + 9.0f), 4.5f, 4.5f), dot);
+        }
+    }
+    register_tooltip(gset_r, has_vu1_dot
+        ? nocturne::i18n::tr("launcher.tooltip.nav_settings_vu1", "Settings & Maintenance (new captured VU1 battle effects ready to bake in Advanced).")
+        : nocturne::i18n::tr_fmt("launcher.home.game_settings_tip",
+            "Configure {0} settings: Graphics, Resolution, Renderer (NFG-HWGS), Post-FX, Audio, Controls & Maintenance.",
+            {std::string(prof.full_title)}));
 
     const D2D1_RECT_F mode_r = place_action(156.0f, 44.0f);
     draw_button(rt, "home_mode", mode_r,

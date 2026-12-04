@@ -928,6 +928,50 @@ std::string format_diagnostic_markdown() {
     return md.str();
 }
 
+HudSnapshot hud_snapshot() {
+    HudSnapshot out{};
+    out.enabled = enabled();
+    out.takeover = takeover_enabled();
+    out.active = active();
+    const Stats s = stats();
+    out.batches_total = s.batches_total;
+    out.batches_hw = s.batches_hw;
+    out.batches_fallback = s.batches_fallback;
+    out.shapes_total = s.shapes_total;
+    out.shapes_hw = s.shapes_hw_single + s.shapes_hw_twopass + s.shapes_hw_color_only;
+    out.hw_eligible_pct = s.shapes_total ? (100.0 * static_cast<double>(out.shapes_hw) / static_cast<double>(s.shapes_total)) : 0.0;
+    out.passes = s.hw_render_passes;
+    out.draws = s.hw_draw_calls;
+    out.verts = s.vertices_packed;
+    out.loads = s.sync_loads;
+    out.stores = s.sync_stores;
+    out.displays = s.hw_displays;
+    for (std::size_t i = 1; i < std::size(s.fallback_by_reason); ++i) {
+        if (s.fallback_by_reason[i] > out.top_fallback_count) {
+            out.top_fallback_count = s.fallback_by_reason[i];
+            out.top_fallback_reason = reason_name(static_cast<FallbackReason>(i));
+        }
+    }
+#if defined(PS2_GPU) && !defined(__EMSCRIPTEN__)
+    if (out.active) {
+        out.scale = g_gpu.scale;
+        out.msaa = g_gpu.msaa;
+        out.compiled_pipelines = compiled_pipeline_count();
+        out.total_pipelines = static_cast<std::uint32_t>(g_gpu.pipelines.size());
+        std::lock_guard<std::mutex> qlk(g_gpu.queue_mutex);
+        std::uint64_t bytes = 0;
+        for (const auto &t : g_gpu.targets) {
+            if (!t.color_tex) continue;
+            ++out.target_count;
+            const std::uint64_t px = static_cast<std::uint64_t>(t.w_px) * static_cast<std::uint64_t>(t.h_px);
+            bytes += px * 4ull + px * 4ull * g_gpu.msaa + (g_gpu.msaa > 1u ? px * 4ull * g_gpu.msaa : 0ull);
+        }
+        out.target_vram_mb = static_cast<double>(bytes) / (1024.0 * 1024.0);
+    }
+#endif
+    return out;
+}
+
 #if defined(PS2_GPU) && !defined(__EMSCRIPTEN__)
 bool init(const Context &ctx) {
     shutdown();

@@ -7408,6 +7408,33 @@ std::string format_diagnostic_markdown() {
     return md;
 }
 
+HwgsHudStats hwgs_hud_stats() {
+    const auto s = nfg_hwgs::hud_snapshot();
+    HwgsHudStats out{};
+    out.enabled = s.enabled;
+    out.takeover = s.takeover;
+    out.active = s.active;
+    out.scale = s.scale;
+    out.msaa = s.msaa;
+    out.compiled_pipelines = s.compiled_pipelines;
+    out.total_pipelines = s.total_pipelines;
+    out.batches_total = s.batches_total;
+    out.batches_hw = s.batches_hw;
+    out.shapes_hw = s.shapes_hw;
+    out.hw_eligible_pct = s.hw_eligible_pct;
+    out.passes = s.passes;
+    out.draws = s.draws;
+    out.verts = s.verts;
+    out.loads = s.loads;
+    out.stores = s.stores;
+    out.displays = s.displays;
+    out.target_count = s.target_count;
+    out.target_vram_mb = s.target_vram_mb;
+    out.top_fallback_reason = s.top_fallback_reason;
+    out.top_fallback_count = s.top_fallback_count;
+    return out;
+}
+
 namespace {
 struct AsyncGameShot {
     WGPUBuffer buffer = nullptr;

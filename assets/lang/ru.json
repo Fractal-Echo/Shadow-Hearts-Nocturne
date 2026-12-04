@@ -1162,6 +1162,11 @@
     "launcher.settings.low_latency_tip": "[BETA] Низкая задержка / Ring Pro: снижает буфер swapchain до 1 кадра, сжимает аудиобуфер (20 мс / 256 сэмплов) и уменьшает задержку ввода на Судейском Кольце.",
     "launcher.settings.nfg_hwgs": "Аппаратный GS (NFG-HWGS)",
     "launcher.settings.nfg_hwgs_sub": "Экспериментальный аппаратный растеризатор с откатом на gs.wgsl",
-    "launcher.settings.nfg_hwgs_tip": "[BETA] Включает автономный аппаратный растеризатор PS2 GS NFG-HWGS и прямой перехват (откат на gs.wgsl для неподдерживаемых проходов)."
+    "launcher.settings.nfg_hwgs_tip": "[BETA] Включает автономный аппаратный растеризатор PS2 GS NFG-HWGS и прямой перехват (откат на gs.wgsl для неподдерживаемых проходов).",
+    "launcher.settings.nfg_hwgs_msaa": "MSAA аппаратного GS",
+    "launcher.settings.nfg_hwgs_msaa_tip": "[BETA] Выбирает сглаживание MSAA (1x или 4x) для аппаратного рендерера NFG-HWGS (применяется при следующем запуске).",
+    "launcher.home.game_settings": "Настройки игры",
+    "launcher.home.game_settings_tip": "Настройки {0}: графика, разрешение, рендерер (NFG-HWGS), пост-эффекты, звук, управление и обслуживание.",
+    "launcher.home.pill_gfx_tip": "Нажмите, чтобы открыть настройки графики, разрешения и рендерера этой игры."
   }
 }
