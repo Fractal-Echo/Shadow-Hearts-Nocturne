@@ -2060,6 +2060,7 @@ void ensure_decoded_override_pool_live() {
     if (g_decoded) wgpuBufferRelease(g_decoded);
     WGPUBuffer make_buffer(std::uint64_t size, WGPUBufferUsage usage);
     g_decoded = make_buffer(decoded_words * 4, WGPUBufferUsage_Storage | WGPUBufferUsage_CopyDst);
+    if (nfg_hwgs::active()) nfg_hwgs::set_decoded_buffer(g_decoded);
     dec_reset();
     void rebuild_group();
     rebuild_group();
@@ -2475,7 +2476,7 @@ void flush_batch() {
         nfg_hwgs::record_batch(cls, prims);
         const std::uint32_t cmd_pos = static_cast<std::uint32_t>(g_commands.size());
         if (cls.route != nfg_hwgs::Route::PainterFallback &&
-            nfg_hwgs::enqueue_batch(cls, b.prims.data(), prims, b.setups.data(), setup_count, kSetupWords, b.fbp, b.fbw, b.fpsm, b.maxx, b.maxy, cmd_pos)) {
+            nfg_hwgs::enqueue_batch(cls, b.prims.data(), prims, b.setups.data(), setup_count, kSetupWords, b.fbp, b.fbw, b.fpsm, b.maxx, b.maxy, cmd_pos, b.zbp)) {
             reset_batch();
             return;
         }
@@ -2489,7 +2490,7 @@ void flush_batch() {
                 }
             }
         }
-        nfg_hwgs::on_painter_batch(cmd_pos, b.fbp, b.fbw, b.fpsm, z_clear);
+        nfg_hwgs::on_painter_batch(cmd_pos, b.fbp, b.fbw, b.fpsm, z_clear, b.zbp);
     }
     // The tile lists (tiles.cpp): which tiles every shape touches, and the table and lists the raster program reads. On a threaded run the helper builds them
     // while this thread goes on with the batch, and finish_tiles fills in what they are for (the numbers in the parameter record and the command) when they are
@@ -2869,8 +2870,10 @@ void finish_image_if_done() {
     // clear only the upper-byte plane so a co-located 24-bit framebuffer/Z-buffer stays marked as rendered on the low 24 bits.
     const std::uint32_t per_row = std::max<std::uint32_t>(1, im.dbw * 64 / pw), rows = im.rrw ? im.total / im.rrw : 0;
     if (!rows) return;
+    const Range wr = region(im.dbp, im.dbw, psm, static_cast<int>(im.dsax), static_cast<int>(im.dsay),
+                          static_cast<int>(im.dsax + im.rrw) - 1, static_cast<int>(im.dsay + rows) - 1);
     if (nfg_hwgs::active()) {
-        nfg_hwgs::on_vram_write(static_cast<std::uint32_t>(g_commands.size()), im.dbp, im.dpsm);
+        nfg_hwgs::on_vram_write(static_cast<std::uint32_t>(g_commands.size()), im.dbp, im.dpsm, false, wr.lo, wr.hi);
     }
     for (std::uint32_t py = im.dsay / ph; py <= (im.dsay + rows - 1) / ph; ++py)
         for (std::uint32_t px = im.dsax / pw; px <= (im.dsax + im.rrw - 1) / pw; ++px)
@@ -3193,6 +3196,7 @@ void submit(WGPUTextureView present_view = nullptr) {
     };
     if (g_commands.empty() && !present_view
         && !(g_live && hw::live_pending())
+        && !(nfg_hwgs::active() && nfg_hwgs::has_staged())
         ) {
         write_blit();
         return;
@@ -4992,7 +4996,7 @@ bool init(Mode m) {
         }
     }
     if (nfg_hwgs::enabled() && !g_live && !g_bench.configured) {
-        nfg_hwgs::Context nhc{g_device, g_queue, g_vram, g_tables, g_clut, g_scratch, g_scale, nfg_hwgs::requested_msaa()};
+        nfg_hwgs::Context nhc{g_device, g_queue, g_vram, g_tables, g_clut, g_scratch, g_decoded, g_scale, nfg_hwgs::requested_msaa(), g_sharp_2d, g_sharp_3d};
         nfg_hwgs::init(nhc);
     }
     g_mode = m;
@@ -5377,13 +5381,14 @@ void draw(const State &st, const Vertex *v, int count) {
     const std::size_t setups = b.setups.size() / kSetupWords;
     std::uint32_t local_setup[kSetupWords];
     const std::uint32_t *eff_setup = setup;
-    if (stream_dec_offset != 0xFFFFFFFFu) {
+    if (stream_dec_offset != 0xFFFFFFFFu || eff_scissor_x != setup[10]) {
         std::memcpy(local_setup, setup, sizeof local_setup);
-        local_setup[24] = stream_dec_offset;
+        if (stream_dec_offset != 0xFFFFFFFFu) local_setup[24] = stream_dec_offset;
+        local_setup[10] = eff_scissor_x;
         eff_setup = local_setup;
     }
     std::uint32_t setup_index;
-    if (setups && stream_dec_offset == 0xFFFFFFFFu && b.setup_serial == cache.serial && b.setups[(setups - 1) * kSetupWords + 24] == 0xFFFFFFFFu) {
+    if (setups && stream_dec_offset == 0xFFFFFFFFu && eff_scissor_x == setup[10] && b.setup_serial == cache.serial && b.setups[(setups - 1) * kSetupWords + 24] == 0xFFFFFFFFu) {
         // the setup words did not change since the shape that wrote the last entry (the cache is only rebuilt in the block at the top)
         setup_index = static_cast<std::uint32_t>(setups - 1);
     } else {
@@ -5486,10 +5491,14 @@ void local_copy(const State &s) {
     const std::uint64_t buf = s.bitbltbuf, pos = s.trxpos, reg = s.trxreg;
     const std::uint32_t w = static_cast<std::uint32_t>(reg) & 0xFFFu, h = static_cast<std::uint32_t>(reg >> 32) & 0xFFFu;
     if (!w || !h) return;
+    const std::uint32_t dst_psm = static_cast<std::uint32_t>(buf >> 56) & 0x3Fu;
+    const Range dst_pages = pages(static_cast<std::uint32_t>(buf >> 32) & 0x3FFFu, static_cast<std::uint32_t>(buf >> 48) & 0x3Fu, dst_psm,
+                                  static_cast<int>(pos >> 32) & 0x7FF, static_cast<int>(pos >> 48) & 0x7FF, (static_cast<int>(pos >> 32) & 0x7FF) + static_cast<int>(w) - 1,
+                                  (static_cast<int>(pos >> 48) & 0x7FF) + static_cast<int>(h) - 1);
     if (nfg_hwgs::active()) {
         const std::uint32_t cmd_pos = static_cast<std::uint32_t>(g_commands.size());
         nfg_hwgs::on_vram_read(cmd_pos);
-        nfg_hwgs::on_vram_write(cmd_pos, static_cast<std::uint32_t>(buf >> 32) & 0x3FFFu, static_cast<std::uint32_t>(buf >> 56) & 0x3Fu);
+        nfg_hwgs::on_vram_write(cmd_pos, static_cast<std::uint32_t>(buf >> 32) & 0x3FFFu, dst_psm, false, dst_pages.lo, dst_pages.hi);
     }
     if (g_live) {  // the copy reads the source rectangle and overwrites the destination rectangle
         const int sx = static_cast<int>(pos) & 0x7FF, sy = static_cast<int>(pos >> 16) & 0x7FF, dx = static_cast<int>(pos >> 32) & 0x7FF, dy = static_cast<int>(pos >> 48) & 0x7FF;
@@ -5506,10 +5515,6 @@ void local_copy(const State &s) {
                               (static_cast<int>(pos >> 48) & 0x7FF) + static_cast<int>(h) - 1, hwcache::kCopy);
     if (stat::g_on) stat::local_copy(static_cast<std::uint32_t>(buf >> 32) & 0x3FFFu, static_cast<std::uint32_t>(buf >> 48) & 0x3Fu, static_cast<std::uint32_t>(buf >> 56) & 0x3Fu,
                                      static_cast<int>(pos >> 32) & 0x7FF, static_cast<int>(pos >> 48) & 0x7FF, w, h);
-    const std::uint32_t dst_psm = static_cast<std::uint32_t>(buf >> 56) & 0x3Fu;
-    const Range dst_pages = pages(static_cast<std::uint32_t>(buf >> 32) & 0x3FFFu, static_cast<std::uint32_t>(buf >> 48) & 0x3Fu, dst_psm,
-                                  static_cast<int>(pos >> 32) & 0x7FF, static_cast<int>(pos >> 48) & 0x7FF, (static_cast<int>(pos >> 32) & 0x7FF) + static_cast<int>(w) - 1,
-                                  (static_cast<int>(pos >> 48) & 0x7FF) + static_cast<int>(h) - 1);
     mark_rendered(dst_pages, dst_psm);
     stream_invalidate_range(dst_pages);
     if (g_dec_on) stamp_pages(dst_pages, true, dst_psm);

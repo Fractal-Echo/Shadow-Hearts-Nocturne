@@ -42,7 +42,8 @@ struct HwgsVertex {
     float x = 0.0f, y = 0.0f, z = 0.0f;
     float s = 0.0f, t = 0.0f, q = 1.0f;
     float r = 0.0f, g = 0.0f, b = 0.0f, a = 0.0f;
-    float fog = 1.0f, pad = 0.0f;
+    float fog = 1.0f;
+    std::uint32_t dec = 0xFFFFFFFFu;
 };
 static_assert(sizeof(HwgsVertex) == 48, "HwgsVertex must stay 48 bytes for WebGPU vertex layout");
 
@@ -134,11 +135,16 @@ struct Context {
     WGPUBuffer tables = nullptr;
     WGPUBuffer clut = nullptr;
     WGPUBuffer scratch = nullptr;
+    WGPUBuffer decoded = nullptr;
     std::uint32_t scale = 1;
     std::uint32_t msaa = 1;
+    std::uint32_t sharp_2d = 1;
+    bool sharp_3d = false;
 };
 
 bool init(const Context &ctx);
+void set_decoded_buffer(WGPUBuffer decoded);
+bool has_staged() noexcept;
 std::uint32_t compiled_pipeline_count() noexcept;
 
 // Enqueues HW rasterization for a compatible batch. Returns true if NFG-HWGS took live
@@ -154,13 +160,14 @@ bool enqueue_batch(const Classification &cls,
                    std::uint32_t fpsm,
                    int maxx,
                    int maxy,
-                   std::uint32_t cmd_pos);
+                   std::uint32_t cmd_pos,
+                   std::uint32_t zbp = 0);
 
 // Synchronization hooks for takeover mode so gs.wgsl fallback passes, copies, uploads & readbacks
 // always see coherent VRAM without clobbering co-located PSM*H upper bits.
-void on_painter_batch(std::uint32_t cmd_pos, std::uint32_t fbp, std::uint32_t fbw, std::uint32_t fpsm, bool z_clear = false);
+void on_painter_batch(std::uint32_t cmd_pos, std::uint32_t fbp, std::uint32_t fbw, std::uint32_t fpsm, bool z_clear = false, std::uint32_t zbp = 0);
 void on_vram_read(std::uint32_t cmd_pos);
-void on_vram_write(std::uint32_t cmd_pos, std::uint32_t bp, std::uint32_t psm, bool invalidate_all = false);
+void on_vram_write(std::uint32_t cmd_pos, std::uint32_t bp, std::uint32_t psm, bool invalidate_all = false, std::uint64_t write_lo = 0, std::uint64_t write_hi = 0);
 
 // Direct display from resident NFG-HWGS target -> g_scratch (returns true if queued at cmd_pos).
 bool try_display(std::uint32_t cmd_pos,

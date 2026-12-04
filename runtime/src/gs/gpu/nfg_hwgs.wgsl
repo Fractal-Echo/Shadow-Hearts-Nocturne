@@ -14,10 +14,11 @@ struct HwgsParams {
     clamp0   : vec4<u32>,  // x = wms, y = wmt, z = minu|(maxu<<16), w = minv|(maxv<<16)
 };
 
-@group(0) @binding(0) var<storage, read> vram   : array<u32>;
-@group(0) @binding(1) var<storage, read> clut   : array<u32>;
-@group(0) @binding(2) var<uniform> params       : HwgsParams;
-@group(0) @binding(3) var<storage, read> tables : array<u32>;
+@group(0) @binding(0) var<storage, read> vram    : array<u32>;
+@group(0) @binding(1) var<storage, read> clut    : array<u32>;
+@group(0) @binding(2) var<uniform> params        : HwgsParams;
+@group(0) @binding(3) var<storage, read> tables  : array<u32>;
+@group(0) @binding(4) var<storage, read> decoded : array<u32>;
 
 const T_OFF32  : u32 = 0u;
 const T_OFFZ32 : u32 = 2048u;
@@ -31,13 +32,15 @@ struct VsIn {
     @location(1) stq   : vec3<f32>,
     @location(2) color : vec4<f32>,
     @location(3) fog   : f32,
+    @location(4) dec   : u32,
 };
 
 struct VsOut {
-    @builtin(position) pos : vec4<f32>,
-    @location(0) stq       : vec3<f32>,
-    @location(1) color     : vec4<f32>,
-    @location(2) fog       : f32,
+    @builtin(position) pos             : vec4<f32>,
+    @location(0) stq                   : vec3<f32>,
+    @location(1) color                 : vec4<f32>,
+    @location(2) fog                   : f32,
+    @location(3) @interpolate(flat) dec : u32,
 };
 
 @vertex
@@ -51,6 +54,7 @@ fn vs_main(in : VsIn) -> VsOut {
     out.stq = in.stq;
     out.color = in.color;
     out.fog = in.fog;
+    out.dec = in.dec;
     return out;
 }
 
@@ -165,16 +169,24 @@ fn wrap_coord(coord : i32, wm : u32, size : u32, min_c : u32, max_c : u32) -> u3
     return (u32(coord) & min_c) | max_c;
 }
 
-fn sample_texel_i(ux : i32, vy : i32) -> vec4<f32> {
-    let tw = 1u << min(params.tex0.w & 0xFu, 10u);
+fn sample_texel_i(ux : i32, vy : i32, dec : u32, k : u32) -> vec4<f32> {
+    let tw_log = min(params.tex0.w & 0xFu, 10u);
+    let tw = 1u << tw_log;
     let th = 1u << min((params.tex0.w >> 16u) & 0xFu, 10u);
     let tx = wrap_coord(ux, params.clamp0.x, tw, params.clamp0.z & 0x3FFu, params.clamp0.z >> 16u);
     let ty = wrap_coord(vy, params.clamp0.y, th, params.clamp0.w & 0x3FFu, params.clamp0.w >> 16u);
+    if (dec != 0xFFFFFFFFu) {
+        let dec_total = arrayLength(&decoded);
+        let dec_base = dec & 0x0FFFFFFFu;
+        let idx = dec_base + (ty << tw_log) + tx;
+        let raw = select(0u, decoded[min(idx, dec_total - 1u)], dec_total > 0u);
+        return unpack_rgba8(raw);
+    }
     let psm = params.tex0.z;
     let l = locate(psm, params.tex0.x, params.tex0.y, tx, ty);
     let vram_total = arrayLength(&vram);
     let scale_sq = max(u32(params.vp_scale.z), 1u);
-    let raw = select(0u, (vram[(l.word * scale_sq) % vram_total] >> l.shift) & l.mask, vram_total > 0u);
+    let raw = select(0u, (vram[(l.word * scale_sq + k) % vram_total] >> l.shift) & l.mask, vram_total > 0u);
     let clut_total = arrayLength(&clut);
 
     if ((psm == 0x13u || psm == 0x1Bu) && clut_total > 0u) {
@@ -210,21 +222,128 @@ fn sample_texel_i(ux : i32, vy : i32) -> vec4<f32> {
     return unpack_rgba8(raw);
 }
 
-fn sample_filtered(u_px : f32, v_px : f32, linear : bool) -> vec4<f32> {
-    if (!linear) {
-        return sample_texel_i(i32(floor(u_px)), i32(floor(v_px)));
+fn sample_sub(hx : i32, hy : i32, scale_i : i32) -> vec4<f32> {
+    let tx = select(hx / scale_i, (hx - scale_i + 1) / scale_i, hx < 0);
+    let ty = select(hy / scale_i, (hy - scale_i + 1) / scale_i, hy < 0);
+    let k = u32(hy - ty * scale_i) * u32(scale_i) + u32(hx - tx * scale_i);
+    return sample_texel_i(tx, ty, 0xFFFFFFFFu, k);
+}
+
+fn blend4_crisp_aa_f(c00 : vec4<f32>, c10 : vec4<f32>, c01 : vec4<f32>, c11 : vec4<f32>,
+                     fx : f32, fy : f32, sf : f32) -> vec4<f32> {
+    let a = vec4<f32>(c00.rgb * 255.0, c00.a * 128.0);
+    let b = vec4<f32>(c10.rgb * 255.0, c10.a * 128.0);
+    let c = vec4<f32>(c01.rgb * 255.0, c01.a * 128.0);
+    let d = vec4<f32>(c11.rgb * 255.0, c11.a * 128.0);
+    let gain = max(sf * 1.20, 2.0);
+    let sx = clamp((fx - 0.5) * gain + 0.5, 0.0, 1.0);
+    let sy = clamp((fy - 0.5) * gain + 0.5, 0.0, 1.0);
+    let hx = sx * sx * (3.0 - 2.0 * sx);
+    let hy = sy * sy * (3.0 - 2.0 * sy);
+    let axis_col = mix(mix(a, b, hx), mix(c, d, hx), hy);
+    let w = vec4<f32>(0.30, 0.59, 0.11, 1.50);
+    let d_main = dot(abs(a - d), w);
+    let d_anti = dot(abs(b - c), w);
+    let diff = abs(d_main - d_anti);
+    var res = axis_col;
+    if (diff > 12.0) {
+        let conf = clamp((diff - 12.0) / 36.0, 0.0, 1.0);
+        var diag_col = axis_col;
+        if (d_main < d_anti) {
+            let diag = fx - fy;
+            let along = clamp((fx + fy) * 0.5, 0.0, 1.0);
+            let mid = mix(a, d, along);
+            let et = clamp((abs(diag) - 0.5) * gain + 0.5, 0.0, 1.0);
+            let se = et * et * (3.0 - 2.0 * et);
+            diag_col = mix(mid, select(c, b, diag > 0.0), se);
+        } else {
+            let diag = (fx + fy) - 1.0;
+            let along = clamp((fx + (1.0 - fy)) * 0.5, 0.0, 1.0);
+            let mid = mix(c, b, along);
+            let et = clamp((abs(diag) - 0.5) * gain + 0.5, 0.0, 1.0);
+            let se = et * et * (3.0 - 2.0 * et);
+            diag_col = mix(mid, select(a, d, diag > 0.0), se);
+        }
+        res = mix(axis_col, diag_col, conf);
     }
+    return vec4<f32>(res.rgb / 255.0, res.a / 128.0);
+}
+
+fn sample_bilinear_base(u_px : f32, v_px : f32, dec : u32, sf : f32, sharp_2d : u32, sharp_3d : bool, fst : bool) -> vec4<f32> {
     let ux = u_px - 0.5;
     let vy = v_px - 0.5;
     let x0 = i32(floor(ux));
     let y0 = i32(floor(vy));
-    let fx = ux - f32(x0);
-    let fy = vy - f32(y0);
-    let c00 = sample_texel_i(x0, y0);
-    let c10 = sample_texel_i(x0 + 1, y0);
-    let c01 = sample_texel_i(x0, y0 + 1);
-    let c11 = sample_texel_i(x0 + 1, y0 + 1);
+    var fx = ux - f32(x0);
+    var fy = vy - f32(y0);
+    let c00 = sample_texel_i(x0, y0, dec, 0u);
+    let c10 = sample_texel_i(x0 + 1, y0, dec, 0u);
+    let c01 = sample_texel_i(x0, y0 + 1, dec, 0u);
+    let c11 = sample_texel_i(x0 + 1, y0 + 1, dec, 0u);
+    if (fst && sf > 1.5 && sharp_2d == 3u) {
+        return blend4_crisp_aa_f(c00, c10, c01, c11, fx, fy, sf);
+    }
+    if (fst && sf > 1.5 && sharp_2d > 0u) {
+        fx = clamp((fx - 0.5) * sf * 0.5 * f32(sharp_2d) + 0.5, 0.0, 1.0);
+        fy = clamp((fy - 0.5) * sf * 0.5 * f32(sharp_2d) + 0.5, 0.0, 1.0);
+    } else if (!fst && sf > 1.5 && sharp_3d) {
+        let gain = min(sf, 3.0);
+        let sx = clamp((fx - 0.5) * gain + 0.5, 0.0, 1.0);
+        let sy = clamp((fy - 0.5) * gain + 0.5, 0.0, 1.0);
+        fx = sx * sx * (3.0 - 2.0 * sx);
+        fy = sy * sy * (3.0 - 2.0 * sy);
+    }
     return mix(mix(c00, c10, fx), mix(c01, c11, fx), fy);
+}
+
+fn sample_filtered(u_px : f32, v_px : f32, linear : bool, dec : u32, upscaled : bool, fst : bool,
+                   sharp_2d : u32, sharp_3d : bool, aniso_max : u32,
+                   duv_dx : vec2<f32>, duv_dy : vec2<f32>) -> vec4<f32> {
+    let scale_i = i32(round(sqrt(max(params.vp_scale.z, 1.0))));
+    let sf = f32(scale_i);
+    let shift = select(0.0, 0.5 - 0.5 / sf, fst && linear && scale_i > 1);
+    let su = u_px - shift;
+    let sv = v_px - shift;
+    if (upscaled && scale_i > 1 && dec == 0xFFFFFFFFu) {
+        if (!linear) {
+            return sample_sub(i32(floor(su * sf)), i32(floor(sv * sf)), scale_i);
+        }
+        let us = su * sf - 0.5;
+        let vs = sv * sf - 0.5;
+        let x0 = i32(floor(us));
+        let y0 = i32(floor(vs));
+        let fx = us - f32(x0);
+        let fy = vs - f32(y0);
+        let c00 = sample_sub(x0, y0, scale_i);
+        let c10 = sample_sub(x0 + 1, y0, scale_i);
+        let c01 = sample_sub(x0, y0 + 1, scale_i);
+        let c11 = sample_sub(x0 + 1, y0 + 1, scale_i);
+        return mix(mix(c00, c10, fx), mix(c01, c11, fx), fy);
+    }
+    if (!linear) {
+        return sample_texel_i(i32(floor(su)), i32(floor(sv)), dec, 0u);
+    }
+    if (aniso_max > 1u && !fst) {
+        let lx = length(duv_dx);
+        let ly = length(duv_dy);
+        let major_len = max(lx, ly);
+        let minor_len = min(lx, ly);
+        let ratio = major_len / max(minor_len, 1e-4);
+        if (major_len > 1.05 && major_len < 1e5 && minor_len < 1e5 && ratio > 1.25) {
+            let major_vec = select(duv_dy, duv_dx, lx >= ly);
+            let taps = clamp(u32(ceil(ratio)), 2u, aniso_max);
+            let span = min(major_len, f32(taps));
+            let step_uv = major_vec * (span / (major_len * f32(taps)));
+            let start_uv = vec2<f32>(su, sv) - step_uv * (0.5 * f32(taps - 1u));
+            var acc = vec4<f32>(0.0);
+            for (var tap = 0u; tap < taps; tap = tap + 1u) {
+                let p_uv = start_uv + step_uv * f32(tap);
+                acc = acc + sample_bilinear_base(p_uv.x, p_uv.y, dec, sf, sharp_2d, sharp_3d, false);
+            }
+            return acc / f32(taps);
+        }
+    }
+    return sample_bilinear_base(su, sv, dec, sf, sharp_2d, sharp_3d, fst);
 }
 
 fn eval_alpha_test(alpha_byte : u32) -> bool {
@@ -248,42 +367,77 @@ fn fs_main(in : VsOut) -> @location(0) vec4<f32> {
     let fst = (flags0 & 2u) != 0u;
     let tcc = (flags0 & 4u) != 0u;
     let linear = (flags0 & 8u) != 0u;
+    let upscaled = (flags0 & 64u) != 0u;
+    let sharp_2d = (flags0 >> 7u) & 3u;
+    let sharp_3d = ((flags0 >> 9u) & 1u) != 0u;
+    let aniso_max = (flags0 >> 10u) & 31u;
 
-    var col = in.color;
+    let tw = f32(1u << min(params.tex0.w & 0xFu, 10u));
+    let th = f32(1u << min((params.tex0.w >> 16u) & 0xFu, 10u));
+    let q_val = select(in.stq.z, 1.0, in.stq.z == 0.0);
+    let inv_q = 1.0 / q_val;
+    let u_px = select(in.stq.x * inv_q * tw, in.stq.x * 0.0625, fst);
+    let v_px = select(in.stq.y * inv_q * th, in.stq.y * 0.0625, fst);
+    let duv_dx = vec2<f32>(dpdx(u_px), dpdx(v_px));
+    let duv_dy = vec2<f32>(dpdy(u_px), dpdy(v_px));
+
+    var r = i32(clamp(round(in.color.r * 255.0), 0.0, 255.0));
+    var g = i32(clamp(round(in.color.g * 255.0), 0.0, 255.0));
+    var b = i32(clamp(round(in.color.b * 255.0), 0.0, 255.0));
+    var a = i32(clamp(round(in.color.a * 128.0), 0.0, 255.0));
     if (tme) {
-        let tw = f32(1u << min(params.tex0.w & 0xFu, 10u));
-        let th = f32(1u << min((params.tex0.w >> 16u) & 0xFu, 10u));
-        var u_px = 0.0;
-        var v_px = 0.0;
-        if (fst) {
-            // GS 10.4 fixed-point U/V passed as floats in rec[15..16]
-            u_px = in.stq.x * 0.0625;
-            v_px = in.stq.y * 0.0625;
-        } else {
-            let inv_q = 1.0 / max(in.stq.z, 1e-6);
-            u_px = in.stq.x * inv_q * tw;
-            v_px = in.stq.y * inv_q * th;
-        }
-        let tex = sample_filtered(u_px, v_px, linear);
+        let tex = sample_filtered(u_px, v_px, linear, in.dec, upscaled, fst, sharp_2d, sharp_3d, aniso_max, duv_dx, duv_dy);
+        let tr = i32(clamp(round(tex.r * 255.0), 0.0, 255.0));
+        let tg = i32(clamp(round(tex.g * 255.0), 0.0, 255.0));
+        let tb = i32(clamp(round(tex.b * 255.0), 0.0, 255.0));
+        let ta = i32(clamp(round(tex.a * 128.0), 0.0, 255.0));
         let tfx = params.cfg1.x;
         if (tfx == 0u) {
             // MODULATE
-            let rgb = min(tex.rgb * in.color.rgb * (255.0 / 128.0), vec3<f32>(1.0));
-            let a = select(in.color.a, min(tex.a * in.color.a, 2.0), tcc);
-            col = vec4<f32>(rgb, a);
+            r = clamp((tr * r) >> 7u, 0, 255);
+            g = clamp((tg * g) >> 7u, 0, 255);
+            b = clamp((tb * b) >> 7u, 0, 255);
+            if (tcc) {
+                a = clamp((ta * a) >> 7u, 0, 255);
+            }
         } else if (tfx == 1u) {
             // DECAL
-            col = vec4<f32>(tex.rgb, select(in.color.a, tex.a, tcc));
+            r = tr;
+            g = tg;
+            b = tb;
+            if (tcc) {
+                a = ta;
+            }
+        } else if (tfx == 2u) {
+            // HIGHLIGHT
+            r = clamp(((tr * r) >> 7u) + a, 0, 255);
+            g = clamp(((tg * g) >> 7u) + a, 0, 255);
+            b = clamp(((tb * b) >> 7u) + a, 0, 255);
+            if (tcc) {
+                a = clamp(ta + a, 0, 255);
+            }
         } else {
-            // HIGHLIGHT / HIGHLIGHT2
-            let fa = in.color.a * (128.0 / 255.0);
-            let rgb = min(tex.rgb * in.color.rgb * (255.0 / 128.0) + vec3<f32>(fa), vec3<f32>(1.0));
-            let a = select(tex.a, min(tex.a + in.color.a, 2.0), tfx == 2u);
-            col = vec4<f32>(rgb, select(in.color.a, a, tcc));
+            // HIGHLIGHT2
+            r = clamp(((tr * r) >> 7u) + a, 0, 255);
+            g = clamp(((tg * g) >> 7u) + a, 0, 255);
+            b = clamp(((tb * b) >> 7u) + a, 0, 255);
+            if (tcc) {
+                a = ta;
+            }
         }
     }
 
-    let alpha_u8 = u32(clamp(round(col.a * 128.0), 0.0, 255.0));
+    if (params.cfg1.y != 0u) {
+        let f = i32(clamp(round(in.fog * 255.0), 0.0, 255.0));
+        let fr = i32(params.cfg1.z & 0xFFu);
+        let fg = i32((params.cfg1.z >> 8u) & 0xFFu);
+        let fb = i32((params.cfg1.z >> 16u) & 0xFFu);
+        r = (f * r + (255 - f) * fr) >> 8u;
+        g = (f * g + (255 - f) * fg) >> 8u;
+        b = (f * b + (255 - f) * fb) >> 8u;
+    }
+
+    let alpha_u8 = u32(clamp(a, 0, 255));
     let apass = eval_alpha_test(alpha_u8);
     if (params.cfg0.x == 0u || params.cfg0.x == 1u) {
         if (!apass) { discard; }
@@ -291,16 +445,15 @@ fn fs_main(in : VsOut) -> @location(0) vec4<f32> {
         if (apass) { discard; }
     }
 
-    if (params.cfg1.y != 0u) {
-        let fog_col = vec3<f32>(
-            f32(params.cfg1.z & 0xFFu) / 255.0,
-            f32((params.cfg1.z >> 8u) & 0xFFu) / 255.0,
-            f32((params.cfg1.z >> 16u) & 0xFFu) / 255.0
-        );
-        let f = clamp(in.fog, 0.0, 1.0);
-        col = vec4<f32>(mix(fog_col, col.rgb, f), col.a);
+    var out_a_i = a & 0xFF;
+    if ((flags0 & 32u) != 0u) {
+        out_a_i = out_a_i | 0x80;
     }
-
-    let out_a = select(col.a, params.vp_scale.w, (flags0 & 16u) != 0u);
-    return vec4<f32>(clamp(col.rgb, vec3<f32>(0.0), vec3<f32>(1.0)), clamp(out_a, 0.0, 1.0));
+    let out_a = select(f32(out_a_i) / 128.0, params.vp_scale.w, (flags0 & 16u) != 0u);
+    return vec4<f32>(
+        f32(clamp(r, 0, 255)) / 255.0,
+        f32(clamp(g, 0, 255)) / 255.0,
+        f32(clamp(b, 0, 255)) / 255.0,
+        clamp(out_a, 0.0, 1.0)
+    );
 }

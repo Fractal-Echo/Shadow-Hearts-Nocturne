@@ -47,7 +47,7 @@ fn hwgs_store_color(@builtin(global_invocation_id) gid : vec3<u32>) {
     let r = u32(clamp(round(c.r * 255.0), 0.0, 255.0));
     let g = u32(clamp(round(c.g * 255.0), 0.0, 255.0));
     let b = u32(clamp(round(c.b * 255.0), 0.0, 255.0));
-    let a = u32(clamp(round(c.a * 255.0), 0.0, 255.0));
+    let a = u32(clamp(round(c.a * 128.0), 0.0, 128.0));
     let packed = r | (g << 8u) | (b << 16u) | (a << 24u);
     let slot = w_idx % total;
     if (sync_p.p0.z == 0x01u) {

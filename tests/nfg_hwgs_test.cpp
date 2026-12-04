@@ -41,6 +41,7 @@ std::array<std::uint32_t, 40> make_setup(std::uint32_t fpsm = 0x01u,
     w[4] = fbmsk;
     w[7] = (atst & 7u) | ((afail & 3u) << 4) | ((alpha_word & 0xFFu) << 12) | ((scanmsk & 3u) << 28);
     w[14] = tpsm;
+    w[24] = 0xFFFFFFFFu;
     return w;
 }
 
@@ -106,6 +107,29 @@ int main() {
 
         const auto w_zbonly = make_setup(0x01u, 0x13u, true, true, 0x44u, true, 5u, /*ZB_ONLY*/2u);
         check(classify_setup(w_zbonly.data(), 0u, false).reason == FallbackReason::AlphaFailZbOnly, "ZB_ONLY falls back");
+
+        // (Cd - Cs) * C + Cd (a=1,b=0,d=2 => 0x81) is not representable on fixed HW blend; must fall back
+        const auto w_inv_sub = make_setup(0x00u, 0x13u, true, true, 0x81u, false);
+        check(classify_setup(w_inv_sub.data(), 0u, false).reason == FallbackReason::Blend, "Cd-Cs blend falls back");
+
+        // (0 - Cd) * C + Cd (a=2,b=1,d=1 => 0x46) is (1 - C) * Cd; stays HW
+        const auto w_fade = make_setup(0x00u, 0x13u, true, true, 0x46u, false);
+        check(classify_setup(w_fade.data(), 0u, false).route == Route::HwSinglePass, "(1-C)*Cd blend routes HW");
+
+        // PABE + ABE must fall back
+        auto w_pabe = make_setup(0x00u, 0x13u, true, true, 0x44u, false);
+        w_pabe[0] |= 1024u;
+        check(classify_setup(w_pabe.data(), 0u, false).reason == FallbackReason::Blend, "PABE+ABE falls back");
+
+        // FIX > 128 with c=2 (0x64 => a=0,b=1,c=2,d=1) must fall back
+        auto w_fix_over = make_setup(0x00u, 0x13u, true, true, 0x64u, false);
+        w_fix_over[9] = 160u;
+        check(classify_setup(w_fix_over.data(), 0u, false).reason == FallbackReason::Blend, "FIX>128 blend falls back");
+
+        // HD texture pack override (setup[24] != -1 and bits 28..30 > 0) must fall back cleanly
+        auto w_hd = make_setup(0x00u, 0x00u, true, false, 0x44u, false);
+        w_hd[24] = (2u << 28u);
+        check(classify_setup(w_hd.data(), 0u, false).reason == FallbackReason::Format, "HD texture pack falls back");
     }
 
     // 7. Stats aggregation check
@@ -151,7 +175,7 @@ int main() {
         prims[off + 4] = f2bits(100.0f); prims[off + 5] = f2bits(200.0f);
         prims[off + 6] = f2bits(64.0f);  prims[off + 7] = f2bits(32.0f);
         prims[off + 13] = 0x80FFFFFFu;  // sprite color from v1
-        prims[off + 15] = f2bits(0.0f);  prims[off + 16] = f2bits(0.0f);  prims[off + 17] = f2bits(1.0f);
+        prims[off + 15] = f2bits(0.0f);  prims[off + 16] = f2bits(0.0f);  prims[off + 17] = f2bits(0.25f);
         prims[off + 18] = f2bits(64.0f); prims[off + 19] = f2bits(32.0f); prims[off + 20] = f2bits(1.0f);
         prims[off + 24] = 0x00800000u;
 
@@ -161,7 +185,16 @@ int main() {
         check(verts[0].x == 10.0f && verts[0].y == 20.0f && verts[0].z > 0.999f, "Triangle v0 xy/z matches");
         check(verts[0].r > 0.99f && verts[0].a > 0.99f && verts[0].fog == 0.0f, "Triangle v0 color/fog matches");
         check(verts[3].x == 100.0f && verts[4].x == 164.0f && verts[5].y == 232.0f, "Sprite corners unpack cleanly");
-        check(verts[8].s == 0.0f && verts[8].t == 32.0f, "Sprite UV interpolates across quad corners");
+        check(verts[8].s == 0.0f && verts[8].t == 32.0f && verts[3].q == 1.0f && verts[8].q == 1.0f,
+              "Sprite UV/Q uses q1 across all corners");
+        check(verts[0].dec == 0xFFFFFFFFu && verts[3].dec == 0xFFFFFFFFu, "Default dec is 0xFFFFFFFF");
+
+        auto st_dec = make_setup();
+        st_dec[24] = 0xA00100u;
+        std::vector<HwgsVertex> verts_dec;
+        unpack_batch_vertices(prims.data(), 2u, st_dec.data(), 40u, verts_dec);
+        check(verts_dec.size() == 9u && verts_dec[0].dec == 0xA00100u && verts_dec[8].dec == 0xA00100u,
+              "Non-default setup[24] dec offset propagates to triangle and sprite vertices");
     }
 
     // 9. Diagnostic Markdown serializer for in-game F1 Bug Snapshots
