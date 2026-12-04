@@ -417,16 +417,21 @@ void test_wave4_hot_cache_and_fast_load_div() {
     check_eq("Second read hits hot RAM cache after file deletion", sys.cdrom.read_sector_user2048(1, 20u, sec) ? 1u : 0u, 1u);
     check_eq("Hot RAM cache byte payload matches", sec[1024], 0x42u);
 
-    // 2) Fast-load divisor setter clamps cleanly to [1..24]
+    // 2) Default fast_load_divisor is 12 (24x) and setter clamps cleanly to [1..24]
+    check_eq("fast_load_divisor defaults to 12", sys.cdrom.fast_load_divisor(), 12u);
     sys.cdrom.set_fast_load_divisor(12u);
     check_eq("fast_load_divisor stores 12", sys.cdrom.fast_load_divisor(), 12u);
     sys.cdrom.set_fast_load_divisor(99u);
     check_eq("fast_load_divisor clamps upper bound to 24", sys.cdrom.fast_load_divisor(), 24u);
     sys.cdrom.set_fast_load_divisor(0u);
     check_eq("fast_load_divisor clamps lower bound to 1", sys.cdrom.fast_load_divisor(), 1u);
-    sys.cdrom.set_fast_load_divisor(8u);
+    sys.cdrom.set_fast_load_divisor(12u);
 
-    // 3) is_realtime_stream_active() tracks active .STR streaming and clears on Pause
+    // 3) is_realtime_stream_active() tracks active .STR streaming and clears on Pause;
+    //    form1_sectors_delivered() counts Form1 sectors ONLY (never .STR), and 24x fast_loading
+    //    never accelerates .STR sector cadence.
+    sys.cdrom.set_fast_loading(true);
+    const std::uint64_t f1_before_str = sys.cdrom.form1_sectors_delivered();
     check_eq("Realtime stream initially inactive", sys.cdrom.is_realtime_stream_active() ? 1u : 0u, 0u);
     std::uint8_t m = 0, s = 0, f = 0;
     psx::Cdrom::lba_to_msf(30u, m, s, f);
@@ -445,12 +450,37 @@ void test_wave4_hot_cache_and_fast_load_div() {
     (void)sys.cdrom.read_reg(1);
     sys.cdrom.write_reg(sys, 0, 1); sys.cdrom.write_reg(sys, 3, 0x1Fu);
     check_eq("Realtime stream active during .STR", sys.cdrom.is_realtime_stream_active() ? 1u : 0u, 1u);
+    check_eq("form1_sectors_delivered unchanged during .STR",
+             static_cast<std::uint32_t>(sys.cdrom.form1_sectors_delivered() - f1_before_str), 0u);
 
     sys.cdrom.write_reg(sys, 0, 0);
     sys.cdrom.write_reg(sys, 1, 0x09u);  // Pause
     sys.cdrom.tick(sys, 20000u);
-    sys.cdrom.write_reg(sys, 0, 1); sys.cdrom.write_reg(sys, 3, 0x1Fu);
+    (void)sys.cdrom.read_reg(1);
+    sys.cdrom.write_reg(sys, 0, 1); sys.cdrom.write_reg(sys, 3, 0x1Fu);  // Ack Pause IRQ3
+    sys.cdrom.tick(sys, 40000u);
+    (void)sys.cdrom.read_reg(1);
+    sys.cdrom.write_reg(sys, 0, 1); sys.cdrom.write_reg(sys, 3, 0x1Fu);  // Ack Pause IRQ2
     check_eq("Realtime stream inactive after Pause", sys.cdrom.is_realtime_stream_active() ? 1u : 0u, 0u);
+
+    // Reading non-AV Form1 LBA 20 increments form1_sectors_delivered() rapidly under fast_loading
+    const std::uint64_t f1_before = sys.cdrom.form1_sectors_delivered();
+    psx::Cdrom::lba_to_msf(20u, m, s, f);
+    sys.cdrom.write_reg(sys, 0, 0);
+    sys.cdrom.write_reg(sys, 2, m);
+    sys.cdrom.write_reg(sys, 2, s);
+    sys.cdrom.write_reg(sys, 2, f);
+    sys.cdrom.write_reg(sys, 1, 0x02u);  // Setloc(20)
+    sys.cdrom.tick(sys, 5000u);
+    sys.cdrom.write_reg(sys, 0, 1); sys.cdrom.write_reg(sys, 3, 0x1Fu);
+    sys.cdrom.write_reg(sys, 0, 0);
+    sys.cdrom.write_reg(sys, 1, 0x06u);  // ReadN
+    sys.cdrom.tick(sys, 5000u);
+    sys.cdrom.write_reg(sys, 0, 1); sys.cdrom.write_reg(sys, 3, 0x1Fu);
+    check_eq("is_fast_data_reading active on Form1", sys.cdrom.is_fast_data_reading() ? 1u : 0u, 1u);
+    sys.cdrom.tick(sys, 40000u);         // 24x Form1 = 37,632 cyc < 40,000 cyc (stock is 451,584 cyc)
+    check_eq("form1_sectors_delivered incremented at 24x",
+             static_cast<std::uint32_t>(sys.cdrom.form1_sectors_delivered() - f1_before), 1u);
 
     fs::remove_all(tmp_root, ec);
 }

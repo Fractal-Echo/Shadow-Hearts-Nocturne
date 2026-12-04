@@ -1537,7 +1537,7 @@ int main(int argc, char **argv) {
                 sys.cdrom.set_fast_loading(cfg.fast_disc != 0);
                 keys_text = keymap::with_setting(keys_text, "fast_disc", cfg.fast_disc ? "on" : "off");
                 persist_keys();
-                show_toast(cfg.fast_disc ? "Fast Disc Loading (16x Data): ON" : "Fast Disc Loading: OFF (1x/2x PS1)");
+                show_toast(cfg.fast_disc ? "Fast Disc Loading (24x Data): ON" : "Fast Disc Loading: OFF (1x/2x PS1)");
             } else if (row == 2) {
                 cfg.experimental_beta = cfg.experimental_beta ? 0 : 1;
                 const bool now_beta = (cfg.experimental_beta != 0);
@@ -1582,6 +1582,11 @@ int main(int argc, char **argv) {
                 show_toast(vex.kdl_pad_modern
                     ? "[BETA] Gamepad Layout: Modernized (A/Cross = Confirm)"
                     : "Gamepad Layout: Classic PS1");
+            } else if (beta_on && row == 6) {
+                cfg.turbo_loads = cfg.turbo_loads ? 0 : 1;
+                keys_text = keymap::with_setting(keys_text, "turbo_loads", cfg.turbo_loads ? "on" : "off");
+                persist_keys();
+                show_toast(cfg.turbo_loads ? "[BETA] Turbo Load Screens: ON" : "[BETA] Turbo Load Screens: OFF");
             }
         } else if (tab == 6) {  // GAMEPLAY MODS & PER-MOD SETTINGS
             if (mod_settings_idx >= 0 && mod_settings_idx < static_cast<int>(kdl_installed_mods.size())) {
@@ -1873,6 +1878,7 @@ int main(int argc, char **argv) {
         v.active_disc = std::clamp(sys.cdrom.active_disc() - 1, 0, 3);
         v.disc_count = 4;
         v.turbo_speed = cfg.turbo_speed;
+        v.turbo_loads = (cfg.turbo_loads != 0);
         v.ps1_pad_modern = vex.kdl_pad_modern;
         v.coop_active = coop_session.active();
         v.coop_is_host = coop_session.is_host();
@@ -2257,6 +2263,7 @@ int main(int argc, char **argv) {
             break;
         case C::reset_graphics:
             cfg.experimental_beta = 0;
+            cfg.turbo_loads = 0;
             cfg.brightness = 0; cfg.contrast = 100; cfg.scanlines = 0;
             cfg.anisotropy = 16; cfg.dedither = 1;
             cfg.visual_preset = 0; cfg.fsr_upscale = 0; cfg.cas_sharpen = 0; cfg.aa_mode = 0;
@@ -2275,6 +2282,7 @@ int main(int argc, char **argv) {
             gpu.visual_preset = 0;
             gpu.fsr_upscale = false; gpu.cas_sharpening = false; gpu.fxaa = false;
             keys_text = keymap::with_setting(keys_text, "experimental_beta", "off");
+            keys_text = keymap::with_setting(keys_text, "turbo_loads", "off");
             keys_text = keymap::with_setting(keys_text, "filter_3d", "sharp");
             keys_text = keymap::with_setting(keys_text, "anisotropy", "16");
             keys_text = keymap::with_setting(keys_text, "dedither", "on");
@@ -2376,6 +2384,7 @@ int main(int argc, char **argv) {
         case C::switch_disc:   step_menu_item(5, 0, dir); break;
         case C::fast_disc:     step_menu_item(5, 1, dir); break;
         case C::turbo_speed:   step_menu_item(5, 4, dir); break;
+        case C::turbo_loads:   step_menu_item(5, 6, dir); break;
         case C::ps1_pad_modern:step_menu_item(5, 5, dir); break;
         case C::ps1_flush_memcard: activate_menu_item(2, 5); break;
         case C::coop_pass_control:
@@ -3083,7 +3092,21 @@ int main(int argc, char **argv) {
 
         const bool pad_turbo = nocturne::hotkeys::pad_chord_active(g_psx_raw_pad_mask, vex.hotkeys.ffw_hold_pad);
         const bool turbo_active = (cfg.experimental_beta != 0) && !coop_session.active() && !menu_open && !photo_mode && (kb[SDL_SCANCODE_TAB] || turbo_toggle || pad_turbo);
-        turbo_audio_active = turbo_active;
+        static std::uint64_t prev_form1_sectors = 0;
+        static int load_boost_frames = 0;
+        const std::uint64_t cur_form1_sectors = sys.cdrom.form1_sectors_delivered();
+        const std::uint64_t form1_delta = (cur_form1_sectors >= prev_form1_sectors) ? (cur_form1_sectors - prev_form1_sectors) : 0;
+        prev_form1_sectors = cur_form1_sectors;
+        const bool rt_stream = sys.cdrom.is_realtime_stream_active() || gpu.is_24bit;
+        if (cfg.experimental_beta != 0 && cfg.turbo_loads != 0 && !coop_session.active() && !menu_open && !photo_mode && !rt_stream) {
+            if (form1_delta >= 2u || sys.cdrom.is_fast_data_reading()) load_boost_frames = 4;
+            else if (load_boost_frames > 0) --load_boost_frames;
+        } else {
+            load_boost_frames = 0;
+        }
+        const bool load_turbo_active = !turbo_active && (load_boost_frames > 0);
+        const bool any_turbo_active = turbo_active || load_turbo_active;
+        turbo_audio_active = any_turbo_active;
         const int turbo_mul = (cfg.turbo_speed <= 0) ? 4 : (cfg.turbo_speed == 15 ? 15 : std::clamp(cfg.turbo_speed, 2, 4));
 
         if (photo_mode && !menu_open) {
@@ -3152,6 +3175,8 @@ int main(int argc, char **argv) {
                 } else {
                     steps = turbo_mul;  // 2x, 3x, 4x, or Max (skips non-displayed presents automatically!)
                 }
+            } else if (load_turbo_active) {
+                steps = 4;  // Fast-forward non-AV Form1 load frames safely while updating audio queue cleanly
             }
             for (int s = 0; s < steps && !sys.cpu.halted; ++s) {
                 suppress_catchup_audio = did_coop_catchup && (s + 1 < steps);
@@ -3905,7 +3930,7 @@ int main(int argc, char **argv) {
         if (idle_minimized) {
             next_frame_deadline = steady_seconds();
             host_pace::sleep_seconds_hires(0.016);
-        } else if (!turbo_active && (!menu_open || coop_session.active())) {
+        } else if (!any_turbo_active && (!menu_open || coop_session.active())) {
             const double target_fps = (idle_unfocused && !coop_session.active()) ? 15.0 : native_fps;
             const double wait_t0 = steady_seconds();
             const bool coop_spectator = coop_session.active() && !coop_session.has_authority();

@@ -216,6 +216,8 @@ std::atomic<bool> g_turbo_toggled{false};
 std::atomic<bool> g_pad_turbo_held{false};
 nocturne::hotkeys::HotkeyConfig g_hotkeys{};
 std::atomic<int> g_turbo_speed{3};  // 2, 3, 4, or 0 = Max
+std::atomic<bool> g_turbo_loads{false};
+std::atomic<bool> g_load_turbo_active{false};
 std::atomic<bool> g_turbo_ring_pause{false};
 std::atomic<bool> g_experimental_beta{false};
 std::atomic<bool> g_ring_active{false};
@@ -695,6 +697,7 @@ void load_keys() {
     g_ring_hud = config.ring_hud != 0;
     g_strict_ring = config.strict_ring_challenge != 0;
     g_turbo_speed.store((config.turbo_speed == 0 || config.turbo_speed == 15 || config.turbo_speed == 2 || config.turbo_speed == 3 || config.turbo_speed == 4) ? config.turbo_speed : 3, std::memory_order_relaxed);
+    g_turbo_loads.store(beta_on && (config.turbo_loads != 0), std::memory_order_relaxed);
     g_turbo_ring_pause.store(beta_on && (config.turbo_ring_pause != 0), std::memory_order_relaxed);
     g_brightness = std::clamp(config.brightness, -50, 50);
     g_contrast = std::clamp(config.contrast, 50, 150);
@@ -1703,13 +1706,16 @@ debug_hud::Snapshot build_ps2_debug_hud_snapshot(int win_w, int win_h) {
     snap.subtitle = sub_buf;
 
     const bool turbo_now = turbo_active_now();
+    const bool load_turbo_now = !turbo_now && g_load_turbo_active.load(std::memory_order_relaxed);
     const bool turbo_ring_paused = turbo_paused_for_ring_now();
-    snap.turbo_active = turbo_now || turbo_ring_paused;
+    snap.turbo_active = turbo_now || load_turbo_now || turbo_ring_paused;
     if (turbo_now) {
         const int m = g_turbo_speed.load(std::memory_order_relaxed);
         if (m <= 0) snap.turbo_badge = "TURBO MAX";
         else if (m == 15) snap.turbo_badge = "TURBO 1.5x";
         else snap.turbo_badge = "TURBO " + std::to_string(m) + "x";
+    } else if (load_turbo_now) {
+        snap.turbo_badge = "TURBO LOAD";
     } else if (turbo_ring_paused) {
         snap.turbo_badge = "TURBO PAUSED";
     }
@@ -2130,6 +2136,7 @@ void menu_paint(bool show_again) {
         v.slot_picker_on_quickkey = g_slot_picker_on_quickkey;
         v.autosave = g_autosave_on.load(std::memory_order_relaxed);
         v.turbo_speed = g_turbo_speed.load(std::memory_order_relaxed);
+        v.turbo_loads = g_turbo_loads.load(std::memory_order_relaxed);
         v.turbo_ring_pause = g_turbo_ring_pause.load(std::memory_order_relaxed);
         if (g_menu.on_save_states_page()) {
             for (int i = 0; i < 10; ++i) v.slots[i] = ps2::quick_slot_info(i);
@@ -3531,6 +3538,8 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
         g_hd_fmv_on = next && (g_keys.hd_fmv != 0);
         g_tex_dump_on = next && (g_keys.tex_dump != 0);
         g_fmv_dump_on = next && (g_keys.fmv_dump != 0);
+        g_turbo_loads.store(next && (g_keys.turbo_loads != 0), std::memory_order_relaxed);
+        if (!next) g_load_turbo_active.store(false, std::memory_order_relaxed);
         g_turbo_ring_pause.store(next && (g_keys.turbo_ring_pause != 0), std::memory_order_relaxed);
 #ifdef PS2_GPU
         ps2::gs::gpu::set_tex_overrides_enabled(g_hd_textures_on);
@@ -4040,6 +4049,15 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
         set_notice("Fast-Forward Speed (L3 Toggle / R3 Hold / F3 / Tab): " + word);
         break;
     }
+    case Command::turbo_loads: {
+        const bool next = !g_turbo_loads.load(std::memory_order_relaxed);
+        g_turbo_loads.store(next, std::memory_order_relaxed);
+        g_keys.turbo_loads = next ? 1 : 0;
+        if (!next) g_load_turbo_active.store(false, std::memory_order_relaxed);
+        save_setting("turbo_loads", next ? "on" : "off", "turbo load screens");
+        set_notice(std::string("[BETA] Turbo Load Screens: ") + (next ? "ON" : "OFF"));
+        break;
+    }
     case Command::turbo_ring_pause: {
         const bool next = !g_turbo_ring_pause.load(std::memory_order_relaxed);
         g_turbo_ring_pause.store(next, std::memory_order_relaxed);
@@ -4083,6 +4101,9 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
         g_experimental_beta.store(false, std::memory_order_relaxed);
         g_keys.experimental_beta = 0;
         g_turbo_toggled.store(false, std::memory_order_relaxed);
+        g_turbo_loads.store(false, std::memory_order_relaxed);
+        g_load_turbo_active.store(false, std::memory_order_relaxed);
+        g_keys.turbo_loads = 0;
         g_turbo_ring_pause.store(false, std::memory_order_relaxed);
         g_keys.turbo_ring_pause = 0;
         g_aspect_mode = 0;
@@ -4162,6 +4183,7 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
             s = keymap::with_setting(s, "fmv_dump", "off");
             s = keymap::with_setting(s, "hd_fmv", "off");
             s = keymap::with_setting(s, "gameplay_60fps", "off");
+            s = keymap::with_setting(s, "turbo_loads", "off");
             s = keymap::with_setting(s, "turbo_ring_pause", "off");
             s = keymap::with_setting(s, "force_bilinear_3d", "on");
             s = keymap::with_setting(s, "ssaa_downsample", "off");
@@ -5359,16 +5381,38 @@ void pace() {
     }
     const double base_hz = ps2::g_options.pal ? 50.0 : 60.0;
     double target_hz = idle_unfocused ? 15.0 : base_hz;
-    const bool turbo = turbo_active_now();
+
+    static std::uint64_t s_prev_disc_bytes = 0;
+    static int s_load_boost_frames = 0;
+    const std::uint64_t cur_disc = ps2::disc::read_bytes_total();
+    const std::uint64_t delta_disc = (cur_disc >= s_prev_disc_bytes) ? (cur_disc - s_prev_disc_bytes) : 0;
+    s_prev_disc_bytes = cur_disc;
+    if (g_experimental_beta.load(std::memory_order_relaxed) &&
+        g_turbo_loads.load(std::memory_order_relaxed) &&
+        !g_coop.active() && !ps2::fmv_active() &&
+        !g_ring_active.load(std::memory_order_relaxed) &&
+        !g_menu.is_open() && !g_photo_mode && !idle_unfocused) {
+        if (delta_disc >= 16384u) s_load_boost_frames = 6;
+        else if (s_load_boost_frames > 0) --s_load_boost_frames;
+    } else {
+        s_load_boost_frames = 0;
+    }
+    const bool load_turbo = (s_load_boost_frames > 0);
+    g_load_turbo_active.store(load_turbo, std::memory_order_relaxed);
+
+    const bool manual_turbo = turbo_active_now();
+    const bool turbo = manual_turbo || load_turbo;
     static bool s_prev_turbo = false;
     if (turbo != s_prev_turbo) {
         s_prev_turbo = turbo;
         g_last.store(0, std::memory_order_relaxed);
     }
-    if (turbo) {
+    if (manual_turbo) {
         const int mult = g_turbo_speed.load(std::memory_order_relaxed);
         const double scale = (mult == 15) ? 1.5 : static_cast<double>(mult);
         target_hz = (mult <= 0) ? 0.0 : base_hz * scale;
+    } else if (load_turbo) {
+        target_hz = 0.0;
     }
     const bool audio_on = g_audio.load(std::memory_order_acquire) != 0;
     // Always hold native 60/50 Hz during FMV cutscenes even if Turbo fast-forward is active.
@@ -5519,9 +5563,10 @@ void show_speed() {
     }
     const double hud_sec = static_cast<double>(now - hud_start) / freq;
     const bool turbo_now = turbo_active_now();
+    const bool load_turbo_now = !turbo_now && g_load_turbo_active.load(std::memory_order_relaxed);
     const bool turbo_ring_paused = turbo_paused_for_ring_now();
     const bool want_hud = !g_menu.is_open() && g_note_text.empty() &&
-                          ((g_perf_hud != 0) || g_ring_hud || g_strict_ring || turbo_now || turbo_ring_paused || g_coop_overlay.has_visible_content(g_coop));
+                          ((g_perf_hud != 0) || g_ring_hud || g_strict_ring || turbo_now || load_turbo_now || turbo_ring_paused || g_coop_overlay.has_visible_content(g_coop));
     const double hud_interval = (g_perf_hud == 2) ? 0.20 : 0.25;
     if (hud_sec >= hud_interval || (want_hud && !hud_was_visible)) {
         const double fps = hud_sec > 0.01 ? (static_cast<double>(hud_frames) / hud_sec) : 60.0;
@@ -5537,6 +5582,8 @@ void show_speed() {
                 std::snprintf(hbuf, sizeof hbuf, "TURBO 1.5x  |  %.0f FPS  |  %.1f ms  |  %dx %s", fps, ms, g_scale_now, api_short);
             else
                 std::snprintf(hbuf, sizeof hbuf, "TURBO %dx  |  %.0f FPS  |  %.1f ms  |  %dx %s", m, fps, ms, g_scale_now, api_short);
+        } else if (load_turbo_now) {
+            std::snprintf(hbuf, sizeof hbuf, "TURBO LOAD  |  %.0f FPS  |  %.1f ms  |  %dx %s", fps, ms, g_scale_now, api_short);
         } else if (turbo_ring_paused) {
             std::snprintf(hbuf, sizeof hbuf, "TURBO PAUSED (RING)  |  %.1f FPS  |  %dx %s", fps, g_scale_now, api_short);
         } else if (g_perf_hud) {
@@ -5683,7 +5730,13 @@ struct FrameLog {
 FrameLog g_frame_log;
 
 bool should_skip_turbo_present(std::uint64_t frame) {
-    if (!turbo_active_now() || g_menu.is_open() || g_photo_mode) return false;
+    if (g_menu.is_open() || g_photo_mode) return false;
+    if (!turbo_active_now()) {
+        if (g_load_turbo_active.load(std::memory_order_relaxed)) {
+            return (frame % 4u) != 0u;
+        }
+        return false;
+    }
     const int mult = g_turbo_speed.load(std::memory_order_relaxed);
     if (mult == 15) return (frame % 3u) == 1u;      // 1.5x: display 2 of every 3 frames
     if (mult == 2)  return (frame % 2u) != 0u;      // 2x:   display 1 of every 2 frames
@@ -5913,7 +5966,8 @@ bool reopen_audio_device(const std::string &device_name) {
 
 // The sound chip's batches of 32 frames arrive here on the emulation thread.
 void queue_audio(const std::int16_t *samples, std::size_t frames) {
-    if (turbo_active_now() && g_pipe && g_pipe->queued_ms() > 95.0) return;
+    if ((turbo_active_now() || g_load_turbo_active.load(std::memory_order_relaxed)) &&
+        g_pipe && g_pipe->queued_ms() > 95.0) return;
     const double now = audio_seconds();
     g_pushlog.add(0, static_cast<int>(frames), now);
     g_pipe->push(samples, frames, now);

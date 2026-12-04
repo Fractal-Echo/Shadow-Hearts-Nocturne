@@ -58,11 +58,11 @@ constexpr Command kAudCmds[kAudEntries] = {
     Command::bgm_volume, Command::sfx_volume, Command::none
 };
 
-// Settings > Controls & Co-op Tab (7 core + 11 Wave E Co-op + Back = 19; Numpad 0-9 / Shift+Numpad 0-9 handle save/load directly)
-constexpr int kCtlEntries = 19;
+// Settings > Controls & Co-op Tab (8 core + 11 Wave E Co-op + Back = 20; Numpad 0-9 / Shift+Numpad 0-9 handle save/load directly)
+constexpr int kCtlEntries = 20;
 constexpr Command kCtlCmds[kCtlEntries] = {
     Command::fast_disc, Command::switch_disc, Command::autosave,
-    Command::turbo_speed, Command::turbo_ring_pause, Command::keys, Command::change_keys,
+    Command::turbo_speed, Command::turbo_loads, Command::turbo_ring_pause, Command::keys, Command::change_keys,
     Command::coop_pass_control, Command::coop_resync,
     Command::coop_slot_1, Command::coop_slot_2, Command::coop_slot_3, Command::coop_slot_4,
     Command::coop_auto_turn, Command::coop_relay_combos, Command::coop_hud_toggle, Command::coop_ping_toggle,
@@ -94,9 +94,9 @@ constexpr Command kPs1AudCmds[kPs1AudEntries] = {
     Command::audio_stretch, Command::chime_volume, Command::bgm_volume, Command::sfx_volume, Command::none
 };
 
-constexpr int kPs1CtlEntries = 16;
+constexpr int kPs1CtlEntries = 17;
 constexpr Command kPs1CtlCmds[kPs1CtlEntries] = {
-    Command::fast_disc, Command::switch_disc, Command::turbo_speed,
+    Command::fast_disc, Command::switch_disc, Command::turbo_speed, Command::turbo_loads,
     Command::ps1_pad_modern, Command::change_keys, Command::ps1_flush_memcard,
     Command::coop_pass_control, Command::coop_resync,
     Command::coop_slot_1, Command::coop_slot_2, Command::coop_slot_3,
@@ -126,6 +126,7 @@ bool is_beta_command(Command c) {
     case Command::fmv_dump:
     case Command::reload_packs:
     case Command::turbo_speed:
+    case Command::turbo_loads:
     case Command::turbo_ring_pause:
     case Command::coop_pass_control:
     case Command::coop_resync:
@@ -408,7 +409,7 @@ bool is_side_command(Command c) {
     case Command::fullscreen: case Command::perf_hud: case Command::ring_hud: case Command::strict_ring: case Command::title_perf:
     case Command::master_volume: case Command::volume_boost: case Command::mute: case Command::audio_device: case Command::audio_stretch:
     case Command::chime_volume: case Command::bgm_volume: case Command::sfx_volume:
-    case Command::fast_disc: case Command::switch_disc: case Command::autosave: case Command::turbo_speed: case Command::turbo_ring_pause:
+    case Command::fast_disc: case Command::switch_disc: case Command::autosave: case Command::turbo_speed: case Command::turbo_loads: case Command::turbo_ring_pause:
     case Command::coop_slot_1: case Command::coop_slot_2: case Command::coop_slot_3: case Command::coop_slot_4:
     case Command::coop_auto_turn: case Command::coop_relay_combos: case Command::coop_hud_toggle:
     case Command::coop_ping_toggle: case Command::coop_chat_toggle:
@@ -1124,6 +1125,14 @@ SettingRowInfo describe_setting_row(SettingsTab tab, int i, const Values &v, boo
         r.kind = WidgetKind::selector;
         r.value = v.turbo_speed <= 0 ? "Max (Uncapped)" : (v.turbo_speed == 15 ? "1.5x Speed" : (std::to_string(v.turbo_speed) + "x Speed"));
         r.help = "Fast-forward multiplier with selective non-displayed frame-skipping (1.5x, 2x, 3x, 4x, or Max).";
+        return r;
+    case Command::turbo_loads:
+        r.label = nocturne::i18n::tr("qm.controls.turbo_loads", "Turbo Load Screens");
+        r.kind = WidgetKind::toggle;
+        r.toggle_on = v.turbo_loads;
+        r.help = nocturne::i18n::tr(
+            "qm.controls.turbo_loads_help",
+            "[BETA] Automatically uncaps frame pacing during pure disc loading bursts and snaps back to 60/50 Hz immediately (auto-off during FMVs & Co-op).");
         return r;
     case Command::turbo_ring_pause:
         r.label = "Auto-Pause Turbo on Judgment Ring";

@@ -20,6 +20,16 @@
 #include <unordered_map>
 #include <vector>
 
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 namespace ps2::disc {
 
 namespace {
@@ -36,6 +46,8 @@ struct VirtualDisc {
     static constexpr std::size_t kReadAheadBytes = 256u * 1024u;     // 256 KiB per-slot read-ahead window (128 sectors)
     static constexpr std::size_t kHotCacheMaxBytes = 128u * 1024u * 1024u; // 128 MiB hot-file LRU RAM cache
     static constexpr std::size_t kHotFileMaxBytes = 16u * 1024u * 1024u;   // Files <= 16 MiB cached whole in RAM
+    static constexpr std::size_t kMaxMmapViews = 8;                        // Active zero-copy mmap views for >16 MiB archives
+    static constexpr std::uint64_t kMaxMmapFileBytes = 8ull << 30;
 
     struct HotEntry {
         std::list<std::uint32_t>::iterator lru_it;
@@ -62,6 +74,18 @@ struct VirtualDisc {
     std::size_t hot_bytes = 0;
     std::unordered_map<std::uint32_t, HotEntry> hot_cache;
     std::list<std::uint32_t> hot_lru;
+#if defined(_WIN32)
+    struct MmapEntry {
+        HANDLE hfile = INVALID_HANDLE_VALUE;
+        HANDLE hmap = nullptr;
+        const std::uint8_t *view = nullptr;
+        std::uint64_t size = 0;
+        std::uint64_t last_tick = 0;
+        bool failed = false;
+    };
+    std::unordered_map<std::uint32_t, MmapEntry> mmap_cache;
+    std::size_t mmap_active_views = 0;
+#endif
     std::uint64_t tick = 0;
     std::uint32_t short_read_logs = 0;
 
@@ -79,6 +103,95 @@ struct VirtualDisc {
     std::vector<std::uint8_t> pf_ready_buf;
     std::thread pf_thread;
 
+#if defined(_WIN32)
+    void close_mmap_entry(MmapEntry &e) {
+        if (e.view) {
+            UnmapViewOfFile(e.view);
+            e.view = nullptr;
+        }
+        if (e.hmap) {
+            CloseHandle(e.hmap);
+            e.hmap = nullptr;
+        }
+        if (e.hfile != INVALID_HANDLE_VALUE) {
+            CloseHandle(e.hfile);
+            e.hfile = INVALID_HANDLE_VALUE;
+        }
+        e.size = 0;
+    }
+
+    const MmapEntry *try_mmap(std::uint32_t file_id) {
+        if (file_id >= files.size()) return nullptr;
+        if (auto it = mmap_cache.find(file_id); it != mmap_cache.end()) {
+            if (it->second.failed || !it->second.view) return nullptr;
+            it->second.last_tick = ++tick;
+            return &it->second;
+        }
+        while (mmap_active_views >= kMaxMmapViews) {
+            std::uint32_t vic_id = UINT32_MAX;
+            std::uint64_t vic_tick = UINT64_MAX;
+            for (const auto &kv : mmap_cache) {
+                if (kv.second.view && kv.second.last_tick < vic_tick) {
+                    vic_tick = kv.second.last_tick;
+                    vic_id = kv.first;
+                }
+            }
+            if (vic_id == UINT32_MAX) break;
+            auto vit = mmap_cache.find(vic_id);
+            close_mmap_entry(vit->second);
+            mmap_cache.erase(vit);
+            if (mmap_active_views > 0) --mmap_active_views;
+        }
+
+        const std::wstring wpath = os::path(files[file_id]).wstring();
+        HANDLE hfile = CreateFileW(
+            wpath.c_str(), GENERIC_READ,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            nullptr, OPEN_EXISTING,
+            FILE_ATTRIBUTE_NORMAL | FILE_FLAG_RANDOM_ACCESS, nullptr);
+        if (hfile == INVALID_HANDLE_VALUE) {
+            MmapEntry fail{};
+            fail.failed = true;
+            mmap_cache.emplace(file_id, fail);
+            return nullptr;
+        }
+        LARGE_INTEGER fsz{};
+        if (!GetFileSizeEx(hfile, &fsz) || fsz.QuadPart <= 0 ||
+            static_cast<std::uint64_t>(fsz.QuadPart) > kMaxMmapFileBytes) {
+            CloseHandle(hfile);
+            MmapEntry fail{};
+            fail.failed = true;
+            mmap_cache.emplace(file_id, fail);
+            return nullptr;
+        }
+        HANDLE hmap = CreateFileMappingW(hfile, nullptr, PAGE_READONLY, 0, 0, nullptr);
+        if (!hmap) {
+            CloseHandle(hfile);
+            MmapEntry fail{};
+            fail.failed = true;
+            mmap_cache.emplace(file_id, fail);
+            return nullptr;
+        }
+        const void *view = MapViewOfFile(hmap, FILE_MAP_READ, 0, 0, 0);
+        if (!view) {
+            CloseHandle(hmap);
+            CloseHandle(hfile);
+            MmapEntry fail{};
+            fail.failed = true;
+            mmap_cache.emplace(file_id, fail);
+            return nullptr;
+        }
+        MmapEntry entry{};
+        entry.hfile = hfile;
+        entry.hmap = hmap;
+        entry.view = static_cast<const std::uint8_t *>(view);
+        entry.size = static_cast<std::uint64_t>(fsz.QuadPart);
+        entry.last_tick = ++tick;
+        ++mmap_active_views;
+        return &mmap_cache.emplace(file_id, entry).first->second;
+    }
+#endif
+
     ~VirtualDisc() {
         {
             std::lock_guard<std::mutex> lk(pf_mtx);
@@ -86,6 +199,13 @@ struct VirtualDisc {
         }
         pf_cv.notify_all();
         if (pf_thread.joinable()) pf_thread.join();
+#if defined(_WIN32)
+        for (auto &kv : mmap_cache) {
+            close_mmap_entry(kv.second);
+        }
+        mmap_cache.clear();
+        mmap_active_views = 0;
+#endif
         for (CacheSlot &slot : cache) {
             if (slot.fp) {
                 std::fclose(slot.fp);
@@ -329,6 +449,13 @@ struct VirtualDisc {
                     got = std::min<std::size_t>(chunk_len, hot->bytes.size() - static_cast<std::size_t>(file_pos));
                     std::memcpy(chunk_dst, hot->bytes.data() + file_pos, got);
                 }
+#if defined(_WIN32)
+            } else if (const MmapEntry *mm = try_mmap(it->file_id)) {
+                if (file_pos < mm->size) {
+                    got = std::min<std::size_t>(chunk_len, static_cast<std::size_t>(mm->size - file_pos));
+                    std::memcpy(chunk_dst, mm->view + file_pos, got);
+                }
+#endif
             } else {
                 CacheSlot *slot = acquire_slot(it->file_id);
                 if (slot) {

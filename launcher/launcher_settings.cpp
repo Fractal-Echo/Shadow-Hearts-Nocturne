@@ -792,7 +792,7 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
         }
     } else if (settings_subtab_ == 2) {
         // ---- TAB 2: GAMEPLAY & AUDIO (Per-Game only; Launcher settings live in the Soul Chronicle Gear modal!) ----
-        panel(lx, top_y, cw, is_ps1 ? (beta_on ? 286.0f : 186.0f) : 310.0f,
+        panel(lx, top_y, cw, is_ps1 ? (beta_on ? 332.0f : 186.0f) : (beta_on ? 356.0f : 210.0f),
               nocturne::i18n::tr("launcher.settings.game_behav_hdr", "TURBO, AUTOSAVE & DISC BEHAVIOR"));
         float cy = top_y + 34.0f;
         draw_toggle_row(rt, "set_fast", lx + 6, cy, cw - 12,
@@ -822,6 +822,14 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                                    });
             }
             cy += 56.0f;
+            draw_toggle_row(rt, "set_turbo_loads", lx + 6, cy, cw - 12,
+                            "[BETA] " + nocturne::i18n::tr("launcher.settings.turbo_loads", "Turbo Load Screens"),
+                            nocturne::i18n::tr("launcher.settings.turbo_loads_sub", "Auto-uncap frame rate during disc loads (auto-off in FMVs & Co-op)"),
+                            state_.settings.turbo_loads, pal, [this](bool v) { state_.settings.turbo_loads = v; persist_settings(); });
+            register_tooltip(D2D1::RectF(lx + 6, cy, lx + cw - 6, cy + 44.0f),
+                             nocturne::i18n::tr("launcher.settings.turbo_loads_tip",
+                                                "[BETA] Automatically uncaps frame pacing during pure disc loading bursts and snaps back to 60/50 Hz immediately. Disabled during FMVs, Judgment Rings, and Co-op."));
+            cy += 46.0f;
             if (!is_ps1) {
                 draw_toggle_row(rt, "set_turbo_ring_pause", lx + 6, cy, cw - 12,
                                 "[BETA] " + nocturne::i18n::tr("launcher.settings.turbo_ring", "Auto-Pause Turbo on Judgment Ring"),

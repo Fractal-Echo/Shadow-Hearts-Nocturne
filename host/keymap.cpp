@@ -695,6 +695,11 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
             }
             continue;
         }
+        if (name == "turboloads") {
+            const std::string v = squash(value);
+            config.turbo_loads = (v == "on" || v == "yes" || v == "1" || v == "true") ? 1 : 0;
+            continue;
+        }
         if (name == "turboringpause") {
             const std::string v = squash(value);
             config.turbo_ring_pause = (v == "on" || v == "yes" || v == "1" || v == "true") ? 1 : 0;

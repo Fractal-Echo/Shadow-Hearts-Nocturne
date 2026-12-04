@@ -23,6 +23,7 @@ constexpr std::uint8_t kSyncPattern[12] = {
 
 // Cycles between sectors: 1x = 75 sectors/sec (451,584 cyc), 2x = 150 sectors/sec (225,792 cyc).
 constexpr std::uint32_t kCmdAckDelay = 12000u;
+constexpr std::uint32_t kFastCmdAckDelay = 2000u;
 constexpr std::uint32_t kSeekCompleteDelay = 30000u;
 constexpr std::uint32_t kSectorCycles1x = 451584u;
 constexpr std::uint32_t kSectorCycles2x = 225792u;
@@ -330,6 +331,7 @@ void Cdrom::reset() {
     vol_rl_ = 0x00;
     vol_rr_ = 0x80;
     realtime_av_reading_ = false;
+    form1_sectors_delivered_ = 0;
     active_str_ = {};
 }
 
@@ -643,6 +645,19 @@ std::uint32_t Cdrom::sector_period_cycles(std::uint32_t lba) const noexcept {
 
 std::uint32_t Cdrom::seek_delay_cycles() const noexcept {
     return is_fast_data_lba(cur_lba_) ? std::max<std::uint32_t>(1u, kSeekCompleteDelay / fast_load_divisor_) : kSeekCompleteDelay;
+}
+
+std::uint32_t Cdrom::cmd_ack_delay() const noexcept {
+    const std::uint32_t target_lba = setloc_pending_ ? setloc_lba_ : cur_lba_;
+    if (fast_loading_ && !playing_cdda_ && !active_str_.active && !realtime_av_reading_ &&
+        (mode_ & 0x60u) == 0u && is_fast_data_lba(target_lba)) {
+        return kFastCmdAckDelay;
+    }
+    return kCmdAckDelay;
+}
+
+bool Cdrom::is_fast_data_reading() const noexcept {
+    return reading_ && !playing_cdda_ && !is_realtime_stream_active() && is_fast_data_lba(cur_lba_);
 }
 
 std::uint32_t Cdrom::disc_total_sectors(int disc_num) const {
@@ -979,7 +994,7 @@ void Cdrom::execute_command(System &sys, std::uint8_t cmd) {
         setloc_lba_ = msf_to_lba(m, s, f);
         setloc_pending_ = true;
         pending_swap_disc_ = 0;
-        queue_irq(3, {st}, kCmdAckDelay);
+        queue_irq(3, {st}, cmd_ack_delay());
         break;
     }
 
@@ -1008,7 +1023,7 @@ void Cdrom::execute_command(System &sys, std::uint8_t cmd) {
         seeking_ = false;
         playing_cdda_ = false;
         read_timer_ = sector_period_cycles(cur_lba_);
-        queue_irq(3, {status_byte()}, kCmdAckDelay);
+        queue_irq(3, {status_byte()}, cmd_ack_delay());
         break;
 
     case 0x07:  // MotorOn
@@ -1022,29 +1037,34 @@ void Cdrom::execute_command(System &sys, std::uint8_t cmd) {
         seeking_ = false;
         playing_cdda_ = false;
         realtime_av_reading_ = false;
+        active_str_ = {};
         queue_irq(3, {st}, kCmdAckDelay);
         motor_on_ = false;
         queue_irq(2, {status_byte()}, kSeekCompleteDelay);
         break;
 
-    case 0x09:  // Pause
-        queue_irq(3, {st}, kCmdAckDelay);
+    case 0x09: { // Pause
+        const std::uint32_t pause_ack = cmd_ack_delay();
+        queue_irq(3, {st}, pause_ack);
         reading_ = false;
         seeking_ = false;
         playing_cdda_ = false;
         realtime_av_reading_ = false;
+        active_str_ = {};
         queue_irq(2, {status_byte()}, kSeekCompleteDelay);
         // If an automatic Koudelka disc swap was queued on completion of DISK/DISK<N>.TX8, execute it now!
         if (pending_swap_disc_ > 0 && pending_swap_disc_ != active_disc_ && shell_open_cycles_ == 0) {
             swap_disc(pending_swap_disc_);
         }
         break;
+    }
 
     case 0x0A:  // Init
         reading_ = false;
         seeking_ = false;
         playing_cdda_ = false;
         realtime_av_reading_ = false;
+        active_str_ = {};
         mode_ = 0;
         motor_on_ = true;
         queue_irq(3, {st}, kCmdAckDelay);
@@ -1121,7 +1141,7 @@ void Cdrom::execute_command(System &sys, std::uint8_t cmd) {
         reading_ = false;
         playing_cdda_ = false;
         seeking_ = true;
-        queue_irq(3, {status_byte()}, kCmdAckDelay);
+        queue_irq(3, {status_byte()}, cmd_ack_delay());
         seeking_ = false;
         queue_irq(2, {status_byte()}, seek_delay_cycles());
         break;
@@ -1233,6 +1253,9 @@ void Cdrom::deliver_sector(System &sys, std::uint32_t lba) {
         sec_payload.assign(last_raw_sector_.begin() + 12, last_raw_sector_.begin() + 2352);
     } else {
         sec_payload.assign(last_raw_sector_.begin() + 24, last_raw_sector_.begin() + 24 + 2048);
+        if (!is_audio_rt && !active_str_.active && !realtime_av_reading_) {
+            ++form1_sectors_delivered_;
+        }
     }
 
     // Fire INT1 (Data Ready). If another CD IRQ is still unacknowledged, defer both INT1

@@ -107,6 +107,8 @@ public:
     bool is_realtime_stream_active() const noexcept {
         return reading_ && (active_str_.active || (mode_ & 0x60u) != 0u || realtime_av_reading_);
     }
+    bool is_fast_data_reading() const noexcept;
+    std::uint64_t form1_sectors_delivered() const noexcept { return form1_sectors_delivered_; }
     std::size_t hot_cache_bytes() const noexcept { return hot_cache_bytes_; }
     std::size_t hot_cache_entries() const noexcept { return hot_cache_.size(); }
 
@@ -146,6 +148,7 @@ private:
     bool is_fast_data_lba(std::uint32_t lba) const noexcept;
     std::uint32_t sector_period_cycles(std::uint32_t lba) const noexcept;
     std::uint32_t seek_delay_cycles() const noexcept;
+    std::uint32_t cmd_ack_delay() const noexcept;
     std::uint8_t status_byte() const noexcept;
     void queue_irq(std::uint8_t type, std::initializer_list<std::uint8_t> resp, std::uint32_t delay_cycles);
     void finalize_disc_entries();
@@ -196,8 +199,9 @@ private:
     // Volume/XA mixing registers (Index 2/3)
     std::uint8_t vol_ll_ = 0x80, vol_lr_ = 0x00, vol_rl_ = 0x00, vol_rr_ = 0x80;
     bool fast_loading_ = false;
-    std::uint32_t fast_load_divisor_ = 8u;
+    std::uint32_t fast_load_divisor_ = 12u;
     bool realtime_av_reading_ = false;
+    std::uint64_t form1_sectors_delivered_ = 0;
 
     // Wave 4: 64 MiB byte-budgeted O(1) LRU hot-file RAM cache (files <= 16 MiB) +
     // 4-slot sliding 256 KiB read-ahead window + async PrefetchWorker (files > 16 MiB).

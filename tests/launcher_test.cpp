@@ -1765,23 +1765,29 @@ void test_turbo_ring_pause() {
     const std::filesystem::path ini = tmp / "keys.ini";
     launcher::Settings s;
     check(!s.turbo_ring_pause, "turbo_ring_pause defaults to OFF");
+    check(!s.turbo_loads, "turbo_loads defaults to OFF");
     check(s.fmv_upscale == 0 && s.fmv_deblock == 50 && s.fmv_sharpness == 50,
           "FMV Enhancer v2 defaults to Off (0), Deblock 50%, Sharpness 50%");
     s.turbo_ring_pause = true;
+    s.turbo_loads = true;
     s.fmv_upscale = 3;
     s.fmv_deblock = 75;
     s.fmv_sharpness = 40;
-    check(launcher::save_settings(ini, s), "save_settings writes turbo_ring_pause & FMV v2");
+    check(launcher::save_settings(ini, s), "save_settings writes turbo_ring_pause, turbo_loads & FMV v2");
     const launcher::Settings loaded = launcher::load_settings(ini);
     check(loaded.turbo_ring_pause, "load_settings round-trips turbo_ring_pause = on");
+    check(loaded.turbo_loads, "load_settings round-trips turbo_loads = on");
     check(loaded.fmv_upscale == 3 && loaded.fmv_deblock == 75 && loaded.fmv_sharpness == 40,
           "load_settings round-trips FMV Cinema (2-Pass) + deblock/sharpness sliders");
     s.turbo_ring_pause = false;
+    s.turbo_loads = false;
     s.fmv_upscale = 0;
     s.fmv_deblock = 50;
     s.fmv_sharpness = 50;
-    check(launcher::save_settings(ini, s), "save_settings writes turbo_ring_pause = off");
-    check(!launcher::load_settings(ini).turbo_ring_pause, "load_settings round-trips turbo_ring_pause = off");
+    check(launcher::save_settings(ini, s), "save_settings writes turbo_ring_pause & turbo_loads = off");
+    const launcher::Settings reloaded = launcher::load_settings(ini);
+    check(!reloaded.turbo_ring_pause, "load_settings round-trips turbo_ring_pause = off");
+    check(!reloaded.turbo_loads, "load_settings round-trips turbo_loads = off");
     std::filesystem::remove_all(tmp, ec);
 
     // 4. Per-game EE RAM probe verification (SH1 / SH2: Covenant / SH3: FTNW — Issue #19 regression coverage)

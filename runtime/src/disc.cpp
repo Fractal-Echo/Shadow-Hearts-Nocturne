@@ -23,6 +23,7 @@ Reader g_reader;
 Probe g_probe;
 std::uint64_t g_size = 0;
 std::uint32_t g_layer1 = 0;
+std::atomic<std::uint64_t> g_read_bytes_total{0};
 std::vector<std::string> g_discs;
 int g_active_disc = 0;
 std::map<std::string, Entry> g_index;
@@ -227,6 +228,7 @@ bool read(std::uint32_t sector, std::uint32_t count, void *out) {
     if (cost::g_on) cost::g_disc_bytes += want;
     const auto started = hitch::on() ? hitch::Clock::now() : hitch::Clock::time_point{};
     const std::size_t got = g_reader(static_cast<std::uint64_t>(sector) * kSector, out, want);
+    if (got > 0) g_read_bytes_total.fetch_add(got, std::memory_order_relaxed);
     if (hitch::on()) {  // PS2_HITCH_LOG=<ms>: a disc read that held the game up (one third of the limit, since a frame has other work too)
         const double ms = hitch::ms_since(started);
         if (ms > hitch::threshold_ms() / 3) std::fprintf(stderr, "[hitch] disc read of %u sectors at sector %u (%.1f MB) took %.1f ms\n", count, sector, want / 1048576.0, ms);
@@ -387,5 +389,6 @@ std::atomic<bool> &fast_loading_flag() {
 
 bool fast_loading() { return fast_loading_flag().load(std::memory_order_relaxed); }
 void set_fast_loading(bool on) { fast_loading_flag().store(on, std::memory_order_relaxed); }
+std::uint64_t read_bytes_total() { return g_read_bytes_total.load(std::memory_order_relaxed); }
 
 }

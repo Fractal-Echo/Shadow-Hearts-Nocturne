@@ -73,7 +73,7 @@ std::uint32_t stream_full() {
 
 std::uint64_t delay(std::uint32_t sectors) {
     if (disc::fast_loading())
-        return usec_to_cycles(100) + static_cast<std::uint64_t>(sectors) * usec_to_cycles(12);
+        return usec_to_cycles(20) + static_cast<std::uint64_t>(sectors) * usec_to_cycles(2);
     return usec_to_cycles(400) + static_cast<std::uint64_t>(sectors) * usec_to_cycles(200);
 }
 
