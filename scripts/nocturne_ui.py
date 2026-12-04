@@ -1140,7 +1140,7 @@ def build_and_stage_shared_engine(
     cmake_exe = shutil.which("cmake", path=run_env["PATH"]) or "cmake"
     ninja_file = os.path.join(engine_build, "build.ninja")
     need_configure = not os.path.isfile(ninja_file)
-    if not need_configure and ("nfg_ps2" in want or "nfg_psx" in want or "nocturne_launcher" in want):
+    if not need_configure and ("nfg_ps2" in want or "nfg_psx" in want or "nocturne_launcher" in want or "nfg_texconv" in want):
         try:
             with open(ninja_file, "r", encoding="utf-8", errors="ignore") as nf:
                 ntxt = nf.read()
@@ -1151,6 +1151,8 @@ def build_and_stage_shared_engine(
             if "nfg_psx" in want and "nfg_psx.exe" not in ntxt:
                 need_configure = True
             if "nocturne_launcher" in want and "nocturne_launcher.exe" not in ntxt:
+                need_configure = True
+            if "nfg_texconv" in want and "nfg_texconv.exe" not in ntxt:
                 need_configure = True
         except OSError:
             need_configure = True

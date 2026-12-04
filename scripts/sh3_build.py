@@ -323,7 +323,7 @@ def main() -> int:
     except Exception:
         pass
     if not args.game_dll_only:
-        ui.build_and_stage_shared_engine(install_dir, args.jobs, targets=["nocturne_launcher", "nfg_ps2"])
+        ui.build_and_stage_shared_engine(install_dir, args.jobs, targets=["nocturne_launcher", "nfg_ps2", "nfg_texconv"])
     # Clean up legacy per-game EXE after successful game.dll migration
     if os.path.isfile(FINAL_EXE) and os.path.isfile(dst_dll):
         try:

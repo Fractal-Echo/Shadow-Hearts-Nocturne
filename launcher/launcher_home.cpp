@@ -18,14 +18,11 @@
 namespace launcher {
 
 void LauncherApp::render_titlebar(ID2D1RenderTarget *rt, float w, const Palette &pal) {
-    ID2D1SolidColorBrush *br = nullptr;
-    if (SUCCEEDED(rt->CreateSolidColorBrush(col_rgba(10, 8, 18, 0.88f), &br)) && br) {
+    if (ID2D1SolidColorBrush *br = solid_brush(rt, col_rgba(10, 8, 18, 0.88f))) {
         rt->FillRectangle(D2D1::RectF(0, 0, w, kTitlebarH), br);
-        br->Release();
     }
-    if (SUCCEEDED(rt->CreateSolidColorBrush(with_a(pal.border, 0.55f), &br)) && br) {
+    if (ID2D1SolidColorBrush *br = solid_brush(rt, with_a(pal.border, 0.55f))) {
         rt->DrawLine(D2D1::Point2F(0, kTitlebarH), D2D1::Point2F(w, kTitlebarH), br, 1.0f);
-        br->Release();
     }
 
     // Mini Judgment Ring emblem + brand title on left
@@ -45,14 +42,11 @@ void LauncherApp::render_titlebar(ID2D1RenderTarget *rt, float w, const Palette 
         const D2D1_RECT_F r{rx, 8.0f, rx + bw, kTitlebarH - 8.0f};
         const bool hov = (hovered_id_ == id);
         const D2D1_COLOR_F bg = hov ? (danger ? col_rgba(186, 36, 54, 0.92f) : pal.card_hover) : col_rgba(24, 22, 38, 0.65f);
-        ID2D1SolidColorBrush *b = nullptr;
-        if (SUCCEEDED(rt->CreateSolidColorBrush(bg, &b)) && b) {
+        if (ID2D1SolidColorBrush *b = solid_brush(rt, bg)) {
             rt->FillRoundedRectangle(D2D1::RoundedRect(r, 6.0f, 6.0f), b);
-            b->Release();
         }
-        if (SUCCEEDED(rt->CreateSolidColorBrush(hov ? pal.border_hi : with_a(pal.border, 0.45f), &b)) && b) {
+        if (ID2D1SolidColorBrush *b = solid_brush(rt, hov ? pal.border_hi : with_a(pal.border, 0.45f))) {
             rt->DrawRoundedRectangle(D2D1::RoundedRect(r, 6.0f, 6.0f), b, 1.0f);
-            b->Release();
         }
         draw_text(rt, lbl, fmt_small_, r, hov ? col_rgba(255, 252, 245) : pal.text_dim,
                   DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
@@ -69,16 +63,13 @@ void LauncherApp::render_titlebar(ID2D1RenderTarget *rt, float w, const Palette 
         const D2D1_RECT_F r{rx, 8.0f, rx + 34.0f, kTitlebarH - 8.0f};
         const bool hov = (hovered_id_ == "tb_max");
         const bool is_max = (hwnd_ && IsZoomed(hwnd_));
-        ID2D1SolidColorBrush *b = nullptr;
-        if (SUCCEEDED(rt->CreateSolidColorBrush(hov ? pal.card_hover : col_rgba(24, 22, 38, 0.65f), &b)) && b) {
+        if (ID2D1SolidColorBrush *b = solid_brush(rt, hov ? pal.card_hover : col_rgba(24, 22, 38, 0.65f))) {
             rt->FillRoundedRectangle(D2D1::RoundedRect(r, 6.0f, 6.0f), b);
-            b->Release();
         }
-        if (SUCCEEDED(rt->CreateSolidColorBrush(hov ? pal.border_hi : with_a(pal.border, 0.45f), &b)) && b) {
+        if (ID2D1SolidColorBrush *b = solid_brush(rt, hov ? pal.border_hi : with_a(pal.border, 0.45f))) {
             rt->DrawRoundedRectangle(D2D1::RoundedRect(r, 6.0f, 6.0f), b, 1.0f);
-            b->Release();
         }
-        if (SUCCEEDED(rt->CreateSolidColorBrush(hov ? col_rgba(255, 252, 245) : pal.text_dim, &b)) && b) {
+        if (ID2D1SolidColorBrush *b = solid_brush(rt, hov ? col_rgba(255, 252, 245) : pal.text_dim)) {
             const float cx = (r.left + r.right) * 0.5f;
             const float cy = (r.top + r.bottom) * 0.5f;
             if (!is_max) {
@@ -91,7 +82,6 @@ void LauncherApp::render_titlebar(ID2D1RenderTarget *rt, float w, const Palette 
                 rt->DrawLine(D2D1::Point2F(cx - 2.5f, cy - 5.0f), D2D1::Point2F(cx - 2.5f, cy - 2.5f), b, 1.25f);
                 rt->DrawLine(D2D1::Point2F(cx + 2.5f, cy + 2.5f), D2D1::Point2F(cx + 5.5f, cy + 2.5f), b, 1.25f);
             }
-            b->Release();
         }
         hits_.push_back({"tb_max", r, [this]() {
             if (hwnd_) ShowWindow(hwnd_, IsZoomed(hwnd_) ? SW_RESTORE : SW_MAXIMIZE);
@@ -281,10 +271,8 @@ void LauncherApp::render_home(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pal
     // Eyebrow badge
     const D2D1_RECT_F badge{x, y, x + 276.0f, y + 24.0f};
     fill_hgrad_rounded(rt, D2D1::RoundedRect(badge, 12, 12), with_a(pal.accent_crimson, 0.55f), with_a(pal.accent, 0.30f));
-    ID2D1SolidColorBrush *br = nullptr;
-    if (SUCCEEDED(rt->CreateSolidColorBrush(pal.border_hi, &br)) && br) {
+    if (ID2D1SolidColorBrush *br = solid_brush(rt, pal.border_hi)) {
         rt->DrawRoundedRectangle(D2D1::RoundedRect(badge, 12, 12), br, 1.0f);
-        br->Release();
     }
     draw_text(rt, state_.exe_present
                   ? nocturne::i18n::tr("launcher.home.badge_ready", "NATIVE WINDOWS PC RECOMPILATION")
@@ -306,14 +294,11 @@ void LauncherApp::render_home(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pal
     const auto pill = [&](float px, const std::string &txt, D2D1_COLOR_F accent_c) -> float {
         const float pw = std::max(96.0f, static_cast<float>(txt.size()) * 7.2f + 22.0f);
         const D2D1_RECT_F pr{px, y, px + pw, y + 26.0f};
-        ID2D1SolidColorBrush *b = nullptr;
-        if (SUCCEEDED(rt->CreateSolidColorBrush(col_rgba(16, 16, 28, 0.85f), &b)) && b) {
+        if (ID2D1SolidColorBrush *b = solid_brush(rt, col_rgba(16, 16, 28, 0.85f))) {
             rt->FillRoundedRectangle(D2D1::RoundedRect(pr, 13, 13), b);
-            b->Release();
         }
-        if (SUCCEEDED(rt->CreateSolidColorBrush(with_a(accent_c, 0.7f), &b)) && b) {
+        if (ID2D1SolidColorBrush *b = solid_brush(rt, with_a(accent_c, 0.7f))) {
             rt->DrawRoundedRectangle(D2D1::RoundedRect(pr, 13, 13), b, 1.0f);
-            b->Release();
         }
         draw_text(rt, txt, fmt_small_, pr, accent_c, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
         return px + pw + 10.0f;
@@ -521,14 +506,11 @@ void LauncherApp::render_home(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pal
         const D2D1_RECT_F cr{cx0, cards_y, cx0 + cw, cards_y + cards_h};
         const bool hov = (hovered_id_ == id);
         const D2D1_ROUNDED_RECT rr = D2D1::RoundedRect(cr, 11.0f, 11.0f);
-        ID2D1SolidColorBrush *b = nullptr;
-        if (SUCCEEDED(rt->CreateSolidColorBrush(hov ? pal.card_hover : pal.card_bg, &b)) && b) {
+        if (ID2D1SolidColorBrush *b = solid_brush(rt, hov ? pal.card_hover : pal.card_bg)) {
             rt->FillRoundedRectangle(rr, b);
-            b->Release();
         }
-        if (SUCCEEDED(rt->CreateSolidColorBrush(hov ? pal.border_hi : pal.border, &b)) && b) {
+        if (ID2D1SolidColorBrush *b = solid_brush(rt, hov ? pal.border_hi : pal.border)) {
             rt->DrawRoundedRectangle(rr, b, hov ? 1.5f : 1.0f);
-            b->Release();
         }
         draw_text(rt, eyebrow, fmt_pill_, D2D1::RectF(cr.left + 16, cr.top + 14, cr.right - 16, cr.top + 30), pal.accent);
         draw_text(rt, headline, fmt_h2_, D2D1::RectF(cr.left + 16, cr.top + 36, cr.right - 16, cr.top + 64), pal.text);

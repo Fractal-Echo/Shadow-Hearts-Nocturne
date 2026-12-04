@@ -179,7 +179,7 @@ exit /b 0
 :: Portable Toolchain & Repo Files Bootstrap
 :: ========================================================================
 :ensure_repo_files
-if exist "%ROOT%scripts\portable.ps1" if exist "%ROOT%scripts\nocturne_setup.py" exit /b 0
+if exist "%ROOT%scripts\portable.ps1" if exist "%ROOT%scripts\nocturne_setup.py" if exist "%ROOT%nfg_psxruntime" if exist "%ROOT%recomp\nfg_psxrecomp" if exist "%ROOT%tools\nfg_disc_toolkit" exit /b 0
 echo.
 echo ========================================================================
 echo   SHADOW HEARTS: NOCTURNE - Missing or Outdated Setup Files Detected
