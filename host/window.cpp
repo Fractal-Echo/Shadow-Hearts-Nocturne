@@ -3448,8 +3448,40 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
         snap.resolution = std::to_string(g_scale_now) + "x";
         static constexpr const char *kAspNames[7] = {"4:3", "16:9", "Stretch", "Auto", "16:10", "21:9", "32:9"};
         snap.aspect_and_ws = std::string(kAspNames[std::clamp(g_aspect_mode, 0, 6)]) + (g_true_widescreen ? " (Hor+ ON)" : " (Hor+ OFF)");
+        {
+            char gflags[256]{};
+            std::snprintf(gflags, sizeof(gflags),
+                          "AF %dx | 3D Bilinear %s | LOD %+.1f | SSAA %s | 60FPS %s | FMV Enh %d | Adaptive Scale %s",
+                          g_anisotropy,
+                          g_force_bilinear_3d ? "ON" : "OFF",
+                          static_cast<double>(g_lod_bias) * 0.1,
+                          (snap.experimental_beta && g_ssaa_downsample) ? "ON" : "OFF",
+                          g_gameplay_60fps.load(std::memory_order_relaxed) ? "ON" : "OFF",
+                          (g_fmv_upscale_env >= 0) ? g_fmv_upscale_env : (snap.experimental_beta ? g_fmv_upscale : 0),
+                          g_adaptive_scale ? "ON" : "OFF");
+            snap.extra_graphics = gflags;
+            static constexpr const char *kEnvKeys[] = {
+                "NFG_HWGS", "NFG_HWGS_TAKEOVER", "NFG_HWGS_MSAA",
+                "PS2_GPU_HW", "PS2_GPU_HW_DUAL", "PS2_GPU_BACKEND",
+                "PS2_GPU_SUBMIT_THREAD", "PS2_GPU_TRUSTED",
+                "PS2_VRAM_GUARD", "PS2_VRAM_BUDGET_MB", "PS2_TEX_HOT_RELOAD"
+            };
+            std::string env_summary;
+            for (const char *ek : kEnvKeys) {
+                const std::string ev = ps2::os::env(ek);
+                if (!ev.empty()) {
+                    if (!env_summary.empty()) env_summary += ' ';
+                    env_summary += ek;
+                    env_summary += '=';
+                    env_summary += ev;
+                }
+            }
+            snap.renderer_env = env_summary.empty() ? "default" : env_summary;
+            snap.log_dir = gdir / "logs";
+        }
 #ifdef PS2_GPU
         snap.gpu_adapter = ps2::gs::gpu::active_adapter();
+        snap.gpu_diagnostics_md = ps2::gs::gpu::format_diagnostic_markdown();
         const auto tps = ps2::gs::gpu::tex_pack_stats();
         snap.hd_tex_packs = g_hd_textures_on
             ? ("ON (" + std::to_string(tps.active_packs) + " packs, " + std::to_string(tps.resident_textures) + "/" + std::to_string(tps.indexed_textures) + " res)")

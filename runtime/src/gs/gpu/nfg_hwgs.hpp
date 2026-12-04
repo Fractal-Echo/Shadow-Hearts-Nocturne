@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #if defined(PS2_GPU) && !defined(__EMSCRIPTEN__)
@@ -96,6 +97,7 @@ void record_batch(const Classification &cls, std::uint32_t prim_count) noexcept;
 Stats stats() noexcept;
 void reset_stats() noexcept;
 void report();
+std::string format_diagnostic_markdown();
 
 #if defined(PS2_GPU) && !defined(__EMSCRIPTEN__)
 struct Context {

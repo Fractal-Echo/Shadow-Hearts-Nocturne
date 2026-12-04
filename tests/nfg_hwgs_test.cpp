@@ -164,6 +164,14 @@ int main() {
         check(verts[8].s == 0.0f && verts[8].t == 32.0f, "Sprite UV interpolates across quad corners");
     }
 
+    // 9. Diagnostic Markdown serializer for in-game F1 Bug Snapshots
+    {
+        const std::string md = format_diagnostic_markdown();
+        check(md.find("## NFG-HWGS Diagnostics") != std::string::npos, "Diagnostic markdown has NFG-HWGS header");
+        check(md.find("self_read_color=100") != std::string::npos, "Diagnostic markdown reports fallback breakdown");
+        check(md.find("twopass_rgbonly=8000") != std::string::npos, "Diagnostic markdown reports shape routing");
+    }
+
     if (g_fails == 0) {
         std::printf("nfg_hwgs_test: ALL PASSED\n");
         return 0;

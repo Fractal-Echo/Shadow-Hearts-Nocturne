@@ -72,4 +72,7 @@ TexPackHudStats tex_pack_stats();
 // Pass rgba == nullptr to disable and show the standard PS2 display blit.
 void set_fmv_frame(const std::uint32_t *rgba, std::uint32_t width, std::uint32_t height, float opacity = 1.0f);
 
+// Structured Markdown GPU/GS + NFG-HWGS diagnostic block for in-game F1 Bug Snapshots.
+std::string format_diagnostic_markdown();
+
 }  // namespace ps2::gs::gpu

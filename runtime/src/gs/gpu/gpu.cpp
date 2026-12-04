@@ -7356,6 +7356,58 @@ double recent_submit_ms() { return g_recent_submit_ms.load(std::memory_order_rel
 bool half_res_postfx_active() { return g_half_res_postfx_active.load(std::memory_order_relaxed); }
 std::uint32_t active_frame_latency() { return g_frame_latency ? g_frame_latency : 2u; }
 
+std::string format_diagnostic_markdown() {
+    std::string md;
+    md.reserve(1024);
+    const char *path_name = "Stock gs.wgsl Compute";
+    if (nfg_hwgs::active()) {
+        path_name = nfg_hwgs::takeover_enabled() ? "NFG-HWGS Hardware Takeover" : "NFG-HWGS Shadow (gs.wgsl output)";
+    } else if (g_live) {
+        path_name = "Upstream hwdraw Live";
+    }
+    char buf[512]{};
+    const double avg_gpu_ms = g_measured ? (static_cast<double>(g_measured_ns) / static_cast<double>(g_measured) / 1e6) : 0.0;
+    std::snprintf(buf, sizeof(buf),
+                  "## PS2 GPU / GS Internals\n"
+                  "- **Active Renderer Path:** %s\n"
+                  "- **Scale / Limits:** %ux (alloc limit %ux, max safe %ux) | **Tile Size:** %d | **Submits:** %llu | **Recent Submit:** %.2f ms\n",
+                  path_name,
+                  g_scale, g_allocated_scale, max_safe_scale(),
+                  g_tile,
+                  static_cast<unsigned long long>(g_submits),
+                  recent_submit_ms());
+    md += buf;
+    if (g_measured > 0) {
+        std::snprintf(buf, sizeof(buf), "- **GPU Pass Timestamp Avg:** %.2f ms (%llu samples)\n",
+                      avg_gpu_ms, static_cast<unsigned long long>(g_measured));
+        md += buf;
+    }
+    std::snprintf(buf, sizeof(buf),
+                  "- **Subsystems:** submit_thread=%s | low_latency=%s (lat=%u) | gpu_bin=%s | half_res_postfx=%s | dec_cache=%s | tex_shadow=%s\n"
+                  "- **gs.wgsl Dispatches:** upload=%llu copy_read=%llu copy_write=%llu load_clut=%llu display=%llu raster=%llu resolve=%llu snapshot=%llu decode=%llu raster_gpu=%llu display_depth=%llu\n\n",
+                  submit_thread_enabled() ? "ON" : "OFF",
+                  low_latency_enabled() ? "ON" : "OFF",
+                  active_frame_latency(),
+                  gpu_binning_enabled() ? "ON" : "OFF",
+                  half_res_postfx_active() ? "ON" : "OFF",
+                  g_dec_on ? "ON" : "OFF",
+                  tex_shadow_active() ? "ON" : "OFF",
+                  static_cast<unsigned long long>(g_dispatches[kUpload]),
+                  static_cast<unsigned long long>(g_dispatches[kCopyRead]),
+                  static_cast<unsigned long long>(g_dispatches[kCopyWrite]),
+                  static_cast<unsigned long long>(g_dispatches[kLoadClut]),
+                  static_cast<unsigned long long>(g_dispatches[kDisplay]),
+                  static_cast<unsigned long long>(g_dispatches[kRaster]),
+                  static_cast<unsigned long long>(g_dispatches[kResolve]),
+                  static_cast<unsigned long long>(g_dispatches[kSnapshot]),
+                  static_cast<unsigned long long>(g_dispatches[kDecode]),
+                  static_cast<unsigned long long>(g_dispatches[kRasterGpu]),
+                  static_cast<unsigned long long>(g_dispatches[kDisplayDepth]));
+    md += buf;
+    md += nfg_hwgs::format_diagnostic_markdown();
+    return md;
+}
+
 namespace {
 struct AsyncGameShot {
     WGPUBuffer buffer = nullptr;

@@ -9,6 +9,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
+#include <sstream>
+#include <string>
 #include <vector>
 
 #if defined(PS2_GPU) && !defined(__EMSCRIPTEN__)
@@ -843,6 +845,87 @@ void report() {
         }
         std::fprintf(stderr, "\n");
     }
+}
+
+std::string format_diagnostic_markdown() {
+    const bool en = enabled();
+    const bool take = takeover_enabled();
+    const bool act = active();
+    const Stats s = stats();
+    const std::uint64_t hw_shapes = s.shapes_hw_single + s.shapes_hw_twopass + s.shapes_hw_color_only;
+    const double pct = s.shapes_total ? (100.0 * static_cast<double>(hw_shapes) / static_cast<double>(s.shapes_total)) : 0.0;
+
+    std::ostringstream md;
+    md << "## NFG-HWGS Diagnostics\n"
+       << "- **Mode:** " << (!en ? "OFF" : (take ? "ON (Takeover)" : "ON (Shadow)"))
+       << " | **Active:** " << (act ? "YES" : "NO");
+#if defined(PS2_GPU) && !defined(__EMSCRIPTEN__)
+    if (act) {
+        md << " | **Scale:** " << g_gpu.scale << "x | **MSAA:** " << g_gpu.msaa
+           << "x | **Pipelines:** " << compiled_pipeline_count() << "/" << g_gpu.pipelines.size();
+    }
+#endif
+    md << "\n";
+    if (!en && s.batches_total == 0) {
+        md << "\n";
+        return md.str();
+    }
+
+    char pct_buf[32]{};
+    std::snprintf(pct_buf, sizeof(pct_buf), "%.2f%%", pct);
+    md << "- **Batches:** " << s.batches_total << " (hw=" << s.batches_hw << ", fallback=" << s.batches_fallback << ")\n"
+       << "- **Shapes:** " << s.shapes_total << " | **HW Eligible:** " << hw_shapes << " (" << pct_buf
+       << ": single=" << s.shapes_hw_single << ", twopass_rgbonly=" << s.shapes_hw_twopass
+       << ", color_only=" << s.shapes_hw_color_only << ") | **Fallback:** " << s.shapes_fallback << "\n";
+
+    std::ostringstream fb_md;
+    for (std::size_t i = 1; i < std::size(s.fallback_by_reason); ++i) {
+        if (s.fallback_by_reason[i] > 0) {
+            if (fb_md.tellp() > 0) fb_md << ", ";
+            fb_md << reason_name(static_cast<FallbackReason>(i)) << "=" << s.fallback_by_reason[i];
+        }
+    }
+    md << "- **Fallback Breakdown:** " << (fb_md.tellp() > 0 ? fb_md.str() : "none") << "\n";
+
+    char ratio_buf[128]{};
+    const double draws_per_pass = s.hw_render_passes ? (static_cast<double>(s.hw_draw_calls) / static_cast<double>(s.hw_render_passes)) : 0.0;
+    const double stores_per_pass = s.hw_render_passes ? (static_cast<double>(s.sync_stores) / static_cast<double>(s.hw_render_passes)) : 0.0;
+    std::snprintf(ratio_buf, sizeof(ratio_buf), "%.2f draws/pass, %.2f stores/pass", draws_per_pass, stores_per_pass);
+    md << "- **GPU Work & Sync:** passes=" << s.hw_render_passes
+       << " | draws=" << s.hw_draw_calls
+       << " | verts=" << s.vertices_packed
+       << " | loads=" << s.sync_loads
+       << " | stores=" << s.sync_stores
+       << " | displays=" << s.hw_displays
+       << " (" << ratio_buf << ")\n";
+
+#if defined(PS2_GPU) && !defined(__EMSCRIPTEN__)
+    if (act) {
+        std::lock_guard<std::mutex> qlk(g_gpu.queue_mutex);
+        std::size_t live_targets = 0;
+        std::uint64_t total_vram_bytes = 0;
+        std::ostringstream tlist;
+        for (const auto &t : g_gpu.targets) {
+            if (!t.color_tex) continue;
+            ++live_targets;
+            const std::uint64_t px = static_cast<std::uint64_t>(t.w_px) * static_cast<std::uint64_t>(t.h_px);
+            const std::uint64_t bytes = px * 4ull + px * 4ull * g_gpu.msaa + (g_gpu.msaa > 1u ? px * 4ull * g_gpu.msaa : 0ull);
+            total_vram_bytes += bytes;
+            char tbuf[160]{};
+            std::snprintf(tbuf, sizeof(tbuf), "`fbp=0x%X fbw=%u psm=0x%02X %ux%u dirty=%d load=%d`",
+                          t.fbp, t.fbw, t.fpsm, t.w_px, t.h_px, t.hw_dirty ? 1 : 0, t.need_load ? 1 : 0);
+            if (live_targets > 1) tlist << ", ";
+            tlist << tbuf;
+        }
+        char vbuf[48]{};
+        std::snprintf(vbuf, sizeof(vbuf), "%.1f MB", static_cast<double>(total_vram_bytes) / (1024.0 * 1024.0));
+        md << "- **TargetPool:** " << live_targets << " resident (~" << vbuf << ")";
+        if (live_targets > 0) md << ": " << tlist.str();
+        md << "\n";
+    }
+#endif
+    md << "\n";
+    return md.str();
 }
 
 #if defined(PS2_GPU) && !defined(__EMSCRIPTEN__)

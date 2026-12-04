@@ -14,6 +14,7 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <vector>
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -51,6 +52,10 @@ struct SnapshotInfo {
     bool experimental_beta = false;
     bool coop_active = false;
     std::string screenshot_filename;  // Relative PNG filename saved alongside the .md (optional)
+    std::string extra_graphics;       // Active graphics/video knobs (AF, Bilinear, LOD, SSAA, 60FPS, FMV, Adaptive)
+    std::string renderer_env;         // Active GPU/HWGS environment variable overrides
+    std::string gpu_diagnostics_md;   // Pre-formatted Markdown sections (PS2 GPU/GS + NFG-HWGS telemetry)
+    std::filesystem::path log_dir;    // Optional <game_dir>/logs dir to include last 30 lines of newest log
 };
 
 inline std::string scrub_username(std::string s) {
@@ -102,6 +107,91 @@ inline std::filesystem::path resolve_bug_reports_dir(const std::filesystem::path
     return root / "bug_reports";
 }
 
+inline std::string query_process_memory_summary() {
+#ifdef _WIN32
+    struct PmcCompat {
+        DWORD cb;
+        DWORD PageFaultCount;
+        SIZE_T PeakWorkingSetSize;
+        SIZE_T WorkingSetSize;
+        SIZE_T QuotaPeakPagedPoolUsage;
+        SIZE_T QuotaPagedPoolUsage;
+        SIZE_T QuotaPeakNonPagedPoolUsage;
+        SIZE_T QuotaNonPagedPoolUsage;
+        SIZE_T PagefileUsage;
+        SIZE_T PeakPagefileUsage;
+    };
+    using Fn = BOOL(WINAPI *)(HANDLE, PmcCompat *, DWORD);
+    if (HMODULE k32 = GetModuleHandleA("kernel32.dll")) {
+        if (auto fn = reinterpret_cast<Fn>(GetProcAddress(k32, "K32GetProcessMemoryInfo"))) {
+            PmcCompat pmc{};
+            pmc.cb = sizeof(pmc);
+            if (fn(GetCurrentProcess(), &pmc, sizeof(pmc))) {
+                char buf[160]{};
+                constexpr double kMb = 1024.0 * 1024.0;
+                std::snprintf(buf, sizeof(buf), "Working Set %.1f MB (Peak %.1f MB) | Commit %.1f MB",
+                              static_cast<double>(pmc.WorkingSetSize) / kMb,
+                              static_cast<double>(pmc.PeakWorkingSetSize) / kMb,
+                              static_cast<double>(pmc.PagefileUsage) / kMb);
+                return buf;
+            }
+        }
+    }
+#endif
+    return {};
+}
+
+inline std::string read_latest_log_tail(const std::filesystem::path &log_dir, std::size_t max_lines,
+                                        std::string *out_filename = nullptr) {
+    if (log_dir.empty()) return {};
+    std::error_code ec;
+    if (!std::filesystem::is_directory(log_dir, ec)) return {};
+
+    std::filesystem::path newest;
+    std::filesystem::file_time_type newest_time{};
+    bool found = false;
+    for (const auto &entry : std::filesystem::directory_iterator(log_dir, ec)) {
+        if (!entry.is_regular_file(ec)) continue;
+        if (entry.path().extension() != ".log") continue;
+        const auto wt = entry.last_write_time(ec);
+        if (ec) continue;
+        if (!found || wt > newest_time) {
+            newest = entry.path();
+            newest_time = wt;
+            found = true;
+        }
+    }
+    if (!found) return {};
+    if (out_filename) *out_filename = newest.filename().string();
+
+    std::ifstream in(newest, std::ios::binary | std::ios::ate);
+    if (!in) return {};
+    const std::streamoff total = in.tellg();
+    if (total <= 0) return {};
+    constexpr std::streamoff kMaxReadBytes = 8192;
+    const std::streamoff start = (total > kMaxReadBytes) ? (total - kMaxReadBytes) : 0;
+    in.seekg(start, std::ios::beg);
+    std::string chunk(static_cast<std::size_t>(total - start), '\0');
+    in.read(chunk.data(), static_cast<std::streamsize>(chunk.size()));
+
+    std::vector<std::string> lines;
+    std::istringstream iss(chunk);
+    std::string line;
+    bool first = (start > 0);
+    while (std::getline(iss, line)) {
+        if (first) { first = false; continue; }  // Skip partial first line when seeking mid-file
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (!line.empty()) lines.push_back(std::move(line));
+    }
+    if (lines.empty()) return {};
+    const std::size_t begin = (lines.size() > max_lines) ? (lines.size() - max_lines) : 0;
+    std::ostringstream out;
+    for (std::size_t i = begin; i < lines.size(); ++i) {
+        out << lines[i] << "\n";
+    }
+    return out.str();
+}
+
 inline bool write_snapshot_markdown(const std::filesystem::path &bug_reports_dir,
                                     const std::string &stem,
                                     const SnapshotInfo &info,
@@ -132,21 +222,41 @@ inline bool write_snapshot_markdown(const std::filesystem::path &bug_reports_dir
     std::snprintf(perf_buf, sizeof(perf_buf), "%.1f FPS (1%% low %.0f)  •  avg %.2f ms / max %.2f ms",
                   info.fps, info.fps_1pct, info.avg_frame_ms, info.max_frame_ms);
     md << "- **Frame Rate / Time:** " << perf_buf << "\n"
-       << "- **Audio:** " << (info.audio_status.empty() ? "Default" : info.audio_status) << "\n\n"
-       << "## Renderer, Packs & Mods\n"
+       << "- **Audio:** " << (info.audio_status.empty() ? "Default" : info.audio_status) << "\n";
+    const std::string mem_str = query_process_memory_summary();
+    if (!mem_str.empty()) {
+        md << "- **Process Memory:** " << mem_str << "\n";
+    }
+    md << "\n## Renderer, Packs & Mods\n"
        << "- **GPU Adapter:** " << (info.gpu_adapter.empty() ? "Default" : info.gpu_adapter) << "\n"
        << "- **API / Sync:** " << (info.api_and_sync.empty() ? "Default" : info.api_and_sync) << "\n"
        << "- **Resolution / Scale:** " << (info.resolution.empty() ? "Default" : info.resolution) << "\n"
        << "- **Aspect / Widescreen:** " << (info.aspect_and_ws.empty() ? "4:3" : info.aspect_and_ws) << "\n"
-       << "- **Post-FX:** " << (info.post_fx.empty() ? "None" : info.post_fx) << "\n"
-       << "- **HD Texture Packs:** " << (info.hd_tex_packs.empty() ? "OFF" : info.hd_tex_packs) << "\n"
+       << "- **Post-FX:** " << (info.post_fx.empty() ? "None" : info.post_fx) << "\n";
+    if (!info.extra_graphics.empty()) {
+        md << "- **Graphics Flags:** " << info.extra_graphics << "\n";
+    }
+    if (!info.renderer_env.empty()) {
+        md << "- **Renderer Env:** `" << info.renderer_env << "`\n";
+    }
+    md << "- **HD Texture Packs:** " << (info.hd_tex_packs.empty() ? "OFF" : info.hd_tex_packs) << "\n"
        << "- **HD FMV Packs:** " << (info.hd_fmv_packs.empty() ? "OFF" : info.hd_fmv_packs) << "\n"
        << "- **Gameplay Mods:** " << (info.active_mods.empty() ? "None" : info.active_mods) << "\n"
        << "- **Active Cheats:** " << (info.active_cheats.empty() ? "None" : info.active_cheats) << "\n";
     if (!info.screenshot_filename.empty()) {
         md << "- **Attached Screenshot:** `" << info.screenshot_filename << "`\n";
     }
-    md << "\n## What Happened?\n"
+    md << "\n";
+    if (!info.gpu_diagnostics_md.empty()) {
+        md << info.gpu_diagnostics_md;
+    }
+    std::string log_name;
+    const std::string log_tail = read_latest_log_tail(info.log_dir, 30, &log_name);
+    if (!log_tail.empty()) {
+        md << "<details>\n<summary>Recent Engine Log Tail (last 30 lines from " << log_name << ")</summary>\n\n```text\n"
+           << log_tail << "```\n\n</details>\n\n";
+    }
+    md << "## What Happened?\n"
        << "*(Describe the visual, audio, or gameplay issue you saw here.)*\n";
 
     const std::string body = scrub_username(md.str());
