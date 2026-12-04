@@ -1,4 +1,4 @@
-#include "memcard_suite.hpp"
+#include "nfg_memcard_suite.hpp"
 
 #include <algorithm>
 #include <array>
@@ -15,7 +15,7 @@
 #include <windows.h>
 #endif
 
-namespace launcher::memcard {
+namespace nfg::memcard {
 
 namespace {
 
@@ -1226,7 +1226,7 @@ bool import_ps2_full_card(const fs::path &src_ps2, const fs::path &dst_card,
 
 bool export_ps2_full_card(const fs::path &src_card, const fs::path &dst_ps2,
                           const ProgressFn &progress, std::string *msg_out) {
-    report(progress, 0.20f, "Reading Nocturne memcard.ps2...");
+    report(progress, 0.20f, "Reading memcard.ps2...");
     std::vector<std::uint8_t> bytes;
     if (!read_all_bytes(src_card, bytes, msg_out)) return false;
 
@@ -1523,4 +1523,4 @@ bool delete_ps2_save(const fs::path &card_path, const std::string &dir_name,
     return true;
 }
 
-}  // namespace launcher::memcard
+}  // namespace nfg::memcard

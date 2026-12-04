@@ -1,4 +1,4 @@
-#include "memcard_suite.hpp"
+#include "nfg_memcard_suite.hpp"
 
 #include <cstdio>
 #include <cstring>
@@ -10,7 +10,7 @@
 namespace {
 
 namespace fs = std::filesystem;
-namespace mc = launcher::memcard;
+namespace mc = nfg::memcard;
 
 int g_fails = 0;
 
@@ -197,7 +197,7 @@ void test_ps2_suite(const fs::path &tmp) {
 }  // namespace
 
 int main() {
-    const fs::path tmp = fs::temp_directory_path() / "nocturne_memcard_suite_test";
+    const fs::path tmp = fs::temp_directory_path() / "nfg_memcard_suite_test";
     std::error_code ec;
     fs::remove_all(tmp, ec);
     fs::create_directories(tmp, ec);
@@ -210,6 +210,6 @@ int main() {
         std::fprintf(stderr, "%d MEMCARD SUITE TEST(S) FAILED!\n", g_fails);
         return 1;
     }
-    std::printf("ALL PS1 & PS2 MEMORY CARD SUITE TESTS PASSED!\n");
+    std::printf("ALL NFG MEMORY CARD SUITE (PS1 & PS2) TESTS PASSED!\n");
     return 0;
 }

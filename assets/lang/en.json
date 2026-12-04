@@ -794,7 +794,7 @@
     "launcher.settings.hd_fmv": "HD Video Packs (Upscaled FMVs)",
     "launcher.settings.hd_fmv_sub": "Play upscaled .mp4 cutscenes from video_packs/ instead of native PS2 video",
     "launcher.settings.hd_fmv_tip": "[BETA] Replaces native PS2 cutscenes with upscaled .mp4 files in video_packs/. Turn OFF to play original disc FMVs.",
-    "launcher.saves.tab_memcard": "Memory Card Suite",
+    "launcher.saves.tab_memcard": "NFG Memory Card Suite",
     "launcher.tooltip.saves_tab_states": "Manage Nocturne Quick-Save States (Slots 0-9 and Rolling Autosave).",
     "launcher.tooltip.saves_tab_memcard": "Inspect, import, export & convert PS1 (.mcr/.mcd/.srm/.gme/.mcs) and PS2 (.ps2/.psu/PCSX2 Folder) memory cards.",
     "launcher.mc.working": "Working...",

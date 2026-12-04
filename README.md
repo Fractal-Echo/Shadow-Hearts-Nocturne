@@ -89,7 +89,7 @@ See [**`PLAYABILITY.md`**](PLAYABILITY.md) for the milestone-by-milestone start-
 - **Crisp PC Filtering Defaults & Original Hardware Preset (#21):** Greenlit **Forced Bilinear 3D** + real analytical `16×` 3D Anisotropic Filtering across all 4 games (PS2 `gs.wgsl` + Koudelka D3D11, including fixed HD-pack AF math), **Original Hardware** & **Reset Defaults** presets, **200% Master Volume Boost**, and **4:3 DAR** preservation for upscaled HD FMVs (`hd_fmv` defaults to `OFF`).
 - **Ultrawide, Deinterlacing, Battle Transitions & Save-State Fixes (#20, #22, #28, #30):** Fixed SH1 2D field-room pillarboxing even with default `hud_anchor = Off`, fixed SH2 ultrawide `PSMT8H`/`PSMT4HL`/`PSMT4HH` flickering text & pillar-anchored `SCISSOR` bounds, fixed SH1 8K 2D water seams & save-state deinterlace sync, fixed Koudelka battle transitions (tile-accurate 15-bit RTT + `CopyVram` STP bit 15) & automatic PAL 50 Hz timing (`SLES-02897`–`32901`), unified PS1/PS2 `F1` Quick Menu, and added custom Quick Save/Load hotkey capture.
 - **PAL + NTSC-J Region Support & Optional `xdelta3` Patcher (#28, #29):** Recognizes NTSC-U, PAL, and Japanese (`SLPS`/`SLPM`, including standalone JP SH2 Director's Cut & fan-translated ISOs) serials across all 4 games with automatic 50 Hz PAL timing (`--ntsc` override), dynamic `MWo3`/`.CPX` overlays, and `--patch` / `--patch1` / `--patch2` `xdelta3` patching.
-- **Hardened Quick Updater & Memory Card Suite (#31):** Fixed the `df28933` Quick Update `'short'` error, added docs-only prebuilt release matching, zero double-download ABI handoff, a 1-click **Console Updater** fallback button in the Quick Update error dialog, 7-second memory card recovery boot toasts, and a 1-click **Open Backups** shortcut in Launcher → Saves.
+- **Hardened Quick Updater & NFG Memory Card Suite (#31):** Fixed the `df28933` Quick Update `'short'` error, added docs-only prebuilt release matching, zero double-download ABI handoff, a 1-click **Console Updater** fallback button in the Quick Update error dialog, 7-second memory card recovery boot toasts, and a 1-click **Open Backups** shortcut in Launcher → Saves.
 - **Optional Beta Tooling (#5, #25, #26, #27):** Fixed `.DDS` PCSX2 converter (`nfg_texconv`) filename sizing & `DDSD_PITCH` decoding (#25), `[BETA]` FMV-safe **60 FPS Gameplay** for *From the New World* & *Covenant* (#27), Koudelka SDR-safe **Native scRGB HDR** (#5), drop-in `.pnach` / GameShark `.txt` cheat engine (#26), **10-language** UI localization (`assets/lang/`, 856 keys), NFG TurnSync Co-op netcode updates, and 8-tab Nocturne Mod Studio (`Launch Mod Studio.cmd`).
 
 </details>
@@ -684,7 +684,7 @@ ninja -j 2 -C build/engine `
   ps2vuregtest ps2queuestresstest ps2vucleanuptest ps2decodecachetest `
   ps2drawsetuptest ps2tilelisttest ps2trustedtest ps2pacetest ps2displaylinestest `
   nfg_psxgte_test nfg_psxrecomp_test nfg_psxdisc_test nfg_psxgpuspu_test nocturne_launcher_test nfg_coop_test `
-  nocturne_widescreen_test mod_engine_test nocturne_hotkeys_test nocturne_i18n_test nocturne_gamedll_test nocturne_memcard_test
+  nocturne_widescreen_test mod_engine_test nocturne_hotkeys_test nocturne_i18n_test nocturne_gamedll_test nfg_memcard_test
 
 # 4. Run the full 1-command verification gate (CI parity, 10-language strict i18n, CTest & all Python suites)
 powershell -ExecutionPolicy Bypass -File scripts/verify_all.ps1

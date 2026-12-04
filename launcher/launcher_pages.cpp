@@ -17,7 +17,7 @@ void LauncherApp::render_saves_media(ID2D1RenderTarget *rt, D2D1_RECT_F area, co
     draw_text(rt, nocturne::i18n::tr("launcher.saves.dedicated_title", "Saves"),
               fmt_h1_, D2D1::RectF(x, y0, x + 150, y0 + 30), pal.accent);
 
-    // Sub-tabs: Save States | [BETA] Memory Card Suite (hidden when Experimental/Beta is OFF)
+    // Sub-tabs: Save States | [BETA] NFG Memory Card Suite (hidden when Experimental/Beta is OFF)
     const D2D1_RECT_F tab_st{x + 154.0f, y0 + 1.0f, x + 344.0f, y0 + 31.0f};
     const std::string slot_badge = nocturne::i18n::tr_fmt("launcher.saves.tab_states", "Save States ({0}/10)",
                                                           {std::to_string(state_.occupied_slots)});
@@ -37,7 +37,7 @@ void LauncherApp::render_saves_media(ID2D1RenderTarget *rt, D2D1_RECT_F area, co
 
         const D2D1_RECT_F tab_mc{x + 352.0f, y0 + 1.0f, x + 602.0f, y0 + 31.0f};
         draw_button(rt, "sm_tab_memcard", tab_mc,
-                    "[BETA] " + nocturne::i18n::tr("launcher.saves.tab_memcard", "Memory Card Suite"),
+                    "[BETA] " + nocturne::i18n::tr("launcher.saves.tab_memcard", "NFG Memory Card Suite"),
                     saves_subtab_ == 1 ? with_a(pal.accent_crimson, 0.72f) : pal.card_bg,
                     saves_subtab_ == 1 ? pal.border_hi : col_rgba(245, 190, 82, 0.80f),
                     saves_subtab_ == 1 ? col_rgba(255, 250, 236) : col_rgba(245, 198, 108), false, [this]() {

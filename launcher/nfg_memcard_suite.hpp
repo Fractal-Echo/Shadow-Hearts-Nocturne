@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-namespace launcher::memcard {
+namespace nfg::memcard {
 
 using ProgressFn = std::function<void(float progress, const std::string &step)>;
 
@@ -132,4 +132,4 @@ bool delete_ps2_save(const std::filesystem::path &card_path,
                      const std::filesystem::path &backups_dir,
                      std::string *msg_out = nullptr);
 
-}  // namespace launcher::memcard
+}  // namespace nfg::memcard

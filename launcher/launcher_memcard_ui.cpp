@@ -1,5 +1,5 @@
 #include "launcher_internal.hpp"
-#include "memcard_suite.hpp"
+#include "nfg_memcard_suite.hpp"
 
 #ifdef _WIN32
 #include <commdlg.h>
@@ -70,13 +70,13 @@ void LauncherApp::refresh_memcard_cache() {
     mc_cached_game_ = active_game_;
     mc_cache_dirty_ = false;
     if (active_game_ == GameId::Koudelka) {
-        mc_ps1_summary_ = memcard::inspect_ps1_card(state_.paths.memcard_path);
+        mc_ps1_summary_ = nfg::memcard::inspect_ps1_card(state_.paths.memcard_path);
     } else {
-        mc_ps2_summary_ = memcard::inspect_ps2_card(state_.paths.memcard_path);
+        mc_ps2_summary_ = nfg::memcard::inspect_ps2_card(state_.paths.memcard_path);
     }
 }
 
-void LauncherApp::run_memcard_async(std::function<bool(const memcard::ProgressFn &, std::string *)> task) {
+void LauncherApp::run_memcard_async(std::function<bool(const nfg::memcard::ProgressFn &, std::string *)> task) {
     {
         std::lock_guard<std::mutex> lk(mc_mu_);
         if (mc_busy_) return;
@@ -240,8 +240,8 @@ void LauncherApp::render_memcard_manager(ID2D1RenderTarget *rt, D2D1_RECT_F view
                         if (src.empty()) return;
                         const auto dst = state_.paths.memcard_path;
                         const auto bak = state_.paths.backups_dir;
-                        run_memcard_async([src, dst, bak](const memcard::ProgressFn &p, std::string *m) {
-                            return memcard::import_ps1_full_card(src, dst, bak, p, m);
+                        run_memcard_async([src, dst, bak](const nfg::memcard::ProgressFn &p, std::string *m) {
+                            return nfg::memcard::import_ps1_full_card(src, dst, bak, p, m);
                         });
                     });
         register_tooltip(b1, nocturne::i18n::tr("launcher.tooltip.mc_ps1_imp_card",
@@ -256,8 +256,8 @@ void LauncherApp::render_memcard_manager(ID2D1RenderTarget *rt, D2D1_RECT_F view
                             L"mcr", L"koudelka_memcard.mcr", L"Export PS1 Memory Card");
                         if (dst.empty()) return;
                         const auto src = state_.paths.memcard_path;
-                        run_memcard_async([src, dst](const memcard::ProgressFn &p, std::string *m) {
-                            return memcard::export_ps1_full_card(src, dst, p, m);
+                        run_memcard_async([src, dst](const nfg::memcard::ProgressFn &p, std::string *m) {
+                            return nfg::memcard::export_ps1_full_card(src, dst, p, m);
                         });
                     });
         register_tooltip(b2, nocturne::i18n::tr("launcher.tooltip.mc_ps1_exp_card",
@@ -273,8 +273,8 @@ void LauncherApp::render_memcard_manager(ID2D1RenderTarget *rt, D2D1_RECT_F view
                         if (src.empty()) return;
                         const auto dst = state_.paths.memcard_path;
                         const auto bak = state_.paths.backups_dir;
-                        run_memcard_async([src, dst, bak](const memcard::ProgressFn &p, std::string *m) {
-                            return memcard::import_ps1_mcs(src, dst, bak, p, m);
+                        run_memcard_async([src, dst, bak](const nfg::memcard::ProgressFn &p, std::string *m) {
+                            return nfg::memcard::import_ps1_mcs(src, dst, bak, p, m);
                         });
                     });
         register_tooltip(b3, nocturne::i18n::tr("launcher.tooltip.mc_ps1_imp_mcs",
@@ -296,8 +296,8 @@ void LauncherApp::render_memcard_manager(ID2D1RenderTarget *rt, D2D1_RECT_F view
                         if (src.empty()) return;
                         const auto dst = state_.paths.memcard_path;
                         const auto bak = state_.paths.backups_dir;
-                        run_memcard_async([src, dst, bak](const memcard::ProgressFn &p, std::string *m) {
-                            return memcard::import_ps2_full_card(src, dst, bak, p, m);
+                        run_memcard_async([src, dst, bak](const nfg::memcard::ProgressFn &p, std::string *m) {
+                            return nfg::memcard::import_ps2_full_card(src, dst, bak, p, m);
                         });
                     });
         register_tooltip(b1, nocturne::i18n::tr("launcher.tooltip.mc_ps2_imp_card",
@@ -313,8 +313,8 @@ void LauncherApp::render_memcard_manager(ID2D1RenderTarget *rt, D2D1_RECT_F view
                             L"ps2", def_name, L"Export 8 MB PS2 Memory Card");
                         if (dst.empty()) return;
                         const auto src = state_.paths.memcard_path;
-                        run_memcard_async([src, dst](const memcard::ProgressFn &p, std::string *m) {
-                            return memcard::export_ps2_full_card(src, dst, p, m);
+                        run_memcard_async([src, dst](const nfg::memcard::ProgressFn &p, std::string *m) {
+                            return nfg::memcard::export_ps2_full_card(src, dst, p, m);
                         });
                     });
         register_tooltip(b2, nocturne::i18n::tr("launcher.tooltip.mc_ps2_exp_card",
@@ -330,8 +330,8 @@ void LauncherApp::render_memcard_manager(ID2D1RenderTarget *rt, D2D1_RECT_F view
                         if (src.empty()) return;
                         const auto dst = state_.paths.memcard_path;
                         const auto bak = state_.paths.backups_dir;
-                        run_memcard_async([src, dst, bak](const memcard::ProgressFn &p, std::string *m) {
-                            return memcard::import_ps2_psu(src, dst, bak, p, m);
+                        run_memcard_async([src, dst, bak](const nfg::memcard::ProgressFn &p, std::string *m) {
+                            return nfg::memcard::import_ps2_psu(src, dst, bak, p, m);
                         });
                     });
         register_tooltip(b3, nocturne::i18n::tr("launcher.tooltip.mc_ps2_imp_psu",
@@ -345,8 +345,8 @@ void LauncherApp::render_memcard_manager(ID2D1RenderTarget *rt, D2D1_RECT_F view
                         if (src.empty()) return;
                         const auto dst = state_.paths.memcard_path;
                         const auto bak = state_.paths.backups_dir;
-                        run_memcard_async([src, dst, bak](const memcard::ProgressFn &p, std::string *m) {
-                            return memcard::import_ps2_folder(src, dst, bak, p, m);
+                        run_memcard_async([src, dst, bak](const nfg::memcard::ProgressFn &p, std::string *m) {
+                            return nfg::memcard::import_ps2_folder(src, dst, bak, p, m);
                         });
                     });
         register_tooltip(b4, nocturne::i18n::tr("launcher.tooltip.mc_ps2_imp_dir",
@@ -404,8 +404,8 @@ void LauncherApp::render_memcard_manager(ID2D1RenderTarget *rt, D2D1_RECT_F view
                                                             utf8_to_wide_mc(fn_copy + ".mcs"), L"Export PS1 .mcs Save");
                             if (dst.empty()) return;
                             const auto src = state_.paths.memcard_path;
-                            run_memcard_async([src, blk, dst](const memcard::ProgressFn &p, std::string *m) {
-                                return memcard::export_ps1_mcs(src, blk, dst, p, m);
+                            run_memcard_async([src, blk, dst](const nfg::memcard::ProgressFn &p, std::string *m) {
+                                return nfg::memcard::export_ps1_mcs(src, blk, dst, p, m);
                             });
                         });
             register_tooltip(b_exp, nocturne::i18n::tr("launcher.tooltip.mc_export_mcs",
@@ -425,7 +425,7 @@ void LauncherApp::render_memcard_manager(ID2D1RenderTarget *rt, D2D1_RECT_F view
                             }
                             mc_armed_delete_idx_ = -1;
                             std::string msg;
-                            memcard::delete_ps1_slot(state_.paths.memcard_path, blk, state_.paths.backups_dir, &msg);
+                            nfg::memcard::delete_ps1_slot(state_.paths.memcard_path, blk, state_.paths.backups_dir, &msg);
                             mc_cache_dirty_ = true;
                             show_toast(msg);
                         });
@@ -464,8 +464,8 @@ void LauncherApp::render_memcard_manager(ID2D1RenderTarget *rt, D2D1_RECT_F view
                                                             utf8_to_wide_mc(dname + ".psu"), L"Export PS2 .psu Save");
                             if (dst.empty()) return;
                             const auto src = state_.paths.memcard_path;
-                            run_memcard_async([src, dname, dst](const memcard::ProgressFn &p, std::string *m) {
-                                return memcard::export_ps2_psu(src, dname, dst, p, m);
+                            run_memcard_async([src, dname, dst](const nfg::memcard::ProgressFn &p, std::string *m) {
+                                return nfg::memcard::export_ps2_psu(src, dname, dst, p, m);
                             });
                         });
             register_tooltip(b_psu, nocturne::i18n::tr("launcher.tooltip.mc_export_psu",
@@ -478,8 +478,8 @@ void LauncherApp::render_memcard_manager(ID2D1RenderTarget *rt, D2D1_RECT_F view
                             const auto dst = pick_folder_dialog(hwnd_, L"Select Destination Folder (e.g. PCSX2 Mcd001 folder)");
                             if (dst.empty()) return;
                             const auto src = state_.paths.memcard_path;
-                            run_memcard_async([src, dname, dst](const memcard::ProgressFn &p, std::string *m) {
-                                return memcard::export_ps2_folder(src, dname, dst, p, m);
+                            run_memcard_async([src, dname, dst](const nfg::memcard::ProgressFn &p, std::string *m) {
+                                return nfg::memcard::export_ps2_folder(src, dname, dst, p, m);
                             });
                         });
             register_tooltip(b_dir, nocturne::i18n::tr("launcher.tooltip.mc_export_folder",
@@ -499,7 +499,7 @@ void LauncherApp::render_memcard_manager(ID2D1RenderTarget *rt, D2D1_RECT_F view
                             }
                             mc_armed_delete_idx_ = -1;
                             std::string msg;
-                            memcard::delete_ps2_save(state_.paths.memcard_path, dname, state_.paths.backups_dir, &msg);
+                            nfg::memcard::delete_ps2_save(state_.paths.memcard_path, dname, state_.paths.backups_dir, &msg);
                             mc_cache_dirty_ = true;
                             show_toast(msg);
                         });

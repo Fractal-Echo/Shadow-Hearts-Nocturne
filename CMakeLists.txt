@@ -770,7 +770,7 @@ if(PS2_GENERATED)
                 launcher/launcher_chronicle.cpp
                 launcher/launcher_settings.cpp
                 launcher/launcher_pages.cpp
-                launcher/memcard_suite.cpp
+                launcher/nfg_memcard_suite.cpp
                 launcher/launcher_memcard_ui.cpp
                 launcher/launcher_setup_wizard.cpp
                 launcher/launcher_bugreport.cpp
@@ -884,7 +884,7 @@ if(PSX_GENERATED AND NOT EMSCRIPTEN)
                     launcher/launcher_chronicle.cpp
                     launcher/launcher_settings.cpp
                     launcher/launcher_pages.cpp
-                    launcher/memcard_suite.cpp
+                    launcher/nfg_memcard_suite.cpp
                     launcher/launcher_memcard_ui.cpp
                     launcher/launcher_setup_wizard.cpp
                     launcher/launcher_bugreport.cpp
@@ -952,7 +952,7 @@ if(NOT EMSCRIPTEN)
             launcher/launcher_chronicle.cpp
             launcher/launcher_settings.cpp
             launcher/launcher_pages.cpp
-            launcher/memcard_suite.cpp
+            launcher/nfg_memcard_suite.cpp
             launcher/launcher_memcard_ui.cpp
             launcher/launcher_setup_wizard.cpp
             launcher/launcher_bugreport.cpp
@@ -1116,12 +1116,12 @@ if(NOT EMSCRIPTEN)
         if(WIN32 AND TARGET nocturne_launcher_test)
             add_test(NAME nocturne_launcher_test COMMAND nocturne_launcher_test WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
         endif()
-        add_executable(nocturne_memcard_test EXCLUDE_FROM_ALL
+        add_executable(nfg_memcard_test EXCLUDE_FROM_ALL
             tests/memcard_suite_test.cpp
-            launcher/memcard_suite.cpp)
-        target_include_directories(nocturne_memcard_test PRIVATE launcher)
-        target_compile_options(nocturne_memcard_test PRIVATE -Wall -Wextra)
-        add_test(NAME nocturne_memcard_test COMMAND nocturne_memcard_test)
+            launcher/nfg_memcard_suite.cpp)
+        target_include_directories(nfg_memcard_test PRIVATE launcher)
+        target_compile_options(nfg_memcard_test PRIVATE -Wall -Wextra)
+        add_test(NAME nfg_memcard_test COMMAND nfg_memcard_test)
     endif()
 
     # Enable ThinLTO on core runtime & engine targets only (keeps ps2_game_dll / psx_game_dll fast & low-RAM to link)
