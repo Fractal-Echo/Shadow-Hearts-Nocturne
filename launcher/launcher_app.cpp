@@ -1895,9 +1895,12 @@ void LauncherApp::launch_game_with_args(int load_slot, const std::string &extra_
         global_cfg_.experimental_beta ? utf8_to_wide(state_.settings.active_mods).c_str() : L"");
     SetEnvironmentVariableW(L"PS2_GPU_HW",
         (global_cfg_.experimental_beta && state_.settings.hw_rasterizer) ? L"1" : L"0");
-    SetEnvironmentVariableW(L"PS2_GPU_HW_DUAL", state_.settings.dual_source_blend ? L"1" : L"0");
-    SetEnvironmentVariableW(L"PS2_VRAM_GUARD", state_.settings.vram_guard ? L"1" : L"0");
-    SetEnvironmentVariableW(L"PS2_TEX_HOT_RELOAD", state_.settings.tex_hot_reload ? L"1" : L"0");
+    SetEnvironmentVariableW(L"PS2_GPU_HW_DUAL",
+        (global_cfg_.experimental_beta && state_.settings.dual_source_blend) ? L"1" : L"0");
+    SetEnvironmentVariableW(L"PS2_VRAM_GUARD",
+        (global_cfg_.experimental_beta && state_.settings.vram_guard) ? L"1" : L"0");
+    SetEnvironmentVariableW(L"PS2_TEX_HOT_RELOAD",
+        (global_cfg_.experimental_beta && state_.settings.tex_hot_reload) ? L"1" : L"0");
     SetEnvironmentVariableW(L"PS2_GPU_SUBMIT_THREAD", state_.settings.gpu_submit_thread ? L"1" : L"0");
     if (state_.settings.vram_budget > 0) {
         SetEnvironmentVariableW(L"PS2_VRAM_BUDGET_MB", std::to_wstring(state_.settings.vram_budget).c_str());

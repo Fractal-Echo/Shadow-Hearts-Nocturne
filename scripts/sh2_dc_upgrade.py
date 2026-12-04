@@ -422,8 +422,7 @@ def probe_dc_iso(path: str) -> Optional[int]:
         if marker == "1":
             return 2
         # Fallback if PVD marker stripped
-        low = os.path.basename(path).lower()
-        return 2 if re.search(r"(disc|disk)\s*2|\(2\)|_2\b", low) else 1
+        return 2 if sh2_prepare_overlays.is_disc2_filename(path) else 1
     except Exception:
         return None
 

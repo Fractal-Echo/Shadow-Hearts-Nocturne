@@ -177,7 +177,7 @@
     "launcher.coop.slot_hdr": "CONTROL DE PERSONAJES EN COMBATE (CLIC PARA ASIGNAR)",
     "launcher.coop.start_hosted": "INICIAR SESIÓN CO-OP",
     "launcher.coop.subtitle": "{0}  •  Hasta {1} jugadores  •  Judgment Ring local 0 ms  •  Partidas co-op aisladas",
-    "launcher.coop.title": "SALA COOPERATIVA NATIVA POR TURNOS",
+    "launcher.coop.title": "SALA CO-OP NFG TURNSYNC [BETA]",
     "launcher.coop.tog_auto": "Autoridad automática de turnos",
     "launcher.coop.tog_hud": "HUD de turno y avisos de compañero",
     "launcher.coop.tog_mc": "Espejo automático de Memory Card co-op",

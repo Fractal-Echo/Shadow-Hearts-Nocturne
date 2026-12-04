@@ -242,7 +242,7 @@ void LauncherApp::render_coop_lobby(ID2D1RenderTarget *rt, D2D1_RECT_F area, con
     };
 
     float y = area.top + 18.0f;
-    draw_text(rt, nocturne::i18n::tr("launcher.coop.title", "NATIVE TURN-AUTHORITY CO-OP LOBBY"),
+    draw_text(rt, nocturne::i18n::tr("launcher.coop.title", "NFG TURNSYNC CO-OP LOBBY [BETA]"),
               fmt_h1_, D2D1::RectF(x0, y, x1, y + 32.0f), pal.accent);
     y += 32.0f;
     const std::string coop_sub = (active_game_ == GameId::Koudelka)

@@ -523,26 +523,27 @@ void LauncherApp::render_sidebar(ID2D1RenderTarget *rt, float h, const Palette &
         bool active;
         std::string label;
         std::string tip;
+        bool is_beta = false;
     };
     const NavItem nav[6] = {
         {"nav_play", Page::Home, !updates_page_active_ && page_ == Page::Home,
          nocturne::i18n::tr("launcher.nav.play", "Play"),
-         nocturne::i18n::tr("launcher.tooltip.nav_play", "Game overview, quick launch, and playtime summary.")},
+         nocturne::i18n::tr("launcher.tooltip.nav_play", "Game overview, quick launch, and playtime summary."), false},
         {"nav_saves", Page::SavesMedia, !updates_page_active_ && page_ == Page::SavesMedia,
          nocturne::i18n::tr("launcher.nav.saves", "Saves"),
-         nocturne::i18n::tr("launcher.tooltip.nav_saves", "Dedicated Save States, Area Autosave, Memory Card backups, and .zip bundles.")},
+         nocturne::i18n::tr("launcher.tooltip.nav_saves", "Dedicated Save States, Area Autosave, Memory Card backups, and .zip bundles."), false},
         {"nav_mods", Page::Tools, !updates_page_active_ && page_ == Page::Tools,
          nocturne::i18n::tr("launcher.nav.mods_packs", "Mods & Packs"),
-         nocturne::i18n::tr("launcher.tooltip.nav_mods", "Gameplay Mods, HD Texture Packs, HD Video Packs, and 1-Click AI Upscalers.")},
+         "[BETA] " + nocturne::i18n::tr("launcher.tooltip.nav_mods", "Gameplay Mods, HD Texture Packs, HD Video Packs, and 1-Click AI Upscalers."), true},
         {"nav_coop", Page::Coop, !updates_page_active_ && page_ == Page::Coop,
          nocturne::i18n::tr("launcher.nav.coop", "Co-op"),
-         nocturne::i18n::tr("launcher.tooltip.nav_coop", "2-4P Online & LAN Turn-Authority Co-op Lobby and Public Room Browser.")},
+         "[BETA] " + nocturne::i18n::tr("launcher.tooltip.nav_coop", "2-4P Online & LAN Turn-Authority Co-op Lobby and Public Room Browser."), true},
         {"nav_cards", Page::CardAlbum, !updates_page_active_ && page_ == Page::CardAlbum && !card_album_from_trilogy_,
          nocturne::i18n::tr("launcher.nav.cards", "Soul Tarot"),
-         nocturne::i18n::tr("launcher.tooltip.nav_cards", "Experimental / Beta: Playable Judgment Ring Card Duel, Deck Builder, and 602-card Soul Tarot Binder.")},
+         nocturne::i18n::tr("launcher.tooltip.nav_cards", "Experimental / Beta: Playable Judgment Ring Card Duel, Deck Builder, and 602-card Soul Tarot Binder."), true},
         {"nav_archives", Page::Trophies, is_archives_page,
          nocturne::i18n::tr("launcher.nav.misc", "Misc"),
-         nocturne::i18n::tr("launcher.tooltip.nav_archives", "Trophies, Screenshots Gallery, Judgment Ring Dojo, and Grimoire Library.")},
+         nocturne::i18n::tr("launcher.tooltip.nav_archives", "Trophies, Screenshots Gallery, Judgment Ring Dojo, and Grimoire Library."), false},
     };
 
     const int visible_nav_cnt = global_cfg_.experimental_beta ? 6 : 3;
@@ -570,9 +571,24 @@ void LauncherApp::render_sidebar(ID2D1RenderTarget *rt, float h, const Palette &
                 rt->FillRoundedRectangle(rr, br);
             }
         }
-        draw_text(rt, nav[i].label, fmt_body_, D2D1::RectF(r.left + 14.0f, r.top, r.right - 8.0f, r.bottom),
+        const float text_right = nav[i].is_beta ? (r.right - 40.0f) : (r.right - 8.0f);
+        draw_text(rt, nav[i].label, fmt_body_, D2D1::RectF(r.left + 12.0f, r.top, text_right, r.bottom),
                   active ? col_rgba(255, 248, 232) : pal.text,
                   DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+        if (nav[i].is_beta) {
+            const float bh = 14.0f;
+            const float by = r.top + (nav_h - bh) * 0.5f;
+            const D2D1_RECT_F br_r{r.right - 38.0f, by, r.right - 6.0f, by + bh};
+            const D2D1_ROUNDED_RECT br_rr = D2D1::RoundedRect(br_r, 4.0f, 4.0f);
+            if (ID2D1SolidColorBrush *bg_br = solid_brush(rt, with_a(pal.accent_crimson, 0.42f))) {
+                rt->FillRoundedRectangle(br_rr, bg_br);
+            }
+            if (ID2D1SolidColorBrush *bd_br = solid_brush(rt, with_a(pal.accent, 0.65f))) {
+                rt->DrawRoundedRectangle(br_rr, bd_br, 0.8f);
+            }
+            draw_text(rt, "BETA", fmt_pill_, br_r, pal.accent,
+                      DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false);
+        }
 
         const Page target = nav[i].target;
         hits_.push_back({nav[i].id, r, [this, target]() {

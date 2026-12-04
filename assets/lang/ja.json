@@ -177,7 +177,7 @@
     "launcher.coop.slot_hdr": "バトル担当スロット割り当て（クリックで切替）",
     "launcher.coop.start_hosted": "ホスト協力セッションを開始",
     "launcher.coop.subtitle": "{0}  •  最大 {1} 人  •  0 ms ローカルジャッジメントリング  •  専用自動同期セーブ",
-    "launcher.coop.title": "ネイティブ ターン権限協力ロビー",
+    "launcher.coop.title": "NFG TurnSync 協力プレイロビー [BETA]",
     "launcher.coop.tog_auto": "バトルターン自動権限委譲",
     "launcher.coop.tog_hud": "ターンスポットライトHUD＆通知",
     "launcher.coop.tog_mc": "協力専用メモリーカード自動同期",

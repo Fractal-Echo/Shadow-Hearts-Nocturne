@@ -391,10 +391,12 @@ def ensure_third_party() -> None:
     if not os.path.isfile(wgpu_lib):
         ui.run_spinner_cmd([sh, os.path.join(SCRIPT_DIR, "fetch_wgpu.sh")], "wgpu-native", "Downloading wgpu-native into third_party/wgpu-native...")
     if os.name == "nt" and not os.path.isfile(dxc_dll):
+        print(r"  [DXC] Optional D3D12 shader compiler. Offline drop-in: downloads\dxc_2026_09_29.zip")
         try:
             ui.run_spinner_cmd([sh, os.path.join(SCRIPT_DIR, "fetch_dxc.sh")], "DXC", "Downloading Microsoft DXC (dxcompiler.dll + dxil.dll)...")
         except (OSError, RuntimeError) as exc:
-            print(f"  [warn] Could not download DXC ({exc}); Direct3D 12 will use FXC until scripts/fetch_dxc.sh succeeds.")
+            print(f"  [warn] Could not download DXC ({exc}); Direct3D 12 will fall back to FXC (Vulkan does not need DXC).")
+            print(r"  [hint] Manual download: https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.9.2609/dxc_2026_09_29.zip -> save into downloads\dxc_2026_09_29.zip")
 
 
 def ensure_tools_cmake() -> None:

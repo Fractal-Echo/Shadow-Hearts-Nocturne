@@ -177,7 +177,7 @@
     "launcher.coop.slot_hdr": "BATTLE PARTY SLOT OWNERSHIP (CLICK TO ASSIGN)",
     "launcher.coop.start_hosted": "START HOSTED CO-OP SESSION",
     "launcher.coop.subtitle": "{0}  •  Up to {1} Players  •  0 ms Local Judgment Ring  •  Isolated Auto-Mirrored Co-op Saves",
-    "launcher.coop.title": "NATIVE TURN-AUTHORITY CO-OP LOBBY",
+    "launcher.coop.title": "NFG TURNSYNC CO-OP LOBBY [BETA]",
     "launcher.coop.tog_auto": "Auto Battle-Turn Authority",
     "launcher.coop.tog_hud": "Turn Spotlight HUD & Partner Callouts",
     "launcher.coop.tog_mc": "Auto-Mirror Isolated Co-op Memory Card",

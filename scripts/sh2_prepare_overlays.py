@@ -110,6 +110,74 @@ SH2_DISC1_SERIALS = {"SLUS_210.41", "SLES_820.30", "SLPS_253.34", "SLPS_732.14",
 SH2_DISC2_SERIALS = {"SLUS_210.44", "SLES_820.31", "SLPS_253.35", "SLPS_732.15", "SLPM_732.15"}
 SH2_SAME_SERIAL_MULTI_DISC = {"SLPS_732.14", "SLPM_732.14", "SLPM_658.88"}
 
+def is_disc2_filename(path_or_name: str) -> bool:
+    """Return True if filename indicates Disc 2 / Disc B (ignoring Disc 1 / Disc A)."""
+    base = os.path.basename(path_or_name.rstrip("\\/")).lower()
+    stem, ext = os.path.splitext(base)
+    if ext not in (".iso", ".chd", ".cso", ".bin", ".cue"):
+        stem = base
+    tokens = [t for t in re.split(r"[^a-z0-9]+", stem) if t]
+    for i, tok in enumerate(tokens):
+        if tok in ("disc2", "disk2", "cd2", "discb", "diskb", "cdb", "d2"):
+            return True
+        if tok in ("disc1", "disk1", "cd1", "disca", "diska", "cda", "d1"):
+            return False
+        if tok in ("disc", "disk", "cd") and i + 1 < len(tokens):
+            nxt = tokens[i + 1]
+            if nxt in ("2", "b"):
+                return True
+            if nxt in ("1", "a"):
+                return False
+    if any(tag in base for tag in ("(2)", "(b)", "[2]", "[b]")):
+        return True
+    if any(tag in base for tag in ("(1)", "(a)", "[1]", "[a]")):
+        return False
+    for i, tok in enumerate(tokens):
+        if tok == "b" and (i == 0 or tokens[i - 1] not in ("rev", "ver", "r", "v")):
+            return True
+    if tokens and tokens[-1] == "2" and len(tokens) >= 2 and tokens[-2] not in ("hearts", "sh", "ver", "rev", "v"):
+        if re.search(r"[_-]2(?:\.[^.]+)?$", base):
+            return True
+    return False
+
+
+def _disc_layout_fingerprint(disc_path: str) -> tuple[int, int]:
+    """Return (total_sectors, total_file_bytes) for distinguishing rebuilt same-serial discs."""
+    if is_unpacked_disc(disc_path):
+        total_sectors = 0
+        total_bytes = 0
+        manifest_path = os.path.join(disc_path, "disc_manifest.tsv")
+        try:
+            with open(manifest_path, "r", encoding="utf-8") as mf:
+                for raw_line in mf:
+                    line = raw_line.rstrip("\r\n")
+                    if not line or line.startswith("#"):
+                        continue
+                    parts = line.split("\t")
+                    if parts[0] == "TOTAL_SECTORS" and len(parts) >= 2:
+                        try:
+                            total_sectors = int(parts[1])
+                        except ValueError:
+                            pass
+                    elif parts[0] == "FILE" and len(parts) >= 6:
+                        try:
+                            sz = int(parts[3])
+                        except ValueError:
+                            sz = 0
+                        if sz <= 0:
+                            local_path = os.path.join(disc_path, parts[5])
+                            if os.path.isfile(local_path):
+                                sz = os.path.getsize(local_path)
+                        total_bytes += sz
+        except OSError:
+            pass
+        return total_sectors, total_bytes
+    try:
+        sz = os.path.getsize(disc_path)
+        return sz // disc.SECTOR, sz
+    except OSError:
+        return 0, 0
+
 
 def detect_disc_number(disc_path: str, boot_name: str | None = None) -> int:
     """Return 1 or 2 for a Shadow Hearts: Covenant disc image or unpacked disc folder."""
@@ -125,8 +193,7 @@ def detect_disc_number(disc_path: str, boot_name: str | None = None) -> int:
                 return 1
         except Exception:
             pass
-        low = os.path.basename(os.path.abspath(disc_path)).lower()
-        if re.search(r"(disc|disk|cd)\s*2|\(2\)|_2\b|-2\b", low):
+        if is_disc2_filename(os.path.abspath(disc_path)):
             return 2
     return 1
 
@@ -233,9 +300,21 @@ def prepare(game_dir: str, disc1_path: str, disc2_path: str | None = None) -> No
         if detect_disc_number(disc2_path, boot2) == 1 and (
             boot2 in SH2_DISC1_SERIALS or boot2 in SH2_SAME_SERIAL_MULTI_DISC
         ):
-            raise RuntimeError(
-                f"Disc 1 ({boot2}) was provided as Disc 2! Please supply Shadow Hearts: Covenant Disc 2 (SLUS_210.44, SLES_820.31, or SLPS_732.14 Disc 2)."
-            )
+            accepted_rebuilt_d2 = False
+            if boot2 in SH2_SAME_SERIAL_MULTI_DISC:
+                same_path = os.path.abspath(disc1_path).lower() == os.path.abspath(disc2_path).lower()
+                fp1 = _disc_layout_fingerprint(disc1_path)
+                fp2 = _disc_layout_fingerprint(disc2_path)
+                if not same_path and fp1 != fp2 and (fp1 != (0, 0) or fp2 != (0, 0)):
+                    print(
+                        f"[prepare] [warn] Same-serial multi-disc ({boot2}) has matching/missing PVD marker, "
+                        f"but Disc 1 and Disc 2 layouts differ ({fp1} vs {fp2}); accepting Disc 2 (rebuilt/fan-translation ISO mode)."
+                    )
+                    accepted_rebuilt_d2 = True
+            if not accepted_rebuilt_d2:
+                raise RuntimeError(
+                    f"Disc 1 ({boot2}) was provided as Disc 2! Please supply Shadow Hearts: Covenant Disc 2 (SLUS_210.44, SLES_820.31, or SLPS_732.14 Disc 2)."
+                )
         if boot2 not in SH2_DISC2_SERIALS and boot2 not in SH2_SAME_SERIAL_MULTI_DISC:
             print(f"[prepare] [warn] Non-standard SH2 Disc 2 serial ({boot2}); proceeding in fan-translation/custom mode.")
         marker1 = read_pvd_disc_marker(disc1_path)

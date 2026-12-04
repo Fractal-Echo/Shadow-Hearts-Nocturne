@@ -900,7 +900,7 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
     } else {
         // ---- TAB 3: ADVANCED & MAINTENANCE (Strictly PS1 vs PS2) ----
         if (!is_ps1) {
-            panel(lx, top_y, cw, beta_on ? 370.0f : 324.0f, nocturne::i18n::tr("launcher.settings.adv_hdr", "ADVANCED PS2 ENGINE & GPU CONTROLS"));
+            panel(lx, top_y, cw, beta_on ? 370.0f : 96.0f, nocturne::i18n::tr("launcher.settings.adv_hdr", "ADVANCED PS2 ENGINE & GPU CONTROLS"));
             float cy = top_y + 34.0f;
             if (beta_on) {
                 draw_toggle_row(rt, "set_hw_rast", lx + 6, cy, cw - 12,
@@ -908,39 +908,39 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                                 nocturne::i18n::tr("launcher.settings.hw_rast_sub", "Experimental 1x hardware triangle path (OFF uses primary compute renderer)"),
                                 state_.settings.hw_rasterizer, pal, [this](bool v) { state_.settings.hw_rasterizer = v; persist_settings(); });
                 cy += 46.0f;
-            }
-            draw_toggle_row(rt, "set_dual_blend", lx + 6, cy, cw - 12,
-                            nocturne::i18n::tr("launcher.settings.dual_blend", "Dual-Source Alpha Blending"),
-                            nocturne::i18n::tr("launcher.settings.dual_blend_sub", "Exact PS2 GS alpha-blend math on supporting Vulkan/DX12 GPUs"),
-                            state_.settings.dual_source_blend, pal, [this](bool v) { state_.settings.dual_source_blend = v; persist_settings(); });
-            cy += 46.0f;
-            {
-                static constexpr int kVramMB[5] = {0, 64, 128, 256, 512};
-                int vi = 0;
-                if (state_.settings.vram_budget > 512) {
-                    vi = 4;
-                } else {
-                    for (int i = 0; i < 5; ++i)
-                        if (kVramMB[i] == state_.settings.vram_budget) vi = i;
+                draw_toggle_row(rt, "set_dual_blend", lx + 6, cy, cw - 12,
+                                "[BETA] " + nocturne::i18n::tr("launcher.settings.dual_blend", "Dual-Source Alpha Blending"),
+                                nocturne::i18n::tr("launcher.settings.dual_blend_sub", "Exact PS2 GS alpha-blend math on supporting Vulkan/DX12 GPUs"),
+                                state_.settings.dual_source_blend, pal, [this](bool v) { state_.settings.dual_source_blend = v; persist_settings(); });
+                cy += 46.0f;
+                {
+                    static constexpr int kVramMB[5] = {0, 64, 128, 256, 512};
+                    int vi = 0;
+                    if (state_.settings.vram_budget > 512) {
+                        vi = 4;
+                    } else {
+                        for (int i = 0; i < 5; ++i)
+                            if (kVramMB[i] == state_.settings.vram_budget) vi = i;
+                    }
+                    draw_segmented_row(rt, "set_vram_budget", lx + 6, cy, cw - 12,
+                                       "[BETA] " + nocturne::i18n::tr("launcher.settings.vram_budget", "HD Texture Pool Budget (Max 512M)"),
+                                       {"Auto", "64M", "128M", "256M", "512M"}, vi, pal, [this](int idx) {
+                                           state_.settings.vram_budget = kVramMB[std::clamp(idx, 0, 4)];
+                                           persist_settings("HD Texture Pool Budget updated");
+                                       });
                 }
-                draw_segmented_row(rt, "set_vram_budget", lx + 6, cy, cw - 12,
-                                   nocturne::i18n::tr("launcher.settings.vram_budget", "HD Texture Pool Budget (Max 512M)"),
-                                   {"Auto", "64M", "128M", "256M", "512M"}, vi, pal, [this](int idx) {
-                                       state_.settings.vram_budget = kVramMB[std::clamp(idx, 0, 4)];
-                                       persist_settings("HD Texture Pool Budget updated");
-                                   });
+                cy += 56.0f;
+                draw_toggle_row(rt, "set_vram_guard", lx + 6, cy, cw - 12,
+                                "[BETA] " + nocturne::i18n::tr("launcher.settings.vram_guard", "VRAM Budget Guard"),
+                                nocturne::i18n::tr("launcher.settings.vram_guard_sub", "Evicts stale HD textures proactively to prevent OOM stutters"),
+                                state_.settings.vram_guard, pal, [this](bool v) { state_.settings.vram_guard = v; persist_settings(); });
+                cy += 46.0f;
+                draw_toggle_row(rt, "set_hot_reload", lx + 6, cy, cw - 12,
+                                "[BETA] " + nocturne::i18n::tr("launcher.settings.hot_reload", "Live Texture Pack Hot-Reload"),
+                                nocturne::i18n::tr("launcher.settings.hot_reload_sub", "Automatically reloads edited PNG replacement textures while playing"),
+                                state_.settings.tex_hot_reload, pal, [this](bool v) { state_.settings.tex_hot_reload = v; persist_settings(); });
+                cy += 50.0f;
             }
-            cy += 56.0f;
-            draw_toggle_row(rt, "set_vram_guard", lx + 6, cy, cw - 12,
-                            nocturne::i18n::tr("launcher.settings.vram_guard", "VRAM Budget Guard"),
-                            nocturne::i18n::tr("launcher.settings.vram_guard_sub", "Evicts stale HD textures proactively to prevent OOM stutters"),
-                            state_.settings.vram_guard, pal, [this](bool v) { state_.settings.vram_guard = v; persist_settings(); });
-            cy += 46.0f;
-            draw_toggle_row(rt, "set_hot_reload", lx + 6, cy, cw - 12,
-                            nocturne::i18n::tr("launcher.settings.hot_reload", "Live Texture Pack Hot-Reload"),
-                            nocturne::i18n::tr("launcher.settings.hot_reload_sub", "Automatically reloads edited PNG replacement textures while playing"),
-                            state_.settings.tex_hot_reload, pal, [this](bool v) { state_.settings.tex_hot_reload = v; persist_settings(); });
-            cy += 50.0f;
             draw_button(rt, "btn_clear_shader_cache", D2D1::RectF(lx + 12, cy, lx + cw - 12, cy + 34.0f),
                         nocturne::i18n::tr("launcher.settings.clear_shaders", "CLEAR SHADER CACHE (ALL GAMES)"),
                         pal.card_bg, pal.border, pal.text, false, [this]() {

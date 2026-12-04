@@ -21,6 +21,7 @@ REPO_ROOT = os.path.dirname(SCRIPT_DIR)
 sys.path.insert(0, SCRIPT_DIR)
 import koudelka_prepare  # noqa: E402
 import nocturne_ui as ui  # noqa: E402
+import sh2_prepare_overlays  # noqa: E402
 
 GAMES = [
     {
@@ -151,26 +152,29 @@ def probe_ps2_iso_serial(path: str) -> str | None:
 def _guess_ps2_slot_from_filename(path: str) -> str | None:
     """Fallback identifier for compressed .chd / .cso images based on serial or title."""
     name = os.path.basename(path).lower()
-    if any(s in name for s in ("20347", "203.47", "50677", "506.77", "50822", "508.22")):
+    if any(s in name for s in ("20347", "203.47", "50677", "506.77", "50822", "508.22", "25041", "250.41", "73418", "734.18")):
         return "sh1"
-    if any(s in name for s in ("21041", "210.41", "82030", "820.30")):
+    if any(s in name for s in ("21041", "210.41", "82030", "820.30", "25334", "253.34")):
         return "sh2_d1"
-    if any(s in name for s in ("21044", "210.44", "82031", "820.31")):
+    if any(s in name for s in ("21044", "210.44", "82031", "820.31", "25335", "253.35", "73215", "732.15")):
         return "sh2_d2"
-    if any(s in name for s in ("21326", "213.26", "54711", "547.11")):
+    if any(s in name for s in ("73214", "732.14", "65888", "658.88")):
+        return "sh2_d2" if sh2_prepare_overlays.is_disc2_filename(name) else "sh2_d1"
+    if any(s in name for s in ("21326", "213.26", "54711", "547.11", "66070", "660.70", "66071", "660.71")):
         return "sh3"
-    if "shadow hearts" in name or re.search(r"\bsh[123]\b", name):
+    if "shadow hearts" in name or "shadow_hearts" in name or re.search(r"(?:^|[^a-z0-9])sh[123](?:$|[^a-z0-9])", name):
         if (
             "new world" in name
             or "ftnw" in name
-            or re.search(r"shadow\s*hearts\s*(?:3|iii)\b|\bsh3\b", name)
+            or re.search(r"shadow[\s_.-]*hearts[\s_.-]*(?:3|iii)(?=[_\W]|$)|(?:^|[^a-z0-9])sh3(?:$|[^a-z0-9])", name)
         ):
             return "sh3"
         if (
             "covenant" in name
-            or re.search(r"shadow\s*hearts\s*(?:2|ii)\b|\bsh2\b", name)
+            or "director" in name
+            or re.search(r"shadow[\s_.-]*hearts[\s_.-]*(?:2|ii)(?=[_\W]|$)|(?:^|[^a-z0-9])sh2(?:$|[^a-z0-9])", name)
         ):
-            if re.search(r"(disc|disk|cd)\s*2|\(2\)|_2\b|-2\b", name):
+            if sh2_prepare_overlays.is_disc2_filename(name):
                 return "sh2_d2"
             return "sh2_d1"
         return "sh1"
@@ -251,10 +255,9 @@ def scan_folder_for_discs(folder: str, max_depth: int = 4) -> dict:
             # Standalone English/Chinese/UnDub Covenant DC hacks route to sh2_d1/sh2_d2 for direct building.
             if serial in ("SLPS_732.14", "SLPS_732.15", "SLPM_732.14", "SLPM_732.15", "SLPM_658.88") and probe_target:
                 try:
-                    import sh2_prepare_overlays as _po
-                    mk = _po.read_pvd_disc_marker(probe_target)
+                    mk = sh2_prepare_overlays.read_pvd_disc_marker(probe_target)
                     bn_low = os.path.basename(path).lower()
-                    is_d2 = (serial in ("SLPS_732.15", "SLPM_732.15")) or (mk == "1") or bool(re.search(r"(disc|disk|cd)\s*2|\(2\)|_2\b|-2\b", bn_low))
+                    is_d2 = (serial in ("SLPS_732.15", "SLPM_732.15")) or (mk == "1") or sh2_prepare_overlays.is_disc2_filename(bn_low)
                     is_standalone_hack = any(k in bn_low for k in ("covenant", "undub", "english", "chinese", "chs", "cht", "hack"))
                     if is_standalone_hack:
                         slot = "sh2_d2" if is_d2 else "sh2_d1"

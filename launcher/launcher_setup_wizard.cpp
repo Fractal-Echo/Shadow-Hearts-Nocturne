@@ -77,6 +77,80 @@ static bool is_jp_dc_serial(const std::string &ser) {
            ser == "SLPM_732.14" || ser == "SLPM_732.15" || ser == "SLPM_658.88";
 }
 
+static bool is_disc2_filename_lower(const std::string &path_or_name) {
+    std::string base = path_or_name;
+    const std::size_t slash = base.find_last_of("\\/");
+    if (slash != std::string::npos) base = base.substr(slash + 1);
+    std::string low = to_lower_ascii(std::move(base));
+    std::string stem = low;
+    const std::size_t dot = low.rfind('.');
+    if (dot != std::string::npos) {
+        const std::string ext = low.substr(dot);
+        if (ext == ".iso" || ext == ".chd" || ext == ".cso" || ext == ".bin" || ext == ".cue") {
+            stem = low.substr(0, dot);
+        }
+    }
+    std::vector<std::string> tokens;
+    std::string cur;
+    for (char ch : stem) {
+        if (std::isalnum(static_cast<unsigned char>(ch))) {
+            cur.push_back(ch);
+        } else if (!cur.empty()) {
+            tokens.push_back(std::move(cur));
+            cur.clear();
+        }
+    }
+    if (!cur.empty()) tokens.push_back(std::move(cur));
+
+    for (std::size_t i = 0; i < tokens.size(); ++i) {
+        const std::string &tok = tokens[i];
+        if (tok == "disc2" || tok == "disk2" || tok == "cd2" ||
+            tok == "discb" || tok == "diskb" || tok == "cdb" || tok == "d2") {
+            return true;
+        }
+        if (tok == "disc1" || tok == "disk1" || tok == "cd1" ||
+            tok == "disca" || tok == "diska" || tok == "cda" || tok == "d1") {
+            return false;
+        }
+        if ((tok == "disc" || tok == "disk" || tok == "cd") && i + 1 < tokens.size()) {
+            const std::string &nxt = tokens[i + 1];
+            if (nxt == "2" || nxt == "b") return true;
+            if (nxt == "1" || nxt == "a") return false;
+        }
+    }
+    if (low.find("(2)") != std::string::npos || low.find("(b)") != std::string::npos ||
+        low.find("[2]") != std::string::npos || low.find("[b]") != std::string::npos) {
+        return true;
+    }
+    if (low.find("(1)") != std::string::npos || low.find("(a)") != std::string::npos ||
+        low.find("[1]") != std::string::npos || low.find("[a]") != std::string::npos) {
+        return false;
+    }
+    for (std::size_t i = 0; i < tokens.size(); ++i) {
+        if (tokens[i] == "b") {
+            if (i == 0) return true;
+            const std::string &prev = tokens[i - 1];
+            if (prev != "rev" && prev != "ver" && prev != "r" && prev != "v") return true;
+        }
+    }
+    if (tokens.size() >= 2 && tokens.back() == "2") {
+        const std::string &prev = tokens[tokens.size() - 2];
+        if (prev != "hearts" && prev != "sh" && prev != "ver" && prev != "rev" && prev != "v") {
+            if (stem.size() >= 2 && (stem[stem.size() - 2] == '_' || stem[stem.size() - 2] == '-')) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+static bool contains_any(const std::string &haystack, std::initializer_list<const char *> needles) {
+    for (const char *n : needles) {
+        if (haystack.find(n) != std::string::npos) return true;
+    }
+    return false;
+}
+
 static std::string read_pvd_disc_marker_native(const std::filesystem::path &p) {
     std::ifstream f(p, std::ios::binary);
     if (!f) return {};
@@ -249,7 +323,7 @@ static NativeScanResult native_scan_folder_for_discs(const std::filesystem::path
                     if (is_jp_dc_serial(ser)) {
                         const std::string mk = read_pvd_disc_marker_native(p);
                         const bool is_d2 = (ser == "SLPS_732.15" || ser == "SLPM_732.15") || (mk == "1") ||
-                            (mk != "0" && (low_name.find("disc 2") != std::string::npos || low_name.find("disc2") != std::string::npos || low_name.find("d2") != std::string::npos || low_name.find("(2)") != std::string::npos));
+                            is_disc2_filename_lower(low_name);
                         const bool is_standalone_hack =
                             (low_name.find("covenant") != std::string::npos || low_name.find("undub") != std::string::npos ||
                              low_name.find("english") != std::string::npos || low_name.find("chinese") != std::string::npos ||
@@ -271,10 +345,28 @@ static NativeScanResult native_scan_folder_for_discs(const std::filesystem::path
             // 2. Smart filename fallback (for .chd / .cso or patched discs)
             if (low_name.find("koudelka") != std::string::npos || low_parent.find("koudelka") != std::string::npos) {
                 if (out.koudelka_dir.empty()) out.koudelka_dir = p.parent_path().string();
-            } else if (low_name.find("new world") != std::string::npos || low_name.find("ftnw") != std::string::npos || low_name.find("shadow hearts 3") != std::string::npos) {
+            } else if (contains_any(low_name, {"20347", "203.47", "50677", "506.77", "50822", "508.22", "25041", "250.41", "73418", "734.18"})) {
+                if (out.sh1.empty()) out.sh1 = full;
+            } else if (contains_any(low_name, {"21041", "210.41", "82030", "820.30", "25334", "253.34"})) {
+                if (out.sh2_d1.empty()) out.sh2_d1 = full;
+            } else if (contains_any(low_name, {"21044", "210.44", "82031", "820.31", "25335", "253.35", "73215", "732.15"})) {
+                if (out.sh2_d2.empty()) out.sh2_d2 = full;
+            } else if (contains_any(low_name, {"73214", "732.14", "65888", "658.88"})) {
+                if (is_disc2_filename_lower(low_name)) {
+                    if (out.sh2_dc_d2.empty()) out.sh2_dc_d2 = full;
+                } else {
+                    if (out.sh2_dc_d1.empty()) out.sh2_dc_d1 = full;
+                }
+            } else if (contains_any(low_name, {"21326", "213.26", "54711", "547.11", "66070", "660.70", "66071", "660.71"}) ||
+                       low_name.find("new world") != std::string::npos || low_name.find("ftnw") != std::string::npos ||
+                       low_name.find("shadow hearts 3") != std::string::npos || low_name.find("shadow_hearts_3") != std::string::npos ||
+                       low_name.find("shadow hearts iii") != std::string::npos || low_name.find("sh3") != std::string::npos) {
                 if (out.sh3.empty()) out.sh3 = full;
-            } else if (low_name.find("covenant") != std::string::npos || low_name.find("shadow hearts 2") != std::string::npos || low_name.find("shadow hearts ii") != std::string::npos) {
-                const bool is_d2 = (low_name.find("disc 2") != std::string::npos || low_name.find("disc2") != std::string::npos || low_name.find("(2)") != std::string::npos);
+            } else if (low_name.find("covenant") != std::string::npos || low_name.find("director") != std::string::npos ||
+                       low_name.find("shadow hearts 2") != std::string::npos || low_name.find("shadow_hearts_2") != std::string::npos ||
+                       low_name.find("shadow hearts ii") != std::string::npos || low_name.find("shadow_hearts_ii") != std::string::npos ||
+                       low_name.find("sh2") != std::string::npos) {
+                const bool is_d2 = is_disc2_filename_lower(low_name);
                 const bool is_jp_dc = (low_name.find("director") != std::string::npos && (low_name.find("japan") != std::string::npos || low_name.find("(jp)") != std::string::npos));
                 if (is_jp_dc) {
                     if (is_d2) { if (out.sh2_dc_d2.empty()) out.sh2_dc_d2 = full; }
@@ -283,7 +375,8 @@ static NativeScanResult native_scan_folder_for_discs(const std::filesystem::path
                     if (is_d2) { if (out.sh2_d2.empty()) out.sh2_d2 = full; }
                     else { if (out.sh2_d1.empty()) out.sh2_d1 = full; }
                 }
-            } else if (low_name.find("shadow hearts") != std::string::npos) {
+            } else if (low_name.find("shadow hearts") != std::string::npos || low_name.find("shadow_hearts") != std::string::npos ||
+                       low_name.find("sh1") != std::string::npos) {
                 if (out.sh1.empty()) out.sh1 = full;
             }
         }

@@ -177,7 +177,7 @@
     "launcher.coop.slot_hdr": "전투 파티 슬롯 소유권 (클릭하여 배정)",
     "launcher.coop.start_hosted": "호스팅 코옵 세션 시작",
     "launcher.coop.subtitle": "{0}  •  최대 {1}인 플레이  •  0 ms 로컬 저지먼트 링  •  독립 자동 미러링 코옵 저장",
-    "launcher.coop.title": "네이티브 턴 권한 코옵 로비",
+    "launcher.coop.title": "NFG TurnSync 코옵 로비 [BETA]",
     "launcher.coop.tog_auto": "자동 전투 턴 권한",
     "launcher.coop.tog_hud": "턴 스포트라이트 HUD 및 파트너 콜아웃",
     "launcher.coop.tog_mc": "독립 코옵 메모리 카드 자동 미러링",

@@ -177,7 +177,7 @@
     "launcher.coop.slot_hdr": "CONTROLE DO GRUPO EM BATALHA (CLIQUE PARA ATRIBUIR)",
     "launcher.coop.start_hosted": "INICIAR SESSÃO CO-OP",
     "launcher.coop.subtitle": "{0}  •  Até {1} jogadores  •  Judgment Ring local 0 ms  •  Saves co-op isolados",
-    "launcher.coop.title": "SALA CO-OP NATIVA POR TURNOS",
+    "launcher.coop.title": "SALA CO-OP NFG TURNSYNC [BETA]",
     "launcher.coop.tog_auto": "Autoridade automática de turno",
     "launcher.coop.tog_hud": "HUD de turno e avisos do parceiro",
     "launcher.coop.tog_mc": "Espelhar Memory Card co-op isolado",

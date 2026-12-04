@@ -177,7 +177,7 @@
     "launcher.coop.slot_hdr": "CONTROLLO SLOT IN BATTAGLIA (CLICCA PER ASSEGNARE)",
     "launcher.coop.start_hosted": "AVVIA SESSIONE CO-OP",
     "launcher.coop.subtitle": "{0}  •  Fino a {1} giocatori  •  Judgment Ring locale 0 ms  •  Salvataggi co-op isolati",
-    "launcher.coop.title": "LOBBY CO-OP NATIVA A TURNI",
+    "launcher.coop.title": "LOBBY CO-OP NFG TURNSYNC [BETA]",
     "launcher.coop.tog_auto": "Autorità turno battaglia automatica",
     "launcher.coop.tog_hud": "HUD turno e avvisi compagni",
     "launcher.coop.tog_mc": "Specchio automatico Memory Card co-op",
