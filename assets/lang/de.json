@@ -1159,6 +1159,9 @@
     "qm.controls.low_latency_help": "[BETA] Senkt die Swapchain-Tiefe auf 1 Frame, verkleinert den Audiopuffer (20 ms / 256 Samples) und verkuerzt das Eingabe-Polling fuer den Schicksalsring.",
     "launcher.settings.low_latency": "Niedrige Latenz / Ring Pro",
     "launcher.settings.low_latency_sub": "1-Frame-Warteschlange, kurzer Audiopuffer & schnelles Polling",
-    "launcher.settings.low_latency_tip": "[BETA] Niedrige Latenz / Ring Pro: reduziert die Swapchain-Tiefe auf 1 Frame, verkleinert den Audiopuffer (20 ms / 256 Samples) und senkt die Eingabeverzoegerung am Ring."
+    "launcher.settings.low_latency_tip": "[BETA] Niedrige Latenz / Ring Pro: reduziert die Swapchain-Tiefe auf 1 Frame, verkleinert den Audiopuffer (20 ms / 256 Samples) und senkt die Eingabeverzoegerung am Ring.",
+    "launcher.settings.nfg_hwgs": "Hardware-GS (NFG-HWGS)",
+    "launcher.settings.nfg_hwgs_sub": "Experimenteller Hardware-Rasterizer mit gs.wgsl-Fallback",
+    "launcher.settings.nfg_hwgs_tip": "[BETA] Aktiviert den eigenstaendigen NFG-HWGS-Hardware-PS2-GS-Rasterizer samt Live-Uebernahme (Fallback auf gs.wgsl bei nicht unterstuetzten Passes)."
   }
 }

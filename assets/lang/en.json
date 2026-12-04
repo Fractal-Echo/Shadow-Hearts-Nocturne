@@ -1159,6 +1159,9 @@
     "qm.controls.low_latency_help": "[BETA] Cuts swapchain queue depth to 1, tightens the audio buffer (20 ms / 256 samples), and reduces input polling interval for ultra-crisp Judgment Ring timing.",
     "launcher.settings.low_latency": "Low-Latency / Ring Pro",
     "launcher.settings.low_latency_sub": "1-frame swapchain queue, tight audio buffer & fast pad polling",
-    "launcher.settings.low_latency_tip": "[BETA] Low-Latency / Ring Pro: cuts swapchain latency to 1 frame, shrinks audio buffering (20 ms / 256 samples), and reduces input poll delay for responsive Judgment Ring timing."
+    "launcher.settings.low_latency_tip": "[BETA] Low-Latency / Ring Pro: cuts swapchain latency to 1 frame, shrinks audio buffering (20 ms / 256 samples), and reduces input poll delay for responsive Judgment Ring timing.",
+    "launcher.settings.nfg_hwgs": "Hardware GS (NFG-HWGS)",
+    "launcher.settings.nfg_hwgs_sub": "Experimental hardware rasterizer takeover with gs.wgsl fallback",
+    "launcher.settings.nfg_hwgs_tip": "[BETA] Enables the standalone NFG-HWGS hardware PS2 GS rasterizer and live takeover (fallback to gs.wgsl for unsupported passes)."
   }
 }

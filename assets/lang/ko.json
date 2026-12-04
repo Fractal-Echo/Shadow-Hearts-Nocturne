@@ -1159,6 +1159,9 @@
     "qm.controls.low_latency_help": "[BETA] 스왑체인 대기열을 1프레임으로 줄이고 오디오 버퍼(20 ms / 256 샘플)와 입력 폴링 간격을 단축해 저지먼트 링 반응성을 높입니다.",
     "launcher.settings.low_latency": "저지연 / 링 프로",
     "launcher.settings.low_latency_sub": "1프레임 큐, 짧은 오디오 버퍼 및 빠른 입력 폴링",
-    "launcher.settings.low_latency_tip": "[BETA] 저지연 / 링 프로: 스왑체인 지연을 1프레임으로 낮추고 오디오 버퍼(20 ms / 256 샘플)와 입력 지연을 줄여 링 타이밍을 향상시킵니다."
+    "launcher.settings.low_latency_tip": "[BETA] 저지연 / 링 프로: 스왑체인 지연을 1프레임으로 낮추고 오디오 버퍼(20 ms / 256 샘플)와 입력 지연을 줄여 링 타이밍을 향상시킵니다.",
+    "launcher.settings.nfg_hwgs": "하드웨어 GS (NFG-HWGS)",
+    "launcher.settings.nfg_hwgs_sub": "gs.wgsl 폴백이 포함된 실험적 하드웨어 래스터라이저",
+    "launcher.settings.nfg_hwgs_tip": "[BETA] 독립형 NFG-HWGS 하드웨어 PS2 GS 래스터라이저와 실시간 테이크오버를 활성화합니다(미지원 패스는 gs.wgsl로 폴백)."
   }
 }

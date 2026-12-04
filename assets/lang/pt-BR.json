@@ -1159,6 +1159,9 @@
     "qm.controls.low_latency_help": "[BETA] Reduz a fila de swapchain para 1 quadro, diminui o buffer de audio (20 ms / 256 amostras) e acelera a leitura de entrada no Anel do Julgamento.",
     "launcher.settings.low_latency": "Baixa Latencia / Ring Pro",
     "launcher.settings.low_latency_sub": "Fila de 1 quadro, audio enxuto e leitura rapida de controles",
-    "launcher.settings.low_latency_tip": "[BETA] Baixa Latencia / Ring Pro: reduz a latencia para 1 quadro, diminui o buffer de audio (20 ms / 256 amostras) e melhora a precisao no Anel do Julgamento."
+    "launcher.settings.low_latency_tip": "[BETA] Baixa Latencia / Ring Pro: reduz a latencia para 1 quadro, diminui o buffer de audio (20 ms / 256 amostras) e melhora a precisao no Anel do Julgamento.",
+    "launcher.settings.nfg_hwgs": "GS por Hardware (NFG-HWGS)",
+    "launcher.settings.nfg_hwgs_sub": "Rasterizador por hardware experimental com fallback gs.wgsl",
+    "launcher.settings.nfg_hwgs_tip": "[BETA] Ativa o rasterizador por hardware PS2 GS NFG-HWGS independente com takeover ao vivo (fallback para gs.wgsl em passes nao suportados)."
   }
 }

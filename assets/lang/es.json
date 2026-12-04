@@ -1159,6 +1159,9 @@
     "qm.controls.low_latency_help": "[BETA] Reduce la cola de intercambio a 1 fotograma, ajusta el bufer de audio (20 ms / 256 muestras) y acelera el sondeo de entrada para el Anillo del Juicio.",
     "launcher.settings.low_latency": "Baja latencia / Ring Pro",
     "launcher.settings.low_latency_sub": "Cola de 1 fotograma, audio ajustado y sondeo rapido",
-    "launcher.settings.low_latency_tip": "[BETA] Baja latencia / Ring Pro: reduce la latencia a 1 fotograma, acorta el bufer de audio (20 ms / 256 muestras) y reduce el retardo de entrada para el Anillo del Juicio."
+    "launcher.settings.low_latency_tip": "[BETA] Baja latencia / Ring Pro: reduce la latencia a 1 fotograma, acorta el bufer de audio (20 ms / 256 muestras) y reduce el retardo de entrada para el Anillo del Juicio.",
+    "launcher.settings.nfg_hwgs": "GS por Hardware (NFG-HWGS)",
+    "launcher.settings.nfg_hwgs_sub": "Rasterizador por hardware experimental con respaldo gs.wgsl",
+    "launcher.settings.nfg_hwgs_tip": "[BETA] Activa el rasterizador por hardware PS2 GS NFG-HWGS independiente y toma en vivo (respaldo a gs.wgsl en pasadas no compatibles)."
   }
 }

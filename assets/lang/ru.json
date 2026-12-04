@@ -1159,6 +1159,9 @@
     "qm.controls.low_latency_help": "[BETA] Снижает глубину очереди кадров до 1, уменьшает аудиобуфер (20 мс / 256 сэмплов) и ускоряет опрос ввода для точного Судейского Кольца.",
     "launcher.settings.low_latency": "Низкая задержка / Ring Pro",
     "launcher.settings.low_latency_sub": "Очередь в 1 кадр, малый аудиобуфер и быстрый опрос ввода",
-    "launcher.settings.low_latency_tip": "[BETA] Низкая задержка / Ring Pro: снижает буфер swapchain до 1 кадра, сжимает аудиобуфер (20 мс / 256 сэмплов) и уменьшает задержку ввода на Судейском Кольце."
+    "launcher.settings.low_latency_tip": "[BETA] Низкая задержка / Ring Pro: снижает буфер swapchain до 1 кадра, сжимает аудиобуфер (20 мс / 256 сэмплов) и уменьшает задержку ввода на Судейском Кольце.",
+    "launcher.settings.nfg_hwgs": "Аппаратный GS (NFG-HWGS)",
+    "launcher.settings.nfg_hwgs_sub": "Экспериментальный аппаратный растеризатор с откатом на gs.wgsl",
+    "launcher.settings.nfg_hwgs_tip": "[BETA] Включает автономный аппаратный растеризатор PS2 GS NFG-HWGS и прямой перехват (откат на gs.wgsl для неподдерживаемых проходов)."
   }
 }

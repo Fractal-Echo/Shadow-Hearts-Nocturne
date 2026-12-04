@@ -1159,6 +1159,9 @@
     "qm.controls.low_latency_help": "[BETA] スワップチェーンのキュー深度を1にし、オーディオバッファ(20ms / 256サンプル)と入力ポーリング間隔を短縮してジャッジメントリングの応答性を高めます。",
     "launcher.settings.low_latency": "低遅延 / リングプロ",
     "launcher.settings.low_latency_sub": "1フレームキュー・低遅延オーディオ・高速入力ポーリング",
-    "launcher.settings.low_latency_tip": "[BETA] 低遅延 / リングプロ: スワップチェーン遅延を1フレームに削減し、音声バッファ(20ms / 256サンプル)と入力間隔を縮めてリング精度を向上させます。"
+    "launcher.settings.low_latency_tip": "[BETA] 低遅延 / リングプロ: スワップチェーン遅延を1フレームに削減し、音声バッファ(20ms / 256サンプル)と入力間隔を縮めてリング精度を向上させます。",
+    "launcher.settings.nfg_hwgs": "ハードウェアGS (NFG-HWGS)",
+    "launcher.settings.nfg_hwgs_sub": "gs.wgslフォールバック付き実験的ハードウェアラスタライザ",
+    "launcher.settings.nfg_hwgs_tip": "[BETA] 独立型NFG-HWGSハードウェアPS2 GSラスタライザとライブテイクオーバーを有効にします（非対応パスはgs.wgslへフォールバック）。"
   }
 }

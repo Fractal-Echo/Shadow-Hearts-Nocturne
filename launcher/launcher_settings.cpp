@@ -568,6 +568,14 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                                  nocturne::i18n::tr("launcher.settings.ssaa_downsample_tip",
                                                     "[BETA] Uses a crisp 4x4 Lanczos-2 reconstruction kernel for true supersampled anti-aliasing with zero ghosting."));
                 cy += 48.0f;
+                draw_toggle_row(rt, "set_nfg_hwgs", rx + 6, cy, cw - 12,
+                                "[BETA] " + nocturne::i18n::tr("launcher.settings.nfg_hwgs", "Hardware GS (NFG-HWGS)"),
+                                nocturne::i18n::tr("launcher.settings.nfg_hwgs_sub", "Experimental hardware rasterizer takeover with gs.wgsl fallback"),
+                                state_.settings.nfg_hwgs, pal, [this](bool v) { state_.settings.nfg_hwgs = v; persist_settings(); });
+                register_tooltip(D2D1::RectF(rx + 6, cy, rx + cw - 6, cy + 44.0f),
+                                 nocturne::i18n::tr("launcher.settings.nfg_hwgs_tip",
+                                                    "[BETA] Enables the standalone NFG-HWGS hardware PS2 GS rasterizer and live takeover (fallback to gs.wgsl for unsupported passes)."));
+                cy += 48.0f;
             }
             char lod_buf[24];
             std::snprintf(lod_buf, sizeof(lod_buf), "%+.1f", static_cast<double>(state_.settings.lod_bias) * 0.1);
