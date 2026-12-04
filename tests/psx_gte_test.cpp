@@ -217,9 +217,9 @@ int main() {
     test_interpreter_pgxp_propagation();
 
     if (g_failures != 0) {
-        std::fprintf(stderr, "psxgtetest FAILED (%d failure(s))\n", g_failures);
+        std::fprintf(stderr, "nfg_psxgte_test FAILED (%d failure(s))\n", g_failures);
         return 1;
     }
-    std::printf("psxgtetest PASSED (all GTE registers, UNR division, RTPS, NCLIP, AVSZ3/4, SQR, OP, interp PGXP verified)\n");
+    std::printf("nfg_psxgte_test PASSED (all GTE registers, UNR division, RTPS, NCLIP, AVSZ3/4, SQR, OP, interp PGXP verified)\n");
     return 0;
 }

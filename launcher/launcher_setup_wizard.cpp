@@ -575,7 +575,10 @@ void LauncherApp::start_setup_build() {
             !std::filesystem::is_regular_file(sr / "CMakeLists.txt", ec) ||
             !std::filesystem::is_regular_file(sr / "scripts" / "sh2_build.py", ec) ||
             !std::filesystem::is_regular_file(sr / "cmake" / "lowopt.cmake", ec) ||
-            !std::filesystem::is_directory(sr / "third_party" / "cgltf", ec);
+            !std::filesystem::is_directory(sr / "third_party" / "cgltf", ec) ||
+            !std::filesystem::is_directory(sr / "nfg_psxruntime", ec) ||
+            !std::filesystem::is_directory(sr / "recomp" / "nfg_psxrecomp", ec) ||
+            !std::filesystem::is_directory(sr / "tools" / "nfg_disc_toolkit", ec);
         if (need_build_kit) {
             const std::string branch_utf8 = (global_cfg_.update_channel == "nightly") ? "nightly" : "main";
             const std::wstring branch = (global_cfg_.update_channel == "nightly") ? L"nightly" : L"main";

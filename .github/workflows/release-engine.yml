@@ -122,29 +122,30 @@ jobs:
           $channel = "${{ github.ref_name }}"
           $tag = "engine-$channel"
           $shortSha = "${{ github.sha }}".Substring(0, 7)
-          $title = "Nocturne Portable ($channel — $shortSha) [Pre-Release]"
+          $title = "Nocturne Portable ($channel - $shortSha) [Pre-Release]"
           $notes = @(
-            "## Shadow Hearts: Nocturne — Portable Windows x64 ($channel · ``$shortSha``)",
+            "## Shadow Hearts: Nocturne - Portable Windows x64 ($channel · ``$shortSha``)",
             "",
-            "> **Created by the NfgBro's — NfgOdin & NfgAnarchy**",
-            "> **100% Portable & Bring Your Own Discs (BYOD):** Contains zero copyrighted game code, BIOS files, or disc images. All saves, states, screenshots, mods, and configs stay strictly inside the extracted folder — compatible with **Quiver** and other recompilation launchers.",
+            "> **Created by The NFG Bros (NfgOdin & NfgAnarchy)**",
+            "> **100% Portable & Bring Your Own Discs (BYOD):** Contains zero copyrighted game code, BIOS files, or disc images. All saves, states, screenshots, mods, and configs stay strictly inside the extracted folder (compatible with **Quiver** and other recompilation launchers).",
+            "> **Upgrading from v1.0.0 / Older Builds (One-Time Fresh ZIP Notice):** Engine executables were rebranded under the NFG prefix (``engine/nfg_psx.exe``, ``engine/nfg_ps2.exe``, ``engine/nfg_texconv.exe``). Older Quick Updaters will not find the renamed files automatically. Download ``Nocturne-$channel-Win.zip`` once and unzip it over your folder (or copy your ``games/`` folder in). **All saves, memory cards, save states, settings, mods, and compiled ``game.dll`` files stay 100% safe.**",
             "",
             "### Quick Start (New Players)",
-            "1. Download and unzip **``Nocturne-$channel-Win.zip``** anywhere on your PC.",
-            "2. Double-click **``Shadow Hearts Nocturne.exe``** — the built-in **3-Step Setup Walkthrough** opens automatically on first run.",
+            "1. Download and unzip **``Nocturne-$channel-Win.zip``** anywhere on your Windows 10/11 PC.",
+            "2. Double-click **``Shadow Hearts Nocturne.exe``** (the built-in **3-Step Setup Walkthrough** opens automatically on first run).",
             "3. Click **Scan ROM Folder...** (or pick your discs manually), click **Install & Build Games**, and play!",
-            "   *(First-time installs automatically download the open-source build kit and portable toolchain inside the folder — no Git, Python, or Visual Studio required.)*",
+            "   *(First-time installs automatically download the open-source build kit and portable toolchain inside the folder. No Git, Python, or Visual Studio required.)*",
             "",
-            "### Existing Players (3–5 Second Quick Update)",
-            "- Open **Shadow Hearts Nocturne.exe → Updates → Quick Update** — the Launcher automatically pulls ``nocturne-engine-win64.zip`` and ``engine-manifest.json`` with SHA-256 & ABI verification.",
+            "### Existing Players (3-5 Second Quick Update)",
+            "- Open **Shadow Hearts Nocturne.exe -> Updates -> Quick Update**: the Launcher automatically pulls ``nocturne-engine-win64.zip`` and ``engine-manifest.json`` with SHA-256 & ABI verification.",
             "",
             "### What's Inside This Feed",
-            "- **``Nocturne-$channel-Win.zip``** — Full portable download for new players & Quiver.",
-            "- **``nocturne-engine-win64.zip`` & ``engine-manifest.json``** — Used automatically by the in-Launcher Quick Updater.",
+            "- **``Nocturne-$channel-Win.zip``**: Full portable download for new players & Quiver.",
+            "- **``nocturne-engine-win64.zip`` & ``engine-manifest.json``**: Used automatically by the in-Launcher Quick Updater.",
             "",
             "### Community & Support",
             "- **Mods, Suggestions & Discussion:** [**r/ShadowHeartsNocturne**](https://www.reddit.com/r/ShadowHeartsNocturne/) on Reddit.",
-            "- **Bug Reports:** Click the **Bug icon** in the top bar of **``Shadow Hearts Nocturne.exe``** for 1-click diagnostic collection."
+            "- **Bug Reports:** Press **``F1 -> Capture Bug Snapshot``** in-game or click the **Bug icon** in the top bar of **``Shadow Hearts Nocturne.exe``**."
           ) -join "`n"
           # Always mark rolling engine-* auto-updater feeds as prerelease so they never steal
           # GitHub's "Latest" badge from actual player-facing versioned releases.

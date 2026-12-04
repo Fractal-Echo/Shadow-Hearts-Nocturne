@@ -541,9 +541,9 @@ int main() {
     test_pgxp_and_d3d11_hw_renderer();
 
     if (g_failures != 0) {
-        std::fprintf(stderr, "psxgpusputest FAILED (%d failure(s))\n", g_failures);
+        std::fprintf(stderr, "nfg_psxgpuspu_test FAILED (%d failure(s))\n", g_failures);
         return 1;
     }
-    std::printf("psxgpusputest PASSED (PS1 GPU 1x-8x D3D11+SW, PGXP Subpixel+PerspUV, MDEC IDCT, SPU1 24-voice ADPCM, Save State verified)\n");
+    std::printf("nfg_psxgpuspu_test PASSED (PS1 GPU 1x-8x D3D11+SW, PGXP Subpixel+PerspUV, MDEC IDCT, SPU1 24-voice ADPCM, Save State verified)\n");
     return 0;
 }

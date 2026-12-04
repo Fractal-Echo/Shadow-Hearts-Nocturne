@@ -243,9 +243,9 @@ int main() {
     test_getid_region_by_boot_exe();
 
     if (g_failures != 0) {
-        std::fprintf(stderr, "psxdisctest FAILED (%d failure(s))\n", g_failures);
+        std::fprintf(stderr, "nfg_psxdisc_test FAILED (%d failure(s))\n", g_failures);
         return 1;
     }
-    std::printf("psxdisctest PASSED (MSF/LBA, 4-disc manifest, FORM1/RAW2352/FILL, XA filter routing, auto disc-swap verified)\n");
+    std::printf("nfg_psxdisc_test PASSED (MSF/LBA, 4-disc manifest, FORM1/RAW2352/FILL, XA filter routing, auto disc-swap verified)\n");
     return 0;
 }
