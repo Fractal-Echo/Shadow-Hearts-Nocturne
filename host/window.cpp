@@ -5634,7 +5634,9 @@ void pace() {
         const double started = audio_seconds();
         const double frequency = static_cast<double>(SDL_GetPerformanceFrequency());
         const double steer_ms = active_steer_ms();
-        const double steer = keep_audio_sync ? std::clamp((g_pipe->queued_ms() - steer_ms) / steer_ms * 0.02, -0.01, 0.01) : 0.0;
+        const double steer = (keep_audio_sync && g_pipe->tempo() >= 0.99)
+            ? std::clamp((g_pipe->queued_ms() - steer_ms) / steer_ms * 0.02, -0.01, 0.01)
+            : 0.0;
         const auto period = static_cast<std::uint64_t>(frequency / target_hz * (1.0 + steer));
         const std::uint64_t now = SDL_GetPerformanceCounter();
         std::uint64_t last = g_last.load(std::memory_order_relaxed);
@@ -5649,7 +5651,7 @@ void pace() {
         // a device that takes far less than the game makes (or none at all) must still hold the game: the old wait, as a ceiling
         const double hold = audio_seconds();
         if (keep_audio_sync) {
-            while (g_pipe->queued_ms() > 3.0 * steer_ms && audio_seconds() - hold < 1.0) host_pace::sleep_seconds_hires(0.0005);
+            while (g_pipe->full() && audio_seconds() - hold < 1.0) host_pace::sleep_seconds_hires(0.0005);
         }
         const double snd_hold_ms = (audio_seconds() - hold) * 1000.0;
         const double prev_snd = g_dbg_wait_snd_ms.load(std::memory_order_relaxed);

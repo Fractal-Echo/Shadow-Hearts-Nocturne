@@ -765,6 +765,60 @@ void flush_dirty_targets_locked(std::uint32_t cmd_pos, std::int64_t skip_fbp = -
     }
 }
 
+void flush_dirty_targets_for_batch_locked(std::uint32_t cmd_pos,
+                                          std::uint32_t dst_fbp,
+                                          const std::uint32_t *setups,
+                                          std::uint32_t setup_count,
+                                          std::uint32_t setup_words) {
+    bool any_other_dirty = false;
+    for (const auto &t : g_gpu.targets) {
+        if (t.color_tex && t.hw_dirty && t.fbp != dst_fbp) {
+            any_other_dirty = true;
+            break;
+        }
+    }
+    if (!any_other_dirty) return;
+
+    for (auto &t : g_gpu.targets) {
+        if (!t.color_tex || !t.hw_dirty || t.fbp == dst_fbp) continue;
+        bool needed = false;
+        for (std::uint32_t s = 0; s < setup_count; ++s) {
+            const std::uint32_t *st = setups + static_cast<std::size_t>(s) * setup_words;
+            if ((st[0] & 2u) == 0u || st[24] != 0xFFFFFFFFu) continue;
+            const std::uint32_t tpsm = st[14];
+            // PSMCT24 StoreColor preserves the upper 8 bits, so high-bit indexed textures never depend on it.
+            if (t.fpsm == 0x01u && is_high_bit_tex_psm(tpsm)) continue;
+            const std::uint32_t tbp = st[12];
+            const std::uint32_t tbw = std::max<std::uint32_t>(1u, st[13]);
+            const std::uint32_t tw = std::min<std::uint32_t>(st[15] & 0xFFu, 10u);
+            const std::uint32_t th = std::min<std::uint32_t>(st[15] >> 8u, 10u);
+            const std::uint32_t tex_w = std::max<std::uint32_t>(1u << tw, ((st[18] >> 16u) & 0x3FFu) + 1u);
+            const std::uint32_t tex_h = std::max<std::uint32_t>(1u << th, ((st[19] >> 16u) & 0x3FFu) + 1u);
+            std::uint32_t pw = 64u, ph = 32u, per_row = tbw;
+            if (tpsm == 0x02u || tpsm == 0x0Au || tpsm == 0x32u || tpsm == 0x3Au) {
+                pw = 64u; ph = 64u;
+            } else if (tpsm == 0x13u) {
+                pw = 128u; ph = 64u; per_row = std::max<std::uint32_t>(1u, tbw / 2u);
+            } else if (tpsm == 0x14u) {
+                pw = 128u; ph = 128u; per_row = std::max<std::uint32_t>(1u, tbw / 2u);
+            }
+            const std::uint64_t tr_lo = static_cast<std::uint64_t>(tbp) * 256ull;
+            const std::uint64_t last_page = ((tex_w - 1u) / pw) + ((tex_h - 1u) / ph) * static_cast<std::uint64_t>(per_row);
+            const std::uint64_t tr_hi = tr_lo + (last_page + 1ull) * 8192ull;
+            if (tr_lo < t.vram_hi && t.vram_lo < tr_hi) {
+                needed = true;
+                break;
+            }
+        }
+        if (needed) {
+            queue_sync_op(cmd_pos, OpKind::StoreColor, t);
+            t.hw_dirty = false;
+            std::lock_guard<std::mutex> slk(g_stats_mutex);
+            ++g_stats.sync_stores;
+        }
+    }
+}
+
 bool setups_compatible_for_merge(const std::uint32_t *a, const std::uint32_t *b) noexcept {
     // Words 0..23 govern all render/blend/tex0/clamp/clut/zmax state; only word 24 (g_decoded offset) varies per-vertex.
     return std::memcmp(a, b, 24u * sizeof(std::uint32_t)) == 0;
@@ -1441,9 +1495,9 @@ bool enqueue_batch(const Classification &cls,
     if (!dep) return false;
     const bool take = takeover_enabled();
 
-    // Flush any other dirty HW target before drawing so textured reads see coherent VRAM.
+    // Flush only other dirty HW targets whose VRAM range is read by a texture in this batch.
     if (take) {
-        flush_dirty_targets_locked(cmd_pos, static_cast<std::int64_t>(fbp));
+        flush_dirty_targets_for_batch_locked(cmd_pos, fbp, setups, setup_count, setup_words);
     }
 
     const std::size_t orig_verts = g_gpu.staged_verts.size();
