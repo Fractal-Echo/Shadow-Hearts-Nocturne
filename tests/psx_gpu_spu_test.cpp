@@ -606,6 +606,41 @@ void test_hdr_levels() {
     check_eq("HDR manual paper ignores Windows", n(H::resolve_paper(160.0f, 240.0f)), 160u);
 }
 
+void test_pgxp_watertight_snap() {
+    namespace P = psx::pgxp;
+    auto bits = [](float f) { return static_cast<std::uint32_t>(f * 1000.0f + 0.5f); };
+    P::snap_new_frame();
+    // Two mesh vertices on the same pixel: the second takes the first one's precise position, so shared corners meet.
+    float ax = 118.24f, ay = 131.16f, bx = 118.72f, by = 131.17f;
+    check_eq("PGXP snap: first vertex recorded", P::snap_xy(118, 131, ax, ay) ? 1u : 0u, 1u);
+    check_eq("PGXP snap: first vertex keeps x", bits(ax), bits(118.24f));
+    check_eq("PGXP snap: same pixel accepted", P::snap_xy(118, 131, bx, by) ? 1u : 0u, 1u);
+    check_eq("PGXP snap: same pixel gets the first x", bits(bx), bits(118.24f));
+    check_eq("PGXP snap: same pixel gets the first y", bits(by), bits(131.16f));
+    // Another pixel is independent.
+    float cx = 119.40f, cy = 131.30f;
+    P::snap_xy(119, 131, cx, cy);
+    check_eq("PGXP snap: other pixel keeps its own x", bits(cx), bits(119.40f));
+    // Not believable (more than 1.5 px from the pixel): rejected, not recorded, not changed.
+    float dx = 125.0f, dy = 131.0f;
+    check_eq("PGXP snap: far precise position rejected", P::snap_xy(122, 131, dx, dy) ? 1u : 0u, 0u);
+    check_eq("PGXP snap: rejected value unchanged", bits(dx), bits(125.0f));
+    float ex = 122.30f, ey = 131.20f;
+    P::snap_xy(122, 131, ex, ey);
+    check_eq("PGXP snap: rejected value was not recorded", bits(ex), bits(122.30f));
+    // Negative coordinates (off-screen left/top) key correctly.
+    float nx = -3.40f, ny = -2.20f, mx = -3.10f, my = -2.90f;
+    P::snap_xy(-3, -2, nx, ny);
+    P::snap_xy(-3, -2, mx, my);
+    check_eq("PGXP snap: negative pixel shares x", bits(mx + 10.0f), bits(-3.40f + 10.0f));
+    // A new frame forgets the old positions.
+    P::snap_new_frame();
+    float fx = 118.90f, fy = 131.90f;
+    P::snap_xy(118, 131, fx, fy);
+    check_eq("PGXP snap: new frame starts fresh", bits(fx), bits(118.90f));
+    P::snap_new_frame();
+}
+
 int main() {
     test_gpu_vram_primitives_and_scaling();
     test_mdec_decode();
@@ -613,6 +648,7 @@ int main() {
     test_pgxp_and_d3d11_hw_renderer();
     test_hdr_swap_policy();
     test_hdr_levels();
+    test_pgxp_watertight_snap();
 
     if (g_failures != 0) {
         std::fprintf(stderr, "nfg_psxgpuspu_test FAILED (%d failure(s))\n", g_failures);

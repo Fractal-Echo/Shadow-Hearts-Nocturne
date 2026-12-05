@@ -87,8 +87,77 @@ inline void clear_gte() noexcept {
     clear_recent();
 }
 
+// ---- Watertight PGXP: one precise position per screen vertex per frame ----
+// The PS1 GPU only sees whole-pixel vertices (psx-spx "GPU Render Polygon Commands": Vertex = signed 11-bit X/Y), so
+// triangles that share a corner send the very same word and meet exactly. PGXP finds each vertex's precise position
+// by matching that whole-pixel word, and when two mesh vertices land on the same pixel (small, distant models such as
+// Koudelka's face at 1x) the triangles around one shared corner can get different precise positions. The mesh then
+// cracks and the background shows through (measured 2026-12-05 from a Disc 1 save: one corner at her nose came out
+// at three different positions). snap_xy() hands every later vertex on the same pixel the position the first one got
+// in this frame, which keeps meshes as watertight as without PGXP while keeping sub-pixel positions otherwise.
+// snap_new_frame() starts a new frame (GP1(05h) display flip, state loads, PGXP on/off).
+inline constexpr std::size_t kSnapSize = 8192u;   // power of two; a busy Koudelka frame has a few thousand vertices
+inline constexpr std::size_t kSnapProbes = 32u;   // when this many slots are taken, the vertex is left as it is
+inline constexpr float kSnapMaxDelta = 1.5f;      // same sanity limit Gpu::draw_triangle applies to PGXP vertices
+
+struct SnapEntry {
+    std::uint32_t key = 0u;
+    std::uint32_t gen = 0u;  // 0 never matches a live generation
+    float fx = 0.0f;
+    float fy = 0.0f;
+};
+
+struct SnapTable {
+    std::uint32_t gen = 1u;
+    std::array<SnapEntry, kSnapSize> entries{};
+};
+
+inline SnapTable &snap_table() noexcept {
+    static SnapTable t;
+    return t;
+}
+
+inline void snap_new_frame() noexcept {
+    SnapTable &t = snap_table();
+    if (++t.gen == 0u) {  // wrapped: forget every entry once
+        t.entries.fill(SnapEntry{});
+        t.gen = 1u;
+    }
+}
+
+// x, y: the vertex as the GPU draws it (drawing offset applied). fx, fy: its precise position, replaced by the first
+// precise position recorded for the same (x, y) this frame. Returns false when the precise position is not believable
+// (more than kSnapMaxDelta from the whole-pixel one); it is then neither recorded nor changed.
+inline bool snap_xy(int x, int y, float &fx, float &fy) noexcept {
+    if (!(std::fabs(fx - static_cast<float>(x)) <= kSnapMaxDelta && std::fabs(fy - static_cast<float>(y)) <= kSnapMaxDelta)) {
+        return false;
+    }
+    SnapTable &t = snap_table();
+    const std::uint32_t key = static_cast<std::uint32_t>(static_cast<std::uint16_t>(x)) |
+                              (static_cast<std::uint32_t>(static_cast<std::uint16_t>(y)) << 16);
+    std::uint32_t h = key * 2654435761u;
+    h ^= h >> 15;
+    for (std::size_t i = 0; i < kSnapProbes; ++i) {
+        SnapEntry &e = t.entries[(h + i) & (kSnapSize - 1u)];
+        if (e.gen != t.gen) {
+            e.key = key;
+            e.gen = t.gen;
+            e.fx = fx;
+            e.fy = fy;
+            return true;
+        }
+        if (e.key == key) {
+            fx = e.fx;
+            fy = e.fy;
+            return true;
+        }
+    }
+    return true;  // table crowded here: keep this vertex's own position
+}
+
 inline void clear() noexcept {
     State &s = state();
+    snap_new_frame();
     s.cpu_reg_valid_mask = 0u;
     for (auto &v : s.gte_sxy) v.fz = 0.0f;
     for (auto &v : s.cpu_reg) v.fz = 0.0f;

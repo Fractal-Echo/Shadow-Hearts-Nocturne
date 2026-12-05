@@ -1393,9 +1393,12 @@ void Gpu::execute_gp0_packet() {
             v[i].y = raw_y + offset_y;
 
             const pgxp::VertexData pv = (xy_idx < cmd_pgxp_.size()) ? cmd_pgxp_[xy_idx] : pgxp::VertexData{};
-            if (pgxp_enabled && pv.fz >= 1.0f && pv.raw_xy == xy) {
-                v[i].fx = pv.fx + static_cast<float>(offset_x);
-                v[i].fy = pv.fy + static_cast<float>(offset_y);
+            float pfx = pv.fx + static_cast<float>(offset_x);
+            float pfy = pv.fy + static_cast<float>(offset_y);
+            // Same pixel, same precise position within a frame, so shared corners meet (see pgxp::snap_xy).
+            if (pgxp_enabled && pv.fz >= 1.0f && pv.raw_xy == xy && pgxp::snap_xy(v[i].x, v[i].y, pfx, pfy)) {
+                v[i].fx = pfx;
+                v[i].fy = pfy;
                 v[i].fz = pv.fz;
                 v[i].has_pgxp = true;
                 v[i].gte_slot = pv.gte_slot;
@@ -1716,6 +1719,7 @@ void Gpu::write_gp1(std::uint32_t word) {
 
     case 0x05u:  // Display area start in VRAM
         end_item_glow_frame();
+        pgxp::snap_new_frame();  // a new frame: PGXP vertex positions start fresh
         disp_vram_x = static_cast<int>(word & 0x3FEu);
         disp_vram_y = static_cast<int>((word >> 10) & 0x1FFu);
         break;
