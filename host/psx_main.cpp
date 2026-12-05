@@ -1330,6 +1330,34 @@ int main(int argc, char **argv) {
         }
     };
 
+    // Applies cfg.experimental_beta to everything it gates at runtime. Used by the F1 Beta toggle and by
+    // "Reset Visuals & Beta to Defaults", so turning Beta off really switches off gameplay mods, cheats and the model
+    // swap (their per-frame hooks only check whether anything is loaded). Mods stay loaded in Mod Dev mode, as at boot.
+    auto apply_kdl_beta_runtime = [&](bool prev_low_lat) {
+        const bool now_beta = (cfg.experimental_beta != 0);
+        const bool new_low_lat = now_beta && (cfg.low_latency != 0);
+        gpu.set_pgxp_enabled((cli_pgxp == 1) ? true : (now_beta && vex.pgxp));
+        sys.set_cpu_clock_mul(now_beta ? cpu_mul_from_idx(vex.kdl_cpu_clock) : 1u);
+        gpu.hdr_mode = now_beta ? std::clamp(vex.hdr_mode, 0, 2) : 0;
+        gpu.fmv_upscale = now_beta ? std::clamp(vex.fmv_upscale, 0, 3) : 0;
+        if (gpu.fmv_upscale == 0) gpu.fmv_split_pos = 0;
+        if (new_low_lat != prev_low_lat) reopen_psx_audio(new_low_lat);
+        if (!now_beta) turbo_toggle = false;
+        if (now_beta || kdl_mod_engine.dev_mode()) {
+            kdl_mod_engine.load_from_game_dir(game_dir, cfg.active_mods, true);
+        } else {
+            kdl_mod_engine.clear();
+        }
+        kdl_mod_boot_done = false;
+        if (coop_session.active()) {
+            coop_session.set_local_mod_manifest(kdl_mod_engine.coop_gameplay_hash(), kdl_mod_engine.coop_gameplay_summary());
+        }
+        refresh_kdl_model_swap(true);
+        kdl_cheat_boot_done = false;
+        kdl_cheat_engine.load(game_dir, /*is_ps1=*/true, cfg.active_cheats, now_beta && !coop_session.active());
+        refresh_kdl_fmv_overrides();
+    };
+
     auto step_menu_item = [&](int tab, int row, int dir) {
         if (tab == 0) {  // GRAPHICS
             const auto vis_rows = psx_visible_video_rows(cfg.experimental_beta != 0);
@@ -1565,27 +1593,9 @@ int main(int argc, char **argv) {
                 const bool prev_low_lat = (cfg.experimental_beta != 0 && cfg.low_latency != 0);
                 cfg.experimental_beta = cfg.experimental_beta ? 0 : 1;
                 const bool now_beta = (cfg.experimental_beta != 0);
-                const bool new_low_lat = now_beta && (cfg.low_latency != 0);
                 keys_text = keymap::with_setting(keys_text, "experimental_beta", now_beta ? "on" : "off");
                 persist_keys();
-                gpu.set_pgxp_enabled((cli_pgxp == 1) ? true : (now_beta && vex.pgxp));
-                sys.set_cpu_clock_mul(now_beta ? cpu_mul_from_idx(vex.kdl_cpu_clock) : 1u);
-                gpu.hdr_mode = now_beta ? std::clamp(vex.hdr_mode, 0, 2) : 0;
-                gpu.fmv_upscale = now_beta ? std::clamp(vex.fmv_upscale, 0, 3) : 0;
-                if (new_low_lat != prev_low_lat) {
-                    reopen_psx_audio(new_low_lat);
-                }
-                if (!now_beta) {
-                    turbo_toggle = false;
-                    gpu.model_swap_koudelka = nullptr;
-                    kdl_cheat_engine.load(game_dir, /*is_ps1=*/true, "", false);
-                } else {
-                    kdl_mod_engine.load_from_game_dir(game_dir, cfg.active_mods, true);
-                    refresh_kdl_model_swap(true);
-                    kdl_cheat_boot_done = false;
-                    kdl_cheat_engine.load(game_dir, /*is_ps1=*/true, cfg.active_cheats, !coop_session.active());
-                }
-                refresh_kdl_fmv_overrides();
+                apply_kdl_beta_runtime(prev_low_lat);
                 show_toast(now_beta
                     ? nocturne::i18n::tr("qm.beta.toast_on", "Experimental / Beta Features: ON (Use at your own risk)")
                     : nocturne::i18n::tr("qm.beta.toast_off", "Experimental / Beta Features: OFF (Safe Greenlit Mode)"));
@@ -2315,7 +2325,6 @@ int main(int argc, char **argv) {
             cfg.experimental_beta = 0;
             cfg.turbo_loads = 0;
             cfg.low_latency = 0;
-            if (prev_low_lat) reopen_psx_audio(false);
             cfg.brightness = 0; cfg.contrast = 100; cfg.scanlines = 0;
             cfg.anisotropy = 16; cfg.dedither = 1;
             cfg.visual_preset = 0; cfg.fsr_upscale = 0; cfg.cas_sharpen = 0; cfg.aa_mode = 0;
@@ -2333,6 +2342,7 @@ int main(int argc, char **argv) {
             gpu.bloom = 0.0f; gpu.vignette = 0.0f;
             gpu.visual_preset = 0;
             gpu.fsr_upscale = false; gpu.cas_sharpening = false; gpu.fxaa = false;
+            apply_kdl_beta_runtime(prev_low_lat);
             keys_text = keymap::with_setting(keys_text, "experimental_beta", "off");
             keys_text = keymap::with_setting(keys_text, "turbo_loads", "off");
             keys_text = keymap::with_setting(keys_text, "low_latency", "off");
