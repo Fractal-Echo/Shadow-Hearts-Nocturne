@@ -90,3 +90,34 @@ __pycache__/
 
 # Local AI Agent Clean-Room Hardware Knowledge Base (Do Not Commit)
 /.knowledge/
+# Copyright safety: PS1 memory cards, game-format and extracted media, 3D models (including fan/AI models of game
+# characters), translated game text, and local-only folders. Vetted original media can still be added with `git add -f`
+# once its provenance is recorded (see AGENTS.md, Copyright & Legal Safety).
+*.mcr
+*.gme
+*.psv
+*.xa
+*.str
+*.vag
+*.vh
+*.vb
+*.tim
+*.tm2
+*.pss
+*.ipu
+*.mp3
+*.ogg
+*.flac
+*.opus
+*.m4a
+*.glb
+*.gltf
+*.fbx
+*.blend
+/assets/dc_translations/*.json
+dc_en_cache.json
+/bug_reports/
+/cards_collection.json
+/coop_saves/
+/screenshots/
+/third_party/nvidia/
