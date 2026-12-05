@@ -392,10 +392,19 @@ def test_game_dll_sync_rebuilds_stale_modules() -> None:
         native = repo_root / "build" / "native-koudelka"
         native.mkdir(parents=True)
         (native / "build.ninja").write_text("# fake build file")
+        builds = {"count": 0}
+
+        def write_cache(home: str) -> None:
+            (native / "CMakeCache.txt").write_text(f"# fake cache\nCMAKE_HOME_DIRECTORY:INTERNAL={home}\n")
+
+        # CMake records the checkout with forward slashes; on Windows the case can differ too.
+        own_home = str(repo_root).replace("\\", "/")
+        write_cache(own_home.upper() if os.name == "nt" else own_home)
 
         def run_sync(build_output: bytes) -> list[str]:
             def fake_build(cmd, label, env=None):
                 assert "psx_game_dll" in cmd and str(native) in cmd, cmd
+                builds["count"] += 1
                 (native / "game.dll").write_bytes(build_output)
 
             with (
@@ -411,6 +420,18 @@ def test_game_dll_sync_rebuilds_stale_modules() -> None:
         assert run_sync(b"NEW-koudelka") == ["koudelka"]
         assert (root / "games" / "koudelka" / "game.dll").read_bytes() == b"OLD-koudelka"
         (native / "build.ninja.off").rename(native / "build.ninja")
+
+        # 0b) Build folder configured for a different (copied/moved) checkout -> skipped without building.
+        other = root / "other_checkout"
+        other.mkdir()
+        write_cache(str(other).replace("\\", "/"))
+        assert run_sync(b"NEW-koudelka") == ["koudelka"]
+        assert builds["count"] == 0, "must not build a folder that belongs to another checkout"
+        assert (root / "games" / "koudelka" / "game.dll").read_bytes() == b"OLD-koudelka"
+        # 0c) Build folder with no CMakeCache.txt -> origin unknown, also skipped.
+        (native / "CMakeCache.txt").unlink()
+        assert run_sync(b"NEW-koudelka") == ["koudelka"] and builds["count"] == 0
+        write_cache(own_home.upper() if os.name == "nt" else own_home)
 
         # 1) Rebuild produces a module that still mismatches -> old module is kept, slug reported as stale.
         left = run_sync(b"BADBUILD")

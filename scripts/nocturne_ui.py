@@ -988,6 +988,24 @@ def abi_matches(dll_abi: dict | None, eng_abi: dict | None) -> bool:
     return dll_abi.get("abi") == eng_abi.get("abi") and dll_abi.get("layout") == eng_abi.get("layout")
 
 
+def cmake_build_source_dir(build_dir: str) -> str | None:
+    """Return the source checkout a CMake build directory was configured from (CMAKE_HOME_DIRECTORY), or None."""
+    try:
+        with open(os.path.join(build_dir, "CMakeCache.txt"), "r", encoding="utf-8", errors="ignore") as f:
+            for line in f:
+                if line.startswith("CMAKE_HOME_DIRECTORY:"):
+                    return line.split("=", 1)[1].strip() or None
+    except OSError:
+        pass
+    return None
+
+
+def same_dir(a: str, b: str) -> bool:
+    """Compare two folder paths the way Windows does (case, slashes, junctions)."""
+    norm = lambda p: os.path.normcase(os.path.normpath(os.path.realpath(p)))
+    return norm(a) == norm(b)
+
+
 def plan_game_dll_sync(
     install_dir: str,
     engine_abis: dict[str, dict | None],
@@ -1051,6 +1069,17 @@ def sync_game_dlls_with_engine(
         native = os.path.join(repo_root, "build", f"native-{slug}")
         if not os.path.isfile(os.path.join(native, "build.ninja")):
             print(paint(f"  [game.dll] No build/native-{slug} build directory. Run the Updater/Setup to rebuild {slug}'s game module.", Style.CRIMSON))
+            still_stale.append(slug)
+            continue
+        # A copied or moved checkout keeps build folders configured for the old location; building there would compile
+        # the OLD checkout's sources (and write into its build tree). Skip instead of silently mixing two checkouts.
+        native_src = cmake_build_source_dir(native)
+        if not native_src or not same_dir(native_src, repo_root):
+            print(paint(
+                f"  [game.dll] build/native-{slug} was set up for {native_src or 'an unknown checkout'}, not this one ({repo_root}). "
+                f"Skipped. Delete the build/native-{slug} folder, then run Setup or the Updater from this folder to rebuild {slug}'s game module.",
+                Style.CRIMSON,
+            ))
             still_stale.append(slug)
             continue
         try:
