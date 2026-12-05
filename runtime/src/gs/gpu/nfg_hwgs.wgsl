@@ -425,7 +425,7 @@ fn eval_alpha_test(alpha_byte : u32) -> bool {
 
 @fragment
 fn fs_main(in : VsOut) -> @location(0) vec4<f32> {
-    // cfg0.w bit0=tme, bit1=fst, bit2=tcc, bit3=mmag(linear)
+    // cfg0.w bit0=tme, bit1=fst, bit2=tcc, bit3=mmag(linear), bits16..18=blend slot (blend_mode_for)
     let flags0 = params.cfg0.w;
     let tme = (flags0 & 1u) != 0u;
     let fst = (flags0 & 2u) != 0u;
@@ -514,11 +514,30 @@ fn fs_main(in : VsOut) -> @location(0) vec4<f32> {
     if ((flags0 & 32u) != 0u) {
         out_a_i = out_a_i | 0x80;
     }
-    let out_a = select(f32(out_a_i) / 128.0, params.vp_scale.w, (flags0 & 16u) != 0u);
-    return vec4<f32>(
-        f32(clamp(r, 0, 255)) / 255.0,
-        f32(clamp(g, 0, 255)) / 255.0,
-        f32(clamp(b, 0, 255)) / 255.0,
-        clamp(out_a, 0.0, 1.0)
-    );
+    // cfg0.w bits 16..18: the kBlendConfigs slot (blend_mode_for). The GS blends as ((A-B)*C >> 7) + D and truncates; the
+    // GPU blender rounds to nearest, which left every blended pixel up to a level brighter than gs.wgsl.
+    let blend_slot = (flags0 >> 16u) & 7u;
+    let fix_alpha = (flags0 & 16u) != 0u;
+    var rgb_i = vec3<i32>(clamp(r, 0, 255), clamp(g, 0, 255), clamp(b, 0, 255));
+    if (blend_slot == 2u || blend_slot == 3u || blend_slot == 5u) {
+        // Cs*C + Cd, Cd - Cs*C, Cs*C: the pipeline takes this source as it is (factor One), so do the GS's integer
+        // product here, C being As (any value up to 255) or FIX. The subtraction rounds the product up, which is what
+        // Cd + ((0 - Cs)*C >> 7) does. Exact on any GPU, and the frame's alpha keeps the shape's own alpha, not FIX.
+        let c = select(a & 0xFF, i32(round(params.vp_scale.w * 128.0)), fix_alpha);
+        let rounding = select(0, 127, blend_slot == 3u);
+        rgb_i = min((rgb_i * c + vec3<i32>(rounding)) >> vec3<u32>(7u), vec3<i32>(255));
+        return vec4<f32>(vec3<f32>(rgb_i) / 255.0, clamp(f32(out_a_i) / 128.0, 0.0, 1.0));
+    }
+    let out_a = select(f32(out_a_i) / 128.0, params.vp_scale.w, fix_alpha);
+    let ef = clamp(out_a, 0.0, 1.0);
+    var rgb = vec3<f32>(rgb_i) / 255.0;
+    // Slot 1, (Cs - Cd)*As + Cd, depends on Cd, which only the blender sees: lower Cs so the blended result drops by a
+    // little under half a level and rounding to nearest lands on the truncated value (exact unless Cs clamps at 0). At
+    // As = 128 the blend is exact already, and the shift is skipped there: on an RTX 2050 (Vulkan) the blender does not
+    // resolve a shift that close to half a level, and full-alpha pixels came out a level dark. Slot 4 is not corrected.
+    let half_lvl = (0.5 - 1.0 / 256.0) / 255.0;
+    if (blend_slot == 1u && ef > 0.0 && ef < 1.0) {
+        rgb = max(rgb - vec3<f32>(half_lvl / ef), vec3<f32>(0.0));
+    }
+    return vec4<f32>(rgb, ef);
 }

@@ -78,6 +78,11 @@ bool is_high_bit_tex_psm(std::uint32_t tpsm) noexcept;
 // and whether its texture read range overlaps the active framebuffer memory range.
 Classification classify_setup(const std::uint32_t *setup, std::uint32_t prim_kind, bool overlaps_color_fb) noexcept;
 
+// The fixed-function blend slot of a setup (setup[0] flags, setup[7] mode word): 0 = blending off or unsupported,
+// 1 = (Cs-Cd)*C+Cd, 2 = Cs*C+Cd, 3 = Cd-Cs*C, 4 = Cd*(1-C), 5 = Cs*C. fs_main reads it from cfg0.w bits 16..18 and
+// does the GS's truncating product itself for slots 2, 3 and 5.
+std::uint32_t blend_mode_for(std::uint32_t flags, std::uint32_t w7) noexcept;
+
 // Classifies an entire batch across every prim and every setup[40] in `setups[0..setup_count)`.
 Classification classify_batch(const std::uint32_t *prims,
                               std::uint32_t prim_count,

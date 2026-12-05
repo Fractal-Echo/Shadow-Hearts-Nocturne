@@ -22,6 +22,26 @@ extern const char kNfgHwgsSyncShader[];
 
 namespace ps2::gs::gpu::nfg_hwgs {
 
+// The fixed-function blend slot (0 = off, 1..5 = kBlendConfigs) for a setup, which fs_main reads from cfg0.w bits 16..18.
+// The GS computes ((A-B)*C >> 7) + D, truncating toward minus infinity, while the GPU blender rounds to nearest, so every
+// blended pixel came out up to a level brighter, and stacked blends (SH1's additive light sprites) added up to the ~1.7
+// level offset the A/B diff showed against gs.wgsl. Slots 2, 3, 5 are now exact (see kBlendConfigs). Slot 1 depends on Cd,
+// so fs_main can only pre-bias it by a little under half a level. Slot 4 (Cd*(1-As)) still rounds to nearest: none of
+// the measured scenes uses it, so it is left as it was until one can be checked.
+std::uint32_t blend_mode_for(std::uint32_t flags, std::uint32_t w7) noexcept {
+    if ((flags & 8u) == 0u) return 0u;
+    const std::uint32_t alpha_word = (w7 >> 12u) & 0xFFu;
+    const std::uint32_t a = alpha_word & 3u;
+    const std::uint32_t b = (alpha_word >> 2u) & 3u;
+    const std::uint32_t d = (alpha_word >> 6u) & 3u;
+    if (a == 0u && b == 1u && d == 1u) return 1u;
+    if (a == 0u && b == 2u && d == 1u) return 2u;
+    if (a == 2u && b == 0u && d == 1u) return 3u;
+    if (a == 2u && b == 1u && d == 1u) return 4u;
+    if (a == 0u && b == 2u && d == 2u) return 5u;
+    return 0u;
+}
+
 namespace {
 
 constexpr std::uint32_t kPrimWords = 28u;
@@ -615,10 +635,12 @@ struct BlendCfg {
 constexpr BlendCfg kBlendConfigs[6] = {
     {false, WGPUBlendFactor_One,      WGPUBlendFactor_Zero,             WGPUBlendOperation_Add},
     {true,  WGPUBlendFactor_SrcAlpha, WGPUBlendFactor_OneMinusSrcAlpha, WGPUBlendOperation_Add},
-    {true,  WGPUBlendFactor_SrcAlpha, WGPUBlendFactor_One,              WGPUBlendOperation_Add},
-    {true,  WGPUBlendFactor_SrcAlpha, WGPUBlendFactor_One,              WGPUBlendOperation_ReverseSubtract},
+    // Slots 2, 3 and 5 take the source as it is: fs_main already outputs the GS's integer Cs*C >> 7 (rounded up for the
+    // subtraction), so the blender only adds or subtracts whole levels and the result is exact on any GPU.
+    {true,  WGPUBlendFactor_One,      WGPUBlendFactor_One,              WGPUBlendOperation_Add},
+    {true,  WGPUBlendFactor_One,      WGPUBlendFactor_One,              WGPUBlendOperation_ReverseSubtract},
     {true,  WGPUBlendFactor_Zero,     WGPUBlendFactor_OneMinusSrcAlpha, WGPUBlendOperation_Add},
-    {true,  WGPUBlendFactor_SrcAlpha, WGPUBlendFactor_Zero,             WGPUBlendOperation_Add},
+    {true,  WGPUBlendFactor_One,      WGPUBlendFactor_Zero,             WGPUBlendOperation_Add},
 };
 
 constexpr WGPUCompareFunction kDepthCompares[3] = {
@@ -630,18 +652,7 @@ constexpr WGPUCompareFunction kDepthCompares[3] = {
 std::uint32_t select_pipeline_idx(const std::uint32_t *setup, bool depth_write) noexcept {
     const std::uint32_t flags = setup[0];
     const std::uint32_t w7 = setup[7];
-    std::uint32_t blend_mode = 0u;
-    if ((flags & 8u) != 0u) {
-        const std::uint32_t alpha_word = (w7 >> 12u) & 0xFFu;
-        const std::uint32_t a = alpha_word & 3u;
-        const std::uint32_t b = (alpha_word >> 2u) & 3u;
-        const std::uint32_t d = (alpha_word >> 6u) & 3u;
-        if (a == 0u && b == 1u && d == 1u) blend_mode = 1u;
-        else if (a == 0u && b == 2u && d == 1u) blend_mode = 2u;
-        else if (a == 2u && b == 0u && d == 1u) blend_mode = 3u;
-        else if (a == 2u && b == 1u && d == 1u) blend_mode = 4u;
-        else if (a == 0u && b == 2u && d == 2u) blend_mode = 5u;
-    }
+    const std::uint32_t blend_mode = blend_mode_for(flags, w7);
     const bool zte = (flags & 512u) != 0u;
     const std::uint32_t ztst = (w7 >> 8u) & 3u;
     const bool zw = depth_write && ((flags & 32u) == 0u);
@@ -1670,7 +1681,8 @@ bool enqueue_batch(const Classification &cls,
                        ((g_gpu.sharp_2d & 3u) << 7u) |
                        (g_gpu.sharp_3d ? (1u << 9u) : 0u) |
                        (aniso_max << 10u) |
-                       (run_self_read ? (1u << 15u) : 0u);
+                       (run_self_read ? (1u << 15u) : 0u) |
+                       (blend_mode_for(flags, w7) << 16u);
         base.cfg1[0] = (w7 >> 20u) & 3u;
         base.cfg1[1] = (flags & 4u) ? 1u : 0u;
         base.cfg1[2] = st[21];

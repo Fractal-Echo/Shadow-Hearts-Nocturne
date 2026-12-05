@@ -257,6 +257,23 @@ int main() {
         check(lp_verts[6].x == 100.0f && lp_verts[7].x == 101.0f && lp_verts[8].y == 201.0f, "Point expands to 1x1 GS quad");
     }
 
+    // 8b. Blend slots: fs_main does the truncating product itself for slots 2, 3, 5, so the mapping must not drift.
+    //     ALPHA A/B/D are 2-bit fields at alpha_word bits 0, 2, 6 (0 = Cs, 1 = Cd, 2 = zero); C (bits 4..5) never changes the slot.
+    {
+        const auto slot = [](std::uint32_t alpha_word, bool abe = true) {
+            const auto w = make_setup(0x00u, 0x00u, true, abe, alpha_word);
+            return blend_mode_for(w[0], w[7]);
+        };
+        check(slot(0x44u) == 1u, "(Cs - Cd)*As + Cd is blend slot 1");
+        check(slot(0x64u) == 1u, "(Cs - Cd)*FIX + Cd is blend slot 1 too");
+        check(slot(0x48u) == 2u, "Cs*As + Cd is blend slot 2");
+        check(slot(0x42u) == 3u, "Cd - Cs*As is blend slot 3");
+        check(slot(0x46u) == 4u, "Cd - Cd*As is blend slot 4");
+        check(slot(0x88u) == 5u, "Cs*As + 0 is blend slot 5");
+        check(slot(0x41u) == 0u, "unsupported (Cd - Cs)*As + Cd maps to slot 0");
+        check(slot(0x48u, /*abe=*/false) == 0u, "ABE off is slot 0 whatever the ALPHA word");
+    }
+
     // 9. Diagnostic Markdown serializer for in-game F1 Bug Snapshots
     {
         const std::string md = format_diagnostic_markdown();
