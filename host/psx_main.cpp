@@ -22,6 +22,7 @@
 #include "mod_overlays.hpp"
 #include "psx_achievements.hpp"
 #include "quickmenu.hpp"
+#include "restart_helper.hpp"
 #include "screenshot.hpp"
 #include "stretch.hpp"
 #include "ui_chimes.hpp"
@@ -1043,6 +1044,7 @@ int main(int argc, char **argv) {
     };
 
     bool running = true;
+    int menu_exit_code = 0;
     bool menu_open = false;
     quickmenu::Menu qm;
     qm.set_profile(quickmenu::ConsoleProfile::ps1);
@@ -2142,6 +2144,15 @@ int main(int argc, char **argv) {
             show_toast("Opened GitHub Bug Report form in browser");
             break;
         case C::quit:
+            menu_exit_code = 0;
+            running = false;
+            break;
+        case C::restart_game:
+            menu_exit_code = quickmenu::kExitCodeRestart;
+            running = false;
+            break;
+        case C::exit_all:
+            menu_exit_code = quickmenu::kExitCodeExitAll;
             running = false;
             break;
         case C::experimental_beta:
@@ -2498,7 +2509,8 @@ int main(int argc, char **argv) {
         default:
             break;
         }
-        if (cmd != C::resume && cmd != C::quit && cmd != C::save && cmd != C::load &&
+        if (cmd != C::resume && cmd != C::quit && cmd != C::restart_game && cmd != C::exit_all &&
+            cmd != C::save && cmd != C::load &&
             cmd != C::slot_save && cmd != C::slot_load && cmd != C::slot_delete && cmd != C::bug_snapshot) {
             kdl_chimes.trigger(ui_chimes::Kind::MenuSelect);
         }
@@ -4047,5 +4059,17 @@ int main(int argc, char **argv) {
     if (renderer) SDL_DestroyRenderer(renderer);
     if (window) SDL_DestroyWindow(window);
     SDL_Quit();
+    if (menu_exit_code == quickmenu::kExitCodeRestart) {
+        if (!nocturne::is_launcher_managed()) {
+#ifdef _WIN32
+            nocturne::relaunch_current_process_fresh();
+#endif
+            return 0;
+        }
+        return quickmenu::kExitCodeRestart;
+    }
+    if (menu_exit_code == quickmenu::kExitCodeExitAll) {
+        return quickmenu::kExitCodeExitAll;
+    }
     return 0;
 }

@@ -13,6 +13,9 @@
 
 namespace quickmenu {
 
+inline constexpr int kExitCodeRestart = 41;
+inline constexpr int kExitCodeExitAll = 42;
+
 enum class ConsoleProfile : int { ps2 = 0, ps1 = 1 };
 enum class SettingsTab : int { graphics = 0, postfx = 1, packs = 2, audio = 3, controls = 4, count = 5 };
 enum class SavePickerMode : int { browse = 0, save_pick = 1, load_pick = 2 };
@@ -20,7 +23,7 @@ enum class SavePickerMode : int { browse = 0, save_pick = 1, load_pick = 2 };
 enum class Command {
     none,
     // Main Hub
-    resume, save, load, open_save_states, photo_mode, screenshot, bug_snapshot, open_achievements, open_mods, open_settings, quit,
+    resume, save, load, open_save_states, photo_mode, screenshot, bug_snapshot, open_achievements, open_mods, open_settings, restart_game, quit, exit_all,
     // Mods Page
     mod_toggle, mod_open_settings, mod_setting_step, mod_settings_reset,
     // Save States Page
@@ -231,7 +234,7 @@ public:
     void move(int delta);
     Command choose();
     Command side() const;
-    bool quit_armed() const { return quit_armed_; }
+    bool quit_armed() const { return armed_main_cmd_ != Command::none; }
     bool select_at(int x, int y);
     bool click_at(int x, int y, Command &out_cmd);
     bool wheel_at(int x, int y, Command &out_cmd);
@@ -359,7 +362,7 @@ private:
     int top_ = 0;
     int main_selected_ = 0;
     int settings_selected_ = 0;
-    bool quit_armed_ = false;
+    Command armed_main_cmd_ = Command::none;
     bool slot_save_armed_ = false;
     bool slot_delete_armed_ = false;
 

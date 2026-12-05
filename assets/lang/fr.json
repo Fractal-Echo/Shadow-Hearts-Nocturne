@@ -1128,11 +1128,11 @@
     "qm.keys.unbound": "Non assigné",
     "qm.main.achievements": "Galerie de trophées",
     "qm.main.bug_snapshot": "Capturer Rapport de Bug",
-    "qm.main.confirm_quit": "Confirmer ?  Appuyez sur Entrée / Croix",
+    "qm.main.confirm_quit": "Retourner au lanceur ?  Entrée / Croix",
     "qm.main.load": "Chargement rapide",
     "qm.main.mods": "Mods de gameplay",
     "qm.main.photo_mode": "Mode Photo (Caméra libre)",
-    "qm.main.quit": "Quitter vers le bureau",
+    "qm.main.quit": "Retourner au lanceur",
     "qm.main.resume": "Reprendre la partie",
     "qm.main.save": "Sauvegarde rapide",
     "qm.main.save_states": "États de sauvegarde (0-9)",
@@ -1167,6 +1167,10 @@
     "launcher.settings.nfg_hwgs_msaa_tip": "[BETA] Choisit l'anticrenelage multisampling (1x ou 4x MSAA) pour NFG-HWGS (actif au prochain lancement).",
     "launcher.home.game_settings": "Parametres du Jeu",
     "launcher.home.game_settings_tip": "Configurez {0} : Graphismes, Resolution, Moteur de rendu (NFG-HWGS), Post-FX, Audio, Controles et Maintenance.",
-    "launcher.home.pill_gfx_tip": "Cliquez pour ouvrir les parametres Graphismes, Resolution et Moteur de rendu de ce jeu."
+    "launcher.home.pill_gfx_tip": "Cliquez pour ouvrir les parametres Graphismes, Resolution et Moteur de rendu de ce jeu.",
+    "qm.main.restart": "Redémarrer le jeu",
+    "qm.main.confirm_restart": "Confirmer le redémarrage ?  Entrée / Croix",
+    "qm.main.exit_all": "Tout quitter",
+    "qm.main.confirm_exit_all": "Tout quitter ?  Entrée / Croix"
   }
 }

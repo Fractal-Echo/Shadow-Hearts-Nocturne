@@ -1128,11 +1128,11 @@
     "qm.keys.unbound": "Não definido",
     "qm.main.achievements": "Galeria de Troféus",
     "qm.main.bug_snapshot": "Capturar Snapshot de Bug",
-    "qm.main.confirm_quit": "Confirmar Saída?  Pressione Enter / X",
+    "qm.main.confirm_quit": "Confirmar Retorno?  Pressione Enter / X",
     "qm.main.load": "Carregamento Rápido",
     "qm.main.mods": "Mods de Jogabilidade",
     "qm.main.photo_mode": "Modo Foto (Câmera Livre)",
-    "qm.main.quit": "Sair para a Área de Trabalho",
+    "qm.main.quit": "Voltar ao Launcher",
     "qm.main.resume": "Continuar Jogo",
     "qm.main.save": "Salvamento Rápido",
     "qm.main.save_states": "Save States (0-9)",
@@ -1167,6 +1167,10 @@
     "launcher.settings.nfg_hwgs_msaa_tip": "[BETA] Seleciona antialiasing multisample (1x ou 4x MSAA) para o renderizador NFG-HWGS (aplica no proximo inicio).",
     "launcher.home.game_settings": "Config. do Jogo",
     "launcher.home.game_settings_tip": "Configura {0}: Graficos, Resolucao, Renderizador (NFG-HWGS), Post-FX, Audio, Controles e Manutencao.",
-    "launcher.home.pill_gfx_tip": "Clique para abrir as configuracoes de Graficos, Resolucao e Renderizador deste jogo."
+    "launcher.home.pill_gfx_tip": "Clique para abrir as configuracoes de Graficos, Resolucao e Renderizador deste jogo.",
+    "qm.main.restart": "Reiniciar Jogo",
+    "qm.main.confirm_restart": "Confirmar Reinício?  Pressione Enter / X",
+    "qm.main.exit_all": "Fechar Tudo",
+    "qm.main.confirm_exit_all": "Confirmar Fechar Tudo?  Pressione Enter / X"
   }
 }

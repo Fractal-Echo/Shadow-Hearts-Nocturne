@@ -1,5 +1,6 @@
 #include "achievements.hpp"
 #include "quickmenu.hpp"
+#include "restart_helper.hpp"
 #include "screenshot.hpp"
 #include "ui_draw.hpp"
 #include "ps2/memory.hpp"
@@ -788,6 +789,49 @@ void test_pal_jp_shifted_save_block_scanning() {
     }
 }
 
+void test_quickmenu_restart_and_exit_all() {
+    quickmenu::Menu menu;
+    quickmenu::Values v;
+    v.experimental_beta = true;
+    quickmenu::Picture pic;
+    menu.draw(1280, 720, v, pic);
+
+    // Move to the last 3 items in Main Hub (beta ON => 13 items: indices 10=restart_game, 11=quit, 12=exit_all)
+    menu.open();
+    for (int i = 0; i < 10; ++i) menu.move(1);
+    check(menu.choose() == quickmenu::Command::none && menu.quit_armed(),
+          "first press on Restart Game arms confirmation");
+    check(menu.choose() == quickmenu::Command::restart_game,
+          "second press on Restart Game returns Command::restart_game");
+
+    menu.move(1);
+    check(!menu.quit_armed(), "moving resets armed confirmation");
+    check(menu.choose() == quickmenu::Command::none && menu.quit_armed(),
+          "first press on Return to Launcher arms confirmation");
+    menu.move(1);
+    check(!menu.quit_armed(), "moving from Return to Exit Everything disarms previous command");
+    check(menu.choose() == quickmenu::Command::none && menu.quit_armed(),
+          "first press on Exit Everything arms confirmation");
+    check(menu.choose() == quickmenu::Command::exit_all,
+          "second press on Exit Everything returns Command::exit_all");
+
+    // Verify 13-row main hub fits inside 720p window without clipping
+    menu.open();
+    menu.draw(1280, 720, v, pic);
+    check(pic.height <= 700 && pic.height >= 400, "13-row F1 main hub fits cleanly inside 1280x720");
+
+    // Verify command-line load-state stripping preserves unrelated quoted flags
+    const std::wstring stripped1 = nocturne::strip_load_args_from_cmdline(
+        LR"("C:\Nocturne\engine\nfg_ps2.exe" --game sh2 --load-slot 3 --fullscreen)");
+    check(stripped1 == LR"("C:\Nocturne\engine\nfg_ps2.exe" --game sh2 --fullscreen)",
+          "strip_load_args_from_cmdline removes --load-slot <n>");
+
+    const std::wstring stripped2 = nocturne::strip_load_args_from_cmdline(
+        LR"("nfg_psx.exe" --load-state "C:\My Saves\slot 0.state" --disc 1 --load-slot=4)");
+    check(stripped2 == LR"("nfg_psx.exe" --disc 1)",
+          "strip_load_args_from_cmdline removes quoted --load-state and --load-slot=");
+}
+
 }  // namespace
 
 int main(int argc, char **argv) {
@@ -800,6 +844,7 @@ int main(int argc, char **argv) {
     test_burst_coalescing_and_json_roundtrip(dump_dir);
     test_trophy_gallery_gui_and_hitboxes(dump_dir);
     test_gothic_quickmenu_pages_and_hitboxes(dump_dir);
+    test_quickmenu_restart_and_exit_all();
     test_sh1_catalog_and_ram_tracking();
     test_sh3_catalog_and_ram_tracking();
     test_pal_jp_shifted_save_block_scanning();

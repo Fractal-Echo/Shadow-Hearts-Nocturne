@@ -18,12 +18,12 @@ const char *game_display_title(ConsoleProfile prof = ConsoleProfile::ps2) {
     return nocturne::active_ps2_game_title();
 }
 
-// Main Hub (11 items across Shadow Hearts 1, Covenant, and From the New World)
-constexpr int kMainEntries = 11;
+// Main Hub (13 items across Koudelka, Shadow Hearts 1, Covenant, and From the New World)
+constexpr int kMainEntries = 13;
 constexpr Command kMainCmds[kMainEntries] = {
-    Command::resume, Command::save, Command::load, Command::open_save_states, Command::photo_mode, Command::screenshot, Command::open_achievements, Command::open_mods, Command::open_settings, Command::bug_snapshot, Command::quit
+    Command::resume, Command::save, Command::load, Command::open_save_states, Command::photo_mode, Command::screenshot, Command::open_achievements, Command::open_mods, Command::open_settings, Command::bug_snapshot, Command::restart_game, Command::quit, Command::exit_all
 };
-constexpr const char *kMainKeys[kMainEntries] = {"F1", "Ctrl+Num", "Shift+Num", "", "F4", "F12", "", "", "", "", ""};
+constexpr const char *kMainKeys[kMainEntries] = {"F1", "Ctrl+Num", "Shift+Num", "", "F4", "F12", "", "", "", "", "", "", ""};
 
 // Settings > Graphics Tab (Beta toggle, Display, Resolution, Widescreen, FMV, 60 FPS, GPU Backend, NFG-HWGS, HUD + Back = 28)
 constexpr int kGfxEntries = 28;
@@ -1290,7 +1290,7 @@ void Menu::open() {
     direct_picker_ = false;
     selected_ = 0;
     top_ = 0;
-    quit_armed_ = false;
+    armed_main_cmd_ = Command::none;
     slot_save_armed_ = false;
     slot_delete_armed_ = false;
     capturing_ = false;
@@ -1317,7 +1317,7 @@ void Menu::open_bug_snapshot_result(bool ok, const std::string &md_path, const s
     page_ = Page::bug_snapshot_done;
     selected_ = 0;
     top_ = 0;
-    quit_armed_ = false;
+    armed_main_cmd_ = Command::none;
     bug_ok_ = ok;
     bug_copied_ = copied_to_clipboard;
     bug_md_path_ = md_path;
@@ -1595,7 +1595,7 @@ bool Menu::back() {
 }
 
 void Menu::move(int delta) {
-    quit_armed_ = false;
+    armed_main_cmd_ = Command::none;
     defaults_armed_ = false;
     clear_slot_armed();
     const int n = count();
@@ -1641,9 +1641,9 @@ Command Menu::choose() {
             top_ = 0;
             return Command::open_mods;
         }
-        if (c != Command::quit) return c;
-        if (quit_armed_) return c;
-        quit_armed_ = true;
+        if (c != Command::restart_game && c != Command::quit && c != Command::exit_all) return c;
+        if (armed_main_cmd_ == c) return c;
+        armed_main_cmd_ = c;
         return Command::none;
     }
     if (page_ == Page::settings) {
@@ -1817,7 +1817,7 @@ bool Menu::select_at(int x, int y) {
     int now = -1;
     if (!hit_row(x, y, now)) return false;
     if (now == selected_) return false;  // avoid redrawing on mouse hover over the same item
-    quit_armed_ = false;
+    armed_main_cmd_ = Command::none;
     defaults_armed_ = false;
     clear_slot_armed();
     selected_ = now;
@@ -1887,7 +1887,7 @@ bool Menu::click_at(int x, int y, Command &out_cmd) {
     int now = -1;
     if (!hit_row(x, y, now)) return false;
     if (now != selected_) {
-        quit_armed_ = false;
+        armed_main_cmd_ = Command::none;
         defaults_armed_ = false;
         clear_slot_armed();
         selected_ = now;
@@ -1968,12 +1968,18 @@ void Menu::draw_main(int window_width, int window_height, const Values &values, 
 
     const int pad = spx(22.0f, 12);
     const int header_h = spx(54.0f, 38);
-    const int row_stride = spx(42.0f, 30);
+    const int gap = spx(10.0f, 6);
     const int row_gap = spx(5.0f, 3);
-    const int row_h = row_stride - row_gap;
+    int row_stride = spx(42.0f, 28);
     const int footer_h = spx(28.0f, 20);
     const int main_n = main_entry_count(beta_on_);
-    const int panel_h = std::min(window_height - 20, pad + header_h + spx(10.0f, 6) + main_n * row_stride + spx(10.0f, 6) + footer_h + pad);
+    const int max_h = std::max(240, window_height - 20);
+    const int chrome_h = pad + header_h + gap * 2 + footer_h + pad;
+    if (chrome_h + main_n * row_stride > max_h) {
+        row_stride = std::max(24, (max_h - chrome_h) / std::max(1, main_n));
+    }
+    const int row_h = std::max(18, row_stride - row_gap);
+    const int panel_h = std::min(max_h, chrome_h + main_n * row_stride);
 
     place_panel(window_width, window_height, panel_w, panel_h, out, pad + header_h);
 
@@ -2011,14 +2017,15 @@ void Menu::draw_main(int window_width, int window_height, const Values &values, 
     entry_w_ = iw;
     entry_h_ = row_stride;
 
-    const int lbl_px = spx(15.0f, 11);
-    const int sub_row_px = spx(11.5f, 9);
+    const int lbl_px = std::min(spx(15.0f, 11), std::max(10, row_h - 10));
+    const int sub_row_px = std::min(spx(11.5f, 9), std::max(9, lbl_px - 3));
 
     for (int i = 0; i < main_n; ++i) {
         const Command c = main_cmd_at(i, beta_on_);
         const bool lit = (i == selected_);
-        const bool is_quit = (c == Command::quit);
-        const bool danger = is_quit && quit_armed_;
+        const bool is_exit_row = (c == Command::quit || c == Command::exit_all);
+        const bool is_restart_row = (c == Command::restart_game);
+        const bool danger = (is_exit_row || is_restart_row) && (armed_main_cmd_ == c);
         draw_nocturne_row(surf, ix, y, iw, row_h, sc, lit, danger, false);
 
         std::string label;
@@ -2045,16 +2052,31 @@ void Menu::draw_main(int window_width, int window_height, const Values &values, 
             right_badge = ">";
             break;
         case Command::open_settings:     label = nocturne::i18n::tr("qm.main.settings", "Settings"); right_badge = ">"; break;
-        case Command::quit:              label = quit_armed_ ? nocturne::i18n::tr("qm.main.confirm_quit", "Confirm Quit?  Press Enter / Cross") : nocturne::i18n::tr("qm.main.quit", "Quit to Desktop"); break;
+        case Command::restart_game:
+            label = (armed_main_cmd_ == Command::restart_game)
+                ? nocturne::i18n::tr("qm.main.confirm_restart", "Confirm Restart?  Press Enter / Cross")
+                : nocturne::i18n::tr("qm.main.restart", "Restart Game");
+            break;
+        case Command::quit:
+            label = (armed_main_cmd_ == Command::quit)
+                ? nocturne::i18n::tr("qm.main.confirm_quit", "Confirm Return?  Press Enter / Cross")
+                : nocturne::i18n::tr("qm.main.quit", "Return to Launcher");
+            break;
+        case Command::exit_all:
+            label = (armed_main_cmd_ == Command::exit_all)
+                ? nocturne::i18n::tr("qm.main.confirm_exit_all", "Confirm Exit All?  Press Enter / Cross")
+                : nocturne::i18n::tr("qm.main.exit_all", "Exit Everything");
+            break;
         default: break;
         }
 
         const int cy = y + row_h / 2;
         const int lx = ix + spx(16.0f, 10);
-        const auto lm = ui_draw::measure_text(ui_draw::FontStyle::Sans, lbl_px, lit || is_quit, label);
+        const auto lm = ui_draw::measure_text(ui_draw::FontStyle::Sans, lbl_px, lit || is_exit_row, label);
         const std::uint32_t tc = danger ? ui_draw::rgba(255, 232, 224, 255)
                                         : (lit ? ui_draw::rgba(255, 246, 214, 255)
-                                               : (is_quit ? ui_draw::rgba(232, 166, 166, 240) : pal::kText));
+                                               : (is_exit_row ? ui_draw::rgba(232, 166, 166, 240)
+                                                              : (is_restart_row ? ui_draw::rgba(240, 210, 150, 245) : pal::kText)));
         ui_draw::draw_text(surf, lx, cy - lm.height / 2, ui_draw::FontStyle::Sans, lbl_px, lit || danger, label, tc, lit);
 
         if (!sub_tag.empty()) {

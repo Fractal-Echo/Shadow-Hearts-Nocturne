@@ -74,6 +74,7 @@
 #include "game_profile.hpp"
 #include "keymap.hpp"
 #include "quickmenu.hpp"
+#include "restart_helper.hpp"
 #include "screenshot.hpp"
 #include "ps2/crash.hpp"
 #include "ps2/disc.hpp"
@@ -124,6 +125,7 @@ SDL_GameController *g_pads[2] = {};
 bool g_pad_log = false;
 std::uint32_t g_tex_w = 0, g_tex_h = 0;
 std::atomic<std::uint64_t> g_last{0};
+std::atomic<int> g_menu_exit_code{0};
 std::vector<std::uint32_t> g_pixels;
 bool g_gpu_present = false;
 
@@ -4505,10 +4507,25 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
         g_coop.set_show_chat(!g_coop.settings().show_chat);
         break;
     case Command::quit:
-        std::fprintf(stderr, "[menu] Quit the game: the memory card is written, the game ends\n");
+        std::fprintf(stderr, "[menu] Return to Launcher: the memory card is written, the game ends\n");
+        g_menu_exit_code.store(0, std::memory_order_relaxed);
         ps2::flush_memory_card();  // right away, as when the window is closed
         ps2::halt("quit from the quick menu");
-        close_menu("Quit the game");  // a game that waits for the menu must go on to see the halt
+        close_menu("Return to Launcher");  // a game that waits for the menu must go on to see the halt
+        return;
+    case Command::restart_game:
+        std::fprintf(stderr, "[menu] Restart Game: the memory card is written, restarting cleanly\n");
+        g_menu_exit_code.store(quickmenu::kExitCodeRestart, std::memory_order_relaxed);
+        ps2::flush_memory_card();
+        ps2::halt("restart from the quick menu");
+        close_menu("Restart Game");
+        return;
+    case Command::exit_all:
+        std::fprintf(stderr, "[menu] Exit Everything: the memory card is written, closing game and launcher\n");
+        g_menu_exit_code.store(quickmenu::kExitCodeExitAll, std::memory_order_relaxed);
+        ps2::flush_memory_card();
+        ps2::halt("exit all from the quick menu");
+        close_menu("Exit Everything");
         return;
     default:
         break;
@@ -5640,11 +5657,12 @@ void pace() {
         const auto period = static_cast<std::uint64_t>(frequency / target_hz * (1.0 + steer));
         const std::uint64_t now = SDL_GetPerformanceCounter();
         std::uint64_t last = g_last.load(std::memory_order_relaxed);
-        // more than two frames behind (a load, a hold): start counting again from now rather than rushing to catch up
-        if (last && now < last + 2 * period) {
-            last += period;
-            g_last.store(last, std::memory_order_relaxed);
-            wait_until(last);
+        // Never accumulate deadline debt across slow frames: reset to now so a slow frame
+        // does not trigger multi-frame catch-up bursts (70-80+ FPS) on the following frames.
+        const std::uint64_t next = last + period;
+        if (last && now < next) {
+            g_last.store(next, std::memory_order_relaxed);
+            wait_until(next);
         } else {
             g_last.store(now, std::memory_order_relaxed);
         }
@@ -5684,10 +5702,10 @@ void pace() {
     const auto period = static_cast<std::uint64_t>(static_cast<double>(frequency) / target_hz);
     const std::uint64_t now = SDL_GetPerformanceCounter();
     std::uint64_t last = g_last.load(std::memory_order_relaxed);
-    if (last && now < last + 2 * period) {
-        last += period;
-        g_last.store(last, std::memory_order_relaxed);
-        wait_until(last);
+    const std::uint64_t next = last + period;
+    if (last && now < next) {
+        g_last.store(next, std::memory_order_relaxed);
+        wait_until(next);
     } else {
         g_last.store(now, std::memory_order_relaxed);
     }
@@ -6732,5 +6750,18 @@ int run_window(const std::function<int()> &emulate) {
 #ifdef _WIN32
     timeEndPeriod(1);
 #endif
+    const int menu_exit = g_menu_exit_code.load(std::memory_order_relaxed);
+    if (menu_exit == quickmenu::kExitCodeRestart) {
+        if (!nocturne::is_launcher_managed()) {
+#ifdef _WIN32
+            nocturne::relaunch_current_process_fresh();
+#endif
+            std::_Exit(0);
+        }
+        std::_Exit(quickmenu::kExitCodeRestart);
+    }
+    if (menu_exit == quickmenu::kExitCodeExitAll) {
+        std::_Exit(quickmenu::kExitCodeExitAll);
+    }
     std::_Exit(result);
 }

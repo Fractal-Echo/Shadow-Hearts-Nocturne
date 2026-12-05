@@ -1128,11 +1128,11 @@
     "qm.keys.unbound": "Unbound",
     "qm.main.achievements": "Trophy Gallery",
     "qm.main.bug_snapshot": "Capture Bug Snapshot",
-    "qm.main.confirm_quit": "Confirm Quit?  Press Enter / Cross",
+    "qm.main.confirm_quit": "Confirm Return?  Press Enter / Cross",
     "qm.main.load": "Quick Load",
     "qm.main.mods": "Gameplay Mods",
     "qm.main.photo_mode": "Photo Mode (Free-Cam)",
-    "qm.main.quit": "Quit to Desktop",
+    "qm.main.quit": "Return to Launcher",
     "qm.main.resume": "Resume Game",
     "qm.main.save": "Quick Save",
     "qm.main.save_states": "Save States (0-9)",
@@ -1167,6 +1167,10 @@
     "launcher.settings.nfg_hwgs_msaa_tip": "[BETA] Selects multisample anti-aliasing (1x or 4x MSAA) for the NFG-HWGS hardware GS renderer (applies on next start).",
     "launcher.home.game_settings": "Game Settings",
     "launcher.home.game_settings_tip": "Configure {0} settings: Graphics, Resolution, Renderer (NFG-HWGS), Post-FX, Audio, Controls & Maintenance.",
-    "launcher.home.pill_gfx_tip": "Click to open this game's Graphics, Resolution, and Renderer settings."
+    "launcher.home.pill_gfx_tip": "Click to open this game's Graphics, Resolution, and Renderer settings.",
+    "qm.main.restart": "Restart Game",
+    "qm.main.confirm_restart": "Confirm Restart?  Press Enter / Cross",
+    "qm.main.exit_all": "Exit Everything",
+    "qm.main.confirm_exit_all": "Confirm Exit All?  Press Enter / Cross"
   }
 }

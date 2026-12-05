@@ -1128,11 +1128,11 @@
     "qm.keys.unbound": "未绑定",
     "qm.main.achievements": "奖杯陈列馆",
     "qm.main.bug_snapshot": "捕获错误快照",
-    "qm.main.confirm_quit": "确认退出？按 Enter / Cross 键确认",
+    "qm.main.confirm_quit": "确认返回启动器？按 Enter / Cross 键确认",
     "qm.main.load": "快速读档",
     "qm.main.mods": "玩法模组",
     "qm.main.photo_mode": "拍照模式（自由视角）",
-    "qm.main.quit": "退出至桌面",
+    "qm.main.quit": "返回启动器",
     "qm.main.resume": "返回游戏",
     "qm.main.save": "快速存档",
     "qm.main.save_states": "即时存档 (0-9)",
@@ -1167,6 +1167,10 @@
     "launcher.settings.nfg_hwgs_msaa_tip": "[BETA] 为 NFG-HWGS 硬件 GS 渲染器选择多重采样抗锯齿（1x 或 4x MSAA，下次启动生效）。",
     "launcher.home.game_settings": "游戏设置",
     "launcher.home.game_settings_tip": "配置 {0} 设置：图形、分辨率、渲染器 (NFG-HWGS)、后期特效、音频、控制与维护。",
-    "launcher.home.pill_gfx_tip": "点击打开此游戏的图形、分辨率与渲染器设置。"
+    "launcher.home.pill_gfx_tip": "点击打开此游戏的图形、分辨率与渲染器设置。",
+    "qm.main.restart": "重新开始游戏",
+    "qm.main.confirm_restart": "确认重新开始？按 Enter / Cross 键确认",
+    "qm.main.exit_all": "全部退出",
+    "qm.main.confirm_exit_all": "确认全部退出？按 Enter / Cross 键确认"
   }
 }

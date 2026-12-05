@@ -1128,11 +1128,11 @@
     "qm.keys.unbound": "미지정",
     "qm.main.achievements": "트로피 갤러리",
     "qm.main.bug_snapshot": "버그 스냅샷 캡처",
-    "qm.main.confirm_quit": "종료하시겠습니까?  Enter / Cross 버튼 입력",
+    "qm.main.confirm_quit": "런처로 돌아가시겠습니까?  Enter / Cross 버튼 입력",
     "qm.main.load": "빠른 불러오기",
     "qm.main.mods": "게임플레이 모드",
     "qm.main.photo_mode": "포토 모드 (자유 카메라)",
-    "qm.main.quit": "바탕 화면으로 종료",
+    "qm.main.quit": "런처로 돌아가기",
     "qm.main.resume": "게임 계속하기",
     "qm.main.save": "빠른 저장",
     "qm.main.save_states": "상태 저장 (0-9)",
@@ -1167,6 +1167,10 @@
     "launcher.settings.nfg_hwgs_msaa_tip": "[BETA] NFG-HWGS 하드웨어 GS 렌더러의 멀티샘플 안티앨리어싱(1x 또는 4x MSAA)을 선택합니다(다음 실행 시 적용).",
     "launcher.home.game_settings": "게임 설정",
     "launcher.home.game_settings_tip": "{0} 설정 열기: 그래픽, 해상도, 렌더러(NFG-HWGS), 포스트FX, 오디오, 조작 및 유지 관리.",
-    "launcher.home.pill_gfx_tip": "클릭하여 이 게임의 그래픽, 해상도 및 렌더러 설정을 엽니다."
+    "launcher.home.pill_gfx_tip": "클릭하여 이 게임의 그래픽, 해상도 및 렌더러 설정을 엽니다.",
+    "qm.main.restart": "게임 다시 시작",
+    "qm.main.confirm_restart": "다시 시작하시겠습니까?  Enter / Cross 버튼 입력",
+    "qm.main.exit_all": "모두 종료",
+    "qm.main.confirm_exit_all": "모두 종료하시겠습니까?  Enter / Cross 버튼 입력"
   }
 }

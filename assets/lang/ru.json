@@ -1128,11 +1128,11 @@
     "qm.keys.unbound": "Не назначено",
     "qm.main.achievements": "Галерея трофеев",
     "qm.main.bug_snapshot": "Снимок для баг-репорта",
-    "qm.main.confirm_quit": "Подтвердить выход?  Нажмите Enter / Крест",
+    "qm.main.confirm_quit": "Вернуться в лаунчер?  Нажмите Enter / Крест",
     "qm.main.load": "Быстрая загрузка",
     "qm.main.mods": "Геймплейные моды",
     "qm.main.photo_mode": "Фоторежим (Свободная камера)",
-    "qm.main.quit": "Выйти на рабочий стол",
+    "qm.main.quit": "Вернуться в лаунчер",
     "qm.main.resume": "Продолжить игру",
     "qm.main.save": "Быстрое сохранение",
     "qm.main.save_states": "Слоты сохранений (0–9)",
@@ -1167,6 +1167,10 @@
     "launcher.settings.nfg_hwgs_msaa_tip": "[BETA] Выбирает сглаживание MSAA (1x или 4x) для аппаратного рендерера NFG-HWGS (применяется при следующем запуске).",
     "launcher.home.game_settings": "Настройки игры",
     "launcher.home.game_settings_tip": "Настройки {0}: графика, разрешение, рендерер (NFG-HWGS), пост-эффекты, звук, управление и обслуживание.",
-    "launcher.home.pill_gfx_tip": "Нажмите, чтобы открыть настройки графики, разрешения и рендерера этой игры."
+    "launcher.home.pill_gfx_tip": "Нажмите, чтобы открыть настройки графики, разрешения и рендерера этой игры.",
+    "qm.main.restart": "Перезапустить игру",
+    "qm.main.confirm_restart": "Подтвердить перезапуск?  Нажмите Enter / Крест",
+    "qm.main.exit_all": "Закрыть всё",
+    "qm.main.confirm_exit_all": "Закрыть всё?  Нажмите Enter / Крест"
   }
 }

@@ -42,6 +42,8 @@ UINT window_dpi(HWND hwnd) {
 
 constexpr UINT kTimerAnimId = 1;
 constexpr UINT kWmGameExited = WM_APP + 101;
+constexpr DWORD kGameExitCodeRestart = 41;
+constexpr DWORD kGameExitCodeExitAll = 42;
 
 
 // XInput/WinMM HID gamepad polling & navigation live in launcher/launcher_gamepad.cpp.
@@ -1913,6 +1915,8 @@ void LauncherApp::launch_game_with_args(int load_slot, const std::string &extra_
     } else {
         SetEnvironmentVariableW(L"PS2_VRAM_BUDGET_MB", nullptr);
     }
+    SetEnvironmentVariableW(L"NOCTURNE_LAUNCHER_MANAGED",
+        state_.settings.launcher_hide_on_play ? L"1" : L"0");
     std::wstring cmd = build_launch_command(state_.paths, state_.settings.launcher_fullscreen, load_slot, extra_args);
     STARTUPINFOW si{};
     si.cb = sizeof(si);
@@ -1960,8 +1964,10 @@ void LauncherApp::launch_game_with_args(int load_slot, const std::string &extra_
     HANDLE hproc = pi.hProcess;
     std::thread([target_hwnd, hproc]() {
         WaitForSingleObject(hproc, INFINITE);
+        DWORD exit_code = 0;
+        GetExitCodeProcess(hproc, &exit_code);
         CloseHandle(hproc);
-        if (target_hwnd) PostMessageW(target_hwnd, kWmGameExited, 0, 0);
+        if (target_hwnd) PostMessageW(target_hwnd, kWmGameExited, static_cast<WPARAM>(exit_code), 0);
     }).detach();
 }
 
@@ -2651,7 +2657,7 @@ LRESULT LauncherApp::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             InvalidateRect(hwnd, nullptr, FALSE);
         }
         return 0;
-    case kWmGameExited:
+    case kWmGameExited: {
         game_running_ = false;
         if (game_launch_time_sec_ > 0.0) {
             const double now_sec = static_cast<double>(GetTickCount64()) / 1000.0;
@@ -2670,6 +2676,15 @@ LRESULT LauncherApp::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         trilogy_summaries_ = load_trilogy_summaries(state_.paths.root_dir);
         audio_.set_enabled(global_cfg_.chimes);
         audio_.set_volume(state_.settings.chime_volume);
+        const DWORD exit_code = static_cast<DWORD>(wp);
+        if (exit_code == kGameExitCodeExitAll) {
+            PostMessageW(hwnd, WM_CLOSE, 0, 0);
+            return 0;
+        }
+        if (exit_code == kGameExitCodeRestart) {
+            launch_game(-1);
+            return 0;
+        }
         ShowWindow(hwnd, SW_RESTORE);
         SetForegroundWindow(hwnd);
         if (!state_.trophies.empty()) {
@@ -2681,6 +2696,7 @@ LRESULT LauncherApp::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         start_anim_timer();
         InvalidateRect(hwnd, nullptr, FALSE);
         return 0;
+    }
     case WM_ACTIVATE:
         if (LOWORD(wp) != WA_INACTIVE && page_ == Page::Tools && tools_subtab_ == 1) {
             load_mods(state_);
