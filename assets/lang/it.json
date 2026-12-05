@@ -1179,6 +1179,15 @@
     "qm.main.restart": "Riavvia il gioco",
     "qm.main.confirm_restart": "Confermi riavvio?  Invio / Croce",
     "qm.main.exit_all": "Esci da tutto",
-    "qm.main.confirm_exit_all": "Uscire da tutto?  Invio / Croce"
+    "qm.main.confirm_exit_all": "Uscire da tutto?  Invio / Croce",
+    "qm.packs.tex_dump": "Esporta texture (GPU)",
+    "qm.packs.tex_dump_count": "{0} PNG",
+    "qm.packs.tex_dump_help": "Salva le nuove texture statiche in dumps/textures/ per l'upscaling.",
+    "qm.toast.tex_dump_on": "Esportazione texture attiva: le nuove vanno in dumps/textures/",
+    "qm.toast.tex_dump_off": "Esportazione texture disattivata",
+    "launcher.mods.tex_dump": "Esportazione texture GPU in tempo reale",
+    "launcher.mods.tex_dump_sub": "Salva le texture statiche in dumps/textures/ ({0} PNG)",
+    "launcher.mods.tex_dump_on": "Esportazione texture ATTIVA (salta render target e FMV)",
+    "launcher.mods.tex_dump_off": "Esportazione texture DISATTIVATA"
   }
 }

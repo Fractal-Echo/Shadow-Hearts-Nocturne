@@ -1179,6 +1179,15 @@
     "qm.main.restart": "ゲームを再起動",
     "qm.main.confirm_restart": "再起動しますか？  Enter / ×ボタンで確定",
     "qm.main.exit_all": "すべて終了",
-    "qm.main.confirm_exit_all": "すべて終了しますか？  Enter / ×ボタンで確定"
+    "qm.main.confirm_exit_all": "すべて終了しますか？  Enter / ×ボタンで確定",
+    "qm.packs.tex_dump": "テクスチャをダンプ (GPU)",
+    "qm.packs.tex_dump_count": "PNG {0} 枚",
+    "qm.packs.tex_dump_help": "新しく見つかった静的テクスチャを高解像度化用に dumps/textures/ へ保存します。",
+    "qm.toast.tex_dump_on": "テクスチャダンプ ON：新しいテクスチャは dumps/textures/ に保存されます",
+    "qm.toast.tex_dump_off": "テクスチャダンプ OFF",
+    "launcher.mods.tex_dump": "実行時 GPU テクスチャダンプ",
+    "launcher.mods.tex_dump_sub": "静的テクスチャを dumps/textures/ に保存（PNG {0} 枚）",
+    "launcher.mods.tex_dump_on": "テクスチャダンプ ON（レンダーターゲットと FMV は除外）",
+    "launcher.mods.tex_dump_off": "テクスチャダンプ OFF"
   }
 }

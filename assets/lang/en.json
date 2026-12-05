@@ -1179,6 +1179,15 @@
     "qm.main.restart": "Restart Game",
     "qm.main.confirm_restart": "Confirm Restart?  Press Enter / Cross",
     "qm.main.exit_all": "Exit Everything",
-    "qm.main.confirm_exit_all": "Confirm Exit All?  Press Enter / Cross"
+    "qm.main.confirm_exit_all": "Confirm Exit All?  Press Enter / Cross",
+    "qm.packs.tex_dump": "Dump Textures (GPU)",
+    "qm.packs.tex_dump_count": "{0} PNGs",
+    "qm.packs.tex_dump_help": "Saves newly encountered static textures to dumps/textures/ for upscaling.",
+    "qm.toast.tex_dump_on": "Texture dumping on: new textures go to dumps/textures/",
+    "qm.toast.tex_dump_off": "Texture dumping off",
+    "launcher.mods.tex_dump": "Runtime GPU Texture Dumping",
+    "launcher.mods.tex_dump_sub": "Saves static textures to dumps/textures/ ({0} PNGs)",
+    "launcher.mods.tex_dump_on": "Texture dumping ON (skips render targets & FMVs)",
+    "launcher.mods.tex_dump_off": "Texture dumping OFF"
   }
 }

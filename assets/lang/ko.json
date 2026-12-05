@@ -1179,6 +1179,15 @@
     "qm.main.restart": "게임 다시 시작",
     "qm.main.confirm_restart": "다시 시작하시겠습니까?  Enter / Cross 버튼 입력",
     "qm.main.exit_all": "모두 종료",
-    "qm.main.confirm_exit_all": "모두 종료하시겠습니까?  Enter / Cross 버튼 입력"
+    "qm.main.confirm_exit_all": "모두 종료하시겠습니까?  Enter / Cross 버튼 입력",
+    "qm.packs.tex_dump": "텍스처 덤프 (GPU)",
+    "qm.packs.tex_dump_count": "PNG {0}개",
+    "qm.packs.tex_dump_help": "새로 발견한 정적 텍스처를 업스케일용으로 dumps/textures/에 저장합니다.",
+    "qm.toast.tex_dump_on": "텍스처 덤프 켜짐: 새 텍스처는 dumps/textures/에 저장됩니다",
+    "qm.toast.tex_dump_off": "텍스처 덤프 꺼짐",
+    "launcher.mods.tex_dump": "실행 중 GPU 텍스처 덤프",
+    "launcher.mods.tex_dump_sub": "정적 텍스처를 dumps/textures/에 저장 (PNG {0}개)",
+    "launcher.mods.tex_dump_on": "텍스처 덤프 켜짐 (렌더 타깃과 FMV 제외)",
+    "launcher.mods.tex_dump_off": "텍스처 덤프 꺼짐"
   }
 }

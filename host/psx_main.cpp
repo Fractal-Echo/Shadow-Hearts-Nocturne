@@ -30,6 +30,7 @@
 #include "win_perf.hpp"
 
 #include "psx_host_ui.hpp"
+#include "psx_tex_dump.hpp"
 #ifdef PSX_HAS_GENERATED
 #include "psx_units.hpp"
 #endif
@@ -284,6 +285,8 @@ int main(int argc, char **argv) {
     int cli_filter_3d = -1;   // -1 = keys.ini default, 0 = nearest, 1 = bilinear, 2 = sharp
     int cli_fmv_upscale = -1; // -1 = keys.ini default, 0 = off, 1 = standard, 2 = strong, 3 = cinema (runtime-only)
     int cli_fmv_split_pos = 0; // Optional --fmv-split [5..95] runtime-only split curtain % (default 50)
+    int cli_tex_dump = -1;    // -1 = keys.ini (Beta-gated tex_dump), 1 = --tex-dump / --tex-dump-dir (runtime-only)
+    std::string cli_tex_dump_dir;
     int max_frames = 0;
     int telemetry_interval = 0;
     bool headless = false;
@@ -335,6 +338,11 @@ int main(int argc, char **argv) {
             else if (std::strcmp(uv, "strong") == 0 || std::strcmp(uv, "2") == 0 || std::strcmp(uv, "high") == 0) cli_fmv_upscale = 2;
             else if (std::strcmp(uv, "standard") == 0 || std::strcmp(uv, "1") == 0 || std::strcmp(uv, "on") == 0) cli_fmv_upscale = 1;
             else cli_fmv_upscale = 0;
+        } else if (std::strcmp(argv[i], "--tex-dump") == 0) {
+            cli_tex_dump = 1;
+        } else if (std::strcmp(argv[i], "--tex-dump-dir") == 0 && i + 1 < argc) {
+            cli_tex_dump = 1;
+            cli_tex_dump_dir = argv[++i];
         } else if (std::strcmp(argv[i], "--fmv-split") == 0) {
             cli_fmv_split_pos = 50;
             if (i + 1 < argc && argv[i + 1][0] >= '0' && argv[i + 1][0] <= '9') {
@@ -620,6 +628,14 @@ int main(int argc, char **argv) {
     gpu.fxaa = vex.fxaa || (cfg.aa_mode != 0);
     gpu.vignette = std::clamp(vex.vignette, 0, 100) / 100.0f;
 
+    // [BETA] Runtime GPU Texture Dumping (tex_dump): same setting, folder and file naming as the PS2 dumper.
+    psx_host::TexDumpController tex_dump_ctl;
+    const fs::path tex_dump_root = cli_tex_dump_dir.empty() ? (game_dir / "dumps" / "textures") : fs::path(cli_tex_dump_dir);
+    auto tex_dump_wanted = [&]() {
+        return cli_tex_dump == 1 || (cfg.experimental_beta != 0 && cfg.tex_dump != 0);
+    };
+    tex_dump_ctl.apply(gpu, tex_dump_wanted(), tex_dump_root);
+
     // Load PS-X EXE (SLUS_010.51)
     const fs::path exe_path = game_dir / "exe" / "SLUS_010.51";
     if (!sys.load_psx_exe(exe_path.string(), &err)) {
@@ -834,6 +850,15 @@ int main(int argc, char **argv) {
                     static_cast<unsigned long long>(mdec.blocks_decoded),
                     static_cast<unsigned long long>(xa_sectors_total),
                     sys.cdrom.active_disc(), fw, fh);
+        if (tex_dump_ctl.active()) {
+            tex_dump_ctl.wait_idle();
+            const auto ts = tex_dump_ctl.stats();
+            std::printf("[koudelka-headless] texdump: %llu PNGs written, %llu unique queued, %llu textured draws, %llu straddles, %llu render-target skips, %llu dropped -> %s\n",
+                        static_cast<unsigned long long>(ts.written), static_cast<unsigned long long>(ts.queued),
+                        static_cast<unsigned long long>(ts.draws), static_cast<unsigned long long>(ts.straddles),
+                        static_cast<unsigned long long>(ts.skipped_rt), static_cast<unsigned long long>(ts.dropped),
+                        tex_dump_root.string().c_str());
+        }
         const std::uint64_t total_pgxp = gpu.pgxp_hits + gpu.pgxp_misses;
         if (gpu.pgxp_enabled && mdec.blocks_decoded == 0 && total_pgxp >= 200u) {
             const double hit_pct = 100.0 * static_cast<double>(gpu.pgxp_hits) / static_cast<double>(total_pgxp);
@@ -1262,6 +1287,7 @@ int main(int argc, char **argv) {
         gpu.fmv_sharpness = std::clamp(vex.fmv_sharpness, 0, 100);
         if (!beta_on || gpu.fmv_upscale == 0) gpu.fmv_split_pos = 0;
         if (!beta_on) turbo_toggle = false;
+        tex_dump_ctl.apply(gpu, tex_dump_wanted(), tex_dump_root);
         gpu.bloom = std::clamp(vex.bloom, 0, 100) / 100.0f;
         gpu.fxaa = vex.fxaa || (cfg.aa_mode != 0);
         gpu.vignette = std::clamp(vex.vignette, 0, 100) / 100.0f;
@@ -1342,6 +1368,7 @@ int main(int argc, char **argv) {
         gpu.hdr_mode = now_beta ? std::clamp(vex.hdr_mode, 0, 2) : 0;
         gpu.fmv_upscale = now_beta ? std::clamp(vex.fmv_upscale, 0, 3) : 0;
         if (gpu.fmv_upscale == 0) gpu.fmv_split_pos = 0;
+        tex_dump_ctl.apply(gpu, tex_dump_wanted(), tex_dump_root);
         if (new_low_lat != prev_low_lat) reopen_psx_audio(new_low_lat);
         if (!now_beta) turbo_toggle = false;
         if (now_beta || kdl_mod_engine.dev_mode()) {
@@ -1890,6 +1917,8 @@ int main(int argc, char **argv) {
         v.sharp_now = cfg.sharp_2d;
         v.sharp_next = cfg.sharp_2d;
         v.fmv_upscale = std::clamp(gpu.fmv_upscale, 0, 3);
+        v.tex_dump_on = tex_dump_ctl.active();
+        v.tex_dumped_count = tex_dump_ctl.written();
         v.fmv_deblock = std::clamp(vex.fmv_deblock, 0, 100);
         v.fmv_sharpness = std::clamp(vex.fmv_sharpness, 0, 100);
         v.fmv_split_pos = (gpu.fmv_upscale > 0 && gpu.fmv_split_pos > 0) ? std::clamp(gpu.fmv_split_pos, 5, 95) : 0;
@@ -2202,6 +2231,15 @@ int main(int argc, char **argv) {
             persist_keys();
             break;
         }
+        case C::tex_dump: {
+            cfg.tex_dump = (cfg.tex_dump != 0) ? 0 : 1;
+            tex_dump_ctl.apply(gpu, tex_dump_wanted(), tex_dump_root);
+            keys_text = keymap::with_setting(keys_text, "tex_dump", cfg.tex_dump ? "on" : "off");
+            persist_keys();
+            show_toast(cfg.tex_dump ? nocturne::i18n::tr("qm.toast.tex_dump_on", "Texture dumping on: new textures go to dumps/textures/")
+                                    : nocturne::i18n::tr("qm.toast.tex_dump_off", "Texture dumping off"));
+            break;
+        }
         case C::ps1_pgxp: {
             vex.pgxp = !vex.pgxp;
             gpu.set_pgxp_enabled((cfg.experimental_beta != 0) && vex.pgxp);
@@ -2341,6 +2379,7 @@ int main(int argc, char **argv) {
             sys.set_cpu_clock_mul(1u);
             vex.fmv_upscale = 0; vex.fmv_deblock = 50; vex.fmv_sharpness = 50; vex.bloom = 0; vex.fxaa = false; vex.vignette = 0;
             vex.kdl_pad_modern = false;
+            cfg.tex_dump = 0;
             gpu.set_pgxp_enabled(false);
             gpu.set_filter_3d(2);
             gpu.set_anisotropy(16);
@@ -2372,6 +2411,7 @@ int main(int argc, char **argv) {
             keys_text = keymap::with_setting(keys_text, "cas_sharpen", "0");
             keys_text = keymap::with_setting(keys_text, "aa_mode", "off");
             keys_text = keymap::with_setting(keys_text, "kdl_pad_modern", "off");
+            keys_text = keymap::with_setting(keys_text, "tex_dump", "off");
             keys_text = keymap::with_setting(keys_text, "brightness", "0");
             keys_text = keymap::with_setting(keys_text, "contrast", "100");
             keys_text = keymap::with_setting(keys_text, "scanlines", "0");

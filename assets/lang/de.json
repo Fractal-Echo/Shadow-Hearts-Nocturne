@@ -1179,6 +1179,15 @@
     "qm.main.restart": "Spiel neu starten",
     "qm.main.confirm_restart": "Neustart bestätigen?  Enter / Kreuz drücken",
     "qm.main.exit_all": "Alles beenden",
-    "qm.main.confirm_exit_all": "Alles beenden?  Enter / Kreuz drücken"
+    "qm.main.confirm_exit_all": "Alles beenden?  Enter / Kreuz drücken",
+    "qm.packs.tex_dump": "Texturen exportieren (GPU)",
+    "qm.packs.tex_dump_count": "{0} PNGs",
+    "qm.packs.tex_dump_help": "Speichert neu gefundene statische Texturen zum Hochskalieren in dumps/textures/.",
+    "qm.toast.tex_dump_on": "Texturexport an: neue Texturen landen in dumps/textures/",
+    "qm.toast.tex_dump_off": "Texturexport aus",
+    "launcher.mods.tex_dump": "GPU-Texturexport während des Spiels",
+    "launcher.mods.tex_dump_sub": "Speichert statische Texturen in dumps/textures/ ({0} PNGs)",
+    "launcher.mods.tex_dump_on": "Texturexport AN (ohne Render-Targets und FMVs)",
+    "launcher.mods.tex_dump_off": "Texturexport AUS"
   }
 }

@@ -1179,6 +1179,15 @@
     "qm.main.restart": "Reiniciar Jogo",
     "qm.main.confirm_restart": "Confirmar Reinício?  Pressione Enter / X",
     "qm.main.exit_all": "Fechar Tudo",
-    "qm.main.confirm_exit_all": "Confirmar Fechar Tudo?  Pressione Enter / X"
+    "qm.main.confirm_exit_all": "Confirmar Fechar Tudo?  Pressione Enter / X",
+    "qm.packs.tex_dump": "Extrair texturas (GPU)",
+    "qm.packs.tex_dump_count": "{0} PNGs",
+    "qm.packs.tex_dump_help": "Salva as novas texturas estáticas em dumps/textures/ para upscaling.",
+    "qm.toast.tex_dump_on": "Extração de texturas ativada: as novas vão para dumps/textures/",
+    "qm.toast.tex_dump_off": "Extração de texturas desativada",
+    "launcher.mods.tex_dump": "Extração de texturas da GPU em tempo real",
+    "launcher.mods.tex_dump_sub": "Salva texturas estáticas em dumps/textures/ ({0} PNGs)",
+    "launcher.mods.tex_dump_on": "Extração de texturas ATIVADA (ignora render targets e FMVs)",
+    "launcher.mods.tex_dump_off": "Extração de texturas DESATIVADA"
   }
 }

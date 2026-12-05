@@ -827,11 +827,14 @@ void LauncherApp::render_tools(ID2D1RenderTarget *rt, D2D1_RECT_F area, const Pa
                             persist_settings(v ? "HD Video Packs enabled" : "HD Video Packs disabled");
                         });
         my += tog_gap;
-        draw_toggle_row(rt, "mod_tex_dump", mc.left + 16, my, mw, "Runtime GPU Texture Dumping",
-                        "Saves static textures to dumps/textures/ (" + std::to_string(state_.dumped_tex_count) + " PNGs)",
+        draw_toggle_row(rt, "mod_tex_dump", mc.left + 16, my, mw,
+                        nocturne::i18n::tr("launcher.mods.tex_dump", "Runtime GPU Texture Dumping"),
+                        nocturne::i18n::tr_fmt("launcher.mods.tex_dump_sub", "Saves static textures to dumps/textures/ ({0} PNGs)",
+                                               {std::to_string(state_.dumped_tex_count)}),
                         state_.settings.tex_dump, pal, [this](bool v) {
                             state_.settings.tex_dump = v;
-                            persist_settings(v ? "Texture dumping ON (skips render targets & FMVs)" : "Texture dumping OFF");
+                            persist_settings(v ? nocturne::i18n::tr("launcher.mods.tex_dump_on", "Texture dumping ON (skips render targets & FMVs)")
+                                               : nocturne::i18n::tr("launcher.mods.tex_dump_off", "Texture dumping OFF"));
                         });
         my += tog_gap;
         draw_toggle_row(rt, "mod_fmv_dump", mc.left + 16, my, mw, "Log & Dump FMV Streams",

@@ -144,7 +144,8 @@ if(NOT EMSCRIPTEN)
         nfg_psxruntime/src/model_swap.cpp
         nfg_psxruntime/src/mdec.cpp
         nfg_psxruntime/src/spu.cpp
-        nfg_psxruntime/src/state.cpp)
+        nfg_psxruntime/src/state.cpp
+        nfg_psxruntime/src/tex_dump.cpp)
     target_include_directories(nfg_psxruntime PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/nfg_psxruntime/include")
     target_include_directories(nfg_psxruntime PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/third_party/cgltf"
@@ -154,7 +155,7 @@ if(NOT EMSCRIPTEN)
         target_link_libraries(nfg_psxruntime PUBLIC d3d11 dxgi d3dcompiler)
     endif()
 
-    # NFG PS1 disc-free unit & regression tests: ninja nfg_psxgte_test nfg_psxrecomp_test nfg_psxdisc_test nfg_psxgpuspu_test
+    # NFG PS1 disc-free unit & regression tests: ninja nfg_psxgte_test nfg_psxrecomp_test nfg_psxdisc_test nfg_psxgpuspu_test nfg_psxtexdump_test
     if(NOCTURNE_HAS_TESTS)
         add_executable(nfg_psxgte_test EXCLUDE_FROM_ALL tests/psx_gte_test.cpp)
         target_link_libraries(nfg_psxgte_test PRIVATE nfg_psxruntime)
@@ -176,6 +177,10 @@ if(NOT EMSCRIPTEN)
         add_executable(nfg_psxgpuspu_test EXCLUDE_FROM_ALL tests/psx_gpu_spu_test.cpp)
         target_link_libraries(nfg_psxgpuspu_test PRIVATE nfg_psxruntime)
         target_compile_options(nfg_psxgpuspu_test PRIVATE -Wall -Wextra)
+
+        add_executable(nfg_psxtexdump_test EXCLUDE_FROM_ALL tests/psx_tex_dump_test.cpp)
+        target_link_libraries(nfg_psxtexdump_test PRIVATE nfg_psxruntime)
+        target_compile_options(nfg_psxtexdump_test PRIVATE -Wall -Wextra)
     endif()
 endif()
 
@@ -1112,6 +1117,7 @@ if(NOT EMSCRIPTEN)
         add_test(NAME nfg_psxrecomp_test COMMAND nfg_psxrecomp_test)
         add_test(NAME nfg_psxdisc_test COMMAND nfg_psxdisc_test)
         add_test(NAME nfg_psxgpuspu_test COMMAND nfg_psxgpuspu_test)
+        add_test(NAME nfg_psxtexdump_test COMMAND nfg_psxtexdump_test)
         add_test(NAME nfg_coop_test COMMAND nfg_coop_test)
         add_test(NAME nocturne_widescreen_test COMMAND nocturne_widescreen_test)
         add_test(NAME mod_engine_test COMMAND mod_engine_test)

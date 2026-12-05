@@ -12,6 +12,7 @@
 namespace psx {
 
 class GpuHwBackend;
+namespace texdump { class Dumper; }
 
 // PlayStation 1 Graphics Processing Unit (GP0 / GP1).
 // Owns 1024x512 16-bit VRAM plus a 1x..4x scaled RGBA8888 software canvas and an
@@ -123,6 +124,11 @@ public:
     // Rebuild hires canvas (and D3D11 RT) from current 1x VRAM (used after scale change or save-state load).
     void sync_hires_from_vram();
 
+    // [BETA] Texture dumper (non-owning; nullptr = off, which costs one pointer test per textured
+    // primitive and per VRAM write). Seeds the dumper with the current drawing area.
+    void set_tex_dumper(texdump::Dumper *dumper) noexcept;
+    texdump::Dumper *tex_dumper() const noexcept { return tex_dumper_; }
+
     static inline std::uint32_t rgb555_to_rgba8888(std::uint16_t p) noexcept {
         const std::uint32_t r5 = p & 31u;
         const std::uint32_t g5 = (p >> 5) & 31u;
@@ -170,6 +176,7 @@ private:
     std::size_t read_fifo_pos_ = 0;
 
     mutable std::unique_ptr<GpuHwBackend> hw_;
+    texdump::Dumper *tex_dumper_ = nullptr;
 
     struct GlowTri {
         float x[3], y[3], z[3], u[3], v[3];

@@ -1179,6 +1179,15 @@
     "qm.main.restart": "Перезапустить игру",
     "qm.main.confirm_restart": "Подтвердить перезапуск?  Нажмите Enter / Крест",
     "qm.main.exit_all": "Закрыть всё",
-    "qm.main.confirm_exit_all": "Закрыть всё?  Нажмите Enter / Крест"
+    "qm.main.confirm_exit_all": "Закрыть всё?  Нажмите Enter / Крест",
+    "qm.packs.tex_dump": "Дамп текстур (GPU)",
+    "qm.packs.tex_dump_count": "PNG: {0}",
+    "qm.packs.tex_dump_help": "Сохраняет новые статичные текстуры в dumps/textures/ для апскейла.",
+    "qm.toast.tex_dump_on": "Дамп текстур включён: новые текстуры сохраняются в dumps/textures/",
+    "qm.toast.tex_dump_off": "Дамп текстур выключен",
+    "launcher.mods.tex_dump": "Дамп текстур GPU во время игры",
+    "launcher.mods.tex_dump_sub": "Сохраняет статичные текстуры в dumps/textures/ (PNG: {0})",
+    "launcher.mods.tex_dump_on": "Дамп текстур ВКЛ (без рендер-таргетов и FMV)",
+    "launcher.mods.tex_dump_off": "Дамп текстур ВЫКЛ"
   }
 }

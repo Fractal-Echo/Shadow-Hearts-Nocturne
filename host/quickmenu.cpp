@@ -97,6 +97,12 @@ constexpr Command kPs1PostFxCmds[kPs1PostFxEntries] = {
     Command::toast_theme, Command::none
 };
 
+// Koudelka HD Packs tab: same tab and label as PS2; only texture dumping exists on PS1 so far (Beta).
+constexpr int kPs1PacksEntries = 2;
+constexpr Command kPs1PacksCmds[kPs1PacksEntries] = {
+    Command::tex_dump, Command::none
+};
+
 constexpr int kPs1AudEntries = 8;
 constexpr Command kPs1AudCmds[kPs1AudEntries] = {
     Command::master_volume, Command::volume_boost, Command::mute,
@@ -195,6 +201,7 @@ void raw_tab_cmds(SettingsTab t, ConsoleProfile prof, const Command *&arr, int &
         switch (t) {
         case SettingsTab::graphics: arr = kPs1GfxCmds; count = kPs1GfxEntries; break;
         case SettingsTab::postfx:   arr = kPs1PostFxCmds; count = kPs1PostFxEntries; break;
+        case SettingsTab::packs:    arr = kPs1PacksCmds; count = kPs1PacksEntries; break;
         case SettingsTab::audio:    arr = kPs1AudCmds; count = kPs1AudEntries; break;
         case SettingsTab::controls: arr = kPs1CtlCmds; count = kPs1CtlEntries; break;
         default:                    arr = kPs1GfxCmds; count = kPs1GfxEntries; break;
@@ -890,11 +897,13 @@ SettingRowInfo describe_setting_row(SettingsTab tab, int i, const Values &v, boo
             r.help = "Hardware-decoded .mp4 cutscene replacement from mods/fmv/ synced to PS2 audio.";
             return r;
         case Command::tex_dump:
-            r.label = "Dump Textures (GPU)";
+            r.label = nocturne::i18n::tr("qm.packs.tex_dump", "Dump Textures (GPU)");
             r.kind = WidgetKind::toggle;
             r.toggle_on = v.tex_dump_on;
-            r.badge = v.tex_dumped_count > 0 ? (std::to_string(v.tex_dumped_count) + " PNGs") : "";
-            r.help = "Saves newly encountered static textures to dumps/textures/ for upscaling.";
+            r.badge = v.tex_dumped_count > 0
+                ? nocturne::i18n::tr_fmt("qm.packs.tex_dump_count", "{0} PNGs", {std::to_string(v.tex_dumped_count)})
+                : "";
+            r.help = nocturne::i18n::tr("qm.packs.tex_dump_help", "Saves newly encountered static textures to dumps/textures/ for upscaling.");
             return r;
         case Command::fmv_dump:
             r.label = "Dump FMV Streams";
@@ -1465,7 +1474,7 @@ void Menu::switch_tab(int delta) {
     scale_pristine_ = false;
     const int n = static_cast<int>(SettingsTab::count);
     int next = (static_cast<int>(tab_) + delta % n + n) % n;
-    if ((!beta_on_ || profile_ == ConsoleProfile::ps1) && static_cast<SettingsTab>(next) == SettingsTab::packs) {
+    if (!beta_on_ && static_cast<SettingsTab>(next) == SettingsTab::packs) {
         next = (next + (delta >= 0 ? 1 : -1) + n) % n;
     }
     tab_ = static_cast<SettingsTab>(next);
@@ -1474,7 +1483,7 @@ void Menu::switch_tab(int delta) {
 }
 
 void Menu::set_tab(SettingsTab t) {
-    if ((!beta_on_ || profile_ == ConsoleProfile::ps1) && t == SettingsTab::packs) return;
+    if (!beta_on_ && t == SettingsTab::packs) return;
     if (tab_ == t) return;
     typing_scale_ = false;
     scale_pristine_ = false;
@@ -2166,7 +2175,7 @@ void Menu::draw_settings(int window_width, int window_height, const Values &valu
     const int n_tabs_total = static_cast<int>(SettingsTab::count);
     std::vector<int> vis_tabs;
     for (int t = 0; t < n_tabs_total; ++t) {
-        if ((!beta_on_ || profile_ == ConsoleProfile::ps1) && static_cast<SettingsTab>(t) == SettingsTab::packs) {
+        if (!beta_on_ && static_cast<SettingsTab>(t) == SettingsTab::packs) {
             tab_x0_[t] = -1;
             tab_x1_[t] = -1;
             continue;
@@ -3424,7 +3433,7 @@ void Menu::draw(int window_width, int window_height, const Values &values, Pictu
             top_ = 0;
         }
     }
-    if ((!beta_on_ || profile_ == ConsoleProfile::ps1) && page_ == Page::settings && tab_ == SettingsTab::packs) {
+    if (!beta_on_ && page_ == Page::settings && tab_ == SettingsTab::packs) {
         tab_ = SettingsTab::graphics;
         selected_ = 0;
         top_ = 0;
