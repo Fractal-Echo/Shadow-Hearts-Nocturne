@@ -18,7 +18,7 @@ This document tracks **verified, real-world playthrough progress** for all four 
 
 | Milestone | Status | Notes / Known Issues |
 |---|---|---|
-| Boot, Title Screen, New Game, Intro FMV | `[~]` | Maintainer playtests reached the first battle. Needs a logged Beta OFF pass for `[x]`. Known issue (reported, under investigation): small see-through spots on Koudelka's face when she turns sideways. |
+| Boot, Title Screen, New Game, Intro FMV | `[~]` | Maintainer playtests reached the first battle. Needs a logged Beta OFF pass for `[x]`. Known issue: small see-through spots on Koudelka's face above `1x`. Cause: tiny gaps in the game's own mesh that native PS1 sampling never shows. `[BETA]` Seam Fill closes the straight-on case and shrinks the sideways one; a sliver remains there. |
 | Disc 1 — Nemeton Monastery Opening → First Boss & Save Room | `[ ]` | |
 | Disc 1 → Disc 2 Auto Disc Swap | `[ ]` | |
 | Disc 2 — Mid-Game Exploration, Battles, FMVs | `[ ]` | |

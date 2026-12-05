@@ -83,6 +83,7 @@ constexpr const char *kPsxVisualPresetKeys[5] = {
 struct PsxVideoExtras {
     bool hw_renderer = true;
     bool pgxp = false;
+    bool seam_fill = false;       // [BETA] close hairline mesh gaps when upscaled (psx/seam_fill.hpp)
     int kdl_cpu_clock = 0;        // [BETA] 0=1x Stock, 1=2x Smooth, 2=4x Ultra
     bool kdl_pad_modern = false;  // [BETA] Swaps Circle/Cross (Circle=Action, Cross=Cancel)
     bool vsync = false;   // false = DXGI ALLOW_TEARING unlocked FPS (safe on 30Hz TVs)
@@ -132,6 +133,7 @@ constexpr const char *kPsxFilter3dKeys[3] = {
 inline void parse_psx_video_extras(const std::string &text, const keymap::Config &base_cfg, PsxVideoExtras &vex) {
     vex.hw_renderer = true;
     vex.pgxp = false;
+    vex.seam_fill = false;
     vex.kdl_cpu_clock = 0;
     vex.vsync = false;
     vex.hdr_mode = 0;
@@ -170,6 +172,8 @@ inline void parse_psx_video_extras(const std::string &text, const keymap::Config
             vex.hw_renderer = !(v == "sw" || v == "cpu" || v == "0" || v == "false" || v == "software");
         } else if (k == "pgxp") {
             vex.pgxp = !(v == "0" || v == "off" || v == "false");
+        } else if (k == "seam_fill") {
+            vex.seam_fill = (v == "1" || v == "on" || v == "true");
         } else if (k == "kdl_cpu_clock") {
             if (v == "2x" || v == "1" || v == "smooth") vex.kdl_cpu_clock = 1;
             else if (v == "4x" || v == "2" || v == "ultra") vex.kdl_cpu_clock = 2;

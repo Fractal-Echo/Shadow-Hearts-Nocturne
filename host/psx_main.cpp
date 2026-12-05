@@ -279,6 +279,7 @@ int main(int argc, char **argv) {
     int cli_scale = 0;
     int cli_fullscreen = -1;  // -1 = keys.ini default, 0 = windowed, 1 = fullscreen
     int cli_pgxp = -1;        // -1 = keys.ini default, 0 = off, 1 = on
+    int cli_seam_fill = -1;   // -1 = keys.ini default, 0 = off, 1 = on (forces it on even with Beta off)
     int cli_cpu_clock = -1;   // -1 = keys.ini default, 0 = 1x, 1 = 2x, 2 = 4x
     int cli_fast_load_div = 0; // 0 = default, 1..24 CD data divisor (8 = 16x, 12 = 24x)
     int cli_renderer = -1;    // -1 = keys.ini default, 0 = sw, 1 = hw (D3D11)
@@ -319,6 +320,10 @@ int main(int argc, char **argv) {
             cli_pgxp = 1;
         } else if (std::strcmp(argv[i], "--no-pgxp") == 0) {
             cli_pgxp = 0;
+        } else if (std::strcmp(argv[i], "--seam-fill") == 0) {
+            cli_seam_fill = 1;
+        } else if (std::strcmp(argv[i], "--no-seam-fill") == 0) {
+            cli_seam_fill = 0;
         } else if (std::strcmp(argv[i], "--cpu-clock") == 0 && i + 1 < argc) {
             const int cv = std::atoi(argv[++i]);
             cli_cpu_clock = (cv >= 4) ? 2 : (cv >= 2 ? 1 : 0);
@@ -433,6 +438,7 @@ int main(int argc, char **argv) {
     if (cli_fullscreen >= 0) cfg.fullscreen = cli_fullscreen;
     if (cli_renderer >= 0) vex.hw_renderer = (cli_renderer != 0);
     if (cli_pgxp >= 0) vex.pgxp = (cli_pgxp != 0);
+    if (cli_seam_fill >= 0) vex.seam_fill = (cli_seam_fill != 0);
     if (cli_cpu_clock >= 0) vex.kdl_cpu_clock = cli_cpu_clock;
     if (cli_filter_3d >= 0) vex.filter_3d = cli_filter_3d;
     const int init_scale = (cli_scale > 0) ? cli_scale : vex.scale;
@@ -460,6 +466,7 @@ int main(int argc, char **argv) {
                 << "  Fullscreen: " << (cfg.fullscreen ? 1 : 0)
                 << "  ExperimentalBeta: " << cfg.experimental_beta << "\n"
                 << "[koudelka] PGXP: " << (vex.pgxp ? 1 : 0)
+                << "  SeamFill: " << (vex.seam_fill ? 1 : 0)
                 << "  HDR: " << vex.hdr_mode
                 << "  ModernPad: " << (vex.kdl_pad_modern ? 1 : 0)
                 << "  VSync: " << cfg.present_mode << "\n";
@@ -473,6 +480,7 @@ int main(int argc, char **argv) {
     psx::Spu spu;
     gpu.hw_renderer = vex.hw_renderer;
     gpu.set_pgxp_enabled((cli_pgxp == 1) ? true : (cfg.experimental_beta != 0 && vex.pgxp));
+    gpu.seam_fill_enabled = (cli_seam_fill == 1) || (cfg.experimental_beta != 0 && vex.seam_fill);
     gpu.set_filter_3d(vex.filter_3d);
     gpu.set_anisotropy(cfg.anisotropy);
     gpu.set_scale(init_scale);
@@ -1271,6 +1279,7 @@ int main(int argc, char **argv) {
         const bool beta_on = (cfg.experimental_beta != 0);
         gpu.set_hw_renderer(vex.hw_renderer);
         gpu.set_pgxp_enabled((cli_pgxp == 1) ? true : (beta_on && vex.pgxp));
+        gpu.seam_fill_enabled = (cli_seam_fill == 1) || (beta_on && vex.seam_fill);
         sys.set_cpu_clock_mul((cli_cpu_clock >= 0) ? cpu_mul_from_idx(cli_cpu_clock) : (beta_on ? cpu_mul_from_idx(vex.kdl_cpu_clock) : 1u));
         gpu.set_filter_3d(vex.filter_3d);
     gpu.set_anisotropy(cfg.anisotropy);
@@ -1364,6 +1373,7 @@ int main(int argc, char **argv) {
         const bool now_beta = (cfg.experimental_beta != 0);
         const bool new_low_lat = now_beta && (cfg.low_latency != 0);
         gpu.set_pgxp_enabled((cli_pgxp == 1) ? true : (now_beta && vex.pgxp));
+        gpu.seam_fill_enabled = (cli_seam_fill == 1) || (now_beta && vex.seam_fill);
         sys.set_cpu_clock_mul(now_beta ? cpu_mul_from_idx(vex.kdl_cpu_clock) : 1u);
         gpu.hdr_mode = now_beta ? std::clamp(vex.hdr_mode, 0, 2) : 0;
         gpu.fmv_upscale = now_beta ? std::clamp(vex.fmv_upscale, 0, 3) : 0;
@@ -1908,6 +1918,7 @@ int main(int argc, char **argv) {
         v.ps1_hw_renderer = gpu.is_hw_renderer_active();
         v.ps1_scale = gpu.scale;
         v.ps1_pgxp = gpu.pgxp_enabled;
+        v.ps1_seam_fill = gpu.seam_fill_enabled;
         v.ps1_cpu_clock = std::clamp(vex.kdl_cpu_clock, 0, 2);
         v.ps1_filter_3d = std::clamp(gpu.filter_3d, 0, 2);
         v.anisotropy = gpu.anisotropy;
@@ -2248,6 +2259,15 @@ int main(int argc, char **argv) {
             show_toast(vex.pgxp ? "[BETA] PGXP: ON" : "[BETA] PGXP: OFF");
             break;
         }
+        case C::ps1_seam_fill: {
+            vex.seam_fill = !vex.seam_fill;
+            gpu.seam_fill_enabled = (cfg.experimental_beta != 0) && vex.seam_fill;
+            keys_text = keymap::with_setting(keys_text, "seam_fill", vex.seam_fill ? "on" : "off");
+            persist_keys();
+            show_toast("[BETA] " + (vex.seam_fill ? nocturne::i18n::tr("qm.toast.seam_fill_on", "Seam Fill: ON")
+                                                   : nocturne::i18n::tr("qm.toast.seam_fill_off", "Seam Fill: OFF")));
+            break;
+        }
         case C::ps1_cpu_clock: {
             vex.kdl_cpu_clock = (std::clamp(vex.kdl_cpu_clock, 0, 2) + (dir < 0 ? 2 : 1)) % 3;
             const std::uint32_t mul = (cfg.experimental_beta != 0) ? cpu_mul_from_idx(vex.kdl_cpu_clock) : 1u;
@@ -2375,12 +2395,13 @@ int main(int argc, char **argv) {
             cfg.anisotropy = 16; cfg.dedither = 1;
             cfg.visual_preset = 0; cfg.fsr_upscale = 0; cfg.cas_sharpen = 0; cfg.aa_mode = 0;
             vex.filter_3d = 2;
-            vex.pgxp = false; vex.kdl_cpu_clock = 0; vex.hdr_mode = 0; vex.hdr_peak_nits = psx::hdr::kAuto; vex.hdr_paper_white = psx::hdr::kAuto;
+            vex.pgxp = false; vex.seam_fill = false; vex.kdl_cpu_clock = 0; vex.hdr_mode = 0; vex.hdr_peak_nits = psx::hdr::kAuto; vex.hdr_paper_white = psx::hdr::kAuto;
             sys.set_cpu_clock_mul(1u);
             vex.fmv_upscale = 0; vex.fmv_deblock = 50; vex.fmv_sharpness = 50; vex.bloom = 0; vex.fxaa = false; vex.vignette = 0;
             vex.kdl_pad_modern = false;
             cfg.tex_dump = 0;
             gpu.set_pgxp_enabled(false);
+            gpu.seam_fill_enabled = false;
             gpu.set_filter_3d(2);
             gpu.set_anisotropy(16);
             gpu.set_disable_dithering(true);
@@ -2397,6 +2418,7 @@ int main(int argc, char **argv) {
             keys_text = keymap::with_setting(keys_text, "anisotropy", "16");
             keys_text = keymap::with_setting(keys_text, "dedither", "on");
             keys_text = keymap::with_setting(keys_text, "pgxp", "off");
+            keys_text = keymap::with_setting(keys_text, "seam_fill", "off");
             keys_text = keymap::with_setting(keys_text, "kdl_cpu_clock", "1x");
             keys_text = keymap::with_setting(keys_text, "fmv_upscale", "off");
             keys_text = keymap::with_setting(keys_text, "fmv_deblock", "50");

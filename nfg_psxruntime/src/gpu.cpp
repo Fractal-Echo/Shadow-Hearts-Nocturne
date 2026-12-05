@@ -2,6 +2,7 @@
 #include "psx/gpu_hw.hpp"
 #include "psx/hdr_levels.hpp"
 #include "psx/pgxp.hpp"
+#include "psx/seam_fill.hpp"
 #include "psx/tex_dump.hpp"
 
 #include <algorithm>
@@ -471,9 +472,14 @@ void Gpu::draw_triangle(const Vertex &v0, const Vertex &v1, const Vertex &v2,
         };
         hw_->set_filter_mode((filter_3d > 0) ? filter_3d : (sharp_3d ? 2 : 0));
         hw_->set_anisotropy(anisotropy);
-        const HwVertex hv0 = make_hv(v0);
-        const HwVertex hv1 = make_hv(v1);
-        const HwVertex hv2 = make_hv(v2);
+        HwVertex hv0 = make_hv(v0);
+        HwVertex hv1 = make_hv(v1);
+        HwVertex hv2 = make_hv(v2);
+        // [BETA] Seam fill: Koudelka's character meshes have hairline gaps that only show when upscaled.
+        if (seam_fill_enabled && scale > 1 && !semi_trans && !is_axis_aligned_2d &&
+            std::max(max_vx - min_vx, max_vy - min_vy) <= seam_fill::kMaxSpan) {
+            seam_fill::expand(hv0, hv1, hv2, seam_fill::kGrow);
+        }
 
         int matched_prev_idx = -1;
         if (item_glow_strength > 0.01f) {

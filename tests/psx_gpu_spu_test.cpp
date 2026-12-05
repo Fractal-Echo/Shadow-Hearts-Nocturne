@@ -3,10 +3,12 @@
 #include "psx/hdr_swap_policy.hpp"
 #include "psx/mdec.hpp"
 #include "psx/pgxp.hpp"
+#include "psx/seam_fill.hpp"
 #include "psx/spu.hpp"
 #include "psx/state.hpp"
 #include "psx/system.hpp"
 
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -664,6 +666,61 @@ void test_pgxp_watertight_snap() {
     P::snap_new_frame();
 }
 
+void test_seam_fill_expand() {
+    namespace S = psx::seam_fill;
+    using psx::HwVertex;
+    auto inside = [](const HwVertex &a, const HwVertex &b, const HwVertex &c, float x, float y) {
+        auto e = [](const HwVertex &p, const HwVertex &q, float px, float py) {
+            return (q.x - p.x) * (py - p.y) - (q.y - p.y) * (px - p.x);
+        };
+        const float d0 = e(a, b, x, y), d1 = e(b, c, x, y), d2 = e(c, a, x, y);
+        return (d0 >= 0.0f && d1 >= 0.0f && d2 >= 0.0f) || (d0 <= 0.0f && d1 <= 0.0f && d2 <= 0.0f);
+    };
+    auto vert = [](float x, float y) {
+        HwVertex v;
+        v.x = x; v.y = y; v.u = x * 10.0f; v.v = y * 10.0f;  // UV follows position, so extrapolation is checkable
+        v.r = 0.95f; v.g = 0.5f; v.b = 0.05f; v.z = 2.0f;
+        return v;
+    };
+    auto near = [](float x, float y) { return std::fabs(x - y) < 0.01f ? 1u : 0u; };
+    const float k = 0.70710678f;  // 1/sqrt(2)
+    // Right triangle. With no miter clamp the hypotenuse x + y = 204 moves out by exactly `grow`.
+    {
+        HwVertex a = vert(100.0f, 100.0f), b = vert(104.0f, 100.0f), c = vert(100.0f, 104.0f);
+        check_eq("Seam fill: point 0.3 px past the edge is outside before", inside(a, b, c, 102.0f + 0.3f * k, 102.0f + 0.3f * k) ? 1u : 0u, 0u);
+        S::expand(a, b, c, S::kGrow, 10.0f);
+        check_eq("Seam fill: point 0.3 px past the edge is covered", inside(a, b, c, 102.0f + 0.3f * k, 102.0f + 0.3f * k) ? 1u : 0u, 1u);
+        check_eq("Seam fill: point 0.4 px past the edge is not", inside(a, b, c, 102.0f + 0.4f * k, 102.0f + 0.4f * k) ? 1u : 0u, 0u);
+    }
+    // Shipped settings: the 45 degree corners hit the miter clamp, so that edge moves ~0.2 px, the right-angle corner
+    // moves its full miter (0.35 * sqrt 2).
+    HwVertex a = vert(100.0f, 100.0f), b = vert(104.0f, 100.0f), c = vert(100.0f, 104.0f);
+    S::expand(a, b, c, S::kGrow);
+    check_eq("Seam fill: clamped edge still grows 0.15 px", inside(a, b, c, 102.0f + 0.15f * k, 102.0f + 0.15f * k) ? 1u : 0u, 1u);
+    check_eq("Seam fill: clamped edge stops short of 0.3 px", inside(a, b, c, 102.0f + 0.3f * k, 102.0f + 0.3f * k) ? 1u : 0u, 0u);
+    check_eq("Seam fill: right-angle corner x", near(a.x, 100.0f - S::kGrow), 1u);
+    check_eq("Seam fill: right-angle corner y", near(a.y, 100.0f - S::kGrow), 1u);
+    // UV is extrapolated from the original triangle, so the texture does not slide.
+    check_eq("Seam fill: u follows x", near(b.u, b.x * 10.0f), 1u);
+    check_eq("Seam fill: v follows y", near(c.v, c.y * 10.0f), 1u);
+    check_eq("Seam fill: flat colour kept", near(a.g, 0.5f), 1u);
+    check_eq("Seam fill: depth kept", near(a.z, 2.0f), 1u);
+    // Every corner stays within the miter limit, even on a thin sliver with sharp corners.
+    HwVertex s0 = vert(10.0f, 10.0f), s1 = vert(16.0f, 10.2f), s2 = vert(10.0f, 10.4f);
+    const HwVertex o0 = s0, o1 = s1, o2 = s2;
+    S::expand(s0, s1, s2, S::kGrow);
+    auto moved = [](const HwVertex &p, const HwVertex &q) { return std::sqrt((p.x - q.x) * (p.x - q.x) + (p.y - q.y) * (p.y - q.y)); };
+    const float lim = S::kMiterLimit * S::kGrow + 1e-4f;
+    check_eq("Seam fill: sliver corner 0 within miter limit", moved(s0, o0) <= lim ? 1u : 0u, 1u);
+    check_eq("Seam fill: sliver corner 1 within miter limit", moved(s1, o1) <= lim ? 1u : 0u, 1u);
+    check_eq("Seam fill: sliver corner 2 within miter limit", moved(s2, o2) <= lim ? 1u : 0u, 1u);
+    check_eq("Seam fill: extrapolated colour stays in range", (s1.r >= 0.0f && s1.r <= 1.0f && s1.b >= 0.0f) ? 1u : 0u, 1u);
+    // Degenerate (zero-area) triangles are left alone.
+    HwVertex d0 = vert(5.0f, 5.0f), d1 = vert(7.0f, 5.0f), d2 = vert(9.0f, 5.0f);
+    S::expand(d0, d1, d2, S::kGrow);
+    check_eq("Seam fill: degenerate triangle unchanged", near(d1.x, 7.0f) & near(d1.y, 5.0f), 1u);
+}
+
 int main() {
     test_gpu_vram_primitives_and_scaling();
     test_mdec_decode();
@@ -672,6 +729,7 @@ int main() {
     test_hdr_swap_policy();
     test_hdr_levels();
     test_pgxp_watertight_snap();
+    test_seam_fill_expand();
 
     if (g_failures != 0) {
         std::fprintf(stderr, "nfg_psxgpuspu_test FAILED (%d failure(s))\n", g_failures);

@@ -179,7 +179,7 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
     const float rx = view.left + cw + col_gap;
 
     const bool fmv_sliders = beta_on && state_.settings.fmv_upscale > 0;
-    const float content_h = (settings_subtab_ == 0) ? (is_ps1 ? (beta_on ? (fmv_sliders ? 494.0f : 394.0f) : 282.0f) : (beta_on ? (fmv_sliders ? 990.0f : 890.0f) : 640.0f))
+    const float content_h = (settings_subtab_ == 0) ? (is_ps1 ? (beta_on ? (fmv_sliders ? 542.0f : 442.0f) : 282.0f) : (beta_on ? (fmv_sliders ? 990.0f : 890.0f) : 640.0f))
                           : (settings_subtab_ == 1) ? (is_ps1 ? 474.0f : 680.0f)
                           : (settings_subtab_ == 2) ? 380.0f
                           : (is_ps1 ? 260.0f : 440.0f);
@@ -357,7 +357,7 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                         state_.settings.perf_hud, pal, [this](bool v) { state_.settings.perf_hud = v; persist_settings(); });
 
         // Right column: strictly PS1 or strictly PS2 GPU panel
-        panel(rx, by, cw, is_ps1 ? (beta_on ? (fmv_sliders ? 470.0f : 370.0f) : 104.0f) : (beta_on ? (fmv_sliders ? 926.0f : 830.0f) : 574.0f),
+        panel(rx, by, cw, is_ps1 ? (beta_on ? (fmv_sliders ? 518.0f : 418.0f) : 104.0f) : (beta_on ? (fmv_sliders ? 926.0f : 830.0f) : 574.0f),
               is_ps1
                   ? nocturne::i18n::tr("launcher.settings.kdl_hdr", "KOUDELKA PS1 GPU REMASTER")
                   : nocturne::i18n::tr("launcher.settings.ps2_hdr", "PS2 GS & PRESENTATION TUNING"));
@@ -375,6 +375,11 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                                 "[BETA] " + nocturne::i18n::tr("launcher.settings.kdl_pgxp", "PGXP Geometry Precision"),
                                 nocturne::i18n::tr("launcher.settings.kdl_pgxp_sub", "Sub-pixel vertex snapping eliminates PS1 polygon wobble"),
                                 state_.settings.pgxp, pal, [this](bool v) { state_.settings.pgxp = v; persist_settings(); });
+                cy += 48.0f;
+                draw_toggle_row(rt, "set_kdl_seam_fill", rx + 6, cy, cw - 12,
+                                "[BETA] " + nocturne::i18n::tr("launcher.settings.kdl_seam_fill", "Seam Fill (Upscaled Models)"),
+                                nocturne::i18n::tr("launcher.settings.kdl_seam_fill_sub", "Closes see-through gaps in models above 1x"),
+                                state_.settings.seam_fill, pal, [this](bool v) { state_.settings.seam_fill = v; persist_settings(); });
                 cy += 48.0f;
                 draw_segmented_row(rt, "set_kdl_cpu_clock", rx + 6, cy, cw - 12,
                                    "[BETA] " + nocturne::i18n::tr("launcher.settings.kdl_cpu_clock", "CPU Headroom (Zero-Slowdown)"),

@@ -30,6 +30,7 @@ public:
     int filter_3d = 2;                   // 0 = Nearest, 1 = Bilinear, 2 = Sharp-3D (default)
     int anisotropy = 16;                 // 1 = Off, 4, 8, 16 (D3D11 3D anisotropic filtering)
     bool pgxp_enabled = true;            // PGXP GTE->GPU subpixel precision + perspective-correct UVs
+    bool seam_fill_enabled = false;      // [BETA] close hairline mesh gaps when upscaled (D3D11, scale > 1; psx/seam_fill.hpp)
     bool hw_renderer = true;             // Direct3D 11 hardware rasterizer (falls back to software if false/unavailable)
     // Wave D: Visual Suite Parity & Photo Mode
     bool disable_dithering = true;       // true = 24-Bit Smooth De-Dither, false = Authentic PS1 4x4 Bayer Dither
