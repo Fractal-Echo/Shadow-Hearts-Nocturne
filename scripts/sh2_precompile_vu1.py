@@ -214,7 +214,8 @@ def check_game_not_running() -> None:
 def ensure_vurecomp() -> str:
     exe_name = "vurecomp.exe" if os.name == "nt" else "vurecomp"
     cand = os.path.join(TOOLS_BUILD, exe_name)
-    if os.path.isfile(cand):
+    import nocturne_ui  # scripts/ sibling; only needed for the copied/moved-checkout guard
+    if os.path.isfile(cand) and not nocturne_ui.reset_foreign_build_dir(TOOLS_BUILD, ROOT):
         return cand
     if not os.path.isfile(os.path.join(TOOLS_BUILD, "build.ninja")):
         os.makedirs(TOOLS_BUILD, exist_ok=True)

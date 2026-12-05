@@ -302,6 +302,7 @@ def main(argv: list[str] | None = None) -> int:
 
     os.makedirs(BUILD_DIR, exist_ok=True)
     os.makedirs(GEN_DIR, exist_ok=True)
+    ui.reset_foreign_build_dir(BUILD_DIR, REPO_ROOT)  # a copied/moved checkout: CMake would refuse the old cache
 
     cmake_common = [
         cmake_exe, "-S", REPO_ROOT, "-B", BUILD_DIR, "-G", "Ninja",

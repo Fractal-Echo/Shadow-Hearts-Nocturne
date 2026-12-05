@@ -97,7 +97,7 @@ def verify_unpacked(image_path: str, out_dir: str) -> None:
 def ensure_chdunpack() -> str:
     exe_name = "chdunpack.exe" if os.name == "nt" else "chdunpack"
     cand = os.path.join(TOOLS_BUILD, exe_name)
-    if os.path.isfile(cand):
+    if os.path.isfile(cand) and not ui.reset_foreign_build_dir(TOOLS_BUILD, ROOT):
         return cand
     ensure_tools_cmake()
     print("  Building native C++ chdunpack (multi-threaded ZSTD/LZMA/zlib .chd extractor)...")
@@ -379,7 +379,8 @@ def maybe_offer_delete_sources(sources: list[str], interactive: bool, force_dele
 
 
 def find_runtime_build_dir() -> str | None:
-    matches = sorted(glob.glob(os.path.join(BUILD_DIR, "runtime-native-*")))
+    # Skip runtime builds configured from another (copied/moved) checkout: they would compile its sources.
+    matches = sorted(m for m in glob.glob(os.path.join(BUILD_DIR, "runtime-native-*")) if not ui.foreign_build_source(m, ROOT))
     return matches[-1] if matches else None
 
 
@@ -400,6 +401,7 @@ def ensure_third_party() -> None:
 
 
 def ensure_tools_cmake() -> None:
+    ui.reset_foreign_build_dir(TOOLS_BUILD, ROOT)
     if os.path.isfile(os.path.join(TOOLS_BUILD, "build.ninja")):
         return
     os.makedirs(TOOLS_BUILD, exist_ok=True)
@@ -412,6 +414,7 @@ def ensure_tools_cmake() -> None:
 
 
 def ensure_native_cmake(runtime_lib: str | None) -> None:
+    ui.reset_foreign_build_dir(NATIVE_BUILD, ROOT)
     if os.path.isfile(os.path.join(NATIVE_BUILD, "build.ninja")):
         return
     flags_file = os.path.join(BUILD_DIR, "cxx_flags")

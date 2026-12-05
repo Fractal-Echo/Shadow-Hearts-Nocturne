@@ -1006,6 +1006,41 @@ def same_dir(a: str, b: str) -> bool:
     return norm(a) == norm(b)
 
 
+def foreign_build_source(build_dir: str, repo_root: str) -> str | None:
+    """If build_dir was configured from a different checkout (a copied or moved folder), return that checkout's path."""
+    src = cmake_build_source_dir(build_dir)
+    return src if src and not same_dir(src, repo_root) else None
+
+
+_RESET_BUILD_DIRS: set[str] = set()
+
+
+def build_dir_was_reset(build_dir: str) -> bool:
+    """True if reset_foreign_build_dir reset this folder during this run (so tools already in it were built elsewhere)."""
+    return os.path.normcase(os.path.abspath(build_dir)) in _RESET_BUILD_DIRS
+
+
+def reset_foreign_build_dir(build_dir: str, repo_root: str) -> bool:
+    """Drop a build folder's CMake configuration when it belongs to a different checkout.
+
+    Removes only CMakeCache.txt and build.ninja (object files stay), so the caller's normal "not configured yet"
+    path reconfigures it from repo_root. Without this, CMake refuses the old cache or, where a builder skips
+    configuring because build.ninja exists, the other checkout's sources get compiled. Returns True if it reset.
+    """
+    foreign = foreign_build_source(build_dir, repo_root)
+    if not foreign:
+        return False
+    name = os.path.basename(os.path.normpath(build_dir))
+    print(paint(f"  [build] build/{name} was set up for {foreign}; reconfiguring it for this folder (full rebuild).", Style.YELLOW))
+    for fn in ("CMakeCache.txt", "build.ninja"):
+        try:
+            os.remove(os.path.join(build_dir, fn))
+        except FileNotFoundError:
+            pass
+    _RESET_BUILD_DIRS.add(os.path.normcase(os.path.abspath(build_dir)))
+    return True
+
+
 def plan_game_dll_sync(
     install_dir: str,
     engine_abis: dict[str, dict | None],
@@ -1077,7 +1112,7 @@ def sync_game_dlls_with_engine(
         if not native_src or not same_dir(native_src, repo_root):
             print(paint(
                 f"  [game.dll] build/native-{slug} was set up for {native_src or 'an unknown checkout'}, not this one ({repo_root}). "
-                f"Skipped. Delete the build/native-{slug} folder, then run Setup or the Updater from this folder to rebuild {slug}'s game module.",
+                f"Skipped. Run Setup or the Updater from this folder; it reconfigures build/native-{slug} for this checkout and rebuilds {slug}'s game module.",
                 Style.CRIMSON,
             ))
             still_stale.append(slug)
@@ -1282,6 +1317,7 @@ def build_and_stage_shared_engine(
 
     cmake_exe = shutil.which("cmake", path=run_env["PATH"]) or "cmake"
     ninja_file = os.path.join(engine_build, "build.ninja")
+    reset_foreign_build_dir(engine_build, repo_root)
     need_configure = not os.path.isfile(ninja_file)
     if not need_configure and ("nfg_ps2" in want or "nfg_psx" in want or "nocturne_launcher" in want or "nfg_texconv" in want):
         try:

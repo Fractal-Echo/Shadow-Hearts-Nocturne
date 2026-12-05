@@ -449,6 +449,84 @@ def test_game_dll_sync_rebuilds_stale_modules() -> None:
     print("PASS: game.dll sync rebuilds & restages only stale modules, keeps old module on bad rebuild, backs up first")
 
 
+def test_builders_reset_build_dirs_from_other_checkouts() -> None:
+    from contextlib import redirect_stdout
+    import io
+    from unittest import mock
+
+    ui = upd.ui
+    import sh1_build as sh1
+
+    def make_build_dir(path: Path, home: str, with_exe: bool = False) -> None:
+        path.mkdir(parents=True)
+        (path / "CMakeCache.txt").write_text(f"CMAKE_HOME_DIRECTORY:INTERNAL={home}\n")
+        (path / "build.ninja").write_text("# fake\n")
+        (path / "CMakeFiles").mkdir()
+        (path / "CMakeFiles" / "keep.obj").write_bytes(b"obj")
+        if with_exe:
+            (path / ("chdunpack.exe" if os.name == "nt" else "chdunpack")).write_bytes(b"exe")
+
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        repo = root / "repo"
+        repo.mkdir()
+        other = str(root / "old_checkout").replace("\\", "/")
+        own = str(repo).replace("\\", "/")
+
+        # Helper: own folder untouched, missing cache untouched, foreign folder loses only cache + build.ninja.
+        make_build_dir(root / "own", own)
+        make_build_dir(root / "foreign", other)
+        (root / "nocache").mkdir()
+        with redirect_stdout(io.StringIO()):
+            assert not ui.reset_foreign_build_dir(str(root / "own"), str(repo))
+            assert not ui.reset_foreign_build_dir(str(root / "nocache"), str(repo))
+            assert ui.reset_foreign_build_dir(str(root / "foreign"), str(repo))
+        assert (root / "own" / "build.ninja").exists() and (root / "own" / "CMakeCache.txt").exists()
+        assert not (root / "foreign" / "build.ninja").exists() and not (root / "foreign" / "CMakeCache.txt").exists()
+        assert (root / "foreign" / "CMakeFiles" / "keep.obj").exists(), "object files must be kept"
+        assert ui.build_dir_was_reset(str(root / "foreign")) and not ui.build_dir_was_reset(str(root / "own"))
+
+        # Real SH1 builder functions, pointed at temp folders.
+        def run_builder(native: Path, tools: Path, runtime_glob_dir: Path):
+            spinner, ninja = mock.Mock(), mock.Mock()
+            with (
+                mock.patch.object(sh1, "ROOT", str(repo)),
+                mock.patch.object(sh1, "NATIVE_BUILD", str(native)),
+                mock.patch.object(sh1, "TOOLS_BUILD", str(tools)),
+                mock.patch.object(sh1, "BUILD_DIR", str(runtime_glob_dir)),
+                mock.patch.object(sh1.ui, "run_spinner_cmd", spinner),
+                mock.patch.object(sh1, "run_ninja_with_progress", ninja),
+                redirect_stdout(io.StringIO()),
+            ):
+                sh1.ensure_native_cmake(None)
+                sh1.ensure_chdunpack()
+                rt = sh1.find_runtime_build_dir()
+            return spinner, ninja, rt
+
+        # Normal checkout: nothing reconfigured, existing chdunpack reused, own runtime build found (no regression).
+        normal = root / "normal"
+        make_build_dir(normal / "native-sh1", own)
+        make_build_dir(normal / "tools", own, with_exe=True)
+        make_build_dir(normal / "runtime-native-a", own)
+        spinner, ninja, rt = run_builder(normal / "native-sh1", normal / "tools", normal)
+        assert spinner.call_count == 0, spinner.call_args_list
+        assert ninja.call_count == 0, ninja.call_args_list
+        assert rt and rt.endswith("runtime-native-a"), rt
+
+        # Copied/moved checkout: native and tools get reconfigured from this repo, chdunpack rebuilt, foreign runtime ignored.
+        moved = root / "moved"
+        make_build_dir(moved / "native-sh1", other)
+        make_build_dir(moved / "tools", other, with_exe=True)
+        make_build_dir(moved / "runtime-native-a", other)
+        spinner, ninja, rt = run_builder(moved / "native-sh1", moved / "tools", moved)
+        configured = [c.args[0] for c in spinner.call_args_list]
+        assert any("-B" in c and c[c.index("-B") + 1] == str(moved / "native-sh1") and c[c.index("-S") + 1] == str(repo) for c in configured), configured
+        assert any("-B" in c and c[c.index("-B") + 1] == str(moved / "tools") for c in configured), configured
+        assert any("chdunpack" in c.args[0] for c in ninja.call_args_list), "stale chdunpack.exe from the other checkout must be rebuilt"
+        assert rt is None, rt
+    print("PASS: builders reset build folders from other checkouts, leave normal ones alone")
+
+
 if __name__ == "__main__":
     test_parse_semver()
     test_sync_bundled_mods_uses_slugs()
@@ -458,4 +536,5 @@ if __name__ == "__main__":
     test_run_stage_update_schema_and_abi_handoff()
     test_dev_channels_soft_clean_and_clean_build()
     test_game_dll_sync_rebuilds_stale_modules()
+    test_builders_reset_build_dirs_from_other_checkouts()
     print("ALL NOCTURNE UPDATER TESTS PASSED!")
