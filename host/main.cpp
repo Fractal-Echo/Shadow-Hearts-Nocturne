@@ -164,8 +164,12 @@ bool load_ps2_game_dll(const std::filesystem::path &dll_path, std::string &err_o
     const std::uint64_t dll_layout = layout_fn();
     if (dll_abi != ps2::kPs2GameAbiVersion || dll_layout != ps2::ps2_game_dll_layout()) {
         unload_mod();
+        char layout_buf[96];
+        std::snprintf(layout_buf, sizeof(layout_buf), "layout 0x%016llX != engine layout 0x%016llX",
+                      static_cast<unsigned long long>(dll_layout),
+                      static_cast<unsigned long long>(ps2::ps2_game_dll_layout()));
         err_out = "ABI mismatch in " + ps2::os::utf8(dll_path) + " (game.dll ABI " + std::to_string(dll_abi) +
-                  " != engine ABI " + std::to_string(ps2::kPs2GameAbiVersion) +
+                  " vs engine ABI " + std::to_string(ps2::kPs2GameAbiVersion) + ", " + layout_buf +
                   "). Please run Shadow Hearts Nocturne Updater/Setup to rebuild this game module.";
         return false;
     }
