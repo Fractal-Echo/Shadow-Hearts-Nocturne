@@ -142,8 +142,12 @@ bool load_psx_game_dll(const std::filesystem::path &dll_path, psx::System &sys, 
     const std::uint64_t dll_layout = layout_fn();
     if (dll_abi != psx::kPsxGameAbiVersion || dll_layout != psx::psx_game_dll_layout()) {
         unload_mod();
+        char layout_buf[96];
+        std::snprintf(layout_buf, sizeof(layout_buf), "layout 0x%016llX != engine layout 0x%016llX",
+                      static_cast<unsigned long long>(dll_layout),
+                      static_cast<unsigned long long>(psx::psx_game_dll_layout()));
         err_out = "ABI mismatch in " + dll_path.string() + " (game.dll ABI " + std::to_string(dll_abi) +
-                  " != engine ABI " + std::to_string(psx::kPsxGameAbiVersion) +
+                  " vs engine ABI " + std::to_string(psx::kPsxGameAbiVersion) + ", " + layout_buf +
                   "). Please run Shadow Hearts Nocturne Updater/Setup to rebuild Koudelka's game module.";
         return false;
     }
@@ -284,6 +288,7 @@ int main(int argc, char **argv) {
     int telemetry_interval = 0;
     bool headless = false;
     bool no_aot = false;
+    bool aot_dll_mismatch = false;
     std::string dump_frame_path;
     std::string load_state_arg;
     std::string load_slot_arg;
@@ -629,6 +634,7 @@ int main(int argc, char **argv) {
         if (!load_psx_game_dll(dll_path, sys, dll_err)) {
             std::fprintf(stderr, "[koudelka] warning: %s (falling back to interpreter)\n", dll_err.c_str());
             no_aot = true;
+            aot_dll_mismatch = true;
         }
     }
 #elif defined(PSX_HAS_GENERATED)
@@ -1185,7 +1191,10 @@ int main(int argc, char **argv) {
         toast_until = steady_seconds() + 2.8;
         full_ui_cache.force_dirty = true;
     };
-    if (mc_corrupt_backed_up) {
+    if (aot_dll_mismatch) {
+        toast_msg = "game.dll out of date: running SLOW interpreter. Run the Updater to rebuild Koudelka.";
+        toast_until = steady_seconds() + 10.0;
+    } else if (mc_corrupt_backed_up) {
         toast_msg = nocturne::i18n::tr("mc.alert.ps1_corrupt_backup",
             "PS1 Memory Card unreadable — backed up to backups/memcard_corrupt_*.mcr");
         toast_until = steady_seconds() + 7.0;

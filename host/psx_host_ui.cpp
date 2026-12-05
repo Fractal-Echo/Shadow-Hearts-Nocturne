@@ -370,8 +370,13 @@ debug_hud::Snapshot build_psx_debug_hud_snapshot(
         const double aot_pct = aot_total > 0u
             ? (100.0 * static_cast<double>(sys.aot_hits) / static_cast<double>(aot_total))
             : 100.0;
-        std::snprintf(buf, sizeof(buf), "AOT %.1f%%  •  GLB %s",
-                      aot_pct, gpu.model_swap_koudelka ? "ON" : "OFF");
+        if (!sys.aot_enabled) {
+            std::snprintf(buf, sizeof(buf), "INTERPRETER (AOT OFF)  •  GLB %s",
+                          gpu.model_swap_koudelka ? "ON" : "OFF");
+        } else {
+            std::snprintf(buf, sizeof(buf), "AOT %.1f%%  •  GLB %s",
+                          aot_pct, gpu.model_swap_koudelka ? "ON" : "OFF");
+        }
         sec.rows.push_back({"AOT / Models", buf,
                             gpu.model_swap_koudelka ? debug_hud::Tone::Accent
                                                     : (aot_pct < 90.0 ? debug_hud::Tone::Warn : debug_hud::Tone::Normal)});
