@@ -86,8 +86,8 @@ public:
         bool fsr_upscale = false;
         bool vsync = false;
         int hdr_mode = 0;           // 0=Off, 1=Auto, 2=On
-        float hdr_peak_nits = 800.0f;
-        float hdr_paper_white = 200.0f;
+        float hdr_peak_nits = 0.0f;    // 0 = Auto (display's reported peak), else nits; see psx/hdr_levels.hpp
+        float hdr_paper_white = 0.0f;  // 0 = Auto (Windows SDR content brightness), else nits
         int fmv_upscale = 0;        // 0=Off, 1=Standard, 2=Strong, 3=Cinema (2-Pass Deblock)
         float fmv_deblock = 0.5f;   // 0..1 MDEC 8x8 macroblock deblock strength
         float fmv_sharpness = 0.5f; // 0..1 clamped zero-halo RCAS detail sharpening
@@ -104,6 +104,8 @@ public:
     bool swapchain_active() const noexcept;
     bool hdr_active() const noexcept;
     bool hdr_display_supported() const noexcept;
+    // Peak and paper-white nits the last HDR present used, with Auto filled in. False while HDR output is off.
+    bool hdr_levels_nits(float &out_peak, float &out_paper) const noexcept;
     bool waitable_swapchain_active() const noexcept;
     bool present_direct(const std::uint16_t *vram_1x, const PresentParams &p,
                         const std::uint32_t *ui_rgba, int ui_w, int ui_h, int ui_dst_h, bool ui_dirty);

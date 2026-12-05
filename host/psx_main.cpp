@@ -610,8 +610,8 @@ int main(int argc, char **argv) {
     gpu.fsr_upscale = (cfg.fsr_upscale != 0);
     gpu.vsync = vex.vsync;
     gpu.hdr_mode = (cfg.experimental_beta != 0) ? std::clamp(vex.hdr_mode, 0, 2) : 0;
-    gpu.hdr_peak_nits = std::clamp(vex.hdr_peak_nits, 400, 1600);
-    gpu.hdr_paper_white = std::clamp(vex.hdr_paper_white, 80, 400);
+    gpu.hdr_peak_nits = psx::hdr::peak_setting(vex.hdr_peak_nits);
+    gpu.hdr_paper_white = psx::hdr::paper_setting(vex.hdr_paper_white);
     gpu.fmv_upscale = (cli_fmv_upscale >= 0) ? cli_fmv_upscale : ((cfg.experimental_beta != 0) ? std::clamp(vex.fmv_upscale, 0, 3) : 0);
     gpu.fmv_deblock = std::clamp(vex.fmv_deblock, 0, 100);
     gpu.fmv_sharpness = std::clamp(vex.fmv_sharpness, 0, 100);
@@ -1255,8 +1255,8 @@ int main(int argc, char **argv) {
         gpu.fsr_upscale = (cfg.fsr_upscale != 0);
         gpu.vsync = vex.vsync;
         gpu.hdr_mode = beta_on ? std::clamp(vex.hdr_mode, 0, 2) : 0;
-        gpu.hdr_peak_nits = std::clamp(vex.hdr_peak_nits, 400, 1600);
-        gpu.hdr_paper_white = std::clamp(vex.hdr_paper_white, 80, 400);
+        gpu.hdr_peak_nits = psx::hdr::peak_setting(vex.hdr_peak_nits);
+        gpu.hdr_paper_white = psx::hdr::paper_setting(vex.hdr_paper_white);
         gpu.fmv_upscale = beta_on ? std::clamp(vex.fmv_upscale, 0, 3) : 0;
         gpu.fmv_deblock = std::clamp(vex.fmv_deblock, 0, 100);
         gpu.fmv_sharpness = std::clamp(vex.fmv_sharpness, 0, 100);
@@ -1509,17 +1509,17 @@ int main(int argc, char **argv) {
                 };
                 show_toast(kHdrToast[vex.hdr_mode]);
             } else if (row == 20) {
-                vex.hdr_peak_nits = std::clamp(vex.hdr_peak_nits + dir * 50, 400, 1600);
+                vex.hdr_peak_nits = psx::hdr::step_peak(vex.hdr_peak_nits, dir);
                 gpu.hdr_peak_nits = vex.hdr_peak_nits;
-                keys_text = keymap::with_setting(keys_text, "hdr_peak_nits", std::to_string(vex.hdr_peak_nits));
+                keys_text = keymap::with_setting(keys_text, "hdr_peak_nits", psx::hdr::setting_text(vex.hdr_peak_nits));
                 persist_keys();
-                show_toast("HDR Peak Brightness: " + std::to_string(vex.hdr_peak_nits) + " nits");
+                show_toast("HDR Peak Brightness: " + (vex.hdr_peak_nits > 0 ? std::to_string(vex.hdr_peak_nits) + " nits" : std::string("Auto")));
             } else if (row == 21) {
-                vex.hdr_paper_white = std::clamp(vex.hdr_paper_white + dir * 20, 80, 400);
+                vex.hdr_paper_white = psx::hdr::step_paper(vex.hdr_paper_white, dir);
                 gpu.hdr_paper_white = vex.hdr_paper_white;
-                keys_text = keymap::with_setting(keys_text, "hdr_paper_white", std::to_string(vex.hdr_paper_white));
+                keys_text = keymap::with_setting(keys_text, "hdr_paper_white", psx::hdr::setting_text(vex.hdr_paper_white));
                 persist_keys();
-                show_toast("HDR Paper White (UI): " + std::to_string(vex.hdr_paper_white) + " nits");
+                show_toast("HDR Paper White (UI): " + (vex.hdr_paper_white > 0 ? std::to_string(vex.hdr_paper_white) + " nits" : std::string("Auto")));
             } else if (row == 22) {
                 vex.fmv_upscale = (vex.fmv_upscale + 3 + dir) % 3;
                 gpu.fmv_upscale = vex.fmv_upscale;
@@ -1895,8 +1895,15 @@ int main(int argc, char **argv) {
         v.fmv_split_pos = (gpu.fmv_upscale > 0 && gpu.fmv_split_pos > 0) ? std::clamp(gpu.fmv_split_pos, 5, 95) : 0;
         v.ps1_hdr_mode = std::clamp(vex.hdr_mode, 0, 2);
         v.ps1_hdr_active = gpu.is_hdr_active();
-        v.ps1_hdr_peak_nits = std::clamp(vex.hdr_peak_nits, 400, 1600);
-        v.ps1_hdr_paper_white = std::clamp(vex.hdr_paper_white, 80, 400);
+        v.ps1_hdr_peak_nits = psx::hdr::peak_setting(vex.hdr_peak_nits);
+        v.ps1_hdr_paper_white = psx::hdr::paper_setting(vex.hdr_paper_white);
+        {
+            float used_peak = 0.0f, used_paper = 0.0f;
+            if (gpu.hdr_levels_nits(used_peak, used_paper)) {
+                v.ps1_hdr_peak_used = static_cast<int>(std::lround(used_peak));
+                v.ps1_hdr_paper_used = static_cast<int>(std::lround(used_paper));
+            }
+        }
         v.perf_hud = debug_hud::clamp_mode(cfg.perf_hud);
         v.ps1_visual_preset = std::clamp(gpu.visual_preset, 0, 4);
         v.ps1_dedither = gpu.disable_dithering;
@@ -2299,15 +2306,15 @@ int main(int argc, char **argv) {
             break;
         }
         case C::ps1_hdr_peak:
-            vex.hdr_peak_nits = std::clamp(vex.hdr_peak_nits + dir * 50, 400, 1600);
+            vex.hdr_peak_nits = psx::hdr::step_peak(vex.hdr_peak_nits, dir);
             gpu.hdr_peak_nits = vex.hdr_peak_nits;
-            keys_text = keymap::with_setting(keys_text, "hdr_peak_nits", std::to_string(vex.hdr_peak_nits));
+            keys_text = keymap::with_setting(keys_text, "hdr_peak_nits", psx::hdr::setting_text(vex.hdr_peak_nits));
             persist_keys();
             break;
         case C::ps1_hdr_paper:
-            vex.hdr_paper_white = std::clamp(vex.hdr_paper_white + dir * 20, 80, 400);
+            vex.hdr_paper_white = psx::hdr::step_paper(vex.hdr_paper_white, dir);
             gpu.hdr_paper_white = vex.hdr_paper_white;
-            keys_text = keymap::with_setting(keys_text, "hdr_paper_white", std::to_string(vex.hdr_paper_white));
+            keys_text = keymap::with_setting(keys_text, "hdr_paper_white", psx::hdr::setting_text(vex.hdr_paper_white));
             persist_keys();
             break;
         case C::perf_hud:
@@ -2330,7 +2337,7 @@ int main(int argc, char **argv) {
             cfg.anisotropy = 16; cfg.dedither = 1;
             cfg.visual_preset = 0; cfg.fsr_upscale = 0; cfg.cas_sharpen = 0; cfg.aa_mode = 0;
             vex.filter_3d = 2;
-            vex.pgxp = false; vex.kdl_cpu_clock = 0; vex.hdr_mode = 0; vex.hdr_peak_nits = 800; vex.hdr_paper_white = 200;
+            vex.pgxp = false; vex.kdl_cpu_clock = 0; vex.hdr_mode = 0; vex.hdr_peak_nits = psx::hdr::kAuto; vex.hdr_paper_white = psx::hdr::kAuto;
             sys.set_cpu_clock_mul(1u);
             vex.fmv_upscale = 0; vex.fmv_deblock = 50; vex.fmv_sharpness = 50; vex.bloom = 0; vex.fxaa = false; vex.vignette = 0;
             vex.kdl_pad_modern = false;
@@ -2339,7 +2346,7 @@ int main(int argc, char **argv) {
             gpu.set_anisotropy(16);
             gpu.set_disable_dithering(true);
             gpu.fmv_upscale = 0; gpu.fmv_deblock = 50; gpu.fmv_sharpness = 50; gpu.fmv_split_pos = 0;
-            gpu.hdr_mode = 0; gpu.hdr_peak_nits = 800; gpu.hdr_paper_white = 200;
+            gpu.hdr_mode = 0; gpu.hdr_peak_nits = psx::hdr::kAuto; gpu.hdr_paper_white = psx::hdr::kAuto;
             gpu.bloom = 0.0f; gpu.vignette = 0.0f;
             gpu.visual_preset = 0;
             gpu.fsr_upscale = false; gpu.cas_sharpening = false; gpu.fxaa = false;
@@ -2356,8 +2363,8 @@ int main(int argc, char **argv) {
             keys_text = keymap::with_setting(keys_text, "fmv_deblock", "50");
             keys_text = keymap::with_setting(keys_text, "fmv_sharpness", "50");
             keys_text = keymap::with_setting(keys_text, "hdr_mode", "off");
-            keys_text = keymap::with_setting(keys_text, "hdr_peak_nits", "800");
-            keys_text = keymap::with_setting(keys_text, "hdr_paper_white", "200");
+            keys_text = keymap::with_setting(keys_text, "hdr_peak_nits", "auto");
+            keys_text = keymap::with_setting(keys_text, "hdr_paper_white", "auto");
             keys_text = keymap::with_setting(keys_text, "bloom", "0");
             keys_text = keymap::with_setting(keys_text, "vignette", "0");
             keys_text = keymap::with_setting(keys_text, "visual_preset", "raw");

@@ -1,5 +1,6 @@
 #include "launcher_data.hpp"
 #include "../host/build_stamp.hpp"
+#include "../nfg_psxruntime/include/psx/hdr_levels.hpp"
 #include "launcher_data_internal.hpp"
 
 #include <algorithm>
@@ -784,9 +785,9 @@ Settings load_settings(const std::filesystem::path &keys_ini_path) {
             else if (vl == "on" || vl == "2" || vl == "true") s.hdr_mode = 2;
             else s.hdr_mode = 0;
         } else if (k == "hdr_peak_nits") {
-            s.hdr_peak_nits = std::clamp(std::atoi(v.c_str()), 400, 1600);
+            s.hdr_peak_nits = psx::hdr::peak_setting(std::atoi(v.c_str()));  // "auto" reads as 0
         } else if (k == "hdr_paper_white") {
-            s.hdr_paper_white = std::clamp(std::atoi(v.c_str()), 80, 400);
+            s.hdr_paper_white = psx::hdr::paper_setting(std::atoi(v.c_str()));
         } else if (k == "fmv_upscale") {
             if (vl == "standard" || vl == "1" || vl == "on" || vl == "true") s.fmv_upscale = 1;
             else if (vl == "strong" || vl == "2" || vl == "high") s.fmv_upscale = 2;
@@ -1014,8 +1015,8 @@ bool save_settings(const std::filesystem::path &keys_ini_path, const Settings &s
         static const char *const kHdrKeys[3] = {"off", "auto", "on"};
         set("hdr_mode", kHdrKeys[std::clamp(s.hdr_mode, 0, 2)]);
     }
-    set("hdr_peak_nits", std::to_string(std::clamp(s.hdr_peak_nits, 400, 1600)));
-    set("hdr_paper_white", std::to_string(std::clamp(s.hdr_paper_white, 80, 400)));
+    set("hdr_peak_nits", psx::hdr::setting_text(psx::hdr::peak_setting(s.hdr_peak_nits)));
+    set("hdr_paper_white", psx::hdr::setting_text(psx::hdr::paper_setting(s.hdr_paper_white)));
     {
         static const char *const kFmvKeys[4] = {"off", "standard", "strong", "cinema"};
         set("fmv_upscale", kFmvKeys[std::clamp(s.fmv_upscale, 0, 3)]);

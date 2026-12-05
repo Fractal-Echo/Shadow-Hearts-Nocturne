@@ -37,8 +37,8 @@ public:
     bool fsr_upscale = false;            // Optional AMD FSR 1.0 (EASU) edge-directed spatial upscaling (D3D11)
     bool vsync = false;                  // D3D11 VSync (false = ALLOW_TEARING unlocked FPS, safe on 30Hz TVs)
     int hdr_mode = 0;                    // 0 = Off, 1 = Auto (Windows HDR display), 2 = On (scRGB R16G16B16A16F)
-    int hdr_peak_nits = 800;             // 400 .. 1600 peak HDR luminance in nits
-    int hdr_paper_white = 200;           // 80 .. 400 SDR/UI paper-white luminance in nits
+    int hdr_peak_nits = 0;               // 0 = Auto, else 200 .. 1600 peak HDR nits (psx/hdr_levels.hpp)
+    int hdr_paper_white = 0;             // 0 = Auto, else 80 .. 400 SDR/UI paper-white nits
     int fmv_upscale = 0;                 // 0 = Off, 1 = Standard, 2 = Strong, 3 = Cinema (2-Pass Deblock)
     int fmv_deblock = 50;                // 0 .. 100 MDEC 8x8 macroblock deblock strength
     int fmv_sharpness = 50;              // 0 .. 100 clamped zero-halo RCAS edge sharpening
@@ -117,6 +117,8 @@ public:
                         bool low_latency = false) const;
     bool is_hdr_active() const noexcept;
     bool is_hdr_display_supported() const noexcept;
+    // Peak and paper-white nits HDR output is using right now, Auto filled in. False while HDR output is off.
+    bool hdr_levels_nits(float &out_peak, float &out_paper) const noexcept;
 
     // Rebuild hires canvas (and D3D11 RT) from current 1x VRAM (used after scale change or save-state load).
     void sync_hires_from_vram();

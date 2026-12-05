@@ -836,10 +836,10 @@ std::string tooltip_for_control_id(const std::string &id) {
     else if (id == "set_kdl_dedither") fallback = "Reconstructs smooth 24-bit color gradients instead of classic PS1 15-bit checkerboard dithering.";
     else if (id == "set_kdl_s2d") fallback = "Chooses Linear smooth or Nearest crisp scaling on Koudelka 2D menus and portraits.";
     else if (id == "set_kdl_anisotropy") fallback = "Sharpens angled 3D floor and wall textures in Koudelka.";
-    else if (id == "set_kdl_fmv_up") fallback = "[BETA] Real-time GPU video enhancer for Koudelka FMVs (deblocking + edge detail sharpening).";
+    else if (id == "set_kdl_fmv_up") fallback = "[BETA] Real-time GPU video enhancer for Koudelka FMVs (deblocking + edge detail sharpening). When Off, AMD FSR (if on) still upscales FMVs.";
     else if (id == "set_kdl_hdr_mode") fallback = "[BETA] Native 16-bit linear scRGB HDR output for HDR-capable Windows displays.";
-    else if (id == "set_kdl_hdr_peak") fallback = "[BETA] Peak HDR luminance target for spell highlights and candlelight (400-1600 nits).";
-    else if (id == "set_kdl_hdr_pw") fallback = "[BETA] Reference diffuse white luminance for menus and HUD in HDR mode (80-400 nits).";
+    else if (id == "set_kdl_hdr_peak") fallback = "[BETA] Brightest HDR highlights. Auto follows your display's reported peak, or pick 200-1600 nits.";
+    else if (id == "set_kdl_hdr_pw") fallback = "[BETA] HDR brightness of menus and the HUD. Auto follows the Windows SDR content brightness slider, or pick 80-400 nits.";
     else if (id == "set_kdl_fsr") fallback = "AMD FSR 1.0 EASU edge-adaptive spatial upscaling for crisper fullscreen D3D11 presentation.";
     else if (id == "set_kdl_cas") fallback = "AMD Contrast Adaptive Sharpening to bring out surface detail without halo artifacts.";
     else if (id == "set_kdl_fxaa") fallback = "Post-process FXAA anti-aliasing to smooth jagged polygon edges on Koudelka 3D models.";

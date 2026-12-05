@@ -1,5 +1,6 @@
 #include "psx/gpu_hw.hpp"
 #include "psx/hdr_swap_policy.hpp"
+#include "psx/hdr_levels.hpp"
 #include "psx/gpu.hpp"
 
 #include <algorithm>
@@ -7,6 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <cwchar>
 #include <filesystem>
 #include <fstream>
 #include <unordered_map>
@@ -874,8 +876,12 @@ struct GpuHwBackend::Impl {
     UINT swap_flags = 0;
     bool hdr_active = false;
     bool hdr_display_supported = false;
-    float hdr_display_max_nits = 800.0f;
-    psx::hdr::SwapState hdr_swap;                     // psx/hdr_swap_policy.hpp
+    float hdr_display_max_nits = 0.0f;                // as the display reports it; 0 = unknown (psx/hdr_levels.hpp)
+    float hdr_sdr_white_nits = 0.0f;                  // Windows' SDR content brightness there; 0 = unknown
+    unsigned long long sdr_white_next_ms = 0;         // next time to re-read it (Windows sends no change event)
+    float hdr_used_peak_nits = 0.0f;                  // what the last HDR present used, after Auto
+    float hdr_used_paper_nits = 0.0f;
+    psx::hdr::SwapState hdr_swap;                    // psx/hdr_swap_policy.hpp
     ComPtr<IDXGIFactory2> display_factory;  // made anew when the display setup changes (IsCurrent)
     HMONITOR last_hdr_monitor = nullptr;
     HANDLE frame_latency_waitable = nullptr;
@@ -1771,9 +1777,11 @@ bool GpuHwBackend::read_display_rgba8888(const std::uint16_t *vram_1x,
 #ifdef _WIN32
 namespace {
 
+// out_max_nits: the display's reported peak (DXGI MaxLuminance) while Windows HDR is on there, else 0. Whether the
+// number is believable is decided in psx::hdr::resolve_peak.
 void probe_monitor_hdr(IDXGIFactory2 *factory, HWND hwnd, bool &out_supported, float &out_max_nits) {
     out_supported = false;
-    out_max_nits = 800.0f;
+    out_max_nits = 0.0f;
     if (!factory || !hwnd) return;
     HMONITOR hmon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
     if (!hmon) return;
@@ -1791,9 +1799,7 @@ void probe_monitor_hdr(IDXGIFactory2 *factory, HWND hwnd, bool &out_supported, f
                     if (SUCCEEDED(out6->GetDesc1(&od1))) {
                         if (od1.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020) {
                             out_supported = true;
-                            if (od1.MaxLuminance > 100.0f && od1.MaxLuminance <= 10000.0f) {
-                                out_max_nits = od1.MaxLuminance;
-                            }
+                            out_max_nits = od1.MaxLuminance;
                         }
                     }
                 }
@@ -1801,6 +1807,60 @@ void probe_monitor_hdr(IDXGIFactory2 *factory, HWND hwnd, bool &out_supported, f
             }
         }
     }
+}
+
+// Windows' "SDR content brightness" for the monitor the window is on, in nits (SDRWhiteLevel 1000 = 80 nits).
+// Returns 0 when it cannot be read. Measured at 10-50 us per call.
+float query_sdr_white_nits(HWND hwnd) {
+    HMONITOR hmon = hwnd ? MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) : nullptr;
+    MONITORINFOEXW mi{};
+    mi.cbSize = sizeof(mi);
+    if (!hmon || !GetMonitorInfoW(hmon, &mi)) return 0.0f;
+    UINT32 n_paths = 0, n_modes = 0;
+    if (GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &n_paths, &n_modes) != ERROR_SUCCESS) return 0.0f;
+    std::vector<DISPLAYCONFIG_PATH_INFO> paths(n_paths);
+    std::vector<DISPLAYCONFIG_MODE_INFO> modes(n_modes);
+    if (QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &n_paths, paths.data(), &n_modes, modes.data(), nullptr) !=
+        ERROR_SUCCESS) {
+        return 0.0f;
+    }
+    for (UINT32 i = 0; i < n_paths; ++i) {
+        DISPLAYCONFIG_SOURCE_DEVICE_NAME src{};
+        src.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
+        src.header.size = sizeof(src);
+        src.header.adapterId = paths[i].sourceInfo.adapterId;
+        src.header.id = paths[i].sourceInfo.id;
+        if (DisplayConfigGetDeviceInfo(&src.header) != ERROR_SUCCESS) continue;
+        if (std::wcscmp(src.viewGdiDeviceName, mi.szDevice) != 0) continue;
+        DISPLAYCONFIG_SDR_WHITE_LEVEL wl{};
+        wl.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_SDR_WHITE_LEVEL;
+        wl.header.size = sizeof(wl);
+        wl.header.adapterId = paths[i].targetInfo.adapterId;
+        wl.header.id = paths[i].targetInfo.id;
+        if (DisplayConfigGetDeviceInfo(&wl.header) != ERROR_SUCCESS) return 0.0f;
+        return static_cast<float>(wl.SDRWhiteLevel) * 80.0f / 1000.0f;
+    }
+    return 0.0f;
+}
+
+// Fills in Auto for HDR Peak Brightness and Paper White before a present. Windows sends no event when its SDR
+// content brightness slider moves, so it is re-read once a second while HDR output is on.
+GpuHwBackend::PresentParams resolve_hdr_levels(const GpuHwBackend::PresentParams &p, HWND hwnd, bool hdr_active,
+                                               float display_max_nits, float &io_sdr_white_nits,
+                                               unsigned long long &io_next_ms, float &out_peak, float &out_paper) {
+    if (hdr_active && p.hdr_paper_white <= 0.0f) {
+        const unsigned long long now = GetTickCount64();
+        if (now >= io_next_ms) {
+            io_sdr_white_nits = query_sdr_white_nits(hwnd);
+            io_next_ms = now + 1000;
+        }
+    }
+    GpuHwBackend::PresentParams rp = p;
+    rp.hdr_peak_nits = psx::hdr::resolve_peak(p.hdr_peak_nits, display_max_nits);
+    rp.hdr_paper_white = psx::hdr::resolve_paper(p.hdr_paper_white, io_sdr_white_nits);
+    out_peak = rp.hdr_peak_nits;
+    out_paper = rp.hdr_paper_white;
+    return rp;
 }
 
 bool create_swapchain_for_mode(ID3D11Device *device, ID3D11DeviceContext *ctx, HWND hwnd, int win_w, int win_h,
@@ -2080,6 +2140,19 @@ bool GpuHwBackend::hdr_display_supported() const noexcept {
 #endif
 }
 
+bool GpuHwBackend::hdr_levels_nits(float &out_peak, float &out_paper) const noexcept {
+#ifdef _WIN32
+    if (!hdr_active() || impl_->hdr_used_peak_nits <= 0.0f) return false;
+    out_peak = impl_->hdr_used_peak_nits;
+    out_paper = impl_->hdr_used_paper_nits;
+    return true;
+#else
+    (void)out_peak;
+    (void)out_paper;
+    return false;
+#endif
+}
+
 bool GpuHwBackend::waitable_swapchain_active() const noexcept {
 #ifdef _WIN32
     return impl_->available && impl_->swapchain != nullptr &&
@@ -2167,8 +2240,8 @@ bool present_composite_impl(ID3D11Device *dev, ID3D11DeviceContext *ctx,
         cb.remaster[2] = p.vignette;
         cb.remaster[3] = std::clamp(p.fmv_deblock, 0.0f, 1.0f);
         cb.hdr[0] = hdr_active ? 1.0f : 0.0f;
-        cb.hdr[1] = std::clamp(p.hdr_paper_white, 80.0f, 400.0f) / 80.0f;
-        cb.hdr[2] = std::clamp(p.hdr_peak_nits, 400.0f, 1600.0f) / 80.0f;
+        cb.hdr[1] = p.hdr_paper_white / 80.0f;  // already resolved and clamped by resolve_hdr_levels
+        cb.hdr[2] = p.hdr_peak_nits / 80.0f;
         cb.hdr[3] = std::clamp(p.fmv_sharpness, 0.0f, 1.0f);
         ctx->UpdateSubresource(pres_cbo, 0, nullptr, &cb, 0, 0);
 
@@ -2222,8 +2295,8 @@ bool present_composite_impl(ID3D11Device *dev, ID3D11DeviceContext *ctx,
             PresentCbData ucb{};
             ucb.uv_rect[0] = 0.0f; ucb.uv_rect[1] = 0.0f; ucb.uv_rect[2] = 1.0f; ucb.uv_rect[3] = 1.0f;
             ucb.hdr[0] = hdr_active ? 1.0f : 0.0f;
-            ucb.hdr[1] = std::clamp(p.hdr_paper_white, 80.0f, 400.0f) / 80.0f;
-            ucb.hdr[2] = std::clamp(p.hdr_peak_nits, 400.0f, 1600.0f) / 80.0f;
+            ucb.hdr[1] = p.hdr_paper_white / 80.0f;
+            ucb.hdr[2] = p.hdr_peak_nits / 80.0f;
             ucb.hdr[3] = 0.0f;
             ctx->UpdateSubresource(pres_cbo, 0, nullptr, &ucb, 0, 0);
             ctx->OMSetBlendState(blend_ui, nullptr, 0xFFFFFFFFu);
@@ -2343,6 +2416,9 @@ bool GpuHwBackend::present_direct(const std::uint16_t *vram_1x, const PresentPar
     const float v0 = static_cast<float>((p.disp_y * s) % (Gpu::kVramHeight * s)) / rt_h;
     const float du = static_cast<float>(p.base_w * s) / rt_w;
     const float dv = static_cast<float>(p.base_h * s) / rt_h;
+    const PresentParams p_eff = resolve_hdr_levels(p, impl_->sc_hwnd, impl_->hdr_active, impl_->hdr_display_max_nits,
+                                                   impl_->hdr_sdr_white_nits, impl_->sdr_white_next_ms,
+                                                   impl_->hdr_used_peak_nits, impl_->hdr_used_paper_nits);
     const bool ok = present_composite_impl(impl_->device.Get(), impl_->ctx.Get(),
                            impl_->swapchain.Get(), impl_->bb_rtv, impl_->sc_w, impl_->sc_h,
                            impl_->allow_tearing, impl_->swap_flags, impl_->hdr_active,
@@ -2351,7 +2427,7 @@ bool GpuHwBackend::present_direct(const std::uint16_t *vram_1x, const PresentPar
                            impl_->pres_cbo.Get(), impl_->samp_point.Get(), impl_->samp_linear.Get(),
                            impl_->rs.Get(), impl_->blend_opaque.Get(), impl_->blend_ui_alpha.Get(),
                            impl_->rt_srv.Get(), u0, v0, du, dv, 1.0f / rt_w, 1.0f / rt_h,
-                           p, impl_->ui_tex, impl_->ui_srv, impl_->ui_tex_w, impl_->ui_tex_h,
+                           p_eff, impl_->ui_tex, impl_->ui_srv, impl_->ui_tex_w, impl_->ui_tex_h,
                            ui_rgba, ui_w, ui_h, ui_dst_h, ui_dirty);
     impl_->invalidate_draw_state();
     if (!ok) {
@@ -2403,7 +2479,9 @@ bool GpuHwBackend::present_sw_direct(const std::uint32_t *rgba, int w, int h, co
     }
     const float inv_w = (w > 0) ? (1.0f / static_cast<float>(w)) : 0.0f;
     const float inv_h = (h > 0) ? (1.0f / static_cast<float>(h)) : 0.0f;
-    PresentParams p_eff = p;
+    PresentParams p_eff = resolve_hdr_levels(p, impl_->sc_hwnd, impl_->hdr_active, impl_->hdr_display_max_nits,
+                                             impl_->hdr_sdr_white_nits, impl_->sdr_white_next_ms,
+                                             impl_->hdr_used_peak_nits, impl_->hdr_used_paper_nits);
     // Pass 1 for Cinema (2-Pass) MDEC FMV Enhancer: deblock at native 320x240 pitch before Pass 2 EASU upscaling.
     if (p.is_fmv_24bit && p.fmv_upscale == 3 && impl_->ps_fmv_deblock && srv && w > 0 && h > 0) {
         if (!impl_->fmv_deblock_tex || impl_->fmv_deblock_w != w || impl_->fmv_deblock_h != h) {

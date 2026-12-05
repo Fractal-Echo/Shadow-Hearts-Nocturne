@@ -214,8 +214,10 @@ struct Values {
     int ps1_visual_preset = 0;
     int ps1_hdr_mode = 0;
     bool ps1_hdr_active = false;
-    int ps1_hdr_peak_nits = 800;
-    int ps1_hdr_paper_white = 200;
+    int ps1_hdr_peak_nits = 0;     // setting: 0 = Auto, else nits (psx/hdr_levels.hpp)
+    int ps1_hdr_paper_white = 0;   // setting: 0 = Auto, else nits
+    int ps1_hdr_peak_used = 0;     // what HDR output is using right now (0 = HDR off / not known yet)
+    int ps1_hdr_paper_used = 0;
     bool ps1_pad_modern = false;
 };
 

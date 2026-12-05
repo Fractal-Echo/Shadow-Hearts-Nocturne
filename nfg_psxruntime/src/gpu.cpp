@@ -1,5 +1,6 @@
 #include "psx/gpu.hpp"
 #include "psx/gpu_hw.hpp"
+#include "psx/hdr_levels.hpp"
 #include "psx/pgxp.hpp"
 
 #include <algorithm>
@@ -1965,6 +1966,10 @@ bool Gpu::is_hdr_display_supported() const noexcept {
     return hw_ && hw_->hdr_display_supported();
 }
 
+bool Gpu::hdr_levels_nits(float &out_peak, float &out_paper) const noexcept {
+    return hw_ && hw_->hdr_levels_nits(out_peak, out_paper);
+}
+
 bool Gpu::present_direct(int dst_x, int dst_y, int dst_w, int dst_h, int win_w, int win_h,
                          bool linear_filter, float brightness, float contrast, float scanlines,
                          const std::uint32_t *ui_rgba, int ui_w, int ui_h, int ui_dst_h, bool ui_dirty,
@@ -2009,8 +2014,8 @@ bool Gpu::present_direct(int dst_x, int dst_y, int dst_w, int dst_h, int win_w, 
     p.fsr_upscale = fsr_upscale;
     p.vsync = vsync;
     p.hdr_mode = std::clamp(hdr_mode, 0, 2);
-    p.hdr_peak_nits = static_cast<float>(std::clamp(hdr_peak_nits, 400, 1600));
-    p.hdr_paper_white = static_cast<float>(std::clamp(hdr_paper_white, 80, 400));
+    p.hdr_peak_nits = static_cast<float>(psx::hdr::peak_setting(hdr_peak_nits));        // 0 = Auto
+    p.hdr_paper_white = static_cast<float>(psx::hdr::paper_setting(hdr_paper_white));  // 0 = Auto
     p.fmv_upscale = std::clamp(fmv_upscale, 0, 3);
     p.fmv_deblock = std::clamp(fmv_deblock, 0, 100) / 100.0f;
     p.fmv_sharpness = std::clamp(fmv_sharpness, 0, 100) / 100.0f;

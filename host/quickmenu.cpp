@@ -18,6 +18,15 @@ const char *game_display_title(ConsoleProfile prof = ConsoleProfile::ps2) {
     return nocturne::active_ps2_game_title();
 }
 
+// Koudelka HDR Peak / Paper White value text: "Auto (320 nits)" while HDR output is on and has resolved Auto,
+// plain "Auto" otherwise, or the chosen number of nits.
+std::string hdr_level_value(int setting, int used_nits) {
+    if (setting > 0) return std::to_string(setting) + " nits";
+    std::string s = nocturne::i18n::tr("qm.graphics.hdr_level_auto", "Auto");
+    if (used_nits > 0) s += " (" + std::to_string(used_nits) + " nits)";
+    return s;
+}
+
 // Main Hub (13 items across Koudelka, Shadow Hearts 1, Covenant, and From the New World)
 constexpr int kMainEntries = 13;
 constexpr Command kMainCmds[kMainEntries] = {
@@ -605,7 +614,7 @@ SettingRowInfo describe_setting_row(SettingsTab tab, int i, const Values &v, boo
                         ? nocturne::i18n::tr("qm.graphics.fmv_standard", "Standard (Deblock + Upscale)")
                         : nocturne::i18n::tr("qm.common.off", "Off")));
             r.help = nocturne::i18n::tr("launcher.settings.fmv_upscale_tip",
-                "Real-time GPU video enhancer for built-in FMVs: 8x8 macroblock deblocking + edge-directed upscale + adaptive detail sharpening (Off by default).");
+                "Real-time GPU video enhancer for built-in FMVs: 8x8 macroblock deblocking + edge-directed upscale + adaptive detail sharpening (Off by default). When Off, AMD FSR (if on) still upscales FMVs with the rest of the screen.");
             return r;
         case Command::fmv_deblock:
             r.label = "[BETA] " + nocturne::i18n::tr("launcher.settings.fmv_deblock", "FMV Deblock Strength");
@@ -998,7 +1007,7 @@ SettingRowInfo describe_setting_row(SettingsTab tab, int i, const Values &v, boo
             r.label = "Visual Preset";
             r.kind = WidgetKind::selector;
             r.value = kPres[std::clamp(v.ps1_visual_preset, 0, 4)];
-            r.help = "Curated gothic lighting and tone presets tailored for Nemeton Monastery.";
+            r.help = nocturne::i18n::tr("qm.ps1.visual_preset_help", "Curated gothic lighting and tone presets tailored for Nemeton Monastery.");
             return r;
         }
         case Command::ps1_hdr_mode: {
@@ -1012,22 +1021,31 @@ SettingRowInfo describe_setting_row(SettingsTab tab, int i, const Values &v, boo
             else r.value = v.ps1_hdr_active
                 ? nocturne::i18n::tr("qm.graphics.hdr_on_active", "On (scRGB HDR Active)")
                 : nocturne::i18n::tr("qm.graphics.hdr_on_fallback", "On (SDR Fallback)");
-            r.help = "[BETA] Direct3D 11 16-bit scRGB HDR output for HDR-enabled Windows displays.";
+            r.help = nocturne::i18n::tr("qm.graphics.hdr_mode_help", "[BETA] Direct3D 11 16-bit scRGB HDR output for HDR-enabled Windows displays.");
             return r;
         }
         case Command::ps1_hdr_peak:
             r.label = "[BETA] " + nocturne::i18n::tr("qm.graphics.hdr_peak", "HDR Peak Brightness");
             r.kind = WidgetKind::slider;
-            r.slider_ratio = std::clamp(static_cast<float>(v.ps1_hdr_peak_nits - 400) / 1200.0f, 0.0f, 1.0f);
-            r.value = std::to_string(std::clamp(v.ps1_hdr_peak_nits, 400, 1600)) + " nits";
-            r.help = "[BETA] Peak highlight luminance target for HDR candlelight and spell glows (400-1600 nits).";
+            // Auto sits at the left end of the slider, below 200 nits.
+            r.slider_ratio = v.ps1_hdr_peak_nits <= 0
+                ? 0.0f
+                : std::clamp(static_cast<float>(v.ps1_hdr_peak_nits - 150) / 1450.0f, 0.0f, 1.0f);
+            r.value = hdr_level_value(v.ps1_hdr_peak_nits, v.ps1_hdr_peak_used);
+            r.help = nocturne::i18n::tr("qm.graphics.hdr_peak_help",
+                                        "[BETA] Brightest highlights (candlelight, spells). Auto uses the peak your "
+                                        "display reports, or pick 200-1600 nits.");
             return r;
         case Command::ps1_hdr_paper:
             r.label = "[BETA] " + nocturne::i18n::tr("qm.graphics.hdr_paper_white", "HDR Paper White (UI)");
             r.kind = WidgetKind::slider;
-            r.slider_ratio = std::clamp(static_cast<float>(v.ps1_hdr_paper_white - 80) / 320.0f, 0.0f, 1.0f);
-            r.value = std::to_string(std::clamp(v.ps1_hdr_paper_white, 80, 400)) + " nits";
-            r.help = "[BETA] Reference diffuse white luminance for menus, dialogue, and HUD in HDR mode (80-400 nits).";
+            r.slider_ratio = v.ps1_hdr_paper_white <= 0
+                ? 0.0f
+                : std::clamp(static_cast<float>(v.ps1_hdr_paper_white - 60) / 340.0f, 0.0f, 1.0f);
+            r.value = hdr_level_value(v.ps1_hdr_paper_white, v.ps1_hdr_paper_used);
+            r.help = nocturne::i18n::tr("qm.graphics.hdr_paper_white_help",
+                                        "[BETA] Brightness of menus, dialogue and the HUD. Auto matches Windows' SDR "
+                                        "content brightness setting, or pick 80-400 nits.");
             return r;
         default:
             return r;

@@ -1767,11 +1767,17 @@ debug_hud::Snapshot build_ps2_debug_hud_snapshot(int win_w, int win_h) {
             frame_lat = ps2::gs::gpu::active_frame_latency();
         }
 #endif
-        const char *bneck = "PACED (60 Hz)";
+        std::string bneck = "PACED (60 Hz)";
         debug_hud::Tone bneck_tone = debug_hud::Tone::Good;
+        // Same test as pace(): Power-Save holds an unfocused window at 15 FPS (turbo still overrides it).
+        const bool psave_throttled = g_power_save.load(std::memory_order_relaxed) && !g_coop.active() &&
+                                     !g_win_focused.load(std::memory_order_relaxed);
         if (turbo_now) {
             bneck = "TURBO";
             bneck_tone = debug_hud::Tone::Accent;
+        } else if (psave_throttled) {
+            bneck = nocturne::i18n::tr("hud.perf.power_save_unfocused", "POWER-SAVE: 15 FPS (window not focused)");
+            bneck_tone = debug_hud::Tone::Warn;
         } else if (g_dbg_gpu_pct > 88.0 || sub_ms > 12.0) {
             bneck = "GPU-BOUND";
             bneck_tone = (cur_fps < 50.0) ? debug_hud::Tone::Bad : debug_hud::Tone::Warn;
@@ -1822,8 +1828,9 @@ debug_hud::Snapshot build_ps2_debug_hud_snapshot(int win_w, int win_h) {
             if (eff_fmv_core == 3) upscaler_tag = "FMV-2Pass db" + std::to_string(g_fmv_deblock) + "/sh" + std::to_string(g_fmv_sharpness);
             else if (eff_fmv_core == 2) upscaler_tag = "FMV-Strong db" + std::to_string(g_fmv_deblock) + "/sh" + std::to_string(g_fmv_sharpness);
             else if (eff_fmv_core == 1) upscaler_tag = "FMV-Std db" + std::to_string(g_fmv_deblock) + "/sh" + std::to_string(g_fmv_sharpness);
-            else if (g_fsr_upscale == 2) upscaler_tag = "FSR-Ultra";
-            else if (g_fsr_upscale == 1) upscaler_tag = "FSR-Qual";
+            // FSR is not an FMV setting: it upscales the whole screen, FMVs included, whenever the FMV Enhancer is off.
+            else if (g_fsr_upscale == 2) upscaler_tag = nocturne::i18n::tr("hud.video.fsr_ultra_screen", "FSR-Ultra, whole screen");
+            else if (g_fsr_upscale == 1) upscaler_tag = nocturne::i18n::tr("hud.video.fsr_quality_screen", "FSR-Qual, whole screen");
             if (eff_fmv_core > 0 && g_fmv_split_pos > 0) {
                 upscaler_tag += "+SPLIT " + std::to_string(std::clamp(g_fmv_split_pos, 5, 95)) + "%";
             }

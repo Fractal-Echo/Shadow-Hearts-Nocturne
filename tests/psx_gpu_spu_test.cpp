@@ -1,4 +1,5 @@
 #include "psx/gpu.hpp"
+#include "psx/hdr_levels.hpp"
 #include "psx/hdr_swap_policy.hpp"
 #include "psx/mdec.hpp"
 #include "psx/pgxp.hpp"
@@ -569,12 +570,49 @@ void test_hdr_swap_policy() {
     check_eq("Low-latency change rebuilds", needs_recreate(false, false, true) ? 1u : 0u, 1u);
 }
 
+void test_hdr_levels() {
+    namespace H = psx::hdr;
+    auto u = [](int v) { return static_cast<std::uint32_t>(v); };
+    auto n = [](float v) { return static_cast<std::uint32_t>(v + 0.5f); };
+    // keys.ini values: "auto" (atoi 0) and anything <= 0 are Auto; numbers clamp to the manual range.
+    check_eq("HDR peak 0 is Auto", u(H::peak_setting(0)), 0u);
+    check_eq("HDR peak negative is Auto", u(H::peak_setting(-5)), 0u);
+    check_eq("HDR peak 100 clamps to 200", u(H::peak_setting(100)), 200u);
+    check_eq("HDR peak 800 kept", u(H::peak_setting(800)), 800u);
+    check_eq("HDR peak 5000 clamps to 1600", u(H::peak_setting(5000)), 1600u);
+    check_eq("HDR paper 0 is Auto", u(H::paper_setting(0)), 0u);
+    check_eq("HDR paper 40 clamps to 80", u(H::paper_setting(40)), 80u);
+    check_eq("HDR paper 999 clamps to 400", u(H::paper_setting(999)), 400u);
+    check_eq("HDR Auto writes \"auto\"", H::setting_text(0) == "auto" ? 1u : 0u, 1u);
+    check_eq("HDR 240 writes \"240\"", H::setting_text(240) == "240" ? 1u : 0u, 1u);
+    // Slider steps: Auto sits left of the minimum, the ends do not wrap.
+    check_eq("HDR peak Auto right -> 200", u(H::step_peak(0, +1)), 200u);
+    check_eq("HDR peak 200 left -> Auto", u(H::step_peak(200, -1)), 0u);
+    check_eq("HDR peak Auto left stays Auto", u(H::step_peak(0, -1)), 0u);
+    check_eq("HDR peak 800 right -> 850", u(H::step_peak(800, +1)), 850u);
+    check_eq("HDR peak 1600 right stays 1600", u(H::step_peak(1600, +1)), 1600u);
+    check_eq("HDR paper Auto right -> 80", u(H::step_paper(0, +1)), 80u);
+    check_eq("HDR paper 80 left -> Auto", u(H::step_paper(80, -1)), 0u);
+    check_eq("HDR paper 400 right stays 400", u(H::step_paper(400, +1)), 400u);
+    check_eq("HDR paper 200 left -> 180", u(H::step_paper(200, -1)), 180u);
+    // Auto resolves from the display (peak) and the Windows SDR content brightness (paper white).
+    check_eq("HDR Auto peak follows the display (320)", n(H::resolve_peak(0.0f, 320.0f)), 320u);
+    check_eq("HDR Auto peak, unknown display -> 800", n(H::resolve_peak(0.0f, 0.0f)), 800u);
+    check_eq("HDR Auto peak, nonsense display -> 800", n(H::resolve_peak(0.0f, 50000.0f)), 800u);
+    check_eq("HDR manual peak ignores the display", n(H::resolve_peak(1000.0f, 320.0f)), 1000u);
+    check_eq("HDR Auto paper follows Windows (240)", n(H::resolve_paper(0.0f, 240.0f)), 240u);
+    check_eq("HDR Auto paper at Windows base (80)", n(H::resolve_paper(0.0f, 80.0f)), 80u);
+    check_eq("HDR Auto paper, unknown -> 200", n(H::resolve_paper(0.0f, 0.0f)), 200u);
+    check_eq("HDR manual paper ignores Windows", n(H::resolve_paper(160.0f, 240.0f)), 160u);
+}
+
 int main() {
     test_gpu_vram_primitives_and_scaling();
     test_mdec_decode();
     test_spu_voice_and_savestate();
     test_pgxp_and_d3d11_hw_renderer();
     test_hdr_swap_policy();
+    test_hdr_levels();
 
     if (g_failures != 0) {
         std::fprintf(stderr, "nfg_psxgpuspu_test FAILED (%d failure(s))\n", g_failures);

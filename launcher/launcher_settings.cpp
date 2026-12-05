@@ -1,5 +1,6 @@
 #include "launcher_internal.hpp"
 #include "../host/build_stamp.hpp"
+#include "../nfg_psxruntime/include/psx/hdr_levels.hpp"
 
 #include <cstdio>
 
@@ -400,7 +401,7 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                                    });
                 register_tooltip(D2D1::RectF(rx + 6, cy, rx + cw - 6, cy + 50.0f),
                                  nocturne::i18n::tr("launcher.settings.fmv_upscale_tip",
-                                                    "Real-time GPU video enhancer for built-in FMVs: 8x8 macroblock deblocking + edge-directed upscale + adaptive detail sharpening (Off by default)."));
+                                                    "Real-time GPU video enhancer for built-in FMVs: 8x8 macroblock deblocking + edge-directed upscale + adaptive detail sharpening (Off by default). When Off, AMD FSR (if on) still upscales FMVs with the rest of the screen."));
                 if (state_.settings.fmv_upscale > 0) {
                     cy += 56.0f;
                     draw_slider_row(rt, "set_fmv_deblock", rx + 6, cy, cw - 12,
@@ -441,29 +442,48 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                                  nocturne::i18n::tr("launcher.settings.hdr_mode_tip",
                                                     "Native 16-bit linear scRGB HDR on Windows HDR displays. Off: SDR. Auto: engages automatically on HDR monitors. On: requests scRGB with safe SDR fallback."));
                 cy += 56.0f;
-                draw_slider_row(rt, "set_kdl_hdr_peak", rx + 6, cy, cw - 12,
-                                "[BETA] " + nocturne::i18n::tr("launcher.settings.hdr_peak", "HDR Peak Brightness"),
-                                std::to_string(std::clamp(state_.settings.hdr_peak_nits, 400, 1600)) + " nits",
-                                static_cast<float>(std::clamp(state_.settings.hdr_peak_nits, 400, 1600) - 400) / 1200.0f, pal,
-                                [this](float t) {
-                                    state_.settings.hdr_peak_nits = std::clamp(400 + static_cast<int>(t * 24.0f + 0.5f) * 50, 400, 1600);
-                                    persist_settings();
-                                });
+                {
+                    // Auto sits at the left end, below the lowest manual value (psx/hdr_levels.hpp).
+                    namespace H = psx::hdr;
+                    const int v = H::peak_setting(state_.settings.hdr_peak_nits);
+                    static constexpr int kSlots = (H::kPeakMax - H::kPeakMin) / H::kPeakStep + 1;  // manual values
+                    const int slot = v == H::kAuto ? 0 : (v - H::kPeakMin) / H::kPeakStep + 1;
+                    draw_slider_row(rt, "set_kdl_hdr_peak", rx + 6, cy, cw - 12,
+                                    "[BETA] " + nocturne::i18n::tr("launcher.settings.hdr_peak", "HDR Peak Brightness"),
+                                    v == H::kAuto ? nocturne::i18n::tr("launcher.settings.hdr_auto", "Auto")
+                                                  : std::to_string(v) + " nits",
+                                    static_cast<float>(slot) / static_cast<float>(kSlots), pal,
+                                    [this](float t) {
+                                        const int s = std::clamp(static_cast<int>(t * kSlots + 0.5f), 0, kSlots);
+                                        state_.settings.hdr_peak_nits =
+                                            s == 0 ? H::kAuto : H::kPeakMin + (s - 1) * H::kPeakStep;
+                                        persist_settings();
+                                    });
+                }
                 register_tooltip(D2D1::RectF(rx + 6, cy, rx + cw - 6, cy + 44.0f),
                                  nocturne::i18n::tr("launcher.settings.hdr_peak_tip",
-                                                    "Maximum highlight luminance (400-1600 nits) for candlelight, spells, and HDR Bloom."));
+                                                    "Brightest highlights (candlelight, spells, HDR Bloom). Auto uses the peak your display reports to Windows. Or pick 200-1600 nits by hand."));
                 cy += 48.0f;
-                draw_slider_row(rt, "set_kdl_hdr_pw", rx + 6, cy, cw - 12,
-                                "[BETA] " + nocturne::i18n::tr("launcher.settings.hdr_paper_white", "HDR Paper White (UI)"),
-                                std::to_string(std::clamp(state_.settings.hdr_paper_white, 80, 400)) + " nits",
-                                static_cast<float>(std::clamp(state_.settings.hdr_paper_white, 80, 400) - 80) / 320.0f, pal,
-                                [this](float t) {
-                                    state_.settings.hdr_paper_white = std::clamp(80 + static_cast<int>(t * 16.0f + 0.5f) * 20, 80, 400);
-                                    persist_settings();
-                                });
+                {
+                    namespace H = psx::hdr;
+                    const int v = H::paper_setting(state_.settings.hdr_paper_white);
+                    static constexpr int kSlots = (H::kPaperMax - H::kPaperMin) / H::kPaperStep + 1;
+                    const int slot = v == H::kAuto ? 0 : (v - H::kPaperMin) / H::kPaperStep + 1;
+                    draw_slider_row(rt, "set_kdl_hdr_pw", rx + 6, cy, cw - 12,
+                                    "[BETA] " + nocturne::i18n::tr("launcher.settings.hdr_paper_white", "HDR Paper White (UI)"),
+                                    v == H::kAuto ? nocturne::i18n::tr("launcher.settings.hdr_auto", "Auto")
+                                                  : std::to_string(v) + " nits",
+                                    static_cast<float>(slot) / static_cast<float>(kSlots), pal,
+                                    [this](float t) {
+                                        const int s = std::clamp(static_cast<int>(t * kSlots + 0.5f), 0, kSlots);
+                                        state_.settings.hdr_paper_white =
+                                            s == 0 ? H::kAuto : H::kPaperMin + (s - 1) * H::kPaperStep;
+                                        persist_settings();
+                                    });
+                }
                 register_tooltip(D2D1::RectF(rx + 6, cy, rx + cw - 6, cy + 44.0f),
                                  nocturne::i18n::tr("launcher.settings.hdr_paper_white_tip",
-                                                    "Reference brightness (80-400 nits) for normal midtones and the F1/F10 UI overlay."));
+                                                    "Brightness of normal midtones and the F1/F10 menus. Auto matches the Windows SDR content brightness slider. Or pick 80-400 nits by hand."));
             }
         } else {
             draw_segmented_row(rt, "set_hud_anchor", rx + 6, cy, cw - 12,
@@ -523,7 +543,7 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                                    });
                 register_tooltip(D2D1::RectF(rx + 6, cy, rx + cw - 6, cy + 50.0f),
                                  nocturne::i18n::tr("launcher.settings.fmv_upscale_tip",
-                                                    "Real-time GPU video enhancer for built-in FMVs: 8x8 macroblock deblocking + edge-directed upscale + adaptive detail sharpening (Off by default)."));
+                                                    "Real-time GPU video enhancer for built-in FMVs: 8x8 macroblock deblocking + edge-directed upscale + adaptive detail sharpening (Off by default). When Off, AMD FSR (if on) still upscales FMVs with the rest of the screen."));
                 cy += 56.0f;
                 if (state_.settings.fmv_upscale > 0) {
                     draw_slider_row(rt, "set_fmv_deblock", rx + 6, cy, cw - 12,

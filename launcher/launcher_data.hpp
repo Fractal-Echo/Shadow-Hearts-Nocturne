@@ -133,8 +133,8 @@ struct Settings {
     std::string present_mode = "Mailbox";  // "Mailbox", "Fifo", "Immediate"
     bool psx_vsync = false;         // Koudelka D3D11 VSync (vsync = on/off)
     int hdr_mode = 0;               // Koudelka scRGB HDR: 0=off, 1=auto, 2=on
-    int hdr_peak_nits = 800;        // 400..1600 nits
-    int hdr_paper_white = 200;      // 80..400 nits
+    int hdr_peak_nits = 0;          // 0 = Auto, else 200..1600 nits (psx/hdr_levels.hpp)
+    int hdr_paper_white = 0;        // 0 = Auto, else 80..400 nits
     int fmv_upscale = 0;            // Real-time GPU FMV Enhancer: 0=off, 1=standard, 2=strong, 3=cinema (2-pass deblock)
     int fmv_deblock = 50;           // 0..100% FMV 8x8 macroblock deblocking strength (default 50%)
     int fmv_sharpness = 50;         // 0..100% FMV edge detail sharpening strength (default 50%)

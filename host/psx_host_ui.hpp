@@ -3,6 +3,7 @@
 // NFG PS1 Host UI, Save-State Thumbnails, Debug HUD & Input Helpers (extracted from host/psx_main.cpp)
 
 #include "psx/gpu.hpp"
+#include "psx/hdr_levels.hpp"
 #include "psx/mdec.hpp"
 #include "psx/spu.hpp"
 #include "psx/system.hpp"
@@ -86,8 +87,8 @@ struct PsxVideoExtras {
     bool kdl_pad_modern = false;  // [BETA] Swaps Circle/Cross (Circle=Action, Cross=Cancel)
     bool vsync = false;   // false = DXGI ALLOW_TEARING unlocked FPS (safe on 30Hz TVs)
     int hdr_mode = 0;     // 0=Off, 1=Auto (Windows HDR), 2=On (scRGB R16G16B16A16F)
-    int hdr_peak_nits = 800;    // 400..1600 peak luminance in nits
-    int hdr_paper_white = 200;  // 80..400 paper-white / UI brightness in nits
+    int hdr_peak_nits = psx::hdr::kAuto;    // 0 = Auto (display peak), else 200..1600 nits (psx/hdr_levels.hpp)
+    int hdr_paper_white = psx::hdr::kAuto;  // 0 = Auto (Windows SDR brightness), else 80..400 nits
     int fmv_upscale = 0;        // 0=Off, 1=Standard, 2=Strong, 3=Cinema (2-Pass Deblock)
     int fmv_deblock = 50;       // 0..100 MDEC 8x8 macroblock deblock strength
     int fmv_sharpness = 50;     // 0..100 clamped zero-halo RCAS edge sharpening
@@ -134,8 +135,8 @@ inline void parse_psx_video_extras(const std::string &text, const keymap::Config
     vex.kdl_cpu_clock = 0;
     vex.vsync = false;
     vex.hdr_mode = 0;
-    vex.hdr_peak_nits = 800;
-    vex.hdr_paper_white = 200;
+    vex.hdr_peak_nits = psx::hdr::kAuto;
+    vex.hdr_paper_white = psx::hdr::kAuto;
     vex.fmv_upscale = 0;
     vex.fmv_deblock = 50;
     vex.fmv_sharpness = 50;
@@ -182,9 +183,9 @@ inline void parse_psx_video_extras(const std::string &text, const keymap::Config
             else if (v == "on" || v == "2" || v == "true") vex.hdr_mode = 2;
             else vex.hdr_mode = 0;
         } else if (k == "hdr_peak_nits") {
-            vex.hdr_peak_nits = std::clamp(std::atoi(v.c_str()), 400, 1600);
+            vex.hdr_peak_nits = psx::hdr::peak_setting(std::atoi(v.c_str()));  // "auto" reads as 0
         } else if (k == "hdr_paper_white") {
-            vex.hdr_paper_white = std::clamp(std::atoi(v.c_str()), 80, 400);
+            vex.hdr_paper_white = psx::hdr::paper_setting(std::atoi(v.c_str()));
         } else if (k == "fmv_upscale") {
             if (v == "standard" || v == "1" || v == "on" || v == "true") vex.fmv_upscale = 1;
             else if (v == "strong" || v == "2" || v == "high") vex.fmv_upscale = 2;
