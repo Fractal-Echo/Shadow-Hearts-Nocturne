@@ -18,7 +18,7 @@ This document tracks **verified, real-world playthrough progress** for all four 
 
 | Milestone | Status | Notes / Known Issues |
 |---|---|---|
-| Boot, Title Screen, New Game, Intro FMV | `[ ]` | Needs clean logged verification pass on current `nightly` |
+| Boot, Title Screen, New Game, Intro FMV | `[~]` | Maintainer playtests reached the first battle. Needs a logged Beta OFF pass for `[x]`. Known issue (reported, under investigation): small see-through spots on Koudelka's face when she turns sideways. |
 | Disc 1 — Nemeton Monastery Opening → First Boss & Save Room | `[ ]` | |
 | Disc 1 → Disc 2 Auto Disc Swap | `[ ]` | |
 | Disc 2 — Mid-Game Exploration, Battles, FMVs | `[ ]` | |
@@ -36,7 +36,7 @@ This document tracks **verified, real-world playthrough progress** for all four 
 
 | Milestone | Status | Notes / Known Issues |
 |---|---|---|
-| Boot, Title Screen, Intro FMV, Train Opening | `[ ]` | |
+| Boot, Title Screen, Intro FMV, Train Opening | `[~]` | Maintainer playtests reached the first battle. Needs a logged Beta OFF pass for `[x]`. |
 | Asia Arc — Zhaoyang Village → Shanghai → Dalian → Kowloon | `[ ]` | Verify 2D field alignment & Judgment Ring timing |
 | Europe Arc — Rouen → Bistritz → Prague → London → Nemeton | `[ ]` | |
 | Neameto — Final Bosses, Good/Bad Endings, Credits | `[ ]` | |
@@ -50,7 +50,7 @@ This document tracks **verified, real-world playthrough progress** for all four 
 
 | Milestone | Status | Notes / Known Issues |
 |---|---|---|
-| Boot, Title Screen, Intro FMV, Domremy Opening | `[ ]` | |
+| Boot, Title Screen, Intro FMV, Domremy Opening | `[~]` | Maintainer playtests reached the first battle. Needs a logged Beta OFF pass for `[x]`. |
 | Disc 1 — Europe Arc (Paris, Wales, St. Petersburg, Florence, etc.) | `[ ]` | Verify dynamic `MWo3` overlays & Judgment Ring |
 | Disc 1 → Disc 2 Auto Disc Swap | `[ ]` | |
 | Disc 2 — Japan Arc (Yokohama, Inugami, Foreigners' Cemetery, etc.) | `[ ]` | |
@@ -66,7 +66,7 @@ This document tracks **verified, real-world playthrough progress** for all four 
 
 | Milestone | Status | Notes / Known Issues |
 |---|---|---|
-| Boot, Title Screen, Intro FMV, New York Opening | `[ ]` | |
+| Boot, Title Screen, Intro FMV, New York Opening | `[~]` | Maintainer playtests reached the first battle. Needs a logged Beta OFF pass for `[x]`. |
 | Early Arc — Arkham, Chicago, Roswell, Grand Canyon | `[ ]` | Verify dynamic `.CPX` overlays & Stock/Double mechanics |
 | Mid Arc — Las Vegas, Rio, Machu Picchu, Chichen Itza | `[ ]` | |
 | Late Arc — Gate, Final Bosses, Ending FMV & Credits | `[ ]` | |
