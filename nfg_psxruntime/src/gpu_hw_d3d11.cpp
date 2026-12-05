@@ -1,4 +1,5 @@
 #include "psx/gpu_hw.hpp"
+#include "psx/hdr_swap_policy.hpp"
 #include "psx/gpu.hpp"
 
 #include <algorithm>
@@ -874,7 +875,8 @@ struct GpuHwBackend::Impl {
     bool hdr_active = false;
     bool hdr_display_supported = false;
     float hdr_display_max_nits = 800.0f;
-    int last_hdr_mode_req = 0;
+    psx::hdr::SwapState hdr_swap;                     // psx/hdr_swap_policy.hpp
+    ComPtr<IDXGIFactory2> display_factory;  // made anew when the display setup changes (IsCurrent)
     HMONITOR last_hdr_monitor = nullptr;
     HANDLE frame_latency_waitable = nullptr;
     bool waitable_active = false;
@@ -1806,7 +1808,8 @@ bool create_swapchain_for_mode(ID3D11Device *device, ID3D11DeviceContext *ctx, H
                                ComPtr<IDXGISwapChain1> &io_sc, ComPtr<ID3D11RenderTargetView> &io_rtv,
                                int &io_w, int &io_h, bool &out_tearing, UINT &out_flags, bool &out_hdr_active,
                                bool &out_hdr_supported, float &out_max_nits,
-                               HANDLE &io_waitable, bool &out_waitable_active) {
+                               HANDLE &io_waitable, bool &out_waitable_active,
+                               IDXGIFactory2 *probe_factory = nullptr) {
     if (!device || !ctx || !hwnd || win_w <= 0 || win_h <= 0) return false;
 
     ComPtr<IDXGIDevice> dxgi_dev;
@@ -1816,7 +1819,8 @@ bool create_swapchain_for_mode(ID3D11Device *device, ID3D11DeviceContext *ctx, H
     ComPtr<IDXGIFactory2> factory;
     if (FAILED(adapter->GetParent(__uuidof(IDXGIFactory2), &factory))) return false;
 
-    probe_monitor_hdr(factory.Get(), hwnd, out_hdr_supported, out_max_nits);
+    // The device's own factory keeps describing the displays as they were when it was made; probe with the current one.
+    probe_monitor_hdr(probe_factory ? probe_factory : factory.Get(), hwnd, out_hdr_supported, out_max_nits);
 
     BOOL tearing_supported = FALSE;
     ComPtr<IDXGIFactory5> factory5;
@@ -2045,7 +2049,7 @@ bool GpuHwBackend::init_swapchain(void *hwnd_ptr, int win_w, int win_h) {
     ubd.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
     if (FAILED(impl_->device->CreateBlendState(&ubd, &impl_->blend_ui_alpha))) return rollback_sc();
 
-    impl_->last_hdr_mode_req = 0;
+    impl_->hdr_swap = {};
     impl_->last_low_latency_req = false;
     impl_->last_hdr_monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
     return true;
@@ -2248,58 +2252,69 @@ bool present_composite_impl(ID3D11Device *dev, ID3D11DeviceContext *ctx,
     return true;
 }
 
+// A DXGI factory that describes the displays as they are now. After a display change (a monitor added or removed, or
+// Windows HDR turned on or off) an existing factory keeps answering with the old state, and IsCurrent() turns false; a
+// new one has to be made to see the change (Microsoft's D3D12HDR sample does the same). Returns true when the display
+// setup changed since the last call (not on the first creation).
+bool refresh_display_factory(ComPtr<IDXGIFactory2> &io_factory) {
+    if (io_factory && io_factory->IsCurrent()) return false;
+    ComPtr<IDXGIFactory2> fresh;
+    if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory2), reinterpret_cast<void **>(fresh.GetAddressOf())))) return false;
+    const bool changed = io_factory != nullptr;
+    io_factory = std::move(fresh);
+    return changed;
+}
+
 void sync_swapchain_hdr_mode(ID3D11Device *device, ID3D11DeviceContext *ctx, HWND hwnd,
                              const GpuHwBackend::PresentParams &p,
                              ComPtr<IDXGISwapChain1> &io_sc, ComPtr<ID3D11RenderTargetView> &io_rtv,
                              int &io_w, int &io_h, bool &io_tearing, UINT &io_flags,
                              bool &io_hdr_active, bool &io_hdr_supported, float &io_max_nits,
-                             int &io_last_req, HMONITOR &io_last_monitor,
+                             psx::hdr::SwapState &io_state, ComPtr<IDXGIFactory2> &io_display_factory,
+                             HMONITOR &io_last_monitor,
                              HANDLE &io_waitable, bool &io_waitable_active, bool &io_last_low_lat) {
     if (!device || !ctx || !hwnd) return;
     const int req = std::clamp(p.hdr_mode, 0, 2);
-    const bool mode_changed = (req != io_last_req);
     const bool want_waitable = p.low_latency && p.vsync;
     const bool low_lat_changed = (want_waitable != io_last_low_lat);
 
-    // Re-probe monitor HDR capability when mode changes or the window moves to a different monitor
-    // (avoids periodic DXGI adapter/output enumeration hitches on the render thread).
-    bool need_probe = mode_changed;
-    if (req >= 1) {
+    // Only watch the display while HDR is asked for (or still on): IsCurrent() is cheap, enumerating outputs is not,
+    // so outputs are only enumerated again when the setting, the monitor or the display setup changed.
+    bool monitor_changed = false;
+    bool display_changed = false;
+    if (req >= 1 || io_hdr_active) {
         HMONITOR cur_mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
         if (cur_mon != io_last_monitor) {
             io_last_monitor = cur_mon;
-            need_probe = true;
+            monitor_changed = true;
         }
+        display_changed = refresh_display_factory(io_display_factory);
     }
-    if (need_probe) {
+    if (psx::hdr::begin_present(io_state, req, monitor_changed, display_changed)) {
         io_last_monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
-        ComPtr<IDXGIDevice> dxgi_dev;
-        ComPtr<IDXGIAdapter> adapter;
-        ComPtr<IDXGIFactory2> factory;
-        if (SUCCEEDED(device->QueryInterface(__uuidof(IDXGIDevice), reinterpret_cast<void **>(dxgi_dev.GetAddressOf()))) &&
-            SUCCEEDED(dxgi_dev->GetAdapter(&adapter)) &&
-            SUCCEEDED(adapter->GetParent(__uuidof(IDXGIFactory2), &factory))) {
-            probe_monitor_hdr(factory.Get(), hwnd, io_hdr_supported, io_max_nits);
+        refresh_display_factory(io_display_factory);
+        if (io_display_factory) probe_monitor_hdr(io_display_factory.Get(), hwnd, io_hdr_supported, io_max_nits);
+        if (display_changed) {
+            std::fprintf(stderr, "[psx-gpu-hw] display setup changed: Windows HDR is %s on this monitor\n",
+                         io_hdr_supported ? "on" : "off");
         }
     }
 
     // Never activate FP16 scRGB output on an SDR display (even for req == 2 "On"): Windows DWM
     // accepts FP16 scRGB on SDR monitors and hard-clips Paper-White-scaled linear values > 1.0 to white.
-    const bool want_hdr = (req >= 1) && io_hdr_supported;
-    const bool hdr_needs_recreate = (want_hdr != io_hdr_active) && (mode_changed || req != 2 || io_hdr_active);
-    if (!hdr_needs_recreate && !low_lat_changed) {
-        io_last_req = req;
-        io_last_low_lat = want_waitable;
-        return;
-    }
-    io_last_req = req;
+    const bool want_hdr = psx::hdr::want_hdr(io_state, req, io_hdr_supported);
     io_last_low_lat = want_waitable;
+    if (!psx::hdr::needs_recreate(want_hdr, io_hdr_active, low_lat_changed)) return;
     const int target_w = (p.win_w > 0) ? p.win_w : std::max(io_w, 1);
     const int target_h = (p.win_h > 0) ? p.win_h : std::max(io_h, 1);
     create_swapchain_for_mode(device, ctx, hwnd, target_w, target_h, want_hdr, want_waitable,
                               io_sc, io_rtv, io_w, io_h, io_tearing, io_flags,
                               io_hdr_active, io_hdr_supported, io_max_nits,
-                              io_waitable, io_waitable_active);
+                              io_waitable, io_waitable_active, io_display_factory.Get());
+    psx::hdr::after_create(io_state, want_hdr, io_hdr_active);
+    if (want_hdr && !io_hdr_active) {
+        std::fprintf(stderr, "[psx-gpu-hw] HDR swapchain refused; staying in SDR until the HDR setting, the monitor or the display changes\n");
+    }
 }
 }  // namespace
 #endif
@@ -2315,7 +2330,7 @@ bool GpuHwBackend::present_direct(const std::uint16_t *vram_1x, const PresentPar
                             impl_->swapchain, impl_->bb_rtv, impl_->sc_w, impl_->sc_h,
                             impl_->allow_tearing, impl_->swap_flags, impl_->hdr_active,
                             impl_->hdr_display_supported, impl_->hdr_display_max_nits,
-                            impl_->last_hdr_mode_req, impl_->last_hdr_monitor,
+                            impl_->hdr_swap, impl_->display_factory, impl_->last_hdr_monitor,
                             impl_->frame_latency_waitable, impl_->waitable_active, impl_->last_low_latency_req);
     if (!swapchain_active()) return false;
     if (impl_->vram_dirty && vram_1x) impl_->sync_vram_texture(vram_1x);
@@ -2357,7 +2372,7 @@ bool GpuHwBackend::present_sw_direct(const std::uint32_t *rgba, int w, int h, co
                             impl_->swapchain, impl_->bb_rtv, impl_->sc_w, impl_->sc_h,
                             impl_->allow_tearing, impl_->swap_flags, impl_->hdr_active,
                             impl_->hdr_display_supported, impl_->hdr_display_max_nits,
-                            impl_->last_hdr_mode_req, impl_->last_hdr_monitor,
+                            impl_->hdr_swap, impl_->display_factory, impl_->last_hdr_monitor,
                             impl_->frame_latency_waitable, impl_->waitable_active, impl_->last_low_latency_req);
     if (!swapchain_active()) return false;
     ID3D11ShaderResourceView *srv = nullptr;

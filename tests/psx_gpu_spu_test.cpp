@@ -1,4 +1,5 @@
 #include "psx/gpu.hpp"
+#include "psx/hdr_swap_policy.hpp"
 #include "psx/mdec.hpp"
 #include "psx/pgxp.hpp"
 #include "psx/spu.hpp"
@@ -534,11 +535,46 @@ void test_pgxp_and_d3d11_hw_renderer() {
 
 }  // namespace
 
+void test_hdr_swap_policy() {
+    using namespace psx::hdr;
+    // Auto on an HDR display whose HDR swapchain gets refused: one attempt, then no rebuild every frame.
+    SwapState s;
+    check_eq("HDR first present on Auto probes", begin_present(s, 1, false, false) ? 1u : 0u, 1u);
+    bool want = want_hdr(s, 1, true);
+    check_eq("HDR wanted on an HDR display", want ? 1u : 0u, 1u);
+    check_eq("HDR first attempt rebuilds", needs_recreate(want, false, false) ? 1u : 0u, 1u);
+    after_create(s, want, false);  // refused, fell back to SDR
+    int rebuilds = 0;
+    for (int f = 0; f < 120; ++f) {
+        begin_present(s, 1, false, false);
+        if (needs_recreate(want_hdr(s, 1, true), false, false)) ++rebuilds;
+    }
+    check_eq("HDR refused: no rebuild on the next 120 frames", static_cast<std::uint32_t>(rebuilds), 0u);
+    // Something changes (Windows HDR toggled, another monitor, the setting): exactly one fresh attempt.
+    check_eq("HDR display change probes again", begin_present(s, 1, false, true) ? 1u : 0u, 1u);
+    check_eq("HDR display change allows one retry", needs_recreate(want_hdr(s, 1, true), false, false) ? 1u : 0u, 1u);
+    // HDR active, then Windows HDR turned off: the re-probe reports no HDR, so the swapchain goes back to SDR.
+    SwapState t;
+    begin_present(t, 2, false, false);
+    after_create(t, true, true);
+    check_eq("HDR steady state: no rebuild", needs_recreate(want_hdr(t, 2, true), true, false) ? 1u : 0u, 0u);
+    check_eq("HDR toggled off in Windows probes", begin_present(t, 2, false, true) ? 1u : 0u, 1u);
+    check_eq("HDR toggled off in Windows rebuilds to SDR", needs_recreate(want_hdr(t, 2, false), true, false) ? 1u : 0u, 1u);
+    // Off never wants HDR and does not probe on display changes.
+    SwapState u;
+    begin_present(u, 0, false, false);
+    check_eq("HDR Off ignores display changes", begin_present(u, 0, true, true) ? 1u : 0u, 0u);
+    check_eq("HDR Off never wants HDR", want_hdr(u, 0, true) ? 1u : 0u, 0u);
+    // A low-latency change alone still rebuilds (waitable swapchain flag).
+    check_eq("Low-latency change rebuilds", needs_recreate(false, false, true) ? 1u : 0u, 1u);
+}
+
 int main() {
     test_gpu_vram_primitives_and_scaling();
     test_mdec_decode();
     test_spu_voice_and_savestate();
     test_pgxp_and_d3d11_hw_renderer();
+    test_hdr_swap_policy();
 
     if (g_failures != 0) {
         std::fprintf(stderr, "nfg_psxgpuspu_test FAILED (%d failure(s))\n", g_failures);
