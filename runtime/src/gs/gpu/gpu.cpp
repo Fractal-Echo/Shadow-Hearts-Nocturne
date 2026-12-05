@@ -2481,8 +2481,9 @@ void flush_batch() {
                 }
             }
         }
-        const auto cls = nfg_hwgs::classify_batch(b.prims.data(), prims, b.setups.data(), setup_count, kSetupWords,
-                                                  any_overlap, setup_overlaps.data());
+        const auto cls = nfg_hwgs::limit_to_fb_width(nfg_hwgs::classify_batch(b.prims.data(), prims, b.setups.data(), setup_count, kSetupWords,
+                                                                               any_overlap, setup_overlaps.data()),
+                                                     b.fbw, b.maxx);
         nfg_hwgs::record_batch(cls, prims);
         const std::uint32_t cmd_pos = static_cast<std::uint32_t>(g_commands.size());
         if (cls.route != nfg_hwgs::Route::PainterFallback &&

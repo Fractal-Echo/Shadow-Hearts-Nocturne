@@ -274,6 +274,17 @@ int main() {
         check(slot(0x48u, /*abe=*/false) == 0u, "ABE off is slot 0 whatever the ALPHA word");
     }
 
+    // 8c. Shapes past fbw * 64 wrap into lower rows on the GS: the batch stays in software (StoreColor stops at that width).
+    {
+        const Classification hw{Route::HwSinglePass, FallbackReason::None};
+        check(limit_to_fb_width(hw, 2u, 127).route == Route::HwSinglePass, "x = 127 fits a 128-pixel buffer (fbw 2)");
+        const auto wide = limit_to_fb_width(hw, 2u, 128);
+        check(wide.route == Route::PainterFallback && wide.reason == FallbackReason::FbWidth, "x = 128 past fbw 2 falls back as fb_width");
+        check(limit_to_fb_width(hw, 0u, 63).route == Route::HwSinglePass, "fbw 0 counts as one page wide (64 pixels)");
+        const Classification blend{Route::PainterFallback, FallbackReason::Blend};
+        check(limit_to_fb_width(blend, 2u, 500).reason == FallbackReason::Blend, "an existing fallback keeps its own reason");
+    }
+
     // 9. Diagnostic Markdown serializer for in-game F1 Bug Snapshots
     {
         const std::string md = format_diagnostic_markdown();

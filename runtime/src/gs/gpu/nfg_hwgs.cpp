@@ -75,6 +75,7 @@ const char *reason_name(FallbackReason r) noexcept {
     case FallbackReason::SelfReadColor: return "self_read_color";
     case FallbackReason::ScanMask: return "scanmsk";
     case FallbackReason::AlphaFailZbOnly: return "afail_zb_only";
+    case FallbackReason::FbWidth: return "fb_width";
     }
     return "unknown";
 }
@@ -924,6 +925,12 @@ Classification classify_setup(const std::uint32_t *setup, std::uint32_t prim_kin
     return {Route::HwSinglePass, FallbackReason::None};
 }
 
+Classification limit_to_fb_width(const Classification &cls, std::uint32_t fbw, int maxx) noexcept {
+    if (cls.route == Route::PainterFallback) return cls;
+    if (maxx >= static_cast<int>(std::max<std::uint32_t>(fbw, 1u) * 64u)) return {Route::PainterFallback, FallbackReason::FbWidth};
+    return cls;
+}
+
 Classification classify_batch(const std::uint32_t *prims,
                               std::uint32_t prim_count,
                               const std::uint32_t *setups,
@@ -1555,6 +1562,7 @@ bool enqueue_batch(const Classification &cls,
                    std::uint32_t cmd_pos,
                    std::uint32_t zbp) {
     if (!active() || cls.route == Route::PainterFallback || !prims || !setups || prim_count == 0u || setup_count == 0u) return false;
+    if (limit_to_fb_width(cls, fbw, maxx).route == Route::PainterFallback) return false;  // gpu.cpp checks first; kept for other callers
     std::lock_guard<std::mutex> qlk(g_gpu.queue_mutex);
 
     std::uint32_t max_sc_x1 = 0u;

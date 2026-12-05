@@ -31,6 +31,7 @@ enum class FallbackReason : std::uint8_t {
     SelfReadColor,
     ScanMask,
     AlphaFailZbOnly,
+    FbWidth,  // a shape reaches past fbw * 64, where the GS wraps into lower rows (limit_to_fb_width)
 };
 
 struct Classification {
@@ -56,7 +57,7 @@ struct Stats {
     std::uint64_t shapes_hw_twopass = 0;
     std::uint64_t shapes_hw_color_only = 0;
     std::uint64_t shapes_fallback = 0;
-    std::uint64_t fallback_by_reason[9] = {};
+    std::uint64_t fallback_by_reason[10] = {};
     std::uint64_t vertices_packed = 0;
     std::uint64_t hw_draw_calls = 0;
     std::uint64_t hw_render_passes = 0;
@@ -82,6 +83,10 @@ Classification classify_setup(const std::uint32_t *setup, std::uint32_t prim_kin
 // 1 = (Cs-Cd)*C+Cd, 2 = Cs*C+Cd, 3 = Cd-Cs*C, 4 = Cd*(1-C), 5 = Cs*C. fs_main reads it from cfg0.w bits 16..18 and
 // does the GS's truncating product itself for slots 2, 3 and 5.
 std::uint32_t blend_mode_for(std::uint32_t flags, std::uint32_t w7) noexcept;
+
+// A batch the classifier sent to the card stays in software when a shape reaches x >= fbw * 64: there the GS address
+// wraps into pixels further down the buffer, which a card target cannot show, and StoreColor stops at that width.
+Classification limit_to_fb_width(const Classification &cls, std::uint32_t fbw, int maxx) noexcept;
 
 // Classifies an entire batch across every prim and every setup[40] in `setups[0..setup_count)`.
 Classification classify_batch(const std::uint32_t *prims,

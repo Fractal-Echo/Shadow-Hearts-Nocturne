@@ -37,6 +37,13 @@ fn hwgs_store_color(@builtin(global_invocation_id) gid : vec3<u32>) {
     let scale = max(sync_p.p0.w, 1u);
     let sx = gid.x / scale;
     let sy = gid.y / scale;
+    // The target texture can be wider than the frame buffer (it is sized for the scissor too). Past fbw * 64 the GS
+    // address of (x, y) is the same word as a pixel further down, so storing those texels made several threads write
+    // one word with different values and the GPU picked the winner: FTNW and Covenant came out different on every run.
+    // limit_to_fb_width keeps shapes that reach past that width in software, so nothing drawn here lives out there.
+    if (sx >= max(sync_p.p0.y, 1u) * 64u) {
+        return;
+    }
     let k = (gid.y % scale) * scale + (gid.x % scale);
     let w_idx = locate32_word(sync_p.p0.x, sync_p.p0.y, sx, sy) * scale * scale + k;
     let total = arrayLength(&vram);
