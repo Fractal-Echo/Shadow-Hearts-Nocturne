@@ -1171,6 +1171,15 @@
     "qm.main.restart": "Reiniciar juego",
     "qm.main.confirm_restart": "¿Confirmar reinicio?  Enter / Cruz",
     "qm.main.exit_all": "Salir de todo",
-    "qm.main.confirm_exit_all": "¿Cerrar todo?  Enter / Cruz"
+    "qm.main.confirm_exit_all": "¿Cerrar todo?  Enter / Cruz",
+    "qm.packs.tex_dump": "Volcar texturas (GPU)",
+    "qm.packs.tex_dump_count": "{0} PNG",
+    "qm.packs.tex_dump_help": "Guarda las texturas estáticas nuevas en dumps/textures/ para reescalarlas.",
+    "qm.toast.tex_dump_on": "Volcado de texturas activado: las nuevas van a dumps/textures/",
+    "qm.toast.tex_dump_off": "Volcado de texturas desactivado",
+    "launcher.mods.tex_dump": "Volcado de texturas de GPU en tiempo real",
+    "launcher.mods.tex_dump_sub": "Guarda texturas estáticas en dumps/textures/ ({0} PNG)",
+    "launcher.mods.tex_dump_on": "Volcado de texturas ACTIVADO (omite render targets y FMV)",
+    "launcher.mods.tex_dump_off": "Volcado de texturas DESACTIVADO"
   }
 }

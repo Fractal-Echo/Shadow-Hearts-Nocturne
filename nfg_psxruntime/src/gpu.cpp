@@ -1,6 +1,7 @@
 #include "psx/gpu.hpp"
 #include "psx/gpu_hw.hpp"
 #include "psx/pgxp.hpp"
+#include "psx/tex_dump.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -169,7 +170,13 @@ void Gpu::set_scale(int new_scale) {
     }
 }
 
+void Gpu::set_tex_dumper(texdump::Dumper *dumper) noexcept {
+    tex_dumper_ = dumper;
+    if (tex_dumper_) tex_dumper_->on_draw_area(clip_x1, clip_y1, clip_x2, clip_y2);
+}
+
 void Gpu::sync_hires_from_vram() {
+    if (tex_dumper_) tex_dumper_->on_vram_write(0, 0, kVramWidth, kVramHeight);
     if (is_hw_renderer_active()) {
         hw_->sync_full_vram(vram.data());
         return;
@@ -1200,6 +1207,7 @@ void Gpu::write_gp0_words(const std::uint32_t *words, std::uint32_t count) {
                 if (++xfer_cur_y_ >= xfer_h_) {
                     hw_->blit_vram_rect_to_rt(vram.data(), xfer_x_, xfer_y_, xfer_w_, xfer_h_);
                     ms_clut_cache_n_ = 0;
+                    if (tex_dumper_) tex_dumper_->on_vram_write(xfer_x_, xfer_y_, xfer_w_, xfer_h_);
                     phase_ = Phase::Command;
                     cmd_buf_.clear();
                     cmd_pgxp_.clear();
@@ -1242,6 +1250,7 @@ void Gpu::write_gp0(std::uint32_t word) {
                         hw_->blit_vram_rect_to_rt(vram.data(), xfer_x_, xfer_y_, xfer_w_, xfer_h_);
                     }
                     ms_clut_cache_n_ = 0;
+                    if (tex_dumper_) tex_dumper_->on_vram_write(xfer_x_, xfer_y_, xfer_w_, xfer_h_);
                     phase_ = Phase::Command;
                     cmd_buf_.clear();
                     cmd_pgxp_.clear();
@@ -1317,6 +1326,7 @@ void Gpu::execute_gp0_packet() {
         const int y0 = static_cast<int>((cmd_buf_[1] >> 16) & 0x1FFu);
         int w = static_cast<int>(((cmd_buf_[2] & 0x3FFu) + 0xFu) & ~0xFu);
         int h = static_cast<int>((cmd_buf_[2] >> 16) & 0x1FFu);
+        if (tex_dumper_) tex_dumper_->on_vram_write(x0, y0, w, h);
         if (is_hw_renderer_active()) {
             hw_->notify_vram_dirty(x0, y0, w, h);
             if (x0 + w <= kVramWidth) {
@@ -1463,6 +1473,15 @@ void Gpu::execute_gp0_packet() {
             }
         }
 
+        if (tex_dumper_ && textured) {
+            int umin = 255, umax = 0, vmin = 255, vmax = 0;
+            for (int i = 0; i < nverts; ++i) {
+                umin = std::min(umin, v[i].u); umax = std::max(umax, v[i].u);
+                vmin = std::min(vmin, v[i].v); vmax = std::max(vmax, v[i].v);
+            }
+            tex_dumper_->on_draw(vram.data(), texpage_x, texpage_y, tex_depth, clut_x, clut_y,
+                                 umin, umax, vmin, vmax, tex_window, /*ui_2d=*/false);
+        }
         draw_triangle(v[0], v[1], v[2], shaded, textured, semi_trans, raw_tex,
                       texpage_x, texpage_y, tex_depth, semi_mode, clut_x, clut_y);
         if (is_quad) {
@@ -1535,6 +1554,11 @@ void Gpu::execute_gp0_packet() {
         else if (size_mode == 2) { w = 8; h = 8; }
         else { w = 16; h = 16; }
 
+        if (tex_dumper_ && textured) {
+            tex_dumper_->on_draw(vram.data(), static_cast<int>((draw_mode & 0xFu) * 64u),
+                                 static_cast<int>(((draw_mode >> 4) & 1u) * 256u), static_cast<int>((draw_mode >> 7) & 3u),
+                                 clut_x, clut_y, v0.u, v0.u + w - 1, v0.v, v0.v + h - 1, tex_window, /*ui_2d=*/true);
+        }
         draw_rectangle(v0, w, h, textured, semi_trans, raw_tex, clut_x, clut_y);
         return;
     }
@@ -1548,6 +1572,7 @@ void Gpu::execute_gp0_packet() {
         int w = static_cast<int>(((cmd_buf_[3] - 1u) & 0x3FFu) + 1u);
         int h = static_cast<int>((((cmd_buf_[3] >> 16) - 1u) & 0x1FFu) + 1u);
         const std::uint16_t mask_or = force_set_mask ? 0x8000u : 0u;
+        if (tex_dumper_) tex_dumper_->on_vram_write(dx, dy, w, h);
 
         if (is_hw_renderer_active() &&
             hw_->copy_vram_rect(vram.data(), sx, sy, dx, dy, w, h, check_mask_before_draw, mask_or)) {
@@ -1625,10 +1650,12 @@ void Gpu::execute_gp0_packet() {
     case 0xE3u:
         clip_x1 = static_cast<int>(w0 & 0x3FFu);
         clip_y1 = static_cast<int>((w0 >> 10) & 0x1FFu);
+        if (tex_dumper_) tex_dumper_->on_draw_area(clip_x1, clip_y1, clip_x2, clip_y2);
         break;
     case 0xE4u:
         clip_x2 = static_cast<int>(w0 & 0x3FFu);
         clip_y2 = static_cast<int>((w0 >> 10) & 0x1FFu);
+        if (tex_dumper_) tex_dumper_->on_draw_area(clip_x1, clip_y1, clip_x2, clip_y2);
         break;
     case 0xE5u:
         offset_x = sign_extend11(w0 & 0x7FFu);

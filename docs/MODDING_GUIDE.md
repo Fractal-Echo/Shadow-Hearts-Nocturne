@@ -104,6 +104,23 @@ Mods load top-to-bottom according to `active_mods` in `games/<slug>/keys.ini` (e
 - **Top-priority mod wins** for overlapping `files/`, `textures/`, and `video/` overrides.
 - Use **Tab 6 (Conflicts & Dev Tools)** in Mod Studio or the in-game **`F10` Inspector** to inspect any overlapping files, textures, videos, or `.pnach` addresses.
 
+### Koudelka (PS1) Texture Dumping `[BETA]`
+Koudelka can dump its textures for upscaling. Loading them back in is not implemented yet. Turn it on with
+Experimental / Beta on, then **`F1` → Settings → `[BETA] HD Packs` → Dump Textures (GPU)** (or `tex_dump = on` in
+`games/koudelka/keys.ini`, or the Launcher's **Runtime GPU Texture Dumping** toggle). New textures go to
+`games/koudelka/dumps/textures/world_3d/` (first drawn on a 3D polygon) or `ui_2d/` (first drawn as a 2D sprite,
+which includes the 16x16 room-background tiles).
+
+- **Unit:** one 64x256 halfword VRAM block (a texture-page column) decoded with one CLUT: 4-bit = 256x256,
+  8-bit = 128x256, 15-bit = 64x256 RGBA. A block shared by several sub-textures is dumped once per CLUT, so
+  parts that belong to another CLUT come out in the wrong colors.
+- **Name:** `<tex_hash>_<clut_hash>_<w>x<h>.png`, the same shape as the PS2 dumps. `tex_hash` covers every
+  halfword of the block, `clut_hash` the 16 or 256 CLUT entries (`0000000000000000` for 15-bit).
+- **Sidecar:** `<same name>.json` with size, depth, VRAM origin, CLUT position and kind.
+- **Alpha:** texel `0x0000` (PS1 transparent) is alpha 0, everything else is alpha 255.
+
+Dumps come from your own disc. Keep them on your machine and never share or commit them.
+
 ---
 
 ## 3. Layer 3 — Sandboxed Lua 5.4.7 Runtime & Semantic RPG API

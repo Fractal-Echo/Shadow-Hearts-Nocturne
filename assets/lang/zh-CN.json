@@ -1171,6 +1171,15 @@
     "qm.main.restart": "重新开始游戏",
     "qm.main.confirm_restart": "确认重新开始？按 Enter / Cross 键确认",
     "qm.main.exit_all": "全部退出",
-    "qm.main.confirm_exit_all": "确认全部退出？按 Enter / Cross 键确认"
+    "qm.main.confirm_exit_all": "确认全部退出？按 Enter / Cross 键确认",
+    "qm.packs.tex_dump": "导出纹理 (GPU)",
+    "qm.packs.tex_dump_count": "{0} 个 PNG",
+    "qm.packs.tex_dump_help": "将新遇到的静态纹理保存到 dumps/textures/ 以便放大。",
+    "qm.toast.tex_dump_on": "纹理导出已开启：新纹理保存到 dumps/textures/",
+    "qm.toast.tex_dump_off": "纹理导出已关闭",
+    "launcher.mods.tex_dump": "运行时 GPU 纹理导出",
+    "launcher.mods.tex_dump_sub": "将静态纹理保存到 dumps/textures/（{0} 个 PNG）",
+    "launcher.mods.tex_dump_on": "纹理导出已开启（跳过渲染目标和 FMV）",
+    "launcher.mods.tex_dump_off": "纹理导出已关闭"
   }
 }
