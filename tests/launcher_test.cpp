@@ -6,6 +6,7 @@
 #include "nfg_card_packs.hpp"
 #include "psx_achievements.hpp"
 #include "ring_detect.hpp"
+#include "turbo_load.hpp"
 
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
@@ -1756,6 +1757,40 @@ void test_turbo_ring_pause() {
           "FMV always blocks fast-forward");
     check(!nocturne::ring::effective_turbo(true, true, false, false, false, true),
           "Co-op always blocks fast-forward");
+
+    // 2b. [BETA] Turbo Loads only fires on sustained loading (host/turbo_load.hpp), using read patterns measured in-game.
+    {
+        using nocturne::turbo_load::Detector;
+        // FTNW walking around: ~48 KB on one frame about once a second. Must never lift the cap.
+        Detector walk;
+        bool walk_fired = false;
+        for (int f = 0; f < 600; ++f) walk_fired |= walk.update(f % 54 == 0 ? 49152u : 0u);
+        check(!walk_fired, "Turbo Loads ignores FTNW's once-a-second gameplay streaming");
+        // Covenant/FTNW movie-style streaming: 50 KB on up to 4 frames in a row.
+        Detector stream;
+        bool stream_fired = false;
+        for (int rep = 0; rep < 20; ++rep) {
+            for (int f = 0; f < 4; ++f) stream_fired |= stream.update(51200u);
+            for (int f = 0; f < 12; ++f) stream_fired |= stream.update(0u);
+        }
+        check(!stream_fired, "Turbo Loads ignores short 4-frame streaming bursts");
+        // Covenant boot load: 26 frames at ~73 KB. Fires once sustained, holds 6 frames after, then stops.
+        Detector load;
+        int first_on = -1, last_on = -1;
+        for (int f = 0; f < 60; ++f) {
+            if (load.update(f < 26 ? 74752u : 0u)) {
+                if (first_on < 0) first_on = f;
+                last_on = f;
+            }
+        }
+        check(first_on >= 0 && first_on <= 7, "Turbo Loads fires within 8 frames of a sustained load");
+        check(last_on >= 26 && last_on <= 26 + 8 + 6, "Turbo Loads lets go within a few frames after the load ends");
+        // reset() forgets earlier reads, so an allowed-again frame cannot fire from old data.
+        Detector gated;
+        for (int f = 0; f < 7; ++f) gated.update(262144u);
+        gated.reset();
+        check(!gated.update(0u), "Turbo Loads reset() clears the window and the hold");
+    }
 
     // 3. Launcher keys.ini round-trip for turbo_ring_pause
     std::error_code ec;

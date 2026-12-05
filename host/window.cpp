@@ -16,6 +16,7 @@
 #include "mod_overlays.hpp"
 #include "ring_detect.hpp"
 #include "stick_map.hpp"
+#include "turbo_load.hpp"
 
 #include "ps2/disc.hpp"
 #include "ps2/memory.hpp"
@@ -5598,21 +5599,20 @@ void pace() {
     double target_hz = idle_unfocused ? 15.0 : base_hz;
 
     static std::uint64_t s_prev_disc_bytes = 0;
-    static int s_load_boost_frames = 0;
+    static nocturne::turbo_load::Detector s_load_detector;  // waits for sustained loading, not gameplay streaming
     const std::uint64_t cur_disc = ps2::disc::read_bytes_total();
     const std::uint64_t delta_disc = (cur_disc >= s_prev_disc_bytes) ? (cur_disc - s_prev_disc_bytes) : 0;
     s_prev_disc_bytes = cur_disc;
+    bool load_turbo = false;
     if (g_experimental_beta.load(std::memory_order_relaxed) &&
         g_turbo_loads.load(std::memory_order_relaxed) &&
         !g_coop.active() && !ps2::fmv_active() &&
         !g_ring_active.load(std::memory_order_relaxed) &&
         !g_menu.is_open() && !g_photo_mode && !idle_unfocused) {
-        if (delta_disc >= 16384u) s_load_boost_frames = 6;
-        else if (s_load_boost_frames > 0) --s_load_boost_frames;
+        load_turbo = s_load_detector.update(delta_disc);
     } else {
-        s_load_boost_frames = 0;
+        s_load_detector.reset();
     }
-    const bool load_turbo = (s_load_boost_frames > 0);
     g_load_turbo_active.store(load_turbo, std::memory_order_relaxed);
 
     const bool manual_turbo = turbo_active_now();
