@@ -13,47 +13,22 @@ endif()
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# Compile-time build stamp (branch + short commit SHA) embedded in Launcher & Engine binaries.
-# Can be explicitly passed via -DNOCTURNE_BUILD_BRANCH=... -DNOCTURNE_BUILD_COMMIT=... for ZIP-synced builds.
-set(NOCTURNE_BUILD_BRANCH "" CACHE STRING "Build branch/channel embedded into binaries")
-set(NOCTURNE_BUILD_COMMIT "" CACHE STRING "Build short commit SHA embedded into binaries")
-if(NOT NOCTURNE_BUILD_BRANCH OR NOT NOCTURNE_BUILD_COMMIT)
-    find_package(Git QUIET)
-    if(GIT_FOUND AND EXISTS "${CMAKE_SOURCE_DIR}/.git")
-        if(NOT NOCTURNE_BUILD_BRANCH)
-            execute_process(
-                COMMAND "${GIT_EXECUTABLE}" rev-parse --abbrev-ref HEAD
-                WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
-                OUTPUT_VARIABLE _nocturne_git_branch
-                OUTPUT_STRIP_TRAILING_WHITESPACE
-                ERROR_QUIET)
-            if(_nocturne_git_branch AND NOT _nocturne_git_branch STREQUAL "HEAD")
-                set(NOCTURNE_BUILD_BRANCH "${_nocturne_git_branch}")
-            endif()
-        endif()
-        if(NOT NOCTURNE_BUILD_COMMIT)
-            execute_process(
-                COMMAND "${GIT_EXECUTABLE}" rev-parse --short=7 HEAD
-                WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
-                OUTPUT_VARIABLE _nocturne_git_commit
-                OUTPUT_STRIP_TRAILING_WHITESPACE
-                ERROR_QUIET)
-            if(_nocturne_git_commit)
-                set(NOCTURNE_BUILD_COMMIT "${_nocturne_git_commit}")
-            endif()
-        endif()
-    endif()
-endif()
-if(NOT NOCTURNE_BUILD_BRANCH)
-    set(NOCTURNE_BUILD_BRANCH "unknown")
-endif()
-if(NOT NOCTURNE_BUILD_COMMIT)
-    set(NOCTURNE_BUILD_COMMIT "unknown")
-endif()
-add_compile_definitions(
-    NOCTURNE_BUILD_BRANCH="${NOCTURNE_BUILD_BRANCH}"
-    NOCTURNE_BUILD_COMMIT="${NOCTURNE_BUILD_COMMIT}"
-)
+# Build stamp (branch + short commit SHA) linked into every NFG program; host/build_stamp.hpp reads it.
+# cmake/nocturne_build_stamp.cmake writes it on every build, so the stamp follows the commit actually built instead of the
+# one the build folder was configured at. Pass -DNOCTURNE_BUILD_BRANCH=... -DNOCTURNE_BUILD_COMMIT=... for builds from a
+# ZIP without .git. The file goes into every executable at the end of this file.
+set(NOCTURNE_BUILD_BRANCH "" CACHE STRING "Build branch/channel embedded into binaries (empty: read from git at build time)")
+set(NOCTURNE_BUILD_COMMIT "" CACHE STRING "Build short commit SHA embedded into binaries (empty: read from git at build time)")
+find_package(Git QUIET)
+set(NOCTURNE_STAMP_CPP "${CMAKE_BINARY_DIR}/nocturne_stamp/nocturne_build_stamp.cpp")
+add_custom_target(nocturne_build_stamp ALL
+    COMMAND "${CMAKE_COMMAND}"
+            "-DOUT=${NOCTURNE_STAMP_CPP}" "-DSRC_DIR=${CMAKE_SOURCE_DIR}" "-DGIT=${GIT_EXECUTABLE}"
+            "-DBRANCH_OVERRIDE=${NOCTURNE_BUILD_BRANCH}" "-DCOMMIT_OVERRIDE=${NOCTURNE_BUILD_COMMIT}"
+            -P "${CMAKE_SOURCE_DIR}/cmake/nocturne_build_stamp.cmake"
+    BYPRODUCTS "${NOCTURNE_STAMP_CPP}"
+    COMMENT "Build stamp"
+    VERBATIM)
 
 if(IS_DIRECTORY "${CMAKE_SOURCE_DIR}/tests")
     set(NOCTURNE_HAS_TESTS ON)
@@ -1196,3 +1171,14 @@ if(NOT EMSCRIPTEN AND NOCTURNE_HAS_TESTS)
     endif()
 endif()
 
+
+# Link the build stamp (see nocturne_build_stamp above) into every executable. Libraries and game modules stay out:
+# game.dll must not change when only the commit does.
+get_property(_nocturne_all_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+foreach(_nocturne_t IN LISTS _nocturne_all_targets)
+    get_target_property(_nocturne_type ${_nocturne_t} TYPE)
+    if(_nocturne_type STREQUAL "EXECUTABLE")
+        target_sources(${_nocturne_t} PRIVATE "${NOCTURNE_STAMP_CPP}")
+        add_dependencies(${_nocturne_t} nocturne_build_stamp)
+    endif()
+endforeach()

@@ -14,13 +14,13 @@
 #include <string_view>
 #include <vector>
 
-#ifndef NOCTURNE_BUILD_BRANCH
-#define NOCTURNE_BUILD_BRANCH "unknown"
-#endif
-
-#ifndef NOCTURNE_BUILD_COMMIT
-#define NOCTURNE_BUILD_COMMIT "unknown"
-#endif
+// Written on every build by cmake/nocturne_build_stamp.cmake and linked into every NFG executable (CMakeLists.txt),
+// so the stamp is the commit that was built, not the one the build folder was configured at.
+extern "C" {
+extern const char nocturne_build_branch[];
+extern const char nocturne_build_commit[];
+extern const char nocturne_build_marker[];  // "NOCTURNE_BUILD_STAMP|branch=...|commit=...|END", found by probe_binary_file
+}
 
 namespace nocturne::build_stamp {
 
@@ -62,31 +62,25 @@ inline std::string short_sha(std::string_view sha) {
 }
 
 inline const char *current_branch_cstr() noexcept {
-    return NOCTURNE_BUILD_BRANCH;
+    return nocturne_build_branch;
 }
 
 inline const char *current_commit_cstr() noexcept {
-    return NOCTURNE_BUILD_COMMIT;
+    return nocturne_build_commit;
 }
 
 inline std::string current_branch() {
-    return std::string(NOCTURNE_BUILD_BRANCH);
+    return std::string(nocturne_build_branch);
 }
 
 inline std::string current_commit() {
-    return short_sha(NOCTURNE_BUILD_COMMIT);
+    return short_sha(nocturne_build_commit);
 }
 
-// Anchor a searchable ASCII stamp into the compiled binary's .rdata/.rodata section.
+// The searchable ASCII stamp in the binary's .rdata/.rodata section.
 // Call this once in main()/wWinMain() so ThinLTO / --gc-sections always retains it.
 inline const char *embedded_marker() noexcept {
-#if defined(__GNUC__) || defined(__clang__)
-    [[gnu::used]]
-#endif
-    static const char kMarker[] =
-        "NOCTURNE_BUILD_STAMP|branch=" NOCTURNE_BUILD_BRANCH
-        "|commit=" NOCTURNE_BUILD_COMMIT "|END";
-    static const char *volatile kAnchor = kMarker;
+    static const char *volatile kAnchor = nocturne_build_marker;
     return kAnchor;
 }
 
