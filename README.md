@@ -715,7 +715,7 @@ ShadowHeartsNocturne\
 
 Requires **Clang (`llvm-mingw`) with C++20**, **CMake 3.20+**, and **Ninja** (all bootstrapped automatically by `scripts/portable.ps1`). MSVC and GCC are unsupported due to Clang vector builtins (`__builtin_elementwise_min`, `__builtin_reduce_or`).
 
-Automated CI (`.github/workflows/ci.yml`) builds **26 CTest C++ targets** (running **24** in CI while skipping the 2 multi-minute GS stress suites) + **17 Python regression & validation scripts** (**41 suites on Windows CI; 43 locally**) on every push to `main` and `nightly`, and `.github/workflows/release-engine.yml` publishes SHA-256-verified prebuilt Windows shared engine updates automatically.
+Automated CI (`.github/workflows/ci.yml`) builds **27 CTest C++ targets** (running **25** in CI while skipping the 2 multi-minute GS stress suites) + **17 Python regression & validation scripts** (**42 suites on Windows CI; 44 locally**) on every push to `main` and `nightly`, and `.github/workflows/release-engine.yml` publishes SHA-256-verified prebuilt Windows shared engine updates automatically.
 
 ```powershell
 # 1. Load portable toolchain onto PATH (required for windres + clang++)
@@ -726,18 +726,18 @@ cmake -S . -B build/engine -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPI
   -DPS2_WGPU_DIR="$PWD/third_party/wgpu-native" -DCMAKE_PREFIX_PATH="$PWD/third_party/sdl2"
 ninja -j 1 -C build/engine nocturne_launcher nfg_ps2 nfg_psx nfg_texconv
 
-# 3. Build all 26 disc-free C++ regression suites
+# 3. Build all 27 disc-free C++ regression suites
 ninja -j 2 -C build/engine `
   eerecomp vurecomp nfg_psxrecomp chdunpack ps2runtime nfg_psxruntime `
   ps2thbasetest ps2sifcmdtest ps2savetest ps2discinputtest ps2iopboundstest `
   ps2vuregtest ps2queuestresstest ps2vucleanuptest ps2decodecachetest `
   ps2drawsetuptest ps2tilelisttest ps2trustedtest ps2pacetest ps2displaylinestest `
   nfg_psxgte_test nfg_psxrecomp_test nfg_psxdisc_test nfg_psxgpuspu_test nocturne_launcher_test nfg_coop_test `
-  nocturne_widescreen_test mod_engine_test nocturne_hotkeys_test nocturne_i18n_test nocturne_gamedll_test nfg_memcard_test
+  nocturne_widescreen_test mod_engine_test nocturne_hotkeys_test nocturne_i18n_test nocturne_gamedll_test nfg_memcard_test nfg_hwgs_test
 
 # 4. Run the full 1-command verification gate (CI parity, 10-language strict i18n, CTest & all Python suites)
 powershell -ExecutionPolicy Bypass -File scripts/verify_all.ps1
-# Add -IncludeStress to also run the 2 multi-minute GS queue/tile stress suites (all 26 CTests)
+# Add -IncludeStress to also run the 2 multi-minute GS queue/tile stress suites (all 27 CTests)
 ```
 
 For deep engine architecture notes (`SDRV_IOP`, `IOPUTY`, `FIO`, `MWo3` overlays, GPU tile binning, `SSHSys::DiskChange`), see [`SHADOW_HEARTS_COVENANT.md`](SHADOW_HEARTS_COVENANT.md), [`docs/MODDING_GUIDE.md`](docs/MODDING_GUIDE.md), and [`docs/LOCALIZATION.md`](docs/LOCALIZATION.md).

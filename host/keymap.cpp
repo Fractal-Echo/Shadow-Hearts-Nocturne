@@ -810,10 +810,13 @@ std::string default_file_text(bool is_ps1) {
         "# and mean the place on the keyboard, whatever is printed there: on a German keyboard 'Z' is the key labelled Y.\n"
         "# Mouse: Left Mouse, Right Mouse, Middle Mouse, Mouse X1 and Mouse X2 (the two side buttons), Wheel Up, Wheel Down.\n" +
         std::string(is_ps1
-            ? "# F1, F6, F7, F11 and F12 belong to the program (quick menu, prev/next slot, full screen, screenshot),\n"
-              "# and Ctrl+Numpad 0-9 / Shift+Numpad 0-9 quick-save / quick-load slots 0-9. On some laptops F-keys need Fn.\n"
-            : "# F1, F2, F5, F6, F7, F8, F9, F11 and F12 belong to the program (quick menu, picture look, quick save, prev/next slot,\n"
-              "# quick load, problem report, full screen, screenshot). On some laptops they need Fn: Fn + F1 opens the quick menu.\n") +
+            ? "# F1-F12 and the number pad digits belong to the program and are ignored here (F1 quick menu, F4 photo mode,\n"
+              "# F6/F7 prev/next save slot, F9 problem report, F10 debug HUD, F11 full screen, F12 screenshot).\n"
+              "# Ctrl+Numpad 0-9 / Shift+Numpad 0-9 quick-save / quick-load slots 0-9. On some laptops F-keys need Fn.\n"
+            : "# F1-F12 and the number pad digits belong to the program and are ignored here (F1 quick menu, F2 picture look,\n"
+              "# F4 photo mode, F6/F7 prev/next save slot, F9 problem report, F10 debug HUD, F11 full screen, F12 screenshot).\n"
+              "# Ctrl+Numpad 0-9 / Shift+Numpad 0-9 quick-save / quick-load slots 0-9. On some laptops F-keys need Fn:\n"
+              "# Fn + F1 opens the quick menu.\n") +
         "# A line that cannot be read is ignored and written to the log (logs folder); the rest still works.\n"
         "\n";
     for (int a = 0; a < ActionCount; ++a) {
