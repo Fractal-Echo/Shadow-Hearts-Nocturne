@@ -125,13 +125,16 @@ inline void snap_new_frame() noexcept {
     }
 }
 
+// A precise position is believable when it is within kSnapMaxDelta of the whole-pixel one the GPU was sent.
+inline bool believable(int x, int y, float fx, float fy) noexcept {
+    return std::fabs(fx - static_cast<float>(x)) <= kSnapMaxDelta && std::fabs(fy - static_cast<float>(y)) <= kSnapMaxDelta;
+}
+
 // x, y: the vertex as the GPU draws it (drawing offset applied). fx, fy: its precise position, replaced by the first
 // precise position recorded for the same (x, y) this frame. Returns false when the precise position is not believable
 // (more than kSnapMaxDelta from the whole-pixel one); it is then neither recorded nor changed.
 inline bool snap_xy(int x, int y, float &fx, float &fy) noexcept {
-    if (!(std::fabs(fx - static_cast<float>(x)) <= kSnapMaxDelta && std::fabs(fy - static_cast<float>(y)) <= kSnapMaxDelta)) {
-        return false;
-    }
+    if (!believable(x, y, fx, fy)) return false;
     SnapTable &t = snap_table();
     const std::uint32_t key = static_cast<std::uint32_t>(static_cast<std::uint16_t>(x)) |
                               (static_cast<std::uint32_t>(static_cast<std::uint16_t>(y)) << 16);
@@ -153,6 +156,32 @@ inline bool snap_xy(int x, int y, float &fx, float &fy) noexcept {
         }
     }
     return true;  // table crowded here: keep this vertex's own position
+}
+
+// Polygons no wider or taller than this (in native PS1 pixels) keep whole-pixel corners. Koudelka's character meshes
+// at room distance have seams that are only closed because whole-pixel rounding lines their corners up (measured
+// 2026-12-05 on her face: three nose corners in one pixel column, one of them ~0.5 px off the line once precise).
+// Sub-pixel positions open those seams and the background shows through; on triangles this small they buy almost no
+// visible smoothness anyway. A 3 px cutoff still left a hole by her mouth; 6 px left none on the tested saves.
+inline constexpr int kWholePixelMaxSpan = 6;
+
+// Watertight corners for one polygon (3 or 4 vertices) that has PGXP data on at least one corner. x, y: the corners
+// as the GPU draws them; fx, fy: their precise positions (whole-pixel ones where PGXP had nothing). Small polygons
+// record and use whole pixels; every corner then takes the one position recorded for its pixel this frame.
+inline void snap_polygon(const int *x, const int *y, float *fx, float *fy, int n) noexcept {
+    int min_x = x[0], max_x = x[0], min_y = y[0], max_y = y[0];
+    for (int i = 1; i < n; ++i) {
+        min_x = std::min(min_x, x[i]); max_x = std::max(max_x, x[i]);
+        min_y = std::min(min_y, y[i]); max_y = std::max(max_y, y[i]);
+    }
+    const bool small = std::max(max_x - min_x, max_y - min_y) <= kWholePixelMaxSpan;
+    for (int i = 0; i < n; ++i) {
+        if (small) {
+            fx[i] = static_cast<float>(x[i]);
+            fy[i] = static_cast<float>(y[i]);
+        }
+        snap_xy(x[i], y[i], fx[i], fy[i]);
+    }
 }
 
 inline void clear() noexcept {

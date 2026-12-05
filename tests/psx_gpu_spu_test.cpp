@@ -639,6 +639,29 @@ void test_pgxp_watertight_snap() {
     P::snap_xy(118, 131, fx, fy);
     check_eq("PGXP snap: new frame starts fresh", bits(fx), bits(118.90f));
     P::snap_new_frame();
+
+    // Small polygons keep whole pixels and pin their corners for the frame, so a bigger neighbour sharing a corner
+    // meets them exactly (the seam by Koudelka's nose).
+    {
+        int x[3] = {112, 113, 112}, y[3] = {128, 131, 130};  // 3 px tall
+        float px[3] = {112.37f, 113.87f, 112.44f}, py[3] = {128.94f, 131.85f, 130.10f};
+        P::snap_polygon(x, y, px, py, 3);
+        check_eq("PGXP small polygon: whole-pixel x", bits(px[0]), bits(112.0f));
+        check_eq("PGXP small polygon: whole-pixel y", bits(py[2]), bits(130.0f));
+        int bx4[4] = {112, 124, 112, 124}, by4[4] = {130, 130, 140, 140};  // 12 px: keeps precise corners
+        float bpx[4] = {112.60f, 124.30f, 112.20f, 124.70f}, bpy[4] = {130.50f, 130.20f, 140.40f, 140.10f};
+        P::snap_polygon(bx4, by4, bpx, bpy, 4);
+        check_eq("PGXP big polygon: shared corner meets the small one (x)", bits(bpx[0]), bits(112.0f));
+        check_eq("PGXP big polygon: shared corner meets the small one (y)", bits(bpy[0]), bits(130.0f));
+        check_eq("PGXP big polygon: own corner keeps sub-pixel x", bits(bpx[1]), bits(124.30f));
+        check_eq("PGXP big polygon: own corner keeps sub-pixel y", bits(bpy[3]), bits(140.10f));
+        // Exactly kWholePixelMaxSpan is still small.
+        int ex3[3] = {50, 50 + P::kWholePixelMaxSpan, 50}, ey3[3] = {60, 60, 61};
+        float epx[3] = {50.5f, 56.5f, 50.5f}, epy[3] = {60.5f, 60.5f, 61.5f};
+        P::snap_polygon(ex3, ey3, epx, epy, 3);
+        check_eq("PGXP small polygon at the size limit: whole-pixel x", bits(epx[1]), bits(56.0f));
+    }
+    P::snap_new_frame();
 }
 
 int main() {

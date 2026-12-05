@@ -1395,8 +1395,8 @@ void Gpu::execute_gp0_packet() {
             const pgxp::VertexData pv = (xy_idx < cmd_pgxp_.size()) ? cmd_pgxp_[xy_idx] : pgxp::VertexData{};
             float pfx = pv.fx + static_cast<float>(offset_x);
             float pfy = pv.fy + static_cast<float>(offset_y);
-            // Same pixel, same precise position within a frame, so shared corners meet (see pgxp::snap_xy).
-            if (pgxp_enabled && pv.fz >= 1.0f && pv.raw_xy == xy && pgxp::snap_xy(v[i].x, v[i].y, pfx, pfy)) {
+            // Snapping to the shared per-frame position happens below, once the whole polygon is known.
+            if (pgxp_enabled && pv.fz >= 1.0f && pv.raw_xy == xy && pgxp::believable(v[i].x, v[i].y, pfx, pfy)) {
                 v[i].fx = pfx;
                 v[i].fy = pfy;
                 v[i].fz = pv.fz;
@@ -1433,6 +1433,23 @@ void Gpu::execute_gp0_packet() {
         // Strict polygon-wide PGXP consistency: validate every vertex of a triangle or quad
         // together so we never mix PGXP & non-PGXP (or perspective & affine) across a quad's
         // shared diagonal.
+        // Watertight PGXP (pgxp::snap_polygon): every corner of a polygon with any PGXP data takes the one position
+        // recorded for its pixel this frame, corners PGXP could not resolve included (they record/take the whole pixel),
+        // and small polygons keep whole pixels. Otherwise one unresolved corner dropped the whole polygon to whole pixels
+        // while its neighbours kept precise ones, and seams in small meshes opened up (background through her face).
+        bool poly_any_pgxp = false;
+        if (pgxp_enabled) {
+            int sx[4], sy[4];
+            float sfx[4], sfy[4];
+            for (int i = 0; i < nverts; ++i) {
+                poly_any_pgxp = poly_any_pgxp || v[i].has_pgxp;
+                sx[i] = v[i].x; sy[i] = v[i].y; sfx[i] = v[i].fx; sfy[i] = v[i].fy;
+            }
+            if (poly_any_pgxp) {
+                pgxp::snap_polygon(sx, sy, sfx, sfy, nverts);
+                for (int i = 0; i < nverts; ++i) { v[i].fx = sfx[i]; v[i].fy = sfy[i]; }
+            }
+        }
         bool poly_pgxp = pgxp_enabled;
         bool poly_same_slot = true;
         float min_fz = 1e30f;
@@ -1468,7 +1485,15 @@ void Gpu::execute_gp0_packet() {
                 }
             }
         }
-        if (!poly_pgxp) {
+        if (!poly_pgxp && poly_any_pgxp) {
+            // Keep the snapped sub-pixel corners (all within 1.5 px of the pixel) so seams stay closed, but draw
+            // affine: fz = 1 and no shared GTE slot, so draw_triangle never applies perspective UVs here.
+            for (int i = 0; i < nverts; ++i) {
+                v[i].has_pgxp = true;
+                v[i].fz = 1.0f;
+                v[i].gte_slot = 0xFFFFu;
+            }
+        } else if (!poly_pgxp) {
             for (int i = 0; i < nverts; ++i) {
                 v[i].has_pgxp = false;
                 v[i].fx = static_cast<float>(v[i].x);
