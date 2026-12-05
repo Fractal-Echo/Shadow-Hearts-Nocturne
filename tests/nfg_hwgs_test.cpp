@@ -142,9 +142,10 @@ int main() {
         const auto w_wrap = make_setup(0x00u, 0x13u, true, true, 0x44u, false, 0u, 0u, /*colclamp=*/false);
         check(classify_setup(w_wrap.data(), 0u, false).reason == FallbackReason::Blend, "Color wrap blend falls back");
 
-        const auto w_line = make_setup();
-        check(classify_setup(w_line.data(), /*line*/2u, false).reason == FallbackReason::PrimType, "Line falls back");
-        check(classify_setup(w_line.data(), /*point*/3u, false).reason == FallbackReason::PrimType, "Point falls back");
+        const auto w_line = make_setup(0x01u, 0x13u, true, true, 0x44u, false);
+        check(classify_setup(w_line.data(), /*line*/2u, false).route == Route::HwSinglePass, "Line routes HW");
+        check(classify_setup(w_line.data(), /*point*/3u, false).route == Route::HwSinglePass, "Point routes HW");
+        check(classify_setup(w_line.data(), /*unknown*/4u, false).reason == FallbackReason::PrimType, "Unknown prim kind falls back");
 
         const auto w_zbonly = make_setup(0x01u, 0x13u, true, true, 0x44u, true, 5u, /*ZB_ONLY*/2u);
         check(classify_setup(w_zbonly.data(), 0u, false).reason == FallbackReason::AlphaFailZbOnly, "ZB_ONLY falls back");
@@ -236,6 +237,24 @@ int main() {
         unpack_batch_vertices(prims.data(), 2u, st_dec.data(), 40u, verts_dec);
         check(verts_dec.size() == 9u && verts_dec[0].dec == 0xA00100u && verts_dec[8].dec == 0xA00100u,
               "Non-default setup[24] dec offset propagates to triangle and sprite vertices");
+
+        // Line (kind=2) + Point (kind=3) each unpack 6 vertices
+        std::array<std::uint32_t, 56> lp_prims{};
+        lp_prims[0] = 0u; lp_prims[1] = 2u;
+        lp_prims[4] = f2bits(10.0f); lp_prims[5] = f2bits(20.0f);
+        lp_prims[6] = f2bits(50.0f); lp_prims[7] = f2bits(20.0f);
+        lp_prims[12] = 0x80FFFFFFu; lp_prims[13] = 0x80FFFFFFu;
+        lp_prims[24] = 0x00800000u;
+
+        lp_prims[28 + 0] = 0u; lp_prims[28 + 1] = 3u;
+        lp_prims[28 + 4] = 100u; lp_prims[28 + 5] = 200u;
+        lp_prims[28 + 12] = 0x80FFFFFFu;
+        lp_prims[28 + 24] = 0x00800000u;
+
+        std::vector<HwgsVertex> lp_verts;
+        const std::size_t lp_added = unpack_batch_vertices(lp_prims.data(), 2u, st.data(), 40u, lp_verts);
+        check(lp_added == 12u && lp_verts.size() == 12u, "Line (6) + Point (6) unpacks 12 vertices");
+        check(lp_verts[6].x == 100.0f && lp_verts[7].x == 101.0f && lp_verts[8].y == 201.0f, "Point expands to 1x1 GS quad");
     }
 
     // 9. Diagnostic Markdown serializer for in-game F1 Bug Snapshots

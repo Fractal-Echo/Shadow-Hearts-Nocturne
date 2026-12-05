@@ -1964,9 +1964,9 @@ debug_hud::Snapshot build_ps2_debug_hud_snapshot(int win_w, int win_h) {
         sec.title = "NFG-HWGS [BETA]";
         char buf[160];
 
-        std::snprintf(buf, sizeof(buf), "%s  •  %ux  •  MSAA %ux  •  %u/%u pipes",
+        std::snprintf(buf, sizeof(buf), "%s  •  %ux  •  MSAA %ux  •  %u pipes",
                       hwgs.takeover ? "Takeover" : "Shadow",
-                      hwgs.scale, hwgs.msaa, hwgs.compiled_pipelines, hwgs.total_pipelines);
+                      hwgs.scale, hwgs.msaa, hwgs.compiled_pipelines);
         sec.rows.push_back({"Mode / Pipes", buf, hwgs.active ? debug_hud::Tone::Good : debug_hud::Tone::Warn});
 
         std::snprintf(buf, sizeof(buf), "%.1f%% HW  •  %llu/%llu batches  •  %llu shapes",

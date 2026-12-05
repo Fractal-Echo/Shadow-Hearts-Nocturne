@@ -2182,8 +2182,9 @@ bool present_composite_impl(ID3D11Device *dev, ID3D11DeviceContext *ctx,
             ud.ArraySize = 1;
             ud.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
             ud.SampleDesc.Count = 1;
-            ud.Usage = D3D11_USAGE_DEFAULT;
+            ud.Usage = D3D11_USAGE_DYNAMIC;
             ud.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+            ud.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
             if (SUCCEEDED(dev->CreateTexture2D(&ud, nullptr, &ui_tex))) {
                 dev->CreateShaderResourceView(ui_tex.Get(), nullptr, &ui_srv);
                 ui_tex_w = ui_w;
@@ -2193,8 +2194,17 @@ bool present_composite_impl(ID3D11Device *dev, ID3D11DeviceContext *ctx,
         }
         if (ui_tex && ui_srv) {
             if (ui_dirty) {
-                ctx->UpdateSubresource(ui_tex.Get(), 0, nullptr, ui_rgba,
-                                       static_cast<UINT>(ui_w * sizeof(std::uint32_t)), 0);
+                D3D11_MAPPED_SUBRESOURCE umap{};
+                if (SUCCEEDED(ctx->Map(ui_tex.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &umap))) {
+                    const UINT row_bytes = static_cast<UINT>(ui_w * sizeof(std::uint32_t));
+                    const auto *src_bytes = reinterpret_cast<const std::uint8_t *>(ui_rgba);
+                    auto *dst_bytes = static_cast<std::uint8_t *>(umap.pData);
+                    for (int row = 0; row < ui_h; ++row) {
+                        std::memcpy(dst_bytes + static_cast<std::size_t>(row) * umap.RowPitch,
+                                    src_bytes + static_cast<std::size_t>(row) * row_bytes, row_bytes);
+                    }
+                    ctx->Unmap(ui_tex.Get(), 0);
+                }
             }
             D3D11_VIEWPORT uvp{0.0f, 0.0f, static_cast<float>(sc_w), static_cast<float>(ui_dst_h), 0.0f, 1.0f};
             ctx->RSSetViewports(1, &uvp);

@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -861,7 +862,7 @@ bool is_high_bit_tex_psm(std::uint32_t tpsm) noexcept {
 
 Classification classify_setup(const std::uint32_t *setup, std::uint32_t prim_kind, bool overlaps_color_fb) noexcept {
     if (!setup) return {Route::PainterFallback, FallbackReason::Format};
-    if (prim_kind > 1u) return {Route::PainterFallback, FallbackReason::PrimType};
+    if (prim_kind > 3u) return {Route::PainterFallback, FallbackReason::PrimType};
 
     const std::uint32_t flags = setup[0];
     const std::uint32_t fpsm = setup[3];
@@ -935,7 +936,7 @@ Classification classify_batch(const std::uint32_t *prims,
     }
     for (std::uint32_t p = 0; p < prim_count; ++p) {
         const std::uint32_t *rec = prims + static_cast<std::size_t>(p) * kPrimWords;
-        if ((rec[1] & kKindMask) > 1u) return {Route::PainterFallback, FallbackReason::PrimType};
+        if ((rec[1] & kKindMask) > 3u) return {Route::PainterFallback, FallbackReason::PrimType};
         if (rec[0] >= setup_count) return {Route::PainterFallback, FallbackReason::Format};
     }
     if (any_twopass) return {Route::HwTwoPassRgbOnly, FallbackReason::None};
@@ -1008,6 +1009,79 @@ std::size_t unpack_batch_vertices(const std::uint32_t *prims,
             push(x1, y0, u1, v0, q1);
             push(x1, y1, u1, v1, q1);
             push(x0, y1, u0, v1, q1);
+        } else if (kind == 2u) {
+            const float x0 = u2f(rec[4]) + 0.5f;
+            const float y0 = u2f(rec[5]) + 0.5f;
+            const float x1 = u2f(rec[6]) + 0.5f;
+            const float y1 = u2f(rec[7]) + 0.5f;
+            const float z0 = static_cast<float>(static_cast<double>(rec[24]) * inv_zmax);
+            const float z1 = static_cast<float>((static_cast<double>(rec[24]) + static_cast<double>(u2f(rec[25]))) * inv_zmax);
+            const float fog0 = static_cast<float>(rec[11] & 0xFFu) / 255.0f;
+            const float fog1 = static_cast<float>((rec[11] >> 8) & 0xFFu) / 255.0f;
+            float r0 = 0.0f, g0 = 0.0f, b0 = 0.0f, a0 = 0.0f;
+            float r1 = 0.0f, g1 = 0.0f, b1 = 0.0f, a1 = 0.0f;
+            unpack_rgba(rec[12], r0, g0, b0, a0);
+            unpack_rgba(rec[13], r1, g1, b1, a1);
+            const float s0 = u2f(rec[15]), t0 = u2f(rec[16]), q0 = u2f(rec[17]);
+            const float s1 = u2f(rec[18]), t1 = u2f(rec[19]), q1 = u2f(rec[20]);
+            const float dx = x1 - x0;
+            const float dy = y1 - y0;
+            const float len = std::sqrt(dx * dx + dy * dy);
+            auto emit_end = [&](float px, float py, int end_idx) {
+                HwgsVertex v{};
+                v.x = px; v.y = py;
+                v.z = (end_idx == 0) ? z0 : z1;
+                v.s = (end_idx == 0) ? s0 : s1;
+                v.t = (end_idx == 0) ? t0 : t1;
+                v.q = (end_idx == 0) ? q0 : q1;
+                v.r = (end_idx == 0) ? r0 : r1;
+                v.g = (end_idx == 0) ? g0 : g1;
+                v.b = (end_idx == 0) ? b0 : b1;
+                v.a = (end_idx == 0) ? a0 : a1;
+                v.fog = (end_idx == 0) ? fog0 : fog1;
+                v.dec = dec;
+                out.push_back(v);
+            };
+            if (len > 1e-4f) {
+                const float nx = -dy * (0.5f / len);
+                const float ny = dx * (0.5f / len);
+                emit_end(x0 - nx, y0 - ny, 0);
+                emit_end(x1 - nx, y1 - ny, 1);
+                emit_end(x0 + nx, y0 + ny, 0);
+                emit_end(x1 - nx, y1 - ny, 1);
+                emit_end(x1 + nx, y1 + ny, 1);
+                emit_end(x0 + nx, y0 + ny, 0);
+            } else {
+                emit_end(x0 - 0.5f, y0 - 0.5f, 0);
+                emit_end(x0 + 0.5f, y0 - 0.5f, 0);
+                emit_end(x0 - 0.5f, y0 + 0.5f, 0);
+                emit_end(x0 + 0.5f, y0 - 0.5f, 0);
+                emit_end(x0 + 0.5f, y0 + 0.5f, 0);
+                emit_end(x0 - 0.5f, y0 + 0.5f, 0);
+            }
+        } else if (kind == 3u) {
+            const float px = static_cast<float>(static_cast<std::int32_t>(rec[4]));
+            const float py = static_cast<float>(static_cast<std::int32_t>(rec[5]));
+            const float z = static_cast<float>(static_cast<double>(rec[24]) * inv_zmax);
+            const float fog = static_cast<float>(rec[11] & 0xFFu) / 255.0f;
+            float r = 0.0f, g = 0.0f, b = 0.0f, a = 0.0f;
+            unpack_rgba(rec[12], r, g, b, a);
+            const float ps = u2f(rec[15]), pt = u2f(rec[16]), pq = u2f(rec[17]);
+            const auto push = [&](float vx, float vy) {
+                HwgsVertex v{};
+                v.x = vx; v.y = vy; v.z = z;
+                v.s = ps; v.t = pt; v.q = pq;
+                v.r = r; v.g = g; v.b = b; v.a = a;
+                v.fog = fog;
+                v.dec = dec;
+                out.push_back(v);
+            };
+            push(px, py);
+            push(px + 1.0f, py);
+            push(px, py + 1.0f);
+            push(px + 1.0f, py);
+            push(px + 1.0f, py + 1.0f);
+            push(px, py + 1.0f);
         }
     }
     return out.size() - start_size;
