@@ -449,6 +449,34 @@ def test_game_dll_sync_rebuilds_stale_modules() -> None:
     print("PASS: game.dll sync rebuilds & restages only stale modules, keeps old module on bad rebuild, backs up first")
 
 
+def test_game_dll_sync_match_message_only_for_checked_modules() -> None:
+    from contextlib import redirect_stdout
+    import io
+    from unittest import mock
+
+    ui = upd.ui
+    abi = {"psx": {"abi": 4, "layout": "0xA"}, "ps2": {"abi": 2, "layout": "0xB"}}
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+
+        def sync_output() -> str:
+            out = io.StringIO()
+            with (
+                mock.patch.object(ui, "probe_engine_abi", side_effect=lambda exe, install_dir=None: abi["psx" if "psx" in exe else "ps2"]),
+                mock.patch.object(ui, "probe_game_dll_abi", side_effect=lambda p, kind: abi[kind]),
+                redirect_stdout(out),
+            ):
+                assert ui.sync_game_dlls_with_engine(str(root), 2) == []
+            return out.getvalue()
+
+        assert "match" not in sync_output(), "no modules installed, so nothing was checked"
+        (root / "games" / "sh1").mkdir(parents=True)
+        (root / "games" / "sh1" / "game.dll").write_bytes(b"x")
+        text = sync_output()
+        assert "match" in text and "(sh1)" in text, text
+    print("PASS: game.dll sync only reports a match for modules it actually checked")
+
+
 def test_builders_reset_build_dirs_from_other_checkouts() -> None:
     from contextlib import redirect_stdout
     import io
@@ -536,5 +564,6 @@ if __name__ == "__main__":
     test_run_stage_update_schema_and_abi_handoff()
     test_dev_channels_soft_clean_and_clean_build()
     test_game_dll_sync_rebuilds_stale_modules()
+    test_game_dll_sync_match_message_only_for_checked_modules()
     test_builders_reset_build_dirs_from_other_checkouts()
     print("ALL NOCTURNE UPDATER TESTS PASSED!")

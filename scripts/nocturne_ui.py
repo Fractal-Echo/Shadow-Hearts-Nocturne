@@ -1085,8 +1085,12 @@ def sync_game_dlls_with_engine(
     engine_abis = {k: probe_engine_abi(os.path.join(eng_dir, exe_for[k]), install_dir=install_dir) for k in set(kinds) if k in exe_for}
     stale = plan_game_dll_sync(install_dir, engine_abis)
     if not stale:
-        if any(engine_abis.values()):
-            print(paint("  [game.dll] Installed game modules match the staged engine ABI/layout.", Style.GREEN))
+        checked = [
+            slug for slug, kind, _ in GAME_DLL_MODULES
+            if engine_abis.get(kind) and os.path.isfile(os.path.join(install_dir, "games", slug, "game.dll"))
+        ]
+        if checked:
+            print(paint(f"  [game.dll] Installed game modules match the staged engine ABI/layout ({', '.join(checked)}).", Style.GREEN))
         return []
 
     run_env = dict(env or os.environ)
