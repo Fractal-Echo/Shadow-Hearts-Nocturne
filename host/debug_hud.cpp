@@ -125,7 +125,26 @@ void draw_card_frame(ui_draw::Surface &surf, int x, int y, int w, int h, float r
     surf.stroke_rounded_rect(x, y, w, h, radius, 1.1f, bdr);
 }
 
-int draw_section_card(ui_draw::Surface &surf, int x, int y, int w, int max_y, const Section &sec, const Layout &l) {
+// What one walk over the layout draws: the card backgrounds, what goes on them, or both (the uncached order).
+constexpr int kDrawFrames = 1;
+constexpr int kDrawContent = 2;
+constexpr int kDrawAll = kDrawFrames | kDrawContent;
+
+struct Pass {
+    int what = kDrawAll;
+    std::vector<std::array<int, 4>> *frame_rects = nullptr;  // filled with each card's pixel bounds when set
+};
+
+void card_frame(ui_draw::Surface &surf, const Pass &pass, int x, int y, int w, int h, float radius,
+                bool highlight = false) {
+    if (!(pass.what & kDrawFrames)) return;
+    draw_card_frame(surf, x, y, w, h, radius, highlight);
+    // stroke_rounded_rect reaches one pixel outside the card on every side.
+    if (pass.frame_rects) pass.frame_rects->push_back({x - 1, y - 1, x + w + 1, y + h + 1});
+}
+
+int draw_section_card(ui_draw::Surface &surf, const Pass &pass, int x, int y, int w, int max_y, const Section &sec,
+                      const Layout &l) {
     if (sec.rows.empty()) return y;
     const int needed = measure_section_height(sec, l);
     if (y + l.pad_y * 2 + l.sec_h + l.row_h > max_y) return y;
@@ -137,7 +156,8 @@ int draw_section_card(ui_draw::Surface &surf, int x, int y, int w, int max_y, co
         card_h = l.pad_y * 2 + l.sec_h + draw_rows * l.row_h;
     }
 
-    draw_card_frame(surf, x, y, w, card_h, l.radius, false);
+    card_frame(surf, pass, x, y, w, card_h, l.radius, false);
+    if (!(pass.what & kDrawContent)) return y + card_h + l.card_gap;
 
     // Section header with gold diamond accent + thin divider
     const int hx = x + l.pad_x;
@@ -179,12 +199,13 @@ int draw_section_card(ui_draw::Surface &surf, int x, int y, int w, int max_y, co
     return y + card_h + l.card_gap;
 }
 
-void draw_frame_graph_card(ui_draw::Surface &surf, int x, int y, int w, int max_y,
+void draw_frame_graph_card(ui_draw::Surface &surf, const Pass &pass, int x, int y, int w, int max_y,
                            const FrameTimeHistory &hist, float target_ms, const Layout &l) {
     const int card_h = l.pad_y * 2 + l.sec_h + l.graph_h + std::max(14, l.sub_px + 5);
     if (y + card_h > max_y) return;
 
-    draw_card_frame(surf, x, y, w, card_h, l.radius, false);
+    card_frame(surf, pass, x, y, w, card_h, l.radius, false);
+    if (!(pass.what & kDrawContent)) return;
 
     const auto st = hist.compute_stats();
     const int hx = x + l.pad_x;
@@ -378,9 +399,8 @@ void ProcessSampler::sample(double now_sec, double &out_cpu_pct, double &out_ram
     out_ram_mb = cached_ram_mb_;
 }
 
-void draw_full(ui_draw::Surface &surf, const Snapshot &snap, const FrameTimeHistory &hist, int top_offset) {
-    if (!surf.pixels || surf.width < 320 || surf.height < 200) return;
-
+static void draw_full_pass(ui_draw::Surface &surf, const Snapshot &snap, const FrameTimeHistory &hist, int top_offset,
+                           const Pass &pass) {
     const Layout l = compute_layout(surf.width, surf.height);
     const int top_y = std::max(l.margin_y, top_offset);
     const int max_y = surf.height - l.margin_y;
@@ -398,8 +418,11 @@ void draw_full(ui_draw::Surface &surf, const Snapshot &snap, const FrameTimeHist
     // Header card
     {
         const int hdr_h = l.pad_y * 2 + l.title_px + (snap.subtitle.empty() ? 0 : (l.sub_px + 6));
-        if (ly + hdr_h <= max_y) {
-            draw_card_frame(surf, left_x, ly, left_w, hdr_h, l.radius, snap.turbo_active);
+        if (ly + hdr_h <= max_y && !(pass.what & kDrawContent)) {
+            card_frame(surf, pass, left_x, ly, left_w, hdr_h, l.radius, snap.turbo_active);
+            ly += hdr_h + l.card_gap;
+        } else if (ly + hdr_h <= max_y) {
+            card_frame(surf, pass, left_x, ly, left_w, hdr_h, l.radius, snap.turbo_active);
             int badge_w = 0;
             if (snap.turbo_active && !snap.turbo_badge.empty()) {
                 const auto bm = ui_draw::measure_text(ui_draw::FontStyle::Sans, l.sub_px, true, snap.turbo_badge);
@@ -431,18 +454,100 @@ void draw_full(ui_draw::Surface &surf, const Snapshot &snap, const FrameTimeHist
                                   : 0;
     const int left_sections_max_y = std::max(ly, max_y - graph_reserve);
     for (const auto &sec : snap.left_sections) {
-        ly = draw_section_card(surf, left_x, ly, left_w, left_sections_max_y, sec, l);
+        ly = draw_section_card(surf, pass, left_x, ly, left_w, left_sections_max_y, sec, l);
     }
 
     if (snap.show_frame_graph) {
-        draw_frame_graph_card(surf, left_x, ly, left_w, max_y, hist, snap.target_frame_ms, l);
+        draw_frame_graph_card(surf, pass, left_x, ly, left_w, max_y, hist, snap.target_frame_ms, l);
     }
 
     // ---- RIGHT COLUMN ----
     int ry = top_y;
     for (const auto &sec : snap.right_sections) {
-        ry = draw_section_card(surf, right_x, ry, right_w, max_y, sec, l);
+        ry = draw_section_card(surf, pass, right_x, ry, right_w, max_y, sec, l);
     }
+}
+
+void draw_full(ui_draw::Surface &surf, const Snapshot &snap, const FrameTimeHistory &hist, int top_offset,
+               FullHudCache *cache) {
+    if (!surf.pixels || surf.width < 320 || surf.height < 200) return;
+    const bool full_clip = surf.clip_x0 == 0 && surf.clip_y0 == 0 && surf.clip_x1 == surf.width &&
+                           surf.clip_y1 == surf.height;
+    if (!cache || !full_clip) {
+        draw_full_pass(surf, snap, hist, top_offset, Pass{kDrawAll, nullptr});
+        return;
+    }
+
+    // Card positions and sizes depend only on these (see draw_full_pass and draw_section_card).
+    std::vector<int> key;
+    key.reserve(8 + snap.left_sections.size() + snap.right_sections.size());
+    key.push_back(surf.width);
+    key.push_back(surf.height);
+    key.push_back(top_offset);
+    key.push_back(snap.turbo_active ? 1 : 0);
+    key.push_back(snap.subtitle.empty() ? 1 : 0);
+    key.push_back(snap.show_frame_graph ? 1 : 0);
+    for (const auto &sec : snap.left_sections) key.push_back(static_cast<int>(sec.rows.size()));
+    key.push_back(-1);
+    for (const auto &sec : snap.right_sections) key.push_back(static_cast<int>(sec.rows.size()));
+
+    const std::size_t w = static_cast<std::size_t>(surf.width);
+    if (!cache->valid_ || cache->key_ != key) {
+        cache->layer_.assign(w * static_cast<std::size_t>(surf.height), 0u);
+        cache->rects_.clear();
+        ui_draw::Surface layer(cache->layer_.data(), surf.width, surf.height);
+        draw_full_pass(layer, snap, hist, top_offset, Pass{kDrawFrames, &cache->rects_});
+        for (auto &r : cache->rects_) {
+            r[0] = std::clamp(r[0], 0, surf.width);
+            r[1] = std::clamp(r[1], 0, surf.height);
+            r[2] = std::clamp(r[2], r[0], surf.width);
+            r[3] = std::clamp(r[3], r[1], surf.height);
+        }
+        // Drawing every card background first and the text after is only the same as drawing card by card when no
+        // card background covers another card. That holds unless the window is too narrow for both columns.
+        cache->cards_overlap_ = false;
+        const auto &rs = cache->rects_;
+        for (std::size_t a = 0; a < rs.size() && !cache->cards_overlap_; ++a) {
+            for (std::size_t b = a + 1; b < rs.size(); ++b) {
+                if (rs[a][0] < rs[b][2] && rs[b][0] < rs[a][2] && rs[a][1] < rs[b][3] && rs[b][1] < rs[a][3]) {
+                    cache->cards_overlap_ = true;
+                    break;
+                }
+            }
+        }
+        cache->key_ = std::move(key);
+        cache->valid_ = true;
+    }
+    if (cache->cards_overlap_) {
+        draw_full_pass(surf, snap, hist, top_offset, Pass{kDrawAll, nullptr});
+        return;
+    }
+
+    // Blending onto a pixel with alpha 0 ignores what was there, so where the target is still empty the cached pixel
+    // is exactly what drawing the card there would produce. If something is already drawn under a card (PS2 mod HUD,
+    // co-op overlay, a toast), draw everything directly instead.
+    const std::uint32_t *src = cache->layer_.data();
+    std::uint32_t *dst = surf.pixels;
+    for (const auto &r : cache->rects_) {
+        for (int y = r[1]; y < r[3]; ++y) {
+            const std::size_t row = static_cast<std::size_t>(y) * w;
+            for (int x = r[0]; x < r[2]; ++x) {
+                if (src[row + x] != 0u && (dst[row + x] >> 24) != 0u) {
+                    draw_full_pass(surf, snap, hist, top_offset, Pass{kDrawAll, nullptr});
+                    return;
+                }
+            }
+        }
+    }
+    for (const auto &r : cache->rects_) {
+        for (int y = r[1]; y < r[3]; ++y) {
+            const std::size_t row = static_cast<std::size_t>(y) * w;
+            for (int x = r[0]; x < r[2]; ++x) {
+                if (src[row + x] != 0u) dst[row + x] = src[row + x];
+            }
+        }
+    }
+    draw_full_pass(surf, snap, hist, top_offset, Pass{kDrawContent, nullptr});
 }
 
 }  // namespace debug_hud

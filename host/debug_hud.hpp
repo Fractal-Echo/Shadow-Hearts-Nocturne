@@ -128,8 +128,37 @@ private:
     double logical_cores_ = 1.0;
 };
 
+class FullHudCache;
+
 // Render the full Minecraft F3-style split-column Debug Overlay directly onto `surf`.
 // `top_offset` reserves vertical space at the top if another banner occupies the top edge.
-void draw_full(ui_draw::Surface &surf, const Snapshot &snap, const FrameTimeHistory &hist, int top_offset = 0);
+// Pass a FullHudCache that lives across redraws to skip re-blending the card backgrounds; the pixels written are the
+// same as without it.
+void draw_full(ui_draw::Surface &surf, const Snapshot &snap, const FrameTimeHistory &hist, int top_offset = 0,
+               FullHudCache *cache = nullptr);
+
+// Keeps the Full HUD's card backgrounds (gradient fill + border) between redraws. They only change when the layout
+// does, and re-blending them was most of the cost of a redraw: 5-8 ms of CPU at 1536x864 to 1600x1200, every 0.2 s,
+// on the thread that runs the game. The cached layer is used only where the target pixels are still empty (alpha 0),
+// which is exactly what drawing the cards directly onto those pixels would give; anything else falls back to direct
+// drawing. One cache per call site, since the live and frozen HUDs have different layouts.
+class FullHudCache {
+public:
+    void reset() noexcept {
+        valid_ = false;
+        cards_overlap_ = false;
+        key_.clear();
+        layer_.clear();
+        rects_.clear();
+    }
+
+private:
+    friend void draw_full(ui_draw::Surface &, const Snapshot &, const FrameTimeHistory &, int, FullHudCache *);
+    bool valid_ = false;
+    bool cards_overlap_ = false;  // tiny windows: the two columns overlap, so draw order matters; draw directly
+    std::vector<int> key_;                      // everything the card positions and sizes depend on
+    std::vector<std::uint32_t> layer_;           // the cards alone, drawn onto an empty surface
+    std::vector<std::array<int, 4>> rects_;      // x0, y0, x1, y1 of each card in layer_ (clipped to the surface)
+};
 
 }  // namespace debug_hud

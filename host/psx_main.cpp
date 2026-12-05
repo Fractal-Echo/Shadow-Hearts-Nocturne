@@ -1165,6 +1165,7 @@ int main(int argc, char **argv) {
 
     debug_hud::Snapshot kdl_frozen_debug_snap;
     debug_hud::FrameTimeHistory kdl_frozen_debug_hist;
+    debug_hud::FullHudCache kdl_debug_hud_cache;  // F10 Full HUD card backgrounds, reused between redraws
     bool kdl_frozen_debug_valid = false;
 
     auto set_menu_open = [&](bool open) {
@@ -3715,7 +3716,7 @@ int main(int argc, char **argv) {
                                 kdl_frozen_debug_hist = kdl_frame_hist;
                                 kdl_frozen_debug_valid = true;
                             }
-                            debug_hud::draw_full(ui_surf, kdl_frozen_debug_snap, kdl_frozen_debug_hist, 0);
+                            debug_hud::draw_full(ui_surf, kdl_frozen_debug_snap, kdl_frozen_debug_hist, 0, &kdl_debug_hud_cache);
                         } else {
                             kdl_frozen_debug_valid = false;
                             kdl_proc_sampler.sample(now, kdl_cpu_pct, kdl_ram_mb);
@@ -3723,7 +3724,7 @@ int main(int argc, char **argv) {
                                 win_w, win_h, fps_smooth, kdl_cpu_pct, kdl_ram_mb, kdl_total_frames,
                                 turbo_active, turbo_mul, cfg, vex, sys, gpu, mdec, spu, sound_pipe,
                                 kdl_mod_engine, coop_session, controller, kdl_frame_hist);
-                            debug_hud::draw_full(ui_surf, snap, kdl_frame_hist, 0);
+                            debug_hud::draw_full(ui_surf, snap, kdl_frame_hist, 0, &kdl_debug_hud_cache);
                         }
                     }
                     if (trophy_toast) kdl_trophies.draw_active_toast(ui_surf, cfg.toast_theme, now);
@@ -3925,7 +3926,7 @@ int main(int argc, char **argv) {
                                 kdl_frozen_debug_hist = kdl_frame_hist;
                                 kdl_frozen_debug_valid = true;
                             }
-                            debug_hud::draw_full(ui_surf, kdl_frozen_debug_snap, kdl_frozen_debug_hist, 0);
+                            debug_hud::draw_full(ui_surf, kdl_frozen_debug_snap, kdl_frozen_debug_hist, 0, &kdl_debug_hud_cache);
                         } else {
                             kdl_frozen_debug_valid = false;
                             kdl_proc_sampler.sample(now, kdl_cpu_pct, kdl_ram_mb);
@@ -3933,7 +3934,7 @@ int main(int argc, char **argv) {
                                 win_w, win_h, fps_smooth, kdl_cpu_pct, kdl_ram_mb, kdl_total_frames,
                                 turbo_active, turbo_mul, cfg, vex, sys, gpu, mdec, spu, sound_pipe,
                                 kdl_mod_engine, coop_session, controller, kdl_frame_hist);
-                            debug_hud::draw_full(ui_surf, snap, kdl_frame_hist, 0);
+                            debug_hud::draw_full(ui_surf, snap, kdl_frame_hist, 0, &kdl_debug_hud_cache);
                         }
                     }
                     if (trophy_toast) {

@@ -2078,6 +2078,7 @@ void menu_paint(bool show_again) {
     static debug_hud::Snapshot s_frozen_debug_snap;
     static debug_hud::FrameTimeHistory s_frozen_debug_hist;
     static bool s_frozen_debug_valid = false;
+    static debug_hud::FullHudCache s_debug_hud_cache;  // F10 Full HUD card backgrounds, reused between redraws
     if (show_again) g_menu_redraw = true;
     const bool photo_bar = g_photo_mode && !g_menu.is_open() && g_photo_show_bar;
     const bool coop_hud = !g_menu.is_open() && !g_photo_mode && g_note_text.empty() && g_coop.active() && g_coop.settings().show_hud;
@@ -2348,7 +2349,7 @@ void menu_paint(bool show_again) {
             static std::vector<std::uint32_t> s_full_buf;
             s_full_buf.assign(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), 0u);
             ui_draw::Surface msurf(s_full_buf.data(), w, h);
-            debug_hud::draw_full(msurf, s_frozen_debug_snap, s_frozen_debug_hist, 0);
+            debug_hud::draw_full(msurf, s_frozen_debug_snap, s_frozen_debug_hist, 0, &s_debug_hud_cache);
             for (int ry = 0; ry < g_menu_picture.height; ++ry) {
                 const int dy = g_menu_picture.y + ry;
                 if (dy < 0 || dy >= h) continue;
@@ -2398,7 +2399,7 @@ void menu_paint(bool show_again) {
             }
             if (debug_full_want) {
                 const auto snap = build_ps2_debug_hud_snapshot(w, h);
-                debug_hud::draw_full(msurf, snap, g_debug_frame_hist, 0);
+                debug_hud::draw_full(msurf, snap, g_debug_frame_hist, 0, &s_debug_hud_cache);
             } else if (coop_hud && hud_want) {
                 quickmenu::Picture pill;
                 quickmenu::Menu::draw_perf_hud(w, h, g_hud_text, turbo_active_now(), pill);
