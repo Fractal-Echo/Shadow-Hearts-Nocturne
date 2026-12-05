@@ -995,6 +995,7 @@ def run_interactive_updater(
                 build_branch=channel,
                 build_commit=remote.get("short_sha") or str(remote.get("sha") or "")[:7],
                 clean_build=clean_build,
+                sync_game_dlls=False,  # the Updater rebuilds stale modules itself via plan_game_dll_updates below
             )
 
     if installed_games:

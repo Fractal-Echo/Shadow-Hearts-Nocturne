@@ -355,6 +355,79 @@ def test_dev_channels_soft_clean_and_clean_build() -> None:
         print("PASS: dev channels, soft-clean protection, and --clean-build propagation verified")
 
 
+def test_game_dll_sync_rebuilds_stale_modules() -> None:
+    from contextlib import redirect_stdout
+    import io
+    from unittest import mock
+
+    ui = upd.ui
+    eng = {"psx": {"engine": "psx", "abi": 4, "layout": "0xNEW"}, "ps2": {"engine": "ps2", "abi": 9, "layout": "0xPS2"}}
+
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        for slug in ("koudelka", "sh1"):
+            (root / "games" / slug).mkdir(parents=True)
+            (root / "games" / slug / "game.dll").write_bytes(b"OLD-" + slug.encode())
+
+        # Fake DLL probes keyed by file contents: OLD koudelka is stale (old layout), sh1 already matches.
+        def fake_probe(path: str, kind: str):
+            data = Path(path).read_bytes()
+            if data.startswith(b"NEW"):
+                return {"abi": 4, "layout": "0xNEW"}
+            if data == b"BADBUILD":
+                return {"abi": 4, "layout": "0xSTILLOLD"}
+            if kind == "ps2":
+                return {"abi": 9, "layout": "0xPS2"}
+            return {"abi": 4, "layout": "0xOLD"}
+
+        # Planner: only koudelka is stale; sh2/sh3 (not installed) and missing engines are ignored.
+        plan = ui.plan_game_dll_sync(str(root), eng, probe_dll=fake_probe)
+        assert plan == [("koudelka", "psx", "psx_game_dll")], plan
+        assert ui.plan_game_dll_sync(str(root), {"psx": None, "ps2": None}, probe_dll=fake_probe) == []
+        assert not ui.abi_matches({"abi": 4, "layout": "0xA"}, {"abi": 4, "layout": "0xB"})
+        assert ui.abi_matches({"abi": 4, "layout": "0xA"}, {"abi": 4, "layout": "0xA", "engine": "psx"})
+
+        # Fake checkout with an existing build/native-koudelka; the fake ninja build writes its game.dll.
+        repo_root = root / "repo"
+        native = repo_root / "build" / "native-koudelka"
+        native.mkdir(parents=True)
+        (native / "build.ninja").write_text("# fake build file")
+
+        def run_sync(build_output: bytes) -> list[str]:
+            def fake_build(cmd, label, env=None):
+                assert "psx_game_dll" in cmd and str(native) in cmd, cmd
+                (native / "game.dll").write_bytes(build_output)
+
+            with (
+                mock.patch.object(ui, "probe_engine_abi", side_effect=lambda exe, install_dir=None: eng["psx" if "psx" in exe else "ps2"]),
+                mock.patch.object(ui, "probe_game_dll_abi", side_effect=fake_probe),
+                mock.patch.object(ui, "run_ninja_with_progress", side_effect=fake_build),
+                redirect_stdout(io.StringIO()),
+            ):
+                return ui.sync_game_dlls_with_engine(str(root), jobs=2, kinds=["psx", "ps2"], repo_root=str(repo_root))
+
+        # 0) No build directory for a stale module -> reported, nothing touched.
+        (native / "build.ninja").rename(native / "build.ninja.off")
+        assert run_sync(b"NEW-koudelka") == ["koudelka"]
+        assert (root / "games" / "koudelka" / "game.dll").read_bytes() == b"OLD-koudelka"
+        (native / "build.ninja.off").rename(native / "build.ninja")
+
+        # 1) Rebuild produces a module that still mismatches -> old module is kept, slug reported as stale.
+        left = run_sync(b"BADBUILD")
+        assert left == ["koudelka"], left
+        assert (root / "games" / "koudelka" / "game.dll").read_bytes() == b"OLD-koudelka"
+
+        # 2) Rebuild produces a matching module -> backed up and restaged; sh1 untouched.
+        left = run_sync(b"NEW-koudelka")
+        assert left == [], left
+        assert (root / "games" / "koudelka" / "game.dll").read_bytes() == b"NEW-koudelka"
+        backups = list((root / "games" / "koudelka" / "backups").glob("game_dll_*.dll"))
+        assert len(backups) == 1 and backups[0].read_bytes() == b"OLD-koudelka", backups
+        assert (root / "games" / "sh1" / "game.dll").read_bytes() == b"OLD-sh1"
+        assert not (root / "games" / "sh1" / "backups").exists()
+    print("PASS: game.dll sync rebuilds & restages only stale modules, keeps old module on bad rebuild, backs up first")
+
+
 if __name__ == "__main__":
     test_parse_semver()
     test_sync_bundled_mods_uses_slugs()
@@ -363,4 +436,5 @@ if __name__ == "__main__":
     test_prebuilt_matches_target_docs_only()
     test_run_stage_update_schema_and_abi_handoff()
     test_dev_channels_soft_clean_and_clean_build()
+    test_game_dll_sync_rebuilds_stale_modules()
     print("ALL NOCTURNE UPDATER TESTS PASSED!")

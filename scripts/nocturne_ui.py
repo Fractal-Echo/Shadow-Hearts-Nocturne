@@ -972,6 +972,115 @@ def probe_game_dll_abi(dll_path: str, engine_kind: str) -> dict | None:
     return None
 
 
+# Installed game modules: (slug, engine kind, CMake target in build/native-<slug>)
+GAME_DLL_MODULES: tuple[tuple[str, str, str], ...] = (
+    ("koudelka", "psx", "psx_game_dll"),
+    ("sh1", "ps2", "ps2_game_dll"),
+    ("sh2-covenant", "ps2", "ps2_game_dll"),
+    ("sh3-ftnw", "ps2", "ps2_game_dll"),
+)
+
+
+def abi_matches(dll_abi: dict | None, eng_abi: dict | None) -> bool:
+    """True when a game.dll's exported ABI version AND struct layout hash both equal the engine's."""
+    if not dll_abi or not eng_abi:
+        return False
+    return dll_abi.get("abi") == eng_abi.get("abi") and dll_abi.get("layout") == eng_abi.get("layout")
+
+
+def plan_game_dll_sync(
+    install_dir: str,
+    engine_abis: dict[str, dict | None],
+    probe_dll: Callable[[str, str], dict | None] | None = None,
+) -> list[tuple[str, str, str]]:
+    """Return [(slug, kind, target), ...] for installed game.dll modules that no longer match their engine.
+
+    Only games that already have games/<slug>/game.dll are considered, and only for engines whose ABI
+    could be probed (a missing engine is never treated as a mismatch).
+    """
+    probe = probe_dll or probe_game_dll_abi
+    stale: list[tuple[str, str, str]] = []
+    for slug, kind, target in GAME_DLL_MODULES:
+        eng_abi = engine_abis.get(kind)
+        if not eng_abi:
+            continue
+        dll_path = os.path.join(install_dir, "games", slug, "game.dll")
+        if not os.path.isfile(dll_path):
+            continue
+        if not abi_matches(probe(dll_path, kind), eng_abi):
+            stale.append((slug, kind, target))
+    return stale
+
+
+def sync_game_dlls_with_engine(
+    install_dir: str,
+    jobs: int,
+    kinds: Iterable[str] = ("psx", "ps2"),
+    env: dict[str, str] | None = None,
+    repo_root: str | None = None,
+) -> list[str]:
+    """After staging engine/nfg_psx.exe or engine/nfg_ps2.exe, rebuild & restage any installed game.dll whose
+    ABI/layout no longer matches (otherwise Koudelka silently falls back to the slow interpreter and PS2 games
+    refuse to start). Rebuilds incrementally from build/native-<slug>; the old module is backed up to
+    games/<slug>/backups/ first and is only replaced after the new one probes as an exact match.
+    Returns the list of slugs that are still mismatched afterwards (empty on success).
+    repo_root overrides the checkout whose build/native-<slug> and tools/portable are used (tests).
+    """
+    repo_root = repo_root or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    eng_dir = os.path.join(install_dir, "engine")
+    exe_for = {"psx": "nfg_psx.exe", "ps2": "nfg_ps2.exe"}
+    engine_abis = {k: probe_engine_abi(os.path.join(eng_dir, exe_for[k]), install_dir=install_dir) for k in set(kinds) if k in exe_for}
+    stale = plan_game_dll_sync(install_dir, engine_abis)
+    if not stale:
+        if any(engine_abis.values()):
+            print(paint("  [game.dll] Installed game modules match the staged engine ABI/layout.", Style.GREEN))
+        return []
+
+    run_env = dict(env or os.environ)
+    portable = os.path.join(repo_root, "tools", "portable")
+    bins = [os.path.join(portable, "llvm-mingw", "bin"), os.path.join(portable, "cmake", "bin"), os.path.join(portable, "ninja")]
+    existing = [p for p in bins if os.path.isdir(p)]
+    if existing:
+        run_env["PATH"] = os.pathsep.join(existing) + os.pathsep + run_env.get("PATH", "")
+    cmake_exe = shutil.which("cmake", path=run_env["PATH"]) or "cmake"
+    safe_jobs = max(1, min(int(jobs), 2)) if os.name == "nt" else max(1, int(jobs))
+
+    still_stale: list[str] = []
+    for slug, kind, target in stale:
+        print(paint(f"  [game.dll] games/{slug}/game.dll does not match the staged engine; rebuilding...", Style.YELLOW))
+        native = os.path.join(repo_root, "build", f"native-{slug}")
+        if not os.path.isfile(os.path.join(native, "build.ninja")):
+            print(paint(f"  [game.dll] No build/native-{slug} build directory. Run the Updater/Setup to rebuild {slug}'s game module.", Style.CRIMSON))
+            still_stale.append(slug)
+            continue
+        try:
+            run_ninja_with_progress([cmake_exe, "--build", native, "--target", target, "--", f"-j{safe_jobs}"], f"{slug} game.dll", env=run_env)
+        except Exception as exc:  # noqa: BLE001 - report and keep the old module in place
+            print(paint(f"  [game.dll] Rebuild of {slug} failed ({exc}); old module left in place.", Style.CRIMSON))
+            still_stale.append(slug)
+            continue
+        built = os.path.join(native, "game.dll")
+        if not abi_matches(probe_game_dll_abi(built, kind), engine_abis.get(kind)):
+            print(paint(f"  [game.dll] Rebuilt {slug} game.dll still does not match the engine; old module left in place.", Style.CRIMSON))
+            still_stale.append(slug)
+            continue
+        dst = os.path.join(install_dir, "games", slug, "game.dll")
+        backup_dir = os.path.join(install_dir, "games", slug, "backups")
+        try:
+            os.makedirs(backup_dir, exist_ok=True)
+            backup = os.path.join(backup_dir, f"game_dll_{time.strftime('%Y%m%d_%H%M%S')}.dll")
+            shutil.copy2(dst, backup)
+            tmp_dst = dst + ".upd_tmp"
+            shutil.copy2(built, tmp_dst)
+            os.replace(tmp_dst, dst)
+        except OSError as exc:
+            print(paint(f"  [game.dll] Could not stage {slug} game.dll ({exc}); is the game running?", Style.CRIMSON))
+            still_stale.append(slug)
+            continue
+        print(paint(f"  [game.dll] Staged rebuilt games/{slug}/game.dll (backup: {os.path.relpath(backup, install_dir)})", Style.GREEN))
+    return still_stale
+
+
 def resolve_portable_sh(repo_root: str, env: dict[str, str] | None = None) -> str:
     """Prefer bundled portable MinGit sh.exe over arbitrary system/WSL sh on Windows."""
     if os.name == "nt":
@@ -1112,8 +1221,13 @@ def build_and_stage_shared_engine(
     build_branch: str | None = None,
     build_commit: str | None = None,
     clean_build: bool = False,
+    sync_game_dlls: bool = True,
 ) -> None:
-    """Configure & incrementally build the shared engine (build/engine) and stage EXEs into install_dir."""
+    """Configure & incrementally build the shared engine (build/engine) and stage EXEs into install_dir.
+
+    With sync_game_dlls (default), any installed game.dll whose ABI/layout no longer matches a freshly staged
+    engine is rebuilt from build/native-<slug> and restaged (see sync_game_dlls_with_engine).
+    """
     repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     engine_build = os.path.join(repo_root, "build", "engine")
     if clean_build and os.path.isdir(engine_build):
@@ -1250,3 +1364,8 @@ def build_and_stage_shared_engine(
     if os.path.isfile(src_credits) and os.path.normcase(os.path.abspath(src_credits)) != os.path.normcase(os.path.abspath(dst_credits)):
         os.makedirs(os.path.dirname(dst_credits), exist_ok=True)
         shutil.copy2(src_credits, dst_credits)
+
+    if sync_game_dlls:
+        kinds = [k for k, t in (("psx", "nfg_psx"), ("ps2", "nfg_ps2")) if t in want]
+        if kinds:
+            sync_game_dlls_with_engine(install_dir, jobs, kinds=kinds, env=run_env)
