@@ -1404,6 +1404,13 @@ void GpuHwBackend::set_scale(int new_scale, const std::uint16_t *vram_1x) {
 void GpuHwBackend::blit_vram_rect_to_rt(const std::uint16_t *vram_1x, int x, int y, int w, int h) {
 #ifdef _WIN32
     if (!impl_->available || !vram_1x || w <= 0 || h <= 0) return;
+    // 16x1 / 256x1 CLUT palette uploads are only sampled from vram_tex, never displayed on rt_tex:
+    // skip flushing the active 3D draw batch or appending rt_tex quads for them.
+    if (h <= 2) {
+        impl_->mark_dirty_rect(x, y, w, h);
+        impl_->pending_vram_ptr = vram_1x;
+        return;
+    }
     // If 3D textured triangles are queued, flush them against the previous VRAM before queuing this blit.
     // Otherwise coalesce consecutive MDEC/LoadImage/FillRect blits into 1 single VRAM upload & Draw call!
     if (impl_->batch_has_3d_textured) {

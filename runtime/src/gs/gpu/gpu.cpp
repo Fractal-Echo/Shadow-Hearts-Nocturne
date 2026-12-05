@@ -3225,7 +3225,10 @@ void submit(WGPUTextureView present_view = nullptr) {
     const bool card_work = g_live && hw::live_pending();
     if (card_work) hw::live_prepare();
     const bool nfg_hwgs_work = nfg_hwgs::active();
-    if (nfg_hwgs_work) nfg_hwgs::prepare_submit();
+    if (nfg_hwgs_work) {
+        post::drain();
+        nfg_hwgs::prepare_submit();
+    }
     if (ps2::hitch::on()) {
         for (const Command &c : g_commands) {
             ++g_hitch_now.commands[c.pipeline];
@@ -3235,7 +3238,7 @@ void submit(WGPUTextureView present_view = nullptr) {
         ++g_hitch_now.submits;
     }
     // the submit thread takes the writes, finish, submit and present (post above); a present only with its surface texture (present())
-    const bool async = post::enabled() && !g_live && !nfg_hwgs::takeover_enabled() && !hwcache::g_on && !ps2::hitch::on() && !g_bench.configured && !hw::g_memlog
+    const bool async = post::enabled() && !g_live && !hwcache::g_on && !ps2::hitch::on() && !g_bench.configured && !hw::g_memlog
         && (!present_view || post::g_present_texture);
     post::g_presented_async = false;
     const bool post_writes = async && post::mode() == 1;
@@ -5855,6 +5858,7 @@ void stats() {
     if (g_mode == Mode::off) return;
     if (g_live) hw::live_stats();
     if (nfg_hwgs::active()) {
+        post::drain();
         nfg_hwgs::report();
         nfg_hwgs::shutdown();
     }
