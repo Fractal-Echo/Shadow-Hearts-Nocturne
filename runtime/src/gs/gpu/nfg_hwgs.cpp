@@ -1,4 +1,5 @@
 #include "nfg_hwgs.hpp"
+#include "nfg_hwgs_prof.hpp"
 
 #include "ps2/os.hpp"
 
@@ -1910,9 +1911,12 @@ WGPUComputePassEncoder encode_until(WGPUCommandEncoder enc, std::uint32_t upto_c
     std::uint64_t passes_done = 0;
     std::uint64_t draws_done = 0;
 
-    auto ensure_compute = [&]() {
+    // NFG_HWGS_PROF: each sync op gets a compute pass of its own, so its timestamps measure it alone.
+    const bool timed = prof::on();
+    auto ensure_compute = [&](const WGPUPassTimestampWrites *tw = nullptr) {
         if (!pass) {
             WGPUComputePassDescriptor cd = WGPU_COMPUTE_PASS_DESCRIPTOR_INIT;
+            cd.timestampWrites = tw;
             pass = wgpuCommandEncoderBeginComputePass(enc, &cd);
         }
     };
@@ -1933,6 +1937,7 @@ WGPUComputePassEncoder encode_until(WGPUCommandEncoder enc, std::uint32_t upto_c
         rca.storeOp = WGPUStoreOp_Store;
         WGPURenderPassDescriptor rpd = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
         rpd.label = sv("nfg_hwgs_lazy_resolve");
+        rpd.timestampWrites = prof::next(prof::kResolve, std::uint64_t{t.w_px} * t.h_px);
         rpd.colorAttachmentCount = 1;
         rpd.colorAttachments = &rca;
         rpd.depthStencilAttachment = nullptr;
@@ -1950,7 +1955,8 @@ WGPUComputePassEncoder encode_until(WGPUCommandEncoder enc, std::uint32_t upto_c
         TargetEntry *tgt = find_target(op.fbp);
         if (op.kind == OpKind::LoadColor) {
             if (tgt && g_gpu.load_bg0 && tgt->dst_bg) {
-                ensure_compute();
+                if (timed) close_compute();
+                ensure_compute(prof::next(prof::kLoad, std::uint64_t{tgt->w_px} * tgt->h_px));
                 const std::uint32_t dyn_off = op.index * static_cast<std::uint32_t>(kUboStride);
                 wgpuComputePassEncoderSetPipeline(pass, g_gpu.load_pipe);
                 wgpuComputePassEncoderSetBindGroup(pass, 0, g_gpu.load_bg0, 1, &dyn_off);
@@ -1958,6 +1964,7 @@ WGPUComputePassEncoder encode_until(WGPUCommandEncoder enc, std::uint32_t upto_c
                 wgpuComputePassEncoderDispatchWorkgroups(pass, (tgt->w_px + 7u) / 8u, (tgt->h_px + 7u) / 8u, 1u);
                 tgt->color_initialized = true;
                 tgt->msaa_dirty = false;
+                if (timed) close_compute();
             }
             ++g_gpu.active_cursor;
         } else if (op.kind == OpKind::StoreColor || op.kind == OpKind::Display) {
@@ -1965,12 +1972,14 @@ WGPUComputePassEncoder encode_until(WGPUCommandEncoder enc, std::uint32_t upto_c
                 if (g_gpu.msaa > 1u && tgt->msaa_dirty) {
                     emit_msaa_resolve(*tgt);
                 }
-                ensure_compute();
+                if (timed) close_compute();
+                ensure_compute(prof::next(op.kind == OpKind::StoreColor ? prof::kStore : prof::kDisplay, std::uint64_t{op.w_px} * op.h_px));
                 const std::uint32_t dyn_off = op.index * static_cast<std::uint32_t>(kUboStride);
                 wgpuComputePassEncoderSetPipeline(pass, (op.kind == OpKind::StoreColor) ? g_gpu.store_pipe : g_gpu.display_pipe);
                 wgpuComputePassEncoderSetBindGroup(pass, 0, g_gpu.sync_bg0, 1, &dyn_off);
                 wgpuComputePassEncoderSetBindGroup(pass, 1, tgt->src_bg, 0, nullptr);
                 wgpuComputePassEncoderDispatchWorkgroups(pass, (op.w_px + 7u) / 8u, (op.h_px + 7u) / 8u, 1u);
+                if (timed) close_compute();
             }
             ++g_gpu.active_cursor;
         } else if (op.kind == OpKind::CopySelfColor) {
@@ -1984,7 +1993,9 @@ WGPUComputePassEncoder encode_until(WGPUCommandEncoder enc, std::uint32_t upto_c
                 WGPUTexelCopyTextureInfo dst_ti = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
                 dst_ti.texture = tgt->self_copy_tex;
                 const WGPUExtent3D cext{tgt->w_px, tgt->h_px, 1u};
+                const std::uint32_t copy_slot = timed ? prof::bracket_begin(enc, prof::kSelfCopy, std::uint64_t{tgt->w_px} * tgt->h_px) : 0u;
                 wgpuCommandEncoderCopyTextureToTexture(enc, &src_ti, &dst_ti, &cext);
+                if (timed) prof::bracket_end(enc, copy_slot);
             }
             ++g_gpu.active_cursor;
         } else {
@@ -2013,6 +2024,7 @@ WGPUComputePassEncoder encode_until(WGPUCommandEncoder enc, std::uint32_t upto_c
                     bca.clearValue = {0.0, 0.0, 0.0, 1.0};
                     WGPURenderPassDescriptor brpd = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
                     brpd.label = sv("nfg_hwgs_bg_restore");
+                    brpd.timestampWrites = prof::next(prof::kBgRestore, std::uint64_t{tgt->w_px} * tgt->h_px);
                     brpd.colorAttachmentCount = 1;
                     brpd.colorAttachments = &bca;
                     brpd.depthStencilAttachment = nullptr;
@@ -2052,6 +2064,7 @@ WGPUComputePassEncoder encode_until(WGPUCommandEncoder enc, std::uint32_t upto_c
 
                 WGPURenderPassDescriptor rpd = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
                 rpd.label = sv("nfg_hwgs_pass");
+                rpd.timestampWrites = prof::next(prof::kDraw, std::uint64_t{tgt->w_px} * tgt->h_px, static_cast<std::uint32_t>(end - g_gpu.active_cursor));
                 rpd.colorAttachmentCount = 1;
                 rpd.colorAttachments = &ca;
                 rpd.depthStencilAttachment = &da;
@@ -2102,6 +2115,7 @@ WGPUComputePassEncoder encode_until(WGPUCommandEncoder enc, std::uint32_t upto_c
 
 void shutdown() {
     g_active.store(false, std::memory_order_release);
+    prof::shutdown();
     {
         std::lock_guard<std::mutex> qlk(g_gpu.queue_mutex);
         g_gpu.staged_verts.clear(); g_gpu.staged_draws.clear();

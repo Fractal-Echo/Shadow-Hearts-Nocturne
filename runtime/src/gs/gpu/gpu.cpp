@@ -1,6 +1,7 @@
 #include "gpu.hpp"
 #include "hwdraw.hpp"
 #include "nfg_hwgs.hpp"
+#include "nfg_hwgs_prof.hpp"
 #include "overlay.hpp"
 #include "setup.hpp"
 #include "tex_pack.hpp"
@@ -3239,8 +3240,10 @@ void submit(WGPUTextureView present_view = nullptr) {
         ++g_hitch_now.submits;
     }
     // the submit thread takes the writes, finish, submit and present (post above); a present only with its surface texture (present())
+    // NFG_HWGS_PROF reads its timestamps right after the submit, so it keeps the submit on this thread.
+    const bool hwgs_prof = nfg_hwgs_work && nfg_hwgs::prof::on();
     const bool async = post::enabled() && !g_live && !hwcache::g_on && !ps2::hitch::on() && !g_bench.configured && !hw::g_memlog
-        && (!present_view || post::g_present_texture);
+        && !hwgs_prof && (!present_view || post::g_present_texture);
     post::g_presented_async = false;
     const bool post_writes = async && post::mode() == 1;
     const bool post_blit = post::g_blit_pending && post_writes && present_view;
@@ -3281,10 +3284,15 @@ void submit(WGPUTextureView present_view = nullptr) {
     writes.endOfPassWriteIndex = 1;
     WGPUComputePassDescriptor cd = WGPU_COMPUTE_PASS_DESCRIPTOR_INIT;
     if (measure) cd.timestampWrites = &writes;
+    // NFG_HWGS_PROF: every gs.wgsl compute pass of the frame is timed too, as one more kind next to NFG-HWGS's own passes.
+    const auto begin_gs_pass = [&] {
+        if (hwgs_prof) cd.timestampWrites = nfg_hwgs::prof::next(nfg_hwgs::prof::kGsCompute);
+        return wgpuCommandEncoderBeginComputePass(enc, &cd);
+    };
     WGPUComputePassEncoder pass;
     {
         wt::Scope s(wt::kBeginPass);
-        pass = wgpuCommandEncoderBeginComputePass(enc, &cd);
+        pass = begin_gs_pass();
     }
     Pipeline current = kPipelines;
     bool current_mip = false;
@@ -3308,7 +3316,7 @@ void submit(WGPUTextureView present_view = nullptr) {
         }
         if (nfg_hwgs_work && nfg_hwgs::has_pending_before(command_index)) {
             pass = nfg_hwgs::encode_until(enc, command_index, pass);
-            if (!pass) pass = wgpuCommandEncoderBeginComputePass(enc, &cd);
+            if (!pass) pass = begin_gs_pass();
             current = kPipelines;
             active_g1 = 0;
         }
@@ -3340,6 +3348,7 @@ void submit(WGPUTextureView present_view = nullptr) {
         wgpuComputePassEncoderEnd(pass);
         wgpuComputePassEncoderRelease(pass);
     }
+    if (hwgs_prof) nfg_hwgs::prof::resolve(enc);
     if (g_blit_hw.copy_color_pending && g_blit_hw.color_tex[g_blit_hw.copy_color_slot]) {
         WGPUTexelCopyBufferInfo csrc = WGPU_TEXEL_COPY_BUFFER_INFO_INIT;
         csrc.buffer = g_scratch;
@@ -3539,6 +3548,7 @@ void submit(WGPUTextureView present_view = nullptr) {
         wgpuQueueSubmit(g_queue, 1, &cmd);
     }
     if (g_live) hw::live_wgpu_time(card_work, t_finish, t_submit, hw::live_clock());
+    if (hwgs_prof) nfg_hwgs::prof::collect(frame_count());
     {
         wt::Scope s(wt::kSubmit);  // the releases belong to the submit's cost (wgpu frees the recorded commands here)
         wgpuCommandBufferRelease(cmd);
@@ -5013,6 +5023,7 @@ bool init(Mode m) {
     if (nfg_hwgs::enabled() && !g_live && !g_bench.configured) {
         nfg_hwgs::Context nhc{g_device, g_queue, g_vram, g_tables, g_clut, g_scratch, g_decoded, g_scale, nfg_hwgs::requested_msaa(), g_sharp_2d, g_sharp_3d};
         nfg_hwgs::init(nhc);
+        nfg_hwgs::prof::init(g_device, g_timestamps);
     }
     g_mode = m;
     g_current_mode = m;
