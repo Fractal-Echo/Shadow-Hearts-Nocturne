@@ -5,9 +5,9 @@
 
 Native Windows builds of *Koudelka* (PS1) and *Shadow Hearts*, *Shadow Hearts: Covenant* and *Shadow Hearts: From the New World* (PS2), made from your own discs. Setup statically recompiles each game's executable into a `game.dll` on your PC, and our own PS1 and PS2 runtimes run it. It isn't a PCSX2 or DuckStation wrapper, and it isn't a decompilation: the original game logic stays as recompiled code.
 
-This is the `nightly` branch. It's beta software. All four games boot and have been played to the first battle (some further), but none has been signed off start to finish yet: 0 of 26 milestones in [PLAYABILITY.md](PLAYABILITY.md).
+It's beta software. All four games boot and have been played to the first battle (some further), but none has been signed off start to finish yet: 0 of 26 milestones in [PLAYABILITY.md](PLAYABILITY.md).
 
-[Download v1.0.0 (Windows zip)](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/releases/download/v1.0.0/Nocturne-main-v1.0.0-Win.zip) · [Stable branch (`main`)](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/tree/main) · [r/ShadowHeartsNocturne](https://www.reddit.com/r/ShadowHeartsNocturne/) · [PlayPorted listing](https://playported.com/ports/2822-koudelka/)
+[Download the latest release](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/releases/latest) · [Nightly branch](https://github.com/NfgOdin/Shadow-Hearts-Nocturne/tree/nightly) · [r/ShadowHeartsNocturne](https://www.reddit.com/r/ShadowHeartsNocturne/) · [PlayPorted listing](https://playported.com/ports/2822-koudelka/)
 
 ## Bring your own discs
 
@@ -46,7 +46,7 @@ To update, use **Updates** (the `↻` icon, bottom left of the launcher) and cli
 
 - [Player guide](docs/PLAYER_GUIDE.md): discs and serials, updating, Steam shortcuts, the Covenant Director's Cut upgrader, HD packs, mods, co-op, saves, controls, troubleshooting and folder layout.
 - [Features and background](docs/FEATURES.md): what each game gets, how Nocturne compares to emulators and real hardware, how the engine is put together, and how the project started.
-- [Changelog](CHANGELOG.md): what changed on `nightly` since v1.0.0.
+- [Changelog](CHANGELOG.md): what changed since v1.0.0.
 - [Playability tracker](PLAYABILITY.md)
 - [Modding guide](docs/MODDING_GUIDE.md), [localization](docs/LOCALIZATION.md), and PS2 engine notes in [SHADOW_HEARTS_COVENANT.md](SHADOW_HEARTS_COVENANT.md).
 
