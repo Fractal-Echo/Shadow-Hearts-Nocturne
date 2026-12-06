@@ -555,6 +555,54 @@ def test_builders_reset_build_dirs_from_other_checkouts() -> None:
     print("PASS: builders reset build folders from other checkouts, leave normal ones alone")
 
 
+def test_zip_install_knows_its_commit() -> None:
+    """A release zip has no .git and no installed_commit; the launcher's build stamp must stop a false update."""
+    from unittest import mock
+
+    remote = {"channel": "nightly", "sha": "19ec45d28df2eca85f80bb2c90c92df59dac2ee6", "short_sha": "19ec45d",
+              "date": "2026-12-05", "subject": "x"}
+    with mock.patch.object(upd, "_git_cmd", return_value=""):
+        # Before the fix: nothing known, so every check said "update available" and "channel switch".
+        bare = upd.detect_local_version({})
+        assert bare["sha"] == "" and bare["channel"] == "main"
+        cmp = upd.compare_versions(bare, remote)
+        assert cmp["update_available"] and cmp["channel_switch"]
+
+        # The launcher passes its 7-character stamp and the channel it checks: same commit means up to date.
+        local = upd.detect_local_version({}, build_commit="19ec45d", channel_hint="nightly")
+        assert local["sha"] == "19ec45d" and local["channel"] == "nightly"
+        cmp = upd.compare_versions(local, remote)
+        assert cmp["up_to_date"] and not cmp["update_available"] and not cmp["channel_switch"]
+
+        # A newer remote commit is still an update.
+        newer = dict(remote, sha="aaaaaaa" + "0" * 33, short_sha="aaaaaaa")
+        assert upd.compare_versions(local, newer)["update_available"]
+
+        # A stamp that is not a commit id is ignored.
+        assert upd.detect_local_version({}, build_commit="unknown", channel_hint="nightly")["sha"] == ""
+        assert upd.detect_local_version({}, build_commit="19ec4", channel_hint="nightly")["sha"] == ""
+
+        # A commit recorded by an update wins over the stamp (a prebuilt engine can lag on docs-only commits).
+        cfg = {"update_channel": "nightly", "installed_commit": remote["sha"]}
+        rec = upd.detect_local_version(cfg, build_commit="1111111", channel_hint="main")
+        assert rec["sha"] == remote["sha"] and rec["channel"] == "nightly"
+
+    # A git checkout still reports its own HEAD, whatever the launcher says.
+    def fake_git(args: list[str]) -> str:
+        if args == ["rev-parse", "HEAD"]:
+            return "beef" * 10
+        if args == ["rev-parse", "--abbrev-ref", "HEAD"]:
+            return "nightly"
+        return ""
+    with mock.patch.object(upd, "_git_cmd", side_effect=fake_git):
+        g = upd.detect_local_version({}, build_commit="19ec45d", channel_hint="main")
+        assert g["sha"] == "beef" * 10 and g["channel"] == "nightly"
+
+    # Short ids shorter than 7 never count as a match.
+    assert not upd.compare_versions({"channel": "nightly", "sha": "19ec"}, remote)["up_to_date"]
+    print("PASS: zip installs use the launcher build stamp, no false update, recorded commit and git still win")
+
+
 if __name__ == "__main__":
     test_parse_semver()
     test_sync_bundled_mods_uses_slugs()
@@ -566,4 +614,5 @@ if __name__ == "__main__":
     test_game_dll_sync_rebuilds_stale_modules()
     test_game_dll_sync_match_message_only_for_checked_modules()
     test_builders_reset_build_dirs_from_other_checkouts()
+    test_zip_install_knows_its_commit()
     print("ALL NOCTURNE UPDATER TESTS PASSED!")

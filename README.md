@@ -24,7 +24,7 @@ This repo and its releases contain no game code, BIOS files, disc images, textur
 
 The maintainers only own NTSC-U discs, so PAL, Japanese and fan-translated playthroughs haven't been checked end to end. Exact serials are in the [player guide](docs/PLAYER_GUIDE.md).
 
-Co-op, the mod engine, HD packs, PGXP, Seam Fill, HDR, 60 FPS, cheats and the card game are off and hidden until you turn on **Experimental / Beta Features** (the Beta pill in the launcher, or the first row of `F1 -> Settings -> Graphics`).
+Co-op, the mod engine, HD packs, PGXP, Seam Fill, HDR, 60 FPS, Arachnophobia Mode (blurs spider enemies, SH1 so far), cheats and the card game are off and hidden until you turn on **Experimental / Beta Features** (the Beta pill in the launcher, or the first row of `F1 -> Settings -> Graphics`).
 
 ## Requirements
 

@@ -180,6 +180,13 @@ void on_painter_batch(std::uint32_t cmd_pos, std::uint32_t fbp, std::uint32_t fb
 void on_vram_read(std::uint32_t cmd_pos);
 void on_vram_write(std::uint32_t cmd_pos, std::uint32_t bp, std::uint32_t psm, bool invalidate_all = false, std::uint64_t write_lo = 0, std::uint64_t write_hi = 0);
 
+// Live resolution switch (gpu::set_live_scale). Call on_vram_read first and submit, so dirty targets are stored into
+// VRAM before it is rescaled. Then this drops every target and depth buffer, which hold pixels at the old scale, and
+// draws at new_scale from then on; the next draw to a target loads it again from the rescaled VRAM.
+void set_scale(std::uint32_t new_scale);
+// The GS grew its VRAM and scratch buffers for a bigger live scale: bind the new ones (call before set_scale).
+void set_buffers(WGPUBuffer vram, WGPUBuffer scratch);
+
 // Direct display from resident NFG-HWGS target -> g_scratch (returns true if queued at cmd_pos).
 bool try_display(std::uint32_t cmd_pos,
                  std::uint32_t fbp,

@@ -30,6 +30,11 @@ const std::string &active_adapter();
 const std::string &active_backend();
 std::uint32_t active_scale();
 std::uint32_t allocated_scale_limit();
+// Largest scale set_live_scale takes: it grows the GS buffers when asked for more than they were made for.
+std::uint32_t live_scale_limit();
+// Arachnophobia Mode: blur listed spider enemies into a soft blob (arachno.hpp). Takes effect from the next frame.
+void set_arachnophobia(bool on);
+bool arachnophobia();
 bool set_live_scale(std::uint32_t new_scale);
 double recent_submit_ms();
 bool half_res_postfx_active();

@@ -179,7 +179,7 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
     const float rx = view.left + cw + col_gap;
 
     const bool fmv_sliders = beta_on && state_.settings.fmv_upscale > 0;
-    const float content_h = (settings_subtab_ == 0) ? (is_ps1 ? (beta_on ? (fmv_sliders ? 542.0f : 442.0f) : 282.0f) : (beta_on ? (fmv_sliders ? 990.0f : 890.0f) : 640.0f))
+    const float content_h = (settings_subtab_ == 0) ? (is_ps1 ? (beta_on ? (fmv_sliders ? 542.0f : 442.0f) : 282.0f) : (beta_on ? (fmv_sliders ? 1038.0f : 938.0f) : 640.0f))
                           : (settings_subtab_ == 1) ? (is_ps1 ? 474.0f : 680.0f)
                           : (settings_subtab_ == 2) ? 380.0f
                           : (is_ps1 ? 260.0f : 440.0f);
@@ -357,7 +357,7 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                         state_.settings.perf_hud, pal, [this](bool v) { state_.settings.perf_hud = v; persist_settings(); });
 
         // Right column: strictly PS1 or strictly PS2 GPU panel
-        panel(rx, by, cw, is_ps1 ? (beta_on ? (fmv_sliders ? 518.0f : 418.0f) : 104.0f) : (beta_on ? (fmv_sliders ? 926.0f : 830.0f) : 574.0f),
+        panel(rx, by, cw, is_ps1 ? (beta_on ? (fmv_sliders ? 518.0f : 418.0f) : 104.0f) : (beta_on ? (fmv_sliders ? 974.0f : 878.0f) : 574.0f),
               is_ps1
                   ? nocturne::i18n::tr("launcher.settings.kdl_hdr", "KOUDELKA PS1 GPU REMASTER")
                   : nocturne::i18n::tr("launcher.settings.ps2_hdr", "PS2 GS & PRESENTATION TUNING"));
@@ -527,6 +527,14 @@ void LauncherApp::render_settings(ID2D1RenderTarget *rt, D2D1_RECT_F area, const
                 register_tooltip(D2D1::RectF(rx + 6, cy, rx + cw - 6, cy + 44.0f),
                                  nocturne::i18n::tr("launcher.settings.fmv_keep_43_tip",
                                                     "[BETA] Prevents widescreen stretching/cropping during pre-rendered PS2 FMV cutscenes."));
+                cy += 48.0f;
+                draw_toggle_row(rt, "set_arachnophobia", rx + 6, cy, cw - 12,
+                                "[BETA] " + nocturne::i18n::tr("launcher.settings.arachnophobia", "Arachnophobia Mode"),
+                                nocturne::i18n::tr("launcher.settings.arachnophobia_sub", "Blurs spider enemies into a soft blob, everything else stays sharp"),
+                                state_.settings.arachnophobia, pal, [this](bool v) { state_.settings.arachnophobia = v; persist_settings(); });
+                register_tooltip(D2D1::RectF(rx + 6, cy, rx + cw - 6, cy + 44.0f),
+                                 nocturne::i18n::tr("launcher.settings.arachnophobia_tip",
+                                                    "[BETA] Blurs spider enemies into a soft dark blob while everything else stays sharp. Covers the spiders found so far in Shadow Hearts."));
                 cy += 48.0f;
                 draw_toggle_row(rt, "set_hd_fmv", rx + 6, cy, cw - 12,
                                 "[BETA] " + nocturne::i18n::tr("launcher.settings.hd_fmv", "HD Video Packs (Upscaled FMVs)"),

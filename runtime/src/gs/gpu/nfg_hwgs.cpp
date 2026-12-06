@@ -1827,6 +1827,34 @@ void on_vram_write(std::uint32_t cmd_pos, std::uint32_t bp, std::uint32_t psm, b
     }
 }
 
+void set_buffers(WGPUBuffer vram, WGPUBuffer scratch) {
+    if (!active()) return;
+    std::lock_guard<std::mutex> qlk(g_gpu.queue_mutex);
+    g_gpu.vram = vram;
+    g_gpu.scratch = scratch;
+    // These bind the old buffers; the ensure_* helpers make them again on the next draw or sync op.
+    if (g_gpu.bg) { wgpuBindGroupRelease(g_gpu.bg); g_gpu.bg = nullptr; g_gpu.bg_ubo = nullptr; g_gpu.bg_decoded = nullptr; }
+    if (g_gpu.load_bg0) { wgpuBindGroupRelease(g_gpu.load_bg0); g_gpu.load_bg0 = nullptr; g_gpu.load_bg0_ubo = nullptr; }
+    if (g_gpu.sync_bg0) { wgpuBindGroupRelease(g_gpu.sync_bg0); g_gpu.sync_bg0 = nullptr; g_gpu.sync_bg0_ubo = nullptr; }
+}
+
+void set_scale(std::uint32_t new_scale) {
+    if (!active()) return;
+    new_scale = std::max(new_scale, 1u);
+    std::lock_guard<std::mutex> qlk(g_gpu.queue_mutex);
+    if (new_scale == g_gpu.scale) return;
+    if (!g_gpu.staged_ops.empty() || !g_gpu.staged_draws.empty())
+        std::fprintf(stderr, "[nfg-hwgs] scale switch with %zu queued ops still staged; they are dropped\n", g_gpu.staged_ops.size());
+    g_gpu.staged_verts.clear(); g_gpu.staged_draws.clear();
+    g_gpu.staged_syncs.clear(); g_gpu.staged_ops.clear();
+    for (auto &t : g_gpu.targets) release_target(t);
+    g_gpu.targets.clear();
+    for (auto &d : g_gpu.depths) release_depth(d);
+    g_gpu.depths.clear();
+    std::fprintf(stderr, "[nfg-hwgs] resolution scale switched live: %ux -> %ux\n", g_gpu.scale, new_scale);
+    g_gpu.scale = new_scale;
+}
+
 bool try_display(std::uint32_t cmd_pos,
                  std::uint32_t fbp,
                  std::uint32_t fbw,

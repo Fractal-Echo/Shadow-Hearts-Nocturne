@@ -2,6 +2,8 @@
 #include "hwdraw.hpp"
 #include "nfg_hwgs.hpp"
 #include "nfg_hwgs_prof.hpp"
+#include "tex_census.hpp"
+#include "arachno.hpp"
 #include "overlay.hpp"
 #include "setup.hpp"
 #include "tex_pack.hpp"
@@ -58,12 +60,12 @@ namespace {
 
 enum Pipeline {
     kUpload, kCopyRead, kCopyWrite, kLoadClut, kDisplay, kRaster, kResolve, kSnapshot, kDecode,
-    kRasterGpu, kDisplayDepth,
+    kRasterGpu, kDisplayDepth, kBlobWrite,
     kPipelines
 };
 const char *const kEntryPoints[kPipelines] = {
     "upload", "copy_read", "copy_write", "load_clut", "display", "raster", "resolve", "snapshot", "decode",
-    "raster_gpu", "display_depth"
+    "raster_gpu", "display_depth", "blob_write"
 };
 
 constexpr std::uint32_t kMaxDepthW = 1024u;            // 3.5 MiB fixed cap for half-res depth buffer at any scale
@@ -655,6 +657,7 @@ struct Batch {
     std::uint32_t texflushes = 0;
     int rx0 = 0, ry0 = 0, rx1 = -2, ry1 = -2;
     Range fb_range, z_range;
+    int blob_x0 = 1 << 30, blob_y0 = 1 << 30, blob_x1 = -1, blob_y1 = -1;  // Arachnophobia Mode: the box of the batch's spider shapes (arachno.hpp)
 } g_batch;
 
 struct SetupCache {
@@ -1718,7 +1721,7 @@ std::atomic<bool> g_shadow_vram_sync_needed{false};
 std::uint64_t g_submit_serial = 1;
 
 inline bool tex_shadow_active() {
-    return g_tex_pack.overrides_active() || g_tex_pack.dump_active();
+    return g_tex_pack.overrides_active() || g_tex_pack.dump_active() || tex_census::on() || arachno::on();
 }
 
 void ensure_tex_shadow() {
@@ -2118,6 +2121,34 @@ std::vector<Decode> g_decodes;   // the decodes this batch dispatches
 std::vector<Decode> g_assigned;  // every decoded texture a setup of this batch reads, dispatched or kept, for setups that share it
 std::vector<double> g_setup_taps;  // per setup of the batch: pixels in the boxes of its shapes (plan_decodes, filled when first asked)
 
+// NFG_TEX_CENSUS (tex_census.hpp): every textured set-up of the open batch, with its shapes' count and screen box.
+void note_census(std::uint32_t setups) {
+    Batch &b = g_batch;
+    struct Box { std::uint32_t n = 0; int x0 = 1 << 30, y0 = 1 << 30, x1 = -1, y1 = -1; };
+    std::vector<Box> boxes(setups);
+    const std::uint32_t *sp = g_shapes.data();
+    const std::size_t scount = g_shapes.size() / kPrimWords;
+    for (std::size_t p = 0; p < scount; ++p) {
+        const std::uint32_t *r = sp + p * kPrimWords;
+        if (r[0] >= setups) continue;
+        Box &x = boxes[r[0]];
+        ++x.n;
+        x.x0 = std::min(x.x0, static_cast<int>(r[2] & 0xFFFFu));
+        x.y0 = std::min(x.y0, static_cast<int>(r[2] >> 16));
+        x.x1 = std::max(x.x1, static_cast<int>(r[3] & 0xFFFFu));
+        x.y1 = std::max(x.y1, static_cast<int>(r[3] >> 16));
+    }
+    for (std::uint32_t i = 0; i < setups; ++i) {
+        const std::uint32_t *w = b.setups.data() + i * kSetupWords;
+        if (!(w[0] & 2u) || !boxes[i].n) continue;
+        const std::uint32_t base_w = 1u << (w[15] & 0xFFu), base_h = 1u << (w[15] >> 8);
+        const TexPackKey tk = resolve_setup_tex_key(w, base_w, base_h);
+        const Box &x = boxes[i];
+        tex_census::note(tk.tex_hash, tk.clut_hash, base_w, base_h, x.n, x.x0, x.y0, x.x1, x.y1, frame_count(),
+                         [&](std::vector<std::uint32_t> &rgba) { return decode_shadow_texture_rgba(w, base_w, base_h, rgba); });
+    }
+}
+
 void plan_decodes(std::uint32_t prims) {
     Batch &b = g_batch;
     g_decodes.clear();
@@ -2126,6 +2157,8 @@ void plan_decodes(std::uint32_t prims) {
     const std::uint32_t setups = static_cast<std::uint32_t>(b.setups.size() / kSetupWords);
     const bool ov_on = g_tex_pack.overrides_active();
     const bool dump_on = g_tex_pack.dump_active();
+    const bool census_on = tex_census::collecting(frame_count());
+    if (census_on) note_census(setups);
     if (ov_on || dump_on) {
         if (ov_on) drain_tex_pack_uploads(g_submit_serial);
         std::vector<std::uint8_t> setup_ui;
@@ -2393,6 +2426,8 @@ void reset_batch() {
     b.key = ~0ull;
     b.minx = b.miny = 1 << 30;
     b.maxx = b.maxy = -1;
+    b.blob_x0 = b.blob_y0 = 1 << 30;
+    b.blob_x1 = b.blob_y1 = -1;
 }
 
 // Puts the lists of a job the helper has finished into the arena and fills in the parameter record and the command that flush_batch left open for them.
@@ -2443,6 +2478,45 @@ bool gpu_binning_active() {
     return gpu_binning_pref();
 }
 
+// Arachnophobia Mode (arachno.hpp): does this textured set-up read a listed spider texture? The key is the HD pack texture hash
+// of what was last uploaded at the texture's base pointer (note_tex_upload_key), any palette.
+bool is_blob_setup(const std::uint32_t *setup) {
+    const std::uint32_t dbp = setup[12] & 0x3FFFu;
+    std::uint64_t th = g_dbp_tex_key[dbp];
+    if (!th && g_shadow_vram.size() >= kMemorySize) {
+        th = recover_shadow_vram_tex_key(setup, 1u << (setup[15] & 0xFFu), 1u << (setup[15] >> 8));
+        g_dbp_tex_key[dbp] = th ? th : 1ull;
+    }
+    return arachno::is_target(th);
+}
+
+// After the batch that drew spider shapes: blur the frame buffer under their box into a soft blob (gs.wgsl blob_write). It runs
+// in the command stream right after the batch's raster (painter or NFG-HWGS), so whatever is drawn later stays sharp.
+void queue_blob(const Batch &b) {
+    if (b.blob_x1 < 0 || b.fbw == 0) return;
+    // A quarter of the box on every side (8 pixels at least): the blob fades out at its rim, and leg tips at the box corners
+    // must already be well inside it.
+    const int mx = std::max(8, (b.blob_x1 - b.blob_x0) / 4), my = std::max(8, (b.blob_y1 - b.blob_y0) / 4);
+    const int x0 = std::max(0, b.blob_x0 - mx), y0 = std::max(0, b.blob_y0 - my);
+    const int x1 = std::min(static_cast<int>(b.fbw) * 64 - 1, b.blob_x1 + mx), y1 = std::min(2047, b.blob_y1 + my);
+    if (x1 < x0 || y1 < y0) return;
+    const std::uint32_t w = static_cast<std::uint32_t>(x1 - x0 + 1), h = static_cast<std::uint32_t>(y1 - y0 + 1);
+    const std::uint64_t items64 = static_cast<std::uint64_t>(w) * h * g_scale * g_scale;
+    if (items64 > g_copy_words) return;  // more than scratch's copy area holds: leave it (a spider never fills the screen)
+    const Range dst = pages(b.fbp, b.fbw, b.fpsm, x0, y0, x1, y1);
+    if (nfg_hwgs::active()) {  // NFG-HWGS drew the batch into its own target: store it to memory first, and reload it after the blur
+        const std::uint32_t cmd_pos = static_cast<std::uint32_t>(g_commands.size());
+        nfg_hwgs::on_vram_read(cmd_pos);
+        nfg_hwgs::on_vram_write(cmd_pos, b.fbp, b.fpsm, false, dst.lo, dst.hi);
+    }
+    mark_rendered(dst, b.fpsm);
+    stream_invalidate_range(dst);
+    if (g_dec_on) stamp_pages(dst, true, b.fpsm);
+    const std::uint32_t param = push_params({b.fbp, b.fbw, b.fpsm, static_cast<std::uint32_t>(x0), static_cast<std::uint32_t>(y0), w, h});
+    dispatch_linear(kCopyRead, static_cast<std::uint32_t>(items64), param);
+    dispatch_linear(kBlobWrite, static_cast<std::uint32_t>(items64), param);
+}
+
 void flush_batch() {
     Batch &b = g_batch;
     if (b.prims.empty()) {
@@ -2490,6 +2564,7 @@ void flush_batch() {
         if (cls.route != nfg_hwgs::Route::PainterFallback &&
             nfg_hwgs::enqueue_batch(cls, b.prims.data(), prims, b.setups.data(), setup_count, kSetupWords,
                                     b.fbp, b.fbw, b.fpsm, b.maxx, b.maxy, cmd_pos, b.zbp)) {
+            queue_blob(b);
             reset_batch();
             return;
         }
@@ -2555,6 +2630,7 @@ void flush_batch() {
             hwcache::write_region(b.fbp, b.fbw, b.fpsm, b.minx, b.miny, b.maxx, b.maxy, hwcache::kDraw);
             if (b.zwrite) hwcache::write_region(b.zbp, b.fbw, b.zpsm, b.minx, b.miny, b.maxx, b.maxy, hwcache::kDraw);
         }
+        queue_blob(b);
         b.prims.commit();
         reset_batch();
         return;
@@ -2623,6 +2699,7 @@ void flush_batch() {
             rec[2] = 0x7FFF7FFFu;
             rec[3] = 0;
         }
+    queue_blob(b);
     b.prims.commit();
     reset_batch();
 }
@@ -5456,6 +5533,12 @@ void draw(const State &st, const Vertex *v, int count) {
     rec[0] = setup_index;
     rec[2] = static_cast<std::uint32_t>(minx) | (static_cast<std::uint32_t>(miny) << 16);
     rec[3] = static_cast<std::uint32_t>(maxx) | (static_cast<std::uint32_t>(maxy) << 16);
+    if ((flags & 2u) && !g_live && arachno::on() && is_blob_setup(setup)) {
+        b.blob_x0 = std::min(b.blob_x0, minx);
+        b.blob_y0 = std::min(b.blob_y0, miny);
+        b.blob_x1 = std::max(b.blob_x1, maxx);
+        b.blob_y1 = std::max(b.blob_y1, maxy);
+    }
     const bool fresh_batch = b.prims.empty();
     b.prims.append(rec, kPrimWords);
     // Every kStreamStep shapes of a big batch go to the tile helper at once (tiles.hpp), so its lists are mostly built when the batch ends.
@@ -7531,8 +7614,77 @@ bool poll_async_game_frame(std::vector<std::uint32_t> &rgba, std::uint32_t &widt
     return true;
 }
 
+namespace {
+// Makes g_vram, g_scratch and g_readback big enough for `scale` (sizes as in init) and carries over the 1x VRAM copy
+// that set_live_scale step 1 left at the start of g_scratch. The old buffers are released; WebGPU keeps them alive
+// until work already submitted is done with them.
+bool grow_scaled_buffers(std::uint32_t scale) {
+    const std::uint64_t s2 = static_cast<std::uint64_t>(scale) * scale;
+    const std::uint64_t copy_words = (1ull << 20) * s2, field_words = (1ull << 19) * s2;
+    WGPUBuffer vram = make_buffer(static_cast<std::uint64_t>(kMemorySize) * s2, WGPUBufferUsage_Storage | WGPUBufferUsage_CopySrc | WGPUBufferUsage_CopyDst);
+    // CopyDst too, for the carried-over copy below (init makes it without, as nothing copies into it there)
+    WGPUBuffer scratch = make_buffer((copy_words + 2ull * field_words) * 4, WGPUBufferUsage_Storage | WGPUBufferUsage_CopySrc | WGPUBufferUsage_CopyDst);
+    WGPUBuffer readback = make_buffer(copy_words * 4, WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst);
+    if (!vram || !scratch || !readback) {
+        if (vram) wgpuBufferRelease(vram);
+        if (scratch) wgpuBufferRelease(scratch);
+        if (readback) wgpuBufferRelease(readback);
+        std::fprintf(stderr, "[gpu] could not grow GS buffers to %ux; the new scale applies on next start\n", scale);
+        return false;
+    }
+    WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(g_device, nullptr);
+    wgpuCommandEncoderCopyBufferToBuffer(enc, g_scratch, 0, scratch, 0, kMemorySize);
+    WGPUCommandBuffer cmd = wgpuCommandEncoderFinish(enc, nullptr);
+    wgpuQueueSubmit(g_queue, 1, &cmd);
+    wgpuCommandBufferRelease(cmd);
+    wgpuCommandEncoderRelease(enc);
+
+    wgpuBufferRelease(g_vram);
+    wgpuBufferRelease(g_scratch);
+    wgpuBufferRelease(g_readback);
+    g_vram = vram;
+    g_scratch = scratch;
+    g_readback = readback;
+    g_allocated_scale = scale;
+
+    rebuild_group();
+    rebuild_blit_groups();
+    if (g_fmv.group) { wgpuBindGroupRelease(g_fmv.group); g_fmv.group = nullptr; }
+    g_fmv.width = g_fmv.height = 0;  // set_fmv_frame makes its texture and group again on the next frame
+    nfg_hwgs::set_buffers(g_vram, g_scratch);
+    std::fprintf(stderr, "[gpu] GS buffers grown live to %ux (~%llu MiB)\n", scale,
+                 static_cast<unsigned long long>(estimate_vram_bytes(scale) >> 20));
+    return true;
+}
+}  // namespace
+
+void set_arachnophobia(bool on) {
+    // The spider is found by its texture hash, read from the CPU copy of graphics memory. Turned on mid-game, that copy is
+    // filled from the card on the next frame (on the render thread, like the texture dumper), because the spider's texture
+    // was usually uploaded before and would not be in it otherwise.
+    if (on && g_device && !arachno::on()) g_shadow_vram_sync_needed.store(true, std::memory_order_relaxed);
+    arachno::set_on(on);
+}
+bool arachnophobia() { return arachno::on(); }
+
+std::uint32_t live_scale_limit() {
+    // The live path (hwdraw) and bench mode keep their own references to the buffers, so they stay at the launch size.
+    if (!g_device || !g_gs_module || g_live || g_bench.configured) return g_allocated_scale;
+    return std::max(g_allocated_scale, max_safe_scale());
+}
+
 bool set_live_scale(std::uint32_t new_scale) {
-    if (!g_device || !g_gs_module || g_live || new_scale < 1 || new_scale > g_allocated_scale || new_scale > 64) return false;
+    if (!g_device || !g_gs_module || g_live || new_scale < 1 || new_scale > live_scale_limit() || new_scale > 64) {
+        // Said once per reason and scale, as the host may ask again every frame.
+        static std::uint32_t told = 0;
+        const char *why = !g_device ? "no GPU device" : !g_gs_module ? "the GS shader module is gone"
+                        : g_live ? "the experimental PS2_GPU_HW path keeps its buffers" : "above this GPU's safe limit";
+        if (told != new_scale) {
+            told = new_scale;
+            std::fprintf(stderr, "[gpu] live switch to %ux refused: %s (limit %ux); it applies on next start\n", new_scale, why, live_scale_limit());
+        }
+        return false;
+    }
     if (new_scale == g_scale) return true;
     if (!g_raster_mip_ready.load(std::memory_order_acquire)) {
         std::lock_guard<std::mutex> lock(g_raster_mip_lock);
@@ -7608,6 +7760,7 @@ bool set_live_scale(std::uint32_t new_scale) {
                     wgpuComputePipelineRelease(g_scale_cache[new_scale].raster_gpu_mip);
                     g_scale_cache[new_scale].raster_gpu_mip = nullptr;
                 }
+                std::fprintf(stderr, "[gpu] live switch to %ux failed: the GS programs for that scale did not build\n", new_scale);
                 return false;
             }
         }
@@ -7615,11 +7768,17 @@ bool set_live_scale(std::uint32_t new_scale) {
     }
 
     flush_all();
+    // NFG-HWGS keeps its latest draws in its own render targets; store them into VRAM before it is resolved.
+    if (nfg_hwgs::active()) nfg_hwgs::on_vram_read(static_cast<std::uint32_t>(g_commands.size()));
     // Step 1: Resolve sample-0 of all 1,048,576 GS VRAM words at old_scale into g_scratch[0..1048575]
     dispatch_linear(kResolve, kMemorySize / 4, push_params({0u, 0u}));
     submit();
     post::drain();
     tiles::drain();
+
+    // Step 1b: a scale above the one the buffers were made for grows them now instead of waiting for a restart.
+    // The 1x copy from step 1 moves to the new scratch; everything bound to the old buffers is bound again.
+    if (new_scale > g_allocated_scale && !grow_scaled_buffers(new_scale)) return false;
 
     // Step 2: Switch g_scale, tile config, and active pipelines (plain + mipmap variants) to new_scale
     const std::uint32_t old_scale = g_scale;
@@ -7641,6 +7800,7 @@ bool set_live_scale(std::uint32_t new_scale) {
     g_blit_hw.last_used_depth_tex = false;
     ++g_setup_generation;
     dec_reset();
+    nfg_hwgs::set_scale(new_scale);  // it read the scale once at init and would keep drawing at the old one
 
     // Step 3: Unresolve g_scratch[0..1048575] into all new_scale^2 subsamples of g_vram
     dispatch_linear(kResolve, kMemorySize / 4, push_params({0u, 1u}));

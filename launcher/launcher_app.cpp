@@ -1480,6 +1480,12 @@ void LauncherApp::start_update_check() {
             const std::wstring py_exe = std::filesystem::is_regular_file(portable_py, ec) ? portable_py.wstring() : L"python.exe";
             const std::wstring wch = utf8_to_wide(channel);
             std::wstring cmd = L"\"" + py_exe + L"\" \"" + script.wstring() + L"\" --check --json --channel " + wch;
+            // A release zip has no .git and nothing in install_config.json says what it is, so the updater would call
+            // every zip install out of date. The commit this launcher was built from tells it (hex only, never "unknown").
+            const std::string built = nocturne::build_stamp::current_commit();
+            if (built.size() == 7 && built.find_first_not_of("0123456789abcdef") == std::string::npos) {
+                cmd += L" --local-commit " + utf8_to_wide(built);
+            }
 
             SECURITY_ATTRIBUTES sa{};
             sa.nLength = sizeof sa;

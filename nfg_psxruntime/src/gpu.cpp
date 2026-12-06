@@ -4,6 +4,7 @@
 #include "psx/pgxp.hpp"
 #include "psx/seam_fill.hpp"
 #include "psx/tex_dump.hpp"
+#include "clut_census.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -414,6 +415,11 @@ void Gpu::draw_triangle(const Vertex &v0, const Vertex &v1, const Vertex &v2,
                std::fabs(v.fy - static_cast<float>(v.y)) <= 1.5f;
     };
     const bool use_pgxp = pgxp_enabled && pgxp_vert_ok(v0) && pgxp_vert_ok(v1) && pgxp_vert_ok(v2);
+    if (textured && clut_census::on()) {  // NFG_CLUT_CENSUS: which palettes the characters draw with
+        clut_census::note({vram.data(), clut_x, clut_y, tex_depth, texpage_x, texpage_y,
+                           v0.gte_slot != 0xFFFFu && v1.gte_slot != 0xFFFFu && v2.gte_slot != 0xFFFFu,
+                           semi_trans, min_vx, min_vy, max_vx, max_vy});
+    }
     // Perspective-correct 1/w UVs require stricter coherence than subpixel (fx, fy):
     // all 3 vertices must share the same GTE transform slot and have a physically sane
     // depth ratio for their screen span, otherwise raw_xy collisions across bones/planes
@@ -1750,6 +1756,7 @@ void Gpu::write_gp1(std::uint32_t word) {
 
     case 0x05u:  // Display area start in VRAM
         end_item_glow_frame();
+        clut_census::frame_end();
         pgxp::snap_new_frame();  // a new frame: PGXP vertex positions start fresh
         disp_vram_x = static_cast<int>(word & 0x3FEu);
         disp_vram_y = static_cast<int>((word >> 10) & 0x1FFu);

@@ -86,8 +86,22 @@ def _git_cmd(args: list[str]) -> str:
     return ""
 
 
-def detect_local_version(cfg: dict) -> dict:
-    """Return local channel, commit SHA, date, and subject (combining git + install_config.json)."""
+def _hex_sha(raw: str | None) -> str:
+    """A commit id the launcher reported ('unknown' and other junk come back empty)."""
+    v = str(raw or "").strip().lower()
+    return v if len(v) >= 7 and all(c in "0123456789abcdef" for c in v) else ""
+
+
+def detect_local_version(cfg: dict, build_commit: str | None = None, channel_hint: str | None = None) -> dict:
+    """Return local channel, commit SHA, date, and subject (combining git + install_config.json).
+
+    A release zip has no .git folder and ships no install_config.json, so until an update stamps
+    installed_commit nothing here says what is installed. build_commit is the commit the launcher
+    was built from (its build stamp, passed with --local-commit) and fills that gap. It comes after
+    installed_commit: an update can install a prebuilt engine from an older docs-only commit
+    (_prebuilt_matches_target), and then the stamp lags the commit the update recorded.
+    channel_hint (the channel being checked) stands in when nothing records the local channel.
+    """
     git_sha = _git_cmd(["rev-parse", "HEAD"])
     git_branch = _git_cmd(["rev-parse", "--abbrev-ref", "HEAD"])
     git_date = _git_cmd(["show", "-s", "--format=%cs", "HEAD"])
@@ -98,10 +112,13 @@ def detect_local_version(cfg: dict) -> dict:
         channel = _CHANNEL_MAP[raw_ch]
     elif git_branch.lower() in _CHANNEL_MAP:
         channel = _CHANNEL_MAP[git_branch.lower()]
+    elif str(channel_hint or "").strip().lower() in _CHANNEL_MAP:
+        channel = canonical_channel(channel_hint)
     else:
         channel = "main"
 
-    sha = git_sha or str(cfg.get("installed_commit") or "").strip()
+    recorded = str(cfg.get("installed_commit") or "").strip()
+    sha = git_sha or recorded or _hex_sha(build_commit)
     date = git_date or str(cfg.get("installed_date") or "").strip()
     subj = git_subj or str(cfg.get("installed_subject") or "").strip()
     return {
@@ -158,7 +175,11 @@ def compare_versions(local: dict, remote: dict) -> dict:
     same_channel = (local.get("channel") == remote.get("channel"))
     local_sha = (local.get("sha") or "").lower()
     remote_sha = (remote.get("sha") or "").lower()
-    up_to_date = bool(local_sha and remote_sha and local_sha == remote_sha and same_channel)
+    # A launcher build stamp is a 7-character short id, so a prefix of the remote's full id counts as the same commit.
+    same_commit = bool(local_sha and remote_sha) and (
+        local_sha == remote_sha or (len(local_sha) >= 7 and remote_sha.startswith(local_sha))
+    )
+    up_to_date = same_commit and same_channel
     return {
         "channel": remote["channel"],
         "local_sha": local.get("sha", ""),
@@ -1208,6 +1229,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--check", action="store_true", help="Only check for updates without modifying files")
     ap.add_argument("--json", action="store_true", help="Output check result as JSON (for Launcher integration)")
     ap.add_argument("--channel", type=_channel_arg, default=None, help="Release channel (main, nightly, NfgOdin, or NfgAnarchy)")
+    ap.add_argument("--local-commit", default=None, help="Commit the running launcher was built from (its build stamp), for installs without .git")
     ap.add_argument("--set-channel", type=_channel_arg, default=None, help="Persist preferred release channel and exit")
     ap.add_argument("--stamp", action="store_true", help="Stamp current installed_commit/channel into install_config.json")
     ap.add_argument("--force", action="store_true", help="Rebuild even if already on the latest commit")
@@ -1246,7 +1268,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.check:
-        local = detect_local_version(cfg)
+        local = detect_local_version(cfg, build_commit=args.local_commit, channel_hint=args.channel)
         channel = args.channel or local["channel"]
         try:
             remote = fetch_github_latest(channel)

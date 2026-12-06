@@ -805,8 +805,10 @@ static int run_threads_headless(const std::function<int()> &emulate) {
             std::fclose(f);
         }
     };
-    while (!done.load())
+    while (!done.load()) {
         if (ps2::render_pending(false, pictures.empty() ? none : save, nullptr, 8.0) == ps2::Rendered::idle) ps2::wait_render_work(4);
+        scale_switch_test_tick();
+    }
     emulation.join();
     ps2::flush_memory_card();
     if (ps2::g_options.on_exit) ps2::g_options.on_exit();

@@ -11,3 +11,5 @@ void configure_coop(const coop::LaunchConfig &cfg, const std::string &game_root_
 // reads SDL's events, the keyboard and the game controllers into the console's two controller ports (once a frame in a window
 // run); host/pad_test.cpp calls it without a window
 void poll_input();
+// PS2_SCALE_SWITCH test hook (window.cpp); the headless drawing loop calls it too.
+void scale_switch_test_tick();

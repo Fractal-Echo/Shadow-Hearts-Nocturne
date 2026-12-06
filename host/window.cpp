@@ -238,6 +238,13 @@ bool g_overlay_on = false;  // g_menu_picture is laid over the game's picture (t
 int g_aspect_mode = 0;       // 0 = 4:3 (stock), 1 = 16:9, 2 = Stretch, 3 = Auto, 4 = 16:10, 5 = 21:9, 6 = 32:9
 bool g_true_widescreen = false; // Hor+ dynamic 3D camera projection & frustum expansion (opt-in)
 bool g_fmv_keep_43 = false;     // [BETA] Keep FMVs 4:3 while gameplay is widescreen (forced OFF when Beta OFF)
+bool g_arachnophobia = false;   // [BETA] Blur spider enemies into a blob (forced OFF when Beta OFF)
+
+void apply_arachnophobia() {
+#ifdef PS2_GPU
+    ps2::gs::gpu::set_arachnophobia(g_arachnophobia);
+#endif
+}
 int g_fmv_upscale = 0;          // [BETA] 0 = Off, 1 = Standard, 2 = Strong, 3 = Cinema (2-Pass Deblock)
 int g_fmv_deblock = 50;         // [BETA] 0..100 MPEG-2 8x8 macroblock deblock strength
 int g_fmv_sharpness = 50;       // [BETA] 0..100 clamped zero-halo RCAS edge sharpening
@@ -749,6 +756,8 @@ void load_keys() {
     g_slot_picker_on_quickkey = config.slot_picker_on_quickkey != 0;
     g_true_widescreen = config.true_widescreen != 0;
     g_fmv_keep_43 = beta_on && (config.fmv_keep_43 != 0);
+    g_arachnophobia = beta_on && (config.arachnophobia != 0);
+    apply_arachnophobia();
     g_fmv_upscale = beta_on ? std::clamp(config.fmv_upscale, 0, 3) : 0;
     g_fmv_deblock = std::clamp(config.fmv_deblock, 0, 100);
     g_fmv_sharpness = std::clamp(config.fmv_sharpness, 0, 100);
@@ -2119,7 +2128,7 @@ void menu_paint(bool show_again) {
         v.scale_now = g_scale_now;
         v.scale_next = g_scale_next;
 #ifdef PS2_GPU
-        v.scale_live_limit = g_gpu_present ? std::max(1, static_cast<int>(ps2::gs::gpu::allocated_scale_limit())) : g_scale_now;
+        v.scale_live_limit = g_gpu_present ? std::max(1, static_cast<int>(ps2::gs::gpu::live_scale_limit())) : g_scale_now;
 #else
         v.scale_live_limit = g_scale_now;
 #endif
@@ -2145,6 +2154,7 @@ void menu_paint(bool show_again) {
         v.aspect_mode = g_aspect_mode;
         v.true_widescreen = g_true_widescreen;
         v.fmv_keep_43 = g_fmv_keep_43;
+        v.arachnophobia = g_arachnophobia;
     v.fmv_upscale = (g_fmv_upscale_env >= 0) ? g_fmv_upscale_env : g_fmv_upscale;
     v.fmv_deblock = g_fmv_deblock;
     v.fmv_sharpness = g_fmv_sharpness;
@@ -2851,19 +2861,40 @@ struct PendingAchShot {
     bool active = false;
 } g_pending_ach_shot;
 
+// PS2_SCALE_SWITCH=<vblank>,<scale>: switch the scale live once at that vblank, to test the live path without the menu.
+// Runs from the window's poll and from the headless drawing loop (main.cpp), both on the drawing thread.
+void scale_switch_test() {
+#ifdef PS2_GPU
+    static const auto test_switch = [] {
+        unsigned long long at = 0, sc = 0;
+        std::sscanf(ps2::os::env("PS2_SCALE_SWITCH").c_str(), "%llu,%llu", &at, &sc);
+        return std::pair<unsigned long long, unsigned long long>{at, sc};
+    }();
+    static bool done = false;
+    if (done || !test_switch.first || test_switch.second < 1 || ps2::frame_count() < test_switch.first) return;
+    done = true;
+    const bool ok = ps2::gs::gpu::set_live_scale(static_cast<std::uint32_t>(test_switch.second));
+    g_scale_now = static_cast<int>(ps2::gs::gpu::active_scale());
+    g_scale_next = g_scale_now;  // so tick_adaptive_scale does not switch back
+    std::fprintf(stderr, "[scale-test] vblank %llu: live switch to %llux %s\n", static_cast<unsigned long long>(ps2::frame_count()),
+                 test_switch.second, ok ? "done" : "refused");
+#endif
+}
+
 void tick_adaptive_scale() {
 #ifdef PS2_GPU
+    scale_switch_test();
     if (!g_gpu_present || g_menu.is_open()) return;
     if (!g_adaptive_scale) {
         if (g_scale_now != g_scale_next && g_scale_next >= 1 &&
-            g_scale_next <= static_cast<int>(ps2::gs::gpu::allocated_scale_limit())) {
+            g_scale_next <= static_cast<int>(ps2::gs::gpu::live_scale_limit())) {
             if (ps2::gs::gpu::set_live_scale(static_cast<std::uint32_t>(g_scale_next)))
                 g_scale_now = static_cast<int>(ps2::gs::gpu::active_scale());
         }
         g_adaptive_high_count = g_adaptive_low_count = 0;
         return;
     }
-    const int base_scale = std::min(g_scale_next, static_cast<int>(ps2::gs::gpu::allocated_scale_limit()));
+    const int base_scale = std::min(g_scale_next, static_cast<int>(ps2::gs::gpu::live_scale_limit()));
     if (base_scale < 2) return;
     const int min_scale = std::max(1, base_scale - 1);
     const double submit_ms = ps2::gs::gpu::recent_submit_ms();
@@ -3114,7 +3145,7 @@ void apply_new_scale(int new_scale) {
     g_keys.scale = g_scale_next;
     rewrite_keys_file([](const std::string &t) { return keymap::with_scale(t, g_scale_next); }, "resolution");
 #ifdef PS2_GPU
-    if (g_gpu_present && g_scale_next <= static_cast<int>(ps2::gs::gpu::allocated_scale_limit())) {
+    if (g_gpu_present && g_scale_next <= static_cast<int>(ps2::gs::gpu::live_scale_limit())) {
         if (ps2::gs::gpu::set_live_scale(static_cast<std::uint32_t>(g_scale_next)))
             g_scale_now = static_cast<int>(ps2::gs::gpu::active_scale());
     }
@@ -3226,7 +3257,7 @@ void apply_graphics_preset(int idx) {
         g_scale_next = target_scale;
         g_keys.scale = g_scale_next;
 #ifdef PS2_GPU
-        if (g_gpu_present && g_scale_next <= static_cast<int>(ps2::gs::gpu::allocated_scale_limit())) {
+        if (g_gpu_present && g_scale_next <= static_cast<int>(ps2::gs::gpu::live_scale_limit())) {
             if (ps2::gs::gpu::set_live_scale(static_cast<std::uint32_t>(g_scale_next)))
                 g_scale_now = static_cast<int>(ps2::gs::gpu::active_scale());
         }
@@ -3653,6 +3684,8 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
         if (!next) g_turbo_toggled.store(false, std::memory_order_relaxed);
         g_film_grain = next ? std::clamp(g_keys.film_grain, 0, 100) : 0;
         g_fmv_keep_43 = next && (g_keys.fmv_keep_43 != 0);
+        g_arachnophobia = next && (g_keys.arachnophobia != 0);
+        apply_arachnophobia();
         g_fmv_upscale = next ? std::clamp(g_keys.fmv_upscale, 0, 3) : 0;
         if (!next || g_fmv_upscale == 0) g_fmv_split_pos = 0;
         g_gameplay_60fps.store(next && (g_keys.gameplay_60fps != 0), std::memory_order_relaxed);
@@ -3880,6 +3913,14 @@ void menu_command(quickmenu::Command c, int step, bool from_choose = false) {
         apply_video_params();
         save_setting("fmv_keep_43", g_fmv_keep_43 ? "on" : "off", "keep FMVs 4:3");
         set_notice(std::string("[BETA] Keep FMVs in 4:3: ") + (g_fmv_keep_43 ? "ON" : "OFF"));
+        break;
+    case Command::arachnophobia:
+        g_arachnophobia = !g_arachnophobia;
+        g_keys.arachnophobia = g_arachnophobia ? 1 : 0;
+        apply_arachnophobia();
+        save_setting("arachnophobia", g_arachnophobia ? "on" : "off", "arachnophobia mode");
+        set_notice("[BETA] " + nocturne::i18n::tr("launcher.settings.arachnophobia", "Arachnophobia Mode") + ": " +
+                   (g_arachnophobia ? nocturne::i18n::tr("qm.common.on", "ON") : nocturne::i18n::tr("qm.common.off", "OFF")));
         break;
     case Command::fmv_upscale: {
         static const char *const kFmvKeys[4] = {"off", "standard", "strong", "cinema"};
@@ -6267,6 +6308,7 @@ void finish_audio() {
 }
 
 void poll_input() { poll(); }
+void scale_switch_test_tick() { scale_switch_test(); }
 
 bool open_window(bool fullscreen) {
     const std::string script = ps2::os::env("PS2_PAD_SCRIPT"), pad_log = ps2::os::env("PS2_PAD_LOG"), no_beep = ps2::os::env("PS2_NO_BEEP");

@@ -395,6 +395,73 @@ fn copy_write(@builtin(global_invocation_id) gid: vec3<u32>) {
     write_sample(prm(2u), prm(0u), prm(1u), (prm(3u) + x) & 0x7FFu, (prm(4u) + y) & 0x7FFu, k, scratch[src_at]);
 }
 
+// Arachnophobia Mode (arachno.hpp): after copy_read put a frame-buffer rectangle in scratch (same parameters), this writes it
+// back with a wide disc blur inside a rounded shape that fills the rectangle, fading out at its rim, so a spider becomes a soft blob.
+// 32/24-bit pixels blur per 8-bit channel, 16-bit ones per 5-bit channel; alpha (and the 16-bit top bit) stays as it was.
+fn blob_unpack(c: u32, psm: u32) -> vec3<f32> {
+    if (psm == PSMCT16 || psm == PSMCT16S) {
+        return vec3<f32>(f32(c & 31u), f32((c >> 5u) & 31u), f32((c >> 10u) & 31u)) * (255.0 / 31.0);
+    }
+    return vec3<f32>(f32(c & 255u), f32((c >> 8u) & 255u), f32((c >> 16u) & 255u));
+}
+
+fn blob_pack(v: vec3<f32>, orig: u32, psm: u32) -> u32 {
+    if (psm == PSMCT16 || psm == PSMCT16S) {
+        let q = vec3<u32>(clamp(v * (31.0 / 255.0) + 0.5, vec3<f32>(0.0), vec3<f32>(31.0)));
+        return (orig & 0x8000u) | q.x | (q.y << 5u) | (q.z << 10u);
+    }
+    let q = vec3<u32>(clamp(v + 0.5, vec3<f32>(0.0), vec3<f32>(255.0)));
+    return (orig & 0xFF000000u) | q.x | (q.y << 8u) | (q.z << 16u);
+}
+
+@compute @workgroup_size(64)
+fn blob_write(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let i = gid.x + gid.y * 64u * 1024u;
+    let w = prm(5u);
+    let h = prm(6u);
+    let n = SCALE * SCALE;
+    if (i >= w * h * n || w == 0u || h == 0u) {
+        return;
+    }
+    let total = min(w * h * n, arrayLength(&scratch));
+    if (i >= total) {
+        return;
+    }
+    let psm = prm(2u);
+    let k = i % n;
+    let px = (i / n) % w;
+    let py = (i / n) / w;
+    let fw = f32(w * SCALE);
+    let fh = f32(h * SCALE);
+    let ux = f32(px * SCALE + k % SCALE) + 0.5;
+    let uy = f32(py * SCALE + k / SCALE) + 0.5;
+    // A rounded rectangle (superellipse, power 4) that fills the box better than an ellipse, so its corners are covered too.
+    let q = abs(vec2<f32>((ux - fw * 0.5) / (fw * 0.5), (uy - fh * 0.5) / (fh * 0.5)));
+    let q2 = q * q;
+    let d = sqrt(sqrt(q2.x * q2.x + q2.y * q2.y));
+    let t = 1.0 - smoothstep(0.8, 1.0, d);
+    if (t <= 0.0) {
+        return;
+    }
+    let orig = scratch[i];
+    // 48 taps on a golden-angle spiral over a disc about a fifth of the rectangle wide: legs and eyes melt into their surroundings.
+    let r = max(fw, fh) * 0.2;
+    var acc = vec3<f32>(0.0);
+    for (var j = 0u; j < 48u; j = j + 1u) {
+        let a = f32(j) * 2.3999632;
+        let rr = r * sqrt((f32(j) + 0.5) / 48.0);
+        let sx = u32(clamp(ux + cos(a) * rr, 0.0, fw - 1.0));
+        let sy = u32(clamp(uy + sin(a) * rr, 0.0, fh - 1.0));
+        let at = ((sy / SCALE) * w + sx / SCALE) * n + (sy % SCALE) * SCALE + sx % SCALE;
+        acc = acc + blob_unpack(scratch[min(at, total - 1u)], psm);
+    }
+    // A darker core keeps the enemy easy to see and target: a soft shadowy body, no legs or eyes.
+    let core = 1.0 - smoothstep(0.0, 0.8, d);
+    let blurred = (acc / 48.0) * (1.0 - 0.45 * core);
+    let out = mix(blob_unpack(orig, psm), blurred, t);
+    write_sample(psm, prm(0u), prm(1u), (prm(3u) + px) & 0x7FFu, (prm(4u) + py) & 0x7FFu, k, blob_pack(out, orig, psm));
+}
+
 // The colour palette load `k` of record `r` reads from graphics memory.
 fn clut_read(r: u32, k: u32) -> u32 {
     let cbp = data[r + 2u];
