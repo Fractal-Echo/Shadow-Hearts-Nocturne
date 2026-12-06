@@ -1,21 +1,91 @@
 # Changelog
 
-Changes on `nightly` since v1.0.0, newest first. Opt in via Launcher -> Updates (bottom-left `↻` icon) -> Channel: Nightly -> Quick Update.
+What changed on `nightly` since v1.0.0, newest first. To try it: **Updates** (the `↻` icon, bottom left of the launcher), pick the Nightly channel, then **Quick Update**.
 
 ## Since v1.0.0
 
-- **Koudelka Fixes, Auto HDR & `[BETA]` Texture Dumping:** PGXP no longer opens holes in small meshes (the background showing through Koudelka's face): each screen corner gets one position per frame, and polygons of 6 native pixels or less keep whole-pixel corners. Some of Koudelka's character models also have tiny gaps between triangles that the PS1 never shows at native resolution but that show as see-through spots when upscaled; new `[BETA]` **Seam Fill (Upscaled Models)** (`F1 -> Settings -> Graphics`, or **Launcher -> Settings -> Graphics**) grows small opaque triangles by 0.35 native pixels to cover them (Direct3D 11 above `1x` only; it closes the straight-on face gap fully and most of the sideways one). **HDR Peak Brightness** and **HDR Paper White (UI)** now default to **Auto** (your display's reported peak and the Windows SDR content brightness slider), Native HDR no longer rebuilds its swapchain every frame after a refused HDR switch, and Windows HDR toggles are picked up live. Turning Experimental / Beta off now really stops Koudelka's mods, cheats, and `.glb` model swap. New `[BETA]` **Dump Textures (GPU)** (`F1 -> Settings -> [BETA] HD Packs`, or **Runtime GPU Texture Dumping** in **Launcher -> Mods & Packs -> [BETA] HD Packs & Mods**) saves static textures to `games\koudelka\dumps\textures\` as groundwork for Koudelka HD packs (loading packs back in is not done yet).
-- **PS2 Pacing & Profiler Fixes:** `[BETA]` **Turbo Load Screens** only lifts the frame cap during sustained disc loading (FTNW's in-game streaming no longer speeds up gameplay), the `F10` Full HUD caches its panel backgrounds instead of redrawing them 5 times a second, `F10` labels FSR as whole-screen when it is applied outside FMVs and shows a **POWER-SAVE: 15 FPS (window not focused)** bottleneck row, and the build stamp is read at build time so it no longer shows a stale commit.
-- **Standalone `[BETA]` Hardware PS2 GS Renderer (NFG-HWGS):** Added opt-in hardware PS2 GS rasterization (`NFG_HWGS=1` + `NFG_HWGS_TAKEOVER=1`, default `OFF`) with `1x` / `4x MSAA` support, automatic VRAM load/store synchronization preserving `PSMCT24` upper bits, direct display output, multi-setup batch splitting, 36 lazy blend/depth pipelines, clean `gs.wgsl` fallback for unsupported passes, live `F10` profiler telemetry, and full Launcher + `F1` Quick Menu controls under **Experimental / Beta Mode**.
-- **Separated Global vs Per-Game Launcher Settings:** The bottom-left `⚙` gear button now opens **Launcher Settings** consistently everywhere (Chronicle Hub and all 4 Game Pages), while each Game Page now has its own dedicated **`⚙ Game Settings`** button and clickable renderer/scale status pill right in the Hero Action Bar.
-- **Expanded `F1` Bug Snapshot Diagnostics & Upgraded `F10` Live Profiler (`Off / Compact / Full`):** Added full `PS2 GPU / GS Internals` (renderer path, scale limits, `gs.wgsl` per-pipeline dispatches), `NFG-HWGS Diagnostics` (routing %, fallback breakdown, sync loads/stores/displays, `TargetPool` VRAM estimate), active graphics flags & env overrides, Windows process memory stats, and a collapsible 30-line engine log tail to `F1 -> Capture Bug Snapshot`, alongside live `NFG-HWGS` telemetry in `F10`. Expanded the frame-time graph to 180 frames (3 seconds at 60 FPS) with live jitter (`p99 - avg`) and a 10-second hitch counter (`>25 ms`), color-coded **Bottleneck** readout (`PACED`, `CPU-BOUND`, `GPU-BOUND`, `TURBO`), live Windows DXGI VRAM usage (`Used / Budget MB`), PS2 window/audio wait + VU1 interpreter + frame-latency telemetry, full PS2 Post-FX status tags (`SSAA`, `CAS`, `SSGI`, `Filmic`, `[Half-Res]`), and Koudelka live effective R3000A MHz, AOT hit %, Flip+Tear status, and `.glb` Model Swap status.
-- **Multi-Pass Half-Res PS2 Post-FX (`blit.wgsl` + `gpu.cpp`):** Moved PS2 HDR Bloom to a 5-pass half/quarter/eighth-resolution dual-filter Kawase pyramid (`RGBA16Float`) and SSAO/SSGI to a 2-pass half-resolution depth-aware bilateral pipeline with automatic 1-pass fallback, cutting 1440p/4K GPU cost with cleaner glow and AO.
-- **NFG Engine Rebrand, Non-Destructive `dc_pack/` & Native 2-Disc JP Director's Cut:** Formally rebranded original NFG components (`NFG-PSXRecomp`, `NFG-PSXRuntime`, `engine\nfg_psx.exe`, `engine\nfg_ps2.exe`, `engine\nfg_texconv.exe`, `NFG TexConv`, `NFG TurnSync`, `NFG Disc Toolkit`, `NFG Memory Card Suite`) with automatic Quick Update migration from legacy `nocturne_*.exe` names. Upgraded *Covenant* Director's Cut to `dc_pack_v2` (non-destructive `games\sh2-covenant\dc_pack\` virtual mount + dual-CRC `FIELD.BIN` in `game.dll` + 1-click instant Regular / UnDub switching with zero rebuilds; Setup packs both editions automatically). Added ISO9660 PVD `'0'`/`'1'` detection for native 2-disc `SLPS_732.14` installs and centered Launcher titlebar build badges.
-- **Modular `.nctp` Card Art Packs & Harmonic UI Chimes:** Added `.nctp` / `.zip` / folder Card Art Pack support (`launcher/nfg_card_packs.*`, `launcher/launcher_card_packs_modal.cpp`) with 5:8 Tarot resolution validation, artist credits, and a 1-click `.nctp` pack builder, plus shared lock-free 48 kHz UI chimes (`host/ui_chimes.hpp`).
-- **1-Click Bug Reporter (`F1 -> Capture Bug Snapshot` & Launcher Bug Icon):** Captures hardware, disc serials, active settings, clean screenshot, and privacy-scrubbed logs (`<USER>` redacted; zero ROMs or saves) into `bug_reports\*.md` + `.png`, **copies the Markdown report straight to your clipboard**, and pops up an in-menu confirmation card with **1-click Open `bug_reports` Folder & Open GitHub Bug Form** buttons.
-- **Experimental / Beta Safe-Mode Gate (`OFF` by default):** Keeps un-greenlit graphics (PGXP, Seam Fill, Native scRGB HDR, Real-Time FMV Enhancer, heavy Post-FX, `[BETA]` 60 FPS Gameplay), HD Packs, Cheats, Turbo/Ring Auto-Pause, Co-op, and Gameplay Mods hidden and forced `OFF` until explicitly opted into.
-- **Crisp PC Filtering Defaults & Original Hardware Preset (#21):** Greenlit **Forced Bilinear 3D** + real analytical `16×` 3D Anisotropic Filtering across all 4 games (PS2 `gs.wgsl` + Koudelka D3D11, including fixed HD-pack AF math), **Original Hardware** & **Reset Defaults** presets, **200% Master Volume Boost**, and **4:3 DAR** preservation for upscaled HD FMVs (`hd_fmv` defaults to `OFF`).
-- **Ultrawide, Deinterlacing, Battle Transitions & Save-State Fixes (#20, #22, #28, #30):** Fixed SH1 2D field-room pillarboxing even with default `hud_anchor = Off`, fixed SH2 ultrawide `PSMT8H`/`PSMT4HL`/`PSMT4HH` flickering text & pillar-anchored `SCISSOR` bounds, fixed SH1 8K 2D water seams & save-state deinterlace sync, fixed Koudelka battle transitions (tile-accurate 15-bit RTT + `CopyVram` STP bit 15) & automatic PAL 50 Hz timing (`SLES-02897 to 32901`), unified PS1/PS2 `F1` Quick Menu, and added custom Quick Save/Load hotkey capture.
-- **PAL + NTSC-J Region Support & Optional `xdelta3` Patcher (#28, #29):** Recognizes NTSC-U, PAL, and Japanese (`SLPS`/`SLPM`, including standalone JP SH2 Director's Cut & fan-translated ISOs) serials across all 4 games with automatic 50 Hz PAL timing (`--ntsc` override), dynamic `MWo3`/`.CPX` overlays, and `--patch` / `--patch1` / `--patch2` `xdelta3` patching.
-- **Hardened Quick Updater & NFG Memory Card Suite (#31):** Fixed the `df28933` Quick Update `'short'` error, added docs-only prebuilt release matching, zero double-download ABI handoff, a 1-click **Console Updater** fallback button in the Quick Update error dialog, 7-second memory card recovery boot toasts, and a 1-click **Open Backups** shortcut in Launcher -> Saves.
-- **Optional Beta Tooling (#5, #25, #26, #27):** Fixed `.DDS` PCSX2 converter (`nfg_texconv`) filename sizing & `DDSD_PITCH` decoding (#25), `[BETA]` FMV-safe **60 FPS Gameplay** for *From the New World* & *Covenant* (#27), Koudelka SDR-safe **Native scRGB HDR** (#5), drop-in `.pnach` / GameShark `.txt` cheat engine (#26), **10-language** UI localization (`assets/lang/`, 1,190 keys), NFG TurnSync Co-op netcode updates, and 8-tab Nocturne Mod Studio (`Launch Mod Studio.cmd`).
+### Koudelka fixes, automatic HDR levels, texture dumping
+
+- PGXP no longer opens holes in small meshes, like the background showing through Koudelka's face. Each screen corner now gets one position per frame, and polygons of 6 native pixels or less keep whole-pixel corners.
+- Some of Koudelka's character models have tiny gaps between triangles. The PS1 never shows them at native resolution, but they show up as see-through spots when you upscale. The new **Seam Fill (Upscaled Models)** option (Beta, in **F1 -> Settings -> Graphics** or the launcher's Graphics settings) grows small solid triangles by 0.35 of a native pixel to cover them. It only works on the D3D11 renderer above 1x. It closes the gap when she faces the camera and most of the one when she turns sideways.
+- **HDR Peak Brightness** and **HDR Paper White (UI)** now default to Auto, which uses the peak your display reports and the Windows SDR brightness slider. HDR no longer rebuilds its swapchain every frame after Windows refuses an HDR switch, and turning HDR on or off in Windows is picked up while the game runs.
+- Turning Experimental / Beta off now actually stops Koudelka's mods, cheats and model swap.
+- New Beta option **Dump Textures (GPU)** (**F1 -> Settings -> [BETA] HD Packs**, or **Runtime GPU Texture Dumping** in the launcher's HD Packs page) saves Koudelka's static textures to `games\koudelka\dumps\textures\`. It's the first step toward Koudelka HD packs. Loading packs back in isn't done yet.
+
+### PS2 pacing and profiler fixes
+
+**Turbo Load Screens** (Beta) only lifts the frame cap during long disc loads, so From the New World's in-game streaming no longer speeds up gameplay. The full `F10` overlay caches its panel backgrounds instead of redrawing them 5 times a second. `F10` now says when FSR applies to the whole screen outside FMVs, and shows **POWER-SAVE: 15 FPS (window not focused)** when the window is in the background. The build stamp is set at build time, so it no longer shows an old commit.
+
+### Hardware PS2 renderer (NFG-HWGS, Beta)
+
+An optional hardware renderer for the PS2 games, off by default (`NFG_HWGS=1` plus `NFG_HWGS_TAKEOVER=1`, or the launcher and `F1` controls with Beta on). It supports 1x and 4x MSAA, keeps GS memory in sync both ways (including the upper bits of `PSMCT24`), draws straight to the display, splits batches when the draw setup changes, builds its 36 blend and depth pipelines as they're needed, and falls back to `gs.wgsl` for anything it can't draw. Its numbers show up in `F10`.
+
+### Separate launcher and game settings
+
+The gear button at the bottom left now always opens the launcher's own settings, on the hub and on every game page. Each game page has its own **Game Settings** button, and a renderer and scale pill you can click.
+
+### Better bug snapshots and a bigger `F10` profiler
+
+**F1 -> Capture Bug Snapshot** now includes PS2 renderer internals (path, scale limits, per-pipeline dispatch counts), NFG-HWGS stats (how much it handled, why it fell back, sync counts, a VRAM estimate), active graphics flags and environment overrides, memory use, and the last 30 lines of the engine log.
+
+The `F10` overlay (off, compact, full) now has:
+
+- a 180-frame graph (3 seconds at 60 FPS) with jitter (p99 minus average) and a count of hitches over 25 ms in the last 10 seconds;
+- a color-coded bottleneck readout (PACED, CPU-BOUND, GPU-BOUND, TURBO);
+- VRAM used against budget;
+- PS2 wait times, VU1 interpreter use, frame latency and which post effects are on;
+- for Koudelka, the effective CPU speed, how much code runs recompiled, tearing status and model swap status.
+
+### Faster PS2 post effects
+
+HDR bloom now runs as a 5-pass blur at half, quarter and eighth resolution. SSAO and SSGI run in 2 passes at half resolution, respecting depth, and fall back to 1 pass when needed. Both cost less at 1440p and 4K and look cleaner.
+
+### NFG names, the new Director's Cut format, and the Japanese Director's Cut
+
+Our own components got NFG names (`NFG-PSXRecomp`, `NFG-PSXRuntime`, `engine\nfg_psx.exe`, `engine\nfg_ps2.exe`, `engine\nfg_texconv.exe`, NFG TexConv, NFG TurnSync, NFG Disc Toolkit, NFG Memory Card Suite). Quick Update renames the old `nocturne_*.exe` files for you.
+
+The Covenant Director's Cut moved to a new format (`dc_pack_v2`). The DC files live in `games\sh2-covenant\dc_pack\` and are mounted over your untouched install. `game.dll` knows both `FIELD.BIN` checksums, so switching between dub and UnDub takes one click and no rebuild. Setup builds both editions.
+
+Setup can now tell the two Japanese Director's Cut discs apart (both say `SLPS_732.14`) by the ISO9660 volume descriptor, so they install on their own. The launcher's build badge is now centered in the title bar.
+
+### Card art packs and UI sounds
+
+Card art packs can be `.nctp` files, `.zip` files or plain folders. Images are checked for the 5:8 tarot shape, artists are credited, and there's a one-click `.nctp` builder. The launcher and games now share the same small UI sound player (48 kHz).
+
+### One-click bug reports
+
+**F1 -> Capture Bug Snapshot** and the launcher's bug icon save your hardware, disc serials, settings, a screenshot and logs to `bug_reports\`. Your Windows username is replaced with `<USER>`, and no game files or saves are included. The report is copied to your clipboard, and a card gives you buttons to open the folder or the GitHub bug form.
+
+### The Beta switch
+
+Experimental / Beta is off by default. Until you turn it on, these stay hidden and off: PGXP, Seam Fill, HDR, the FMV enhancer, heavy post effects, 60 FPS, HD packs, cheats, turbo and ring auto-pause, co-op and gameplay mods.
+
+### Sharper defaults and an Original Hardware preset (#21)
+
+Forced bilinear 3D and real 16x anisotropic filtering are on for all four games (PS2 and Koudelka, including a fix to the filtering math for HD packs). New **Original Hardware** and **Reset Defaults** presets, master volume up to 200%, and upscaled HD FMVs keep their 4:3 shape. `hd_fmv` now defaults to off.
+
+### Ultrawide, deinterlacing, battle transition and save state fixes (#20, #22, #28, #30)
+
+- SH1's 2D rooms are pillarboxed correctly even with `hud_anchor = Off`.
+- SH2 ultrawide no longer flickers text drawn in `PSMT8H`, `PSMT4HL` and `PSMT4HH`, and clipping bounds follow the HUD anchor.
+- SH1 no longer shows seams in 2D water at 8K, and save states keep deinterlacing in sync.
+- Koudelka's battle transitions draw correctly (tile-accurate 15-bit render targets, and the STP bit is kept on VRAM copies).
+- Koudelka's PAL discs (`SLES-02897` to `32901`) get 50 Hz timing on their own.
+- PS1 and PS2 now share one `F1` menu, and quick save and load can be bound to any key.
+
+### PAL and Japanese discs, and xdelta patches (#28, #29)
+
+All four games recognize NTSC-U, PAL and Japanese serials (`SLPS`/`SLPM`), including the standalone Japanese SH2 Director's Cut and fan-translated ISOs. PAL runs at 50 Hz (`--ntsc` overrides). Overlays for SH2 and SH3 are found at runtime. `--patch`, `--patch1` and `--patch2` apply xdelta patches.
+
+### Updater and memory card fixes (#31)
+
+Fixed the Quick Update "short" error from `df28933`. The updater can use a prebuilt engine when the only changes since it are docs, doesn't download twice when a game rebuild is needed, and offers a **Console Updater** button if Quick Update fails. Memory card recovery messages at boot stay up for 7 seconds, and **Launcher -> Saves** has an **Open Backups** button.
+
+### Beta tooling (#5, #25, #26, #27)
+
+- The PCSX2 `.dds` converter (`nfg_texconv`) gets file names and `DDSD_PITCH` right (#25).
+- 60 FPS gameplay (Beta) for From the New World and Covenant, safe around FMVs (#27).
+- HDR for Koudelka that doesn't break SDR (#5).
+- Drop-in `.pnach` and GameShark `.txt` cheats (#26).
+- The UI in 10 languages (`assets/lang/`, 1,190 keys).
+- Co-op network fixes, and the 8-tab Mod Studio (`Launch Mod Studio.cmd`).
